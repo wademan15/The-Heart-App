@@ -4,7 +4,7 @@ import type { QuickBreathProtocolId } from './workspacePrefs.ts';
 
 export type HowIFeelTag = 'Lighter' | 'Steady' | 'Focused' | 'Rested';
 export type PracticeContextTag = 'Work Reset' | 'Morning' | 'Caffeine' | 'Pre-Sleep';
-export type SessionDurationSec = 120 | 300 | 0; // 0 = Open-ended
+export type SessionDurationSec = 0 | 120 | 180 | 300 | 600; // 0 = Open-ended
 export type PracticeSource = 'hardware' | 'camera' | 'pulse_tap' | 'demo';
 
 export interface CalmPracticeEntry {

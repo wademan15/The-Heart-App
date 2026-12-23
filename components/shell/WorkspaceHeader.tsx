@@ -31,7 +31,9 @@ import {
 import { HEART_THEMES, getHeartThemeById } from '../../config/themes';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
-import { BreathPhase, SimPreset } from '../../types';
+import { BreathAudioConfig, BreathPhase, NoiseColor, SimPreset } from '../../types';
+import { SessionDurationSec } from '../../services/calmSessionJournal';
+import { HeaderBreathPacerPopover } from '../shared/HeaderBreathPacerPopover';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
@@ -44,6 +46,16 @@ import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPo
 import { useMasterMute } from '../../hooks/useSettled';
 
 const PACER_CADENCE_OPTIONS = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0];
+
+const DEFAULT_BREATH_AUDIO_CONFIG: BreathAudioConfig = {
+  waveVolume: 0.45,
+  toneVolume: 0.35,
+  chimeVolume: 0.55,
+  inhalePitch: 432,
+  exhalePitch: 396,
+  noiseType: 'brown',
+  bellType: 'bowl'
+};
 
 function formatMmSs(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -99,12 +111,30 @@ interface WorkspaceHeaderProps {
   onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
-  // Unified Breath Pacer (Header + Full-Width Under-Header Bar)
+  // Unified Breath Pacer (Header Split Pill + Breath Pacer Studio Popover + Full-Width Under-Header Bar)
   breathConfig: { inhale: number; holdIn: number; exhale: number; holdOut: number };
   isPacerRunning: boolean;
   cycleStartMsRef: React.MutableRefObject<number>;
   onTogglePacer: () => void;
   onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onUpdateBreathConfig?: (
+    next: { inhale: number; holdIn: number; exhale: number; holdOut: number },
+    startIfStopped?: boolean
+  ) => void;
+  audioEnabled?: boolean;
+  onToggleAudio?: () => void;
+  onEnableAudio?: (noiseType?: NoiseColor) => void;
+  audioConfig?: BreathAudioConfig;
+  onUpdateAudioConfig?: (patch: Partial<BreathAudioConfig>) => void;
+  sessionDurationSec?: SessionDurationSec;
+  onSelectSessionDuration?: (sec: SessionDurationSec) => void;
+  protocolRemainingSec?: number | null;
+  sessionElapsedSec?: number;
+  onFinishSession?: () => void;
+  palmHapticsEnabled?: boolean;
+  onTogglePalmHaptics?: () => void;
+  onOpenSweetSpot?: () => void;
+  onOpenBreathStudio?: () => void;
   // Raw Polar H10 Session Flight Recorder & Replay
   isRecordingSession: boolean;
   recordingElapsedSec: number;
@@ -176,6 +206,21 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   cycleStartMsRef,
   onTogglePacer,
   onSetPacerRate,
+  onUpdateBreathConfig,
+  audioEnabled = false,
+  onToggleAudio,
+  onEnableAudio,
+  audioConfig = DEFAULT_BREATH_AUDIO_CONFIG,
+  onUpdateAudioConfig,
+  sessionDurationSec = 120,
+  onSelectSessionDuration,
+  protocolRemainingSec = null,
+  sessionElapsedSec = 0,
+  onFinishSession,
+  palmHapticsEnabled = false,
+  onTogglePalmHaptics,
+  onOpenSweetSpot,
+  onOpenBreathStudio,
   isRecordingSession,
   recordingElapsedSec,
   onToggleRecordSession,
@@ -194,6 +239,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 }) => {
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
@@ -220,6 +266,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const pacerPopoverRef = useRef<HTMLDivElement>(null);
+  const mobilePacerPopoverRef = useRef<HTMLDivElement>(null);
+  const headerDotRef = useRef<HTMLSpanElement>(null);
+  const pillFillRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
   const desktopPhaseRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -232,6 +282,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       if (progressFillRef.current) {
         progressFillRef.current.style.transform = 'scaleX(0)';
       }
+      if (pillFillRef.current) {
+        pillFillRef.current.style.transform = 'scaleX(0)';
+      }
+      if (headerDotRef.current) {
+        headerDotRef.current.style.transform = 'scale(0.85)';
+        headerDotRef.current.style.backgroundColor = isDarkMode ? '#64748b' : '#94a3b8';
+      }
       return;
     }
 
@@ -240,15 +297,26 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     const renderFrame = (nowPerf: number) => {
       rafId = requestAnimationFrame(renderFrame);
       const fillEl = progressFillRef.current;
+      const pillFillEl = pillFillRef.current;
+      const dotEl = headerDotRef.current;
       const labelEl = desktopPhaseRef.current;
 
       if (useBridgePacer) {
         const snap = breathSessionBridge.getSnapshot();
         if (snap) {
           const fill = Math.max(0.03, Math.min(1, (snap.orbScale - 0.28) / 0.72));
+          const hex = snap.accentHex || '#06b6d4';
           if (fillEl) {
             fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
-            fillEl.style.backgroundColor = snap.accentHex || '#06b6d4';
+            fillEl.style.backgroundColor = hex;
+          }
+          if (pillFillEl) {
+            pillFillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
+            pillFillEl.style.backgroundColor = hex;
+          }
+          if (dotEl) {
+            dotEl.style.backgroundColor = hex;
+            dotEl.style.transform = `scale(${(0.78 + fill * 0.4).toFixed(3)})`;
           }
           if (labelEl && nowPerf - lastLabelMs >= 90) {
             lastLabelMs = nowPerf;
@@ -300,6 +368,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
         fillEl.style.backgroundColor = color;
       }
+      if (pillFillEl) {
+        pillFillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
+        pillFillEl.style.backgroundColor = color;
+      }
+      if (dotEl) {
+        dotEl.style.backgroundColor = color;
+        dotEl.style.transform = `scale(${(0.78 + fill * 0.4).toFixed(3)})`;
+      }
       if (labelEl && nowPerf - lastLabelMs >= 90) {
         lastLabelMs = nowPerf;
         const shortPhase =
@@ -310,7 +386,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive]);
+  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive, isDarkMode]);
 
   useEffect(() => {
     const el = shellHeaderRef.current;
@@ -334,19 +410,28 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   useEffect(() => {
-    if (!soundPopoverOpen && !voicePopoverOpen) return;
+    if (!soundPopoverOpen && !voicePopoverOpen && !pacerPopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(target)) {
         setSoundPopoverOpen(false);
       }
-      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(target)) {
         setVoicePopoverOpen(false);
+      }
+      if (
+        pacerPopoverOpen &&
+        (!pacerPopoverRef.current || !pacerPopoverRef.current.contains(target)) &&
+        (!mobilePacerPopoverRef.current || !mobilePacerPopoverRef.current.contains(target))
+      ) {
+        setPacerPopoverOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSoundPopoverOpen(false);
         setVoicePopoverOpen(false);
+        setPacerPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -355,12 +440,57 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [soundPopoverOpen, voicePopoverOpen]);
+  }, [soundPopoverOpen, voicePopoverOpen, pacerPopoverOpen]);
 
   const closeAllPopovers = () => {
     setSoundPopoverOpen(false);
     setVoicePopoverOpen(false);
+    setPacerPopoverOpen(false);
   };
+
+  const renderPacerPopoverContent = () => (
+    <HeaderBreathPacerPopover
+      isDarkMode={isDarkMode}
+      breathConfig={breathConfig}
+      isPacerRunning={isPacerRunning}
+      cycleStartMsRef={cycleStartMsRef}
+      onTogglePacer={onTogglePacer}
+      onSetPacerRate={onSetPacerRate}
+      onUpdateBreathConfig={(next, startIfStopped) => {
+        if (onUpdateBreathConfig) {
+          onUpdateBreathConfig(next, startIfStopped);
+        } else {
+          const cyc = next.inhale + next.holdIn + next.exhale + next.holdOut;
+          if (cyc > 0) {
+            onSetPacerRate(60 / cyc, startIfStopped, next.inhale / cyc);
+          }
+        }
+      }}
+      audioEnabled={audioEnabled}
+      onToggleAudio={() => onToggleAudio?.()}
+      onEnableAudio={onEnableAudio}
+      audioConfig={audioConfig}
+      onUpdateAudioConfig={patch => onUpdateAudioConfig?.(patch)}
+      sessionDurationSec={sessionDurationSec}
+      onSelectSessionDuration={sec => onSelectSessionDuration?.(sec)}
+      protocolRemainingSec={protocolRemainingSec}
+      sessionElapsedSec={sessionElapsedSec}
+      onFinishSession={onFinishSession}
+      palmHapticsEnabled={palmHapticsEnabled}
+      onTogglePalmHaptics={() => onTogglePalmHaptics?.()}
+      onOpenSweetSpot={onOpenSweetSpot}
+      onOpenBreathStudio={onOpenBreathStudio}
+      onClose={() => setPacerPopoverOpen(false)}
+    />
+  );
+
+  const pacerTimerLabel = effectivePacerRunning
+    ? protocolRemainingSec !== null
+      ? formatMmSs(protocolRemainingSec * 1000)
+      : sessionElapsedSec > 0
+        ? formatMmSs(sessionElapsedSec * 1000)
+        : ''
+    : '';
 
   const activeTheme = getHeartThemeById(activeThemeId);
 
@@ -498,27 +628,41 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             >
               {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
-                else onTogglePacer();
-              }}
-              aria-pressed={effectivePacerRunning}
-              aria-label="Toggle breath pacer"
-              title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)}/m)`}
-              className={`hidden min-[430px]:inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors shrink-0 ${
-                effectivePacerRunning
-                  ? isDarkMode
-                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
-                    : 'border-cyan-500 bg-cyan-50 text-cyan-800'
-                  : isDarkMode
-                    ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                    : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Wind size={13} />
-            </button>
+            <div className="relative inline-flex items-center shrink-0" ref={mobilePacerPopoverRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  const opening = !pacerPopoverOpen;
+                  if (opening) onCloseStyleEditor?.();
+                  setSoundPopoverOpen(false);
+                  setVoicePopoverOpen(false);
+                  setPacerPopoverOpen(o => !o);
+                }}
+                aria-expanded={pacerPopoverOpen}
+                aria-label="Open Breath Pacer Studio"
+                title={effectivePacerRunning ? 'Open Breath Pacer Studio' : `Breath Pacer Studio (${activeCadenceBpm.toFixed(1)}/m)`}
+                className={`inline-flex h-8 px-1.5 items-center gap-1 rounded-md border transition-colors shrink-0 ${
+                  pacerPopoverOpen || effectivePacerRunning
+                    ? isDarkMode
+                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Wind size={13} />
+                <span className="hidden min-[380px]:inline text-[10.5px] font-mono tabular-nums">
+                  {activeCadenceBpm.toFixed(1)}
+                </span>
+              </button>
+
+              {pacerPopoverOpen && (
+                <div className="md:hidden fixed left-2 right-2 top-[60px] z-50 flex justify-center">
+                  {renderPacerPopoverContent()}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Zone 3: Single Primary Hardware Action */}
@@ -853,50 +997,114 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
-            {/* Unified Sticky Header Breath Pacer + Cadence Selector */}
-            <div className={`flex items-center gap-1 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
-                  else onTogglePacer();
-                }}
-                aria-pressed={effectivePacerRunning}
-                aria-label="Toggle breath pacer"
-                title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`}
-                className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                  effectivePacerRunning
+            {/* Unified Sticky Header Breath Pacer Split Pill + Full Studio Popover */}
+            <div
+              className={`relative inline-flex items-center border-l pl-2 2xl:pl-2.5 ${
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+              }`}
+              ref={pacerPopoverRef}
+            >
+              <div
+                className={`inline-flex items-center rounded-md border ${
+                  pacerPopoverOpen || effectivePacerRunning
                     ? isDarkMode
-                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                      ? 'border-cyan-500/50'
+                      : 'border-cyan-500'
                     : isDarkMode
-                      ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
-                      : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                      ? 'border-slate-700'
+                      : 'border-slate-300'
                 }`}
               >
-                {effectivePacerRunning ? <Square size={9} fill="currentColor" /> : <Wind size={11} />}
-                <span ref={desktopPhaseRef} className="tabular-nums">
-                  Pacer
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseStyleEditor?.();
+                    if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                    else onTogglePacer();
+                  }}
+                  aria-pressed={effectivePacerRunning}
+                  aria-label="Toggle breath pacer"
+                  title={
+                    effectivePacerRunning
+                      ? 'Stop breath pacer'
+                      : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`
+                  }
+                  className={`relative overflow-hidden min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-l-md text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                    effectivePacerRunning
+                      ? isDarkMode
+                        ? 'bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/20'
+                        : 'bg-cyan-50 text-cyan-900 hover:bg-cyan-100'
+                      : isDarkMode
+                        ? 'bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800/90'
+                        : 'bg-white text-slate-700 hover:text-slate-950 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    ref={headerDotRef}
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full shrink-0 transition-transform duration-100"
+                    style={{
+                      backgroundColor: effectivePacerRunning
+                        ? '#06b6d4'
+                        : isDarkMode
+                          ? '#64748b'
+                          : '#94a3b8'
+                    }}
+                  />
+                  <span ref={desktopPhaseRef} className="tabular-nums font-semibold">
+                    Pacer
+                  </span>
+                  <span className={isDarkMode ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="tabular-nums opacity-85">{`${activeCadenceBpm.toFixed(1)}/m`}</span>
+                  {pacerTimerLabel && (
+                    <span className="hidden xl:inline tabular-nums opacity-70">
+                      {`· ${pacerTimerLabel}`}
+                    </span>
+                  )}
+                  <span
+                    ref={pillFillRef}
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
+                    style={{ transform: 'scaleX(0)', backgroundColor: '#06b6d4' }}
+                  />
+                </button>
 
-              <select
-                aria-label="Breath pacer cadence"
-                value={activeCadenceBpm}
-                onChange={e => onSetPacerRate(Number(e.target.value), effectivePacerRunning, 0.42)}
-                title="Breathing pace (breaths per minute)"
-                className={`h-7 px-1.5 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
-                  isDarkMode
-                    ? 'bg-slate-900/90 border-slate-800 text-slate-300'
-                    : 'bg-white border-slate-300 text-slate-800'
-                }`}
-              >
-                {cadenceOptions.map(rate => (
-                  <option key={rate} value={rate}>
-                    {`${rate.toFixed(1)}/m`}
-                  </option>
-                ))}
-              </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const opening = !pacerPopoverOpen;
+                    if (opening) onCloseStyleEditor?.();
+                    setSoundPopoverOpen(false);
+                    setVoicePopoverOpen(false);
+                    setPacerPopoverOpen(o => !o);
+                  }}
+                  aria-expanded={pacerPopoverOpen}
+                  aria-label="Open Breath Pacer Studio"
+                  title="Breath Pacer Studio (Patterns, Timing, Timer, Haptics & Breath Audio)"
+                  className={`min-w-[28px] min-h-[32px] h-8 px-1.5 inline-flex items-center justify-center rounded-r-md border-l text-xs transition-colors shrink-0 ${
+                    pacerPopoverOpen || effectivePacerRunning
+                      ? isDarkMode
+                        ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                        : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                      : isDarkMode
+                        ? 'border-slate-700/80 bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800'
+                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:text-slate-950 hover:bg-slate-100'
+                  }`}
+                >
+                  <ChevronDown
+                    size={12}
+                    className={`transition-transform ${pacerPopoverOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
+
+              {pacerPopoverOpen && (
+                <div className="hidden md:block absolute left-0 top-full mt-2 z-50">
+                  {renderPacerPopoverContent()}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1004,6 +1212,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   const opening = !soundPopoverOpen;
                   if (opening) onCloseStyleEditor?.();
                   setVoicePopoverOpen(false);
+                  setPacerPopoverOpen(false);
                   setSoundPopoverOpen(o => !o);
                 }}
                 aria-expanded={soundPopoverOpen}
@@ -1078,6 +1287,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   const opening = !voicePopoverOpen;
                   if (opening) onCloseStyleEditor?.();
                   setSoundPopoverOpen(false);
+                  setPacerPopoverOpen(false);
                   setVoicePopoverOpen(o => !o);
                 }}
                 aria-expanded={voicePopoverOpen}

@@ -2,12 +2,9 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
-  Bluetooth,
-  Camera,
   ChevronDown,
   ChevronUp,
   Compass,
-  Hand,
   Heart,
   HeartPulse,
   Play,
@@ -15,8 +12,7 @@ import {
   Sparkles,
   Square,
   Waves,
-  Wind,
-  X
+  Wind
 } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
@@ -39,8 +35,6 @@ import { getActiveHeartTheme, getActiveThemeCanvasPalette, subscribeActiveTheme 
 import { SculptedBalanceDial } from '../shared/SculptedBalanceDial';
 import { PulseTapDetector, type PulseTapReading } from '../../services/pulseTapDetector';
 import {
-  QUICK_BREATH_PROTOCOLS,
-  getProtocolPhasePrompt,
   type ExperienceDoor,
   type QuickBreathProtocolId
 } from '../../services/workspacePrefs';
@@ -52,9 +46,7 @@ import type {
 } from '../../services/calmSessionJournal';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
 import {
-  CalmMomentumStrip,
-  SessionCompleteCard,
-  SweetSpotWizardModal
+  SessionCompleteCard
 } from './CalmRetentionWidgets';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type {
@@ -236,7 +228,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     resonantFreq >= 4 && resonantFreq <= 8 ? Number(resonantFreq.toFixed(1)) : 5.5
   );
   const [themeVersion, setThemeVersion] = useState(0);
-  const [showSweetSpotWizard, setShowSweetSpotWizard] = useState(false);
   const [personalProfile, setPersonalProfile] = useState(() => getPersonalResonanceProfile());
   useEffect(() => subscribePersonalResonanceProfile(setPersonalProfile), []);
   const tapDetectorRef = useRef<PulseTapDetector>(new PulseTapDetector());
@@ -1239,412 +1230,74 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       hideMobileWindowControls
     >
       <div className="flex flex-col gap-3 min-w-0">
-        {/* CALM SANCTUARY FRONT DOOR BAR (3-Door Switcher, Signal Sources, One-Tap Protocols) */}
-        <div className={`rounded-xl border p-2.5 sm:p-3.5 flex flex-col gap-2 ${cardBg}`}>
-          {!welcomed && onDismissWelcome && (
-            <div
-              className={`flex items-center justify-between gap-2 pb-2 border-b text-[11.5px] sm:text-xs leading-snug ${
-                isDarkMode ? 'border-slate-800/70 text-slate-300' : 'border-slate-200 text-slate-700'
-              }`}
-            >
-              <span>
-                Welcome — follow the live wave right away, tap your own pulse with no gear, or connect a strap anytime. 100% private on-device.
-              </span>
+        {/* Inline Bluetooth status ONLY while actively scanning (errors display once in top banner) */}
+        {isConnecting && (
+          <div
+            role="status"
+            className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+              isDarkMode
+                ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+                : 'border-amber-400 bg-amber-50 text-amber-950'
+            }`}
+          >
+            <span className="leading-snug">
+              Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
+            </span>
+            {onCancelConnect && (
               <button
                 type="button"
-                onClick={onDismissWelcome}
-                className={`min-w-[40px] min-h-[40px] px-2.5 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                onClick={onCancelConnect}
+                className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Inline Zero-Hardware Pulse Tap Panel (only visible when actively in Pulse Tap mode) */}
+        {isPulseTapMode && (
+          <div
+            className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              isDarkMode ? 'border-cyan-500/35 bg-cyan-950/20' : 'border-cyan-300 bg-cyan-50/70'
+            }`}
+          >
+            <div className="space-y-1 min-w-0">
+              <div className={`text-xs font-semibold ${isDarkMode ? 'text-cyan-100' : 'text-cyan-950'}`}>
+                Place two fingers on your wrist or neck and tap on each heartbeat (or press Space).
+              </div>
+              <div className={`text-xs font-mono tabular-nums ${mutedText}`}>
+                {tapReading.bpm !== null
+                  ? `${tapReading.bpm} BPM · ${tapReading.steadinessPct ?? 0}% steady · ${tapReading.intervalCount} intervals`
+                  : `Taps: ${tapReading.tapCount}/4 needed for live estimate`}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handlePulseTap}
+                className={`min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-transform active:scale-95 ${
                   isDarkMode
-                    ? 'border-slate-700/80 bg-slate-900/60 text-slate-300 hover:text-white hover:border-slate-500'
-                    : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                    ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                    : 'bg-cyan-700 text-white hover:bg-cyan-800'
                 }`}
-                aria-label="Dismiss welcome note"
               >
-                <X size={15} />
+                Tap Beat
               </button>
-            </div>
-          )}
-
-          {/* Row A: 3-Door Path Switcher + Wake Lock indicator */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5">
-            {onSelectDoor && (
-              <div
-                role="tablist"
-                aria-label="Experience mode"
-                className={`grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center gap-1 p-1 rounded-xl border ${
-                  isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-100 border-slate-200'
-                }`}
-              >
-                {(
-                  [
-                    { id: 'calm', label: 'Calm Sanctuary' },
-                    { id: 'immerse', label: '3D Immersion' },
-                    { id: 'science', label: 'Science Lab' }
-                  ] as const
-                ).map(item => {
-                  const active = experienceDoor === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        onDismissWelcome?.();
-                        onSelectDoor(item.id);
-                      }}
-                      className={`min-h-[38px] px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium transition-colors leading-tight text-center inline-flex items-center justify-center ${
-                        active
-                          ? isDarkMode
-                            ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45'
-                            : 'bg-white text-slate-900 border border-slate-300 shadow-sm'
-                          : isDarkMode
-                            ? 'text-slate-400 hover:text-slate-200 border border-transparent'
-                            : 'text-slate-600 hover:text-slate-900 border border-transparent'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {isPulseTapMode ? (
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
-                    isDarkMode
-                      ? 'border-cyan-400/50 bg-cyan-950/60 text-cyan-200'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
-                  }`}
-                >
-                  Pulse Tap Active
-                </span>
-              ) : isSimulating && !isConnected ? (
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
-                    isDarkMode
-                      ? 'border-amber-400/50 bg-amber-950/60 text-amber-200'
-                      : 'border-amber-400 bg-amber-50 text-amber-900'
-                  }`}
-                >
-                  Demo Explorer
-                </span>
-              ) : null}
-              {wakeLockActive && (
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
-                    isDarkMode
-                      ? 'border-emerald-400/40 bg-emerald-950/45 text-emerald-200'
-                      : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                  }`}
-                >
-                  Screen Awake
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Row B: Honest Signal Sources */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
-            {onConnectBluetooth && (
               <button
                 type="button"
-                onClick={() => {
-                  if (isConnecting && onCancelConnect) {
-                    onCancelConnect();
-                  } else {
-                    onConnectBluetooth();
-                  }
-                }}
-                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                  isConnecting
-                    ? isDarkMode
-                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                      : 'border-amber-500 bg-amber-100 text-amber-950'
-                    : isConnected
-                      ? isDarkMode
-                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                        : 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                      : isDarkMode
-                        ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
-                        : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
-                }`}
-              >
-                <Bluetooth size={13} />
-                <span>{isConnecting ? 'Cancel Scan' : isConnected ? 'Strap Connected' : 'Bluetooth Strap'}</span>
-              </button>
-            )}
-
-            {onToggleCamera && (
-              <button
-                type="button"
-                onClick={onToggleCamera}
-                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                  isCameraActive
-                    ? isDarkMode
-                      ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
-                      : 'border-teal-500 bg-teal-50 text-teal-800'
-                    : isDarkMode
-                      ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-teal-400/50'
-                      : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500'
-                }`}
-              >
-                <Camera size={13} />
-                <span>{isCameraActive ? 'Stop Camera' : 'Fingertip Camera'}</span>
-              </button>
-            )}
-
-            {onTogglePulseTap && (
-              <button
-                type="button"
-                onClick={onTogglePulseTap}
-                aria-expanded={isPulseTapMode}
-                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                  isPulseTapMode
-                    ? isDarkMode
-                      ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
-                    : isDarkMode
-                      ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
-                      : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
-                }`}
-              >
-                <Hand size={13} />
-                <span>Pulse Tap (No Gear)</span>
-              </button>
-            )}
-
-            {onToggleSim && !isConnected && (
-              <button
-                type="button"
-                onClick={onToggleSim}
-                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                  isSimulating
-                    ? isDarkMode
-                      ? 'border-amber-400/50 bg-amber-950/60 text-amber-200'
-                      : 'border-amber-400 bg-amber-50 text-amber-900'
-                    : isDarkMode
-                      ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/40'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
-                }`}
-              >
-                {isSimulating ? <Square size={11} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
-                <span>{isSimulating ? 'Pause Demo' : 'Start Demo'}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Inline Bluetooth status ONLY while actively scanning (errors display once in top banner) */}
-          {isConnecting && (
-            <div
-              role="status"
-              className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
-                isDarkMode
-                  ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
-                  : 'border-amber-400 bg-amber-50 text-amber-950'
-              }`}
-            >
-              <span className="leading-snug">
-                Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
-              </span>
-              {onCancelConnect && (
-                <button
-                  type="button"
-                  onClick={onCancelConnect}
-                  className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Inline Zero-Hardware Pulse Tap Panel */}
-          {isPulseTapMode && (
-            <div
-              className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                isDarkMode ? 'border-cyan-500/35 bg-cyan-950/20' : 'border-cyan-300 bg-cyan-50/70'
-              }`}
-            >
-              <div className="space-y-1 min-w-0">
-                <div className={`text-xs font-semibold ${isDarkMode ? 'text-cyan-100' : 'text-cyan-950'}`}>
-                  Place two fingers on your wrist or neck and tap on each heartbeat (or press Space).
-                </div>
-                <div className={`text-xs font-mono tabular-nums ${mutedText}`}>
-                  {tapReading.bpm !== null
-                    ? `${tapReading.bpm} BPM · ${tapReading.steadinessPct ?? 0}% steady · ${tapReading.intervalCount} intervals`
-                    : `Taps: ${tapReading.tapCount}/4 needed for live estimate`}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePulseTap}
-                  className={`min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-transform active:scale-95 ${
-                    isDarkMode
-                      ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
-                      : 'bg-cyan-700 text-white hover:bg-cyan-800'
-                  }`}
-                >
-                  Tap Beat
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetPulseTap}
-                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
-                    isDarkMode
-                      ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Row C: 4 One-Tap Guided Breath Protocols */}
-          {onSelectProtocol && (
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-0.5">
-              {QUICK_BREATH_PROTOCOLS.map(proto => {
-                const isActiveProto = pacerActive && activeProtocol === proto.id;
-                const remText =
-                  isActiveProto && protocolRemainingSec !== null
-                    ? ` · ${Math.floor(protocolRemainingSec / 60)}:${String(protocolRemainingSec % 60).padStart(2, '0')}`
-                    : '';
-                return (
-                  <button
-                    key={proto.id}
-                    type="button"
-                    onClick={() => {
-                      onDismissWelcome?.();
-                      if (isActiveProto) {
-                        onStopPacer();
-                        return;
-                      }
-                      onSelectProtocol(proto.id);
-                      window.requestAnimationFrame(() => {
-                        const rect = canvasRef.current?.getBoundingClientRect();
-                        if (rect && rect.bottom > window.innerHeight) {
-                          canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }
-                      });
-                    }}
-                    title={isActiveProto ? 'Tap to stop guided breathing' : proto.subtitle}
-                    className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                      isActiveProto
-                        ? isDarkMode
-                          ? 'border-teal-400/60 bg-teal-500/20 text-teal-200'
-                          : 'border-teal-600 bg-teal-50 text-teal-900'
-                        : isDarkMode
-                          ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:border-teal-400/40 hover:text-slate-100'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-white'
-                    }`}
-                  >
-                    <Wind size={12} className="shrink-0" />
-                    <span className="sm:hidden">{`${proto.shortLabel}${remText}`}</span>
-                    <span className="hidden sm:inline">{`${proto.label}${remText}`}</span>
-                  </button>
-                );
-              })}
-              {pacerActive && (
-                <span className={`col-span-2 text-[11px] px-1 ${mutedText}`}>
-                  {getProtocolPhasePrompt(activeProtocol, pacerState.phase)}
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Row D: Timer (2m / 5m / Open), Palm Haptics, Sweet-Spot Finder & Finish & Log */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-500/15">
-            {onSelectSessionDuration && (
-              <div
-                role="group"
-                aria-label="Session length"
-                className={`inline-flex items-center p-0.5 rounded-lg border ${
-                  isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-100'
-                }`}
-              >
-                {(
-                  [
-                    { sec: 120 as SessionDurationSec, label: '2m' },
-                    { sec: 300 as SessionDurationSec, label: '5m' },
-                    { sec: 0 as SessionDurationSec, label: 'Open' }
-                  ] as const
-                ).map(opt => {
-                  const active = sessionDurationSec === opt.sec;
-                  return (
-                    <button
-                      key={opt.sec}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onSelectSessionDuration(opt.sec)}
-                      className={`min-h-[34px] px-2.5 rounded-md text-[11px] font-medium transition-colors ${
-                        active
-                          ? isDarkMode
-                            ? 'bg-teal-500/20 text-teal-200'
-                            : 'bg-white text-teal-900 shadow-xs'
-                          : isDarkMode
-                            ? 'text-slate-400 hover:text-slate-200'
-                            : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowSweetSpotWizard(true)}
-              className={`min-h-[38px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
-                isDarkMode
-                  ? 'border-teal-400/45 bg-teal-950/35 text-teal-200 hover:bg-teal-900/45'
-                  : 'border-teal-600/45 bg-teal-50 text-teal-900 hover:bg-teal-100'
-              }`}
-            >
-              <Sparkles size={13} />
-              <span>Find My Sweet Spot (5m)</span>
-            </button>
-
-            {onTogglePalmHaptics && (
-              <button
-                type="button"
-                aria-pressed={palmHapticsEnabled}
-                onClick={onTogglePalmHaptics}
-                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
-                  palmHapticsEnabled
-                    ? isDarkMode
-                      ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
-                      : 'border-cyan-600 bg-cyan-50 text-cyan-900'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                <span>{palmHapticsEnabled ? 'Palm Haptics On' : 'Palm Haptics'}</span>
-              </button>
-            )}
-
-            {onFinishSession && pacerActive && sessionElapsedSec >= 15 && (
-              <button
-                type="button"
-                onClick={onFinishSession}
-                className={`ml-auto min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                onClick={handleResetPulseTap}
+                className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
                   isDarkMode
-                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                    : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                    ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
                 }`}
               >
-                Finish &amp; Log
+                Reset
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Session Complete Before -> After Card */}
         {completedEntry && onUpdateEntryMeta && onUndoEntry && onDismissCompletedEntry && (
@@ -1658,29 +1311,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             onExportShareCard={() => onExportSessionPng?.()}
           />
         )}
-
-        {/* Daily Time-of-Day Suggestion, Daily 3D Spotlight & Rhythm Path */}
-        {onSelectProtocol && onEnterSpotlight && (
-          <CalmMomentumStrip
-            journal={calmJournal}
-            latestBalance={holistic.holisticScore}
-            isDarkMode={isDarkMode}
-            onSelectProtocol={onSelectProtocol}
-            onEnterSpotlight={onEnterSpotlight}
-          />
-        )}
-
-        <SweetSpotWizardModal
-          isOpen={showSweetSpotWizard}
-          onClose={() => setShowSweetSpotWizard(false)}
-          coherenceScore={spectral.coherenceScore}
-          bpm={bpm}
-          rmssd={vagal.rmssd}
-          isConnected={isConnected}
-          isDarkMode={isDarkMode}
-          onSetPacerRate={onSetPacerRate}
-          onLockWinner={rate => setSelectedCadence(rate)}
-        />
 
         {/* Quiet single alert ONLY on real connected sensor noise or irregular rhythm (never during Demo Explorer) */}
         {hasLiveSignal && !isSimulating && (holistic.irregularRhythmFlag || holistic.sqiGated) && (

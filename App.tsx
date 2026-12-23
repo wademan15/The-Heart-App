@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } fr
 import { lazyWithReload } from './utils/lazyWithReload';
 import { 
   ChakraType, HRMData, TuningSystem, VoiceMetrics, 
-  BreathPhase, BellType, SimPreset, BreathAudioConfig
+  BreathPhase, BellType, NoiseColor, SimPreset, BreathAudioConfig
 } from './types';
 import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
@@ -53,6 +53,7 @@ import {
   type PracticeContextTag,
   type SessionDurationSec
 } from './services/calmSessionJournal';
+import { SweetSpotWizardModal } from './components/modules/CalmRetentionWidgets';
 import { palmHaptics } from './services/palmHaptics';
 import {
   loadWorkspacePrefs,
@@ -375,6 +376,9 @@ export const App: React.FC = () => {
   const [calmJournal, setCalmJournal] = useState<CalmPracticeEntry[]>(() => loadCalmJournal());
   const [completedEntry, setCompletedEntry] = useState<CalmPracticeEntry | null>(null);
   const [sessionDurationSec, setSessionDurationSec] = useState<SessionDurationSec>(120);
+  const sessionDurationSecRef = useRef<SessionDurationSec>(sessionDurationSec);
+  sessionDurationSecRef.current = sessionDurationSec;
+  const [showSweetSpotWizard, setShowSweetSpotWizard] = useState<boolean>(false);
   const [sessionElapsedSec, setSessionElapsedSec] = useState<number>(0);
   const [palmHapticsEnabled, setPalmHapticsEnabled] = useState<boolean>(() => palmHaptics.isEnabled());
   const [masterMuted, setMasterMuted] = useMasterMute();
@@ -2062,6 +2066,8 @@ export const App: React.FC = () => {
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
       if (isPacerRunningRef.current) {
           setIsPacerRunning(false);
+          protocolEndsAtRef.current = null;
+          setProtocolRemainingSec(null);
           sessionRecorderRef.current.recordPacer({
               running: false,
               rateBpm: curRate,
@@ -2076,8 +2082,28 @@ export const App: React.FC = () => {
               breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
               wasStdPacerAudioRef.current = true;
           }
+          const nowMs = Date.now();
+          cycleStartRef.current = nowMs;
+          sessionStartMsRef.current = nowMs;
+          setSessionElapsedSec(0);
+          const rateRounded = Number(curRate.toFixed(1));
+          beforeSnapshotRef.current = {
+              bpm: hrmBpmRef.current,
+              balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateRounded),
+              rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
+              protocolId: activeProtocol,
+              protocolLabel: 'Guided Breath',
+              cadenceBpm: rateRounded
+          };
+          const dur = sessionDurationSecRef.current;
+          if (dur > 0) {
+              protocolEndsAtRef.current = nowMs + dur * 1000;
+              setProtocolRemainingSec(dur);
+          } else {
+              protocolEndsAtRef.current = null;
+              setProtocolRemainingSec(null);
+          }
           setIsPacerRunning(true);
-          cycleStartRef.current = Date.now();
           sessionRecorderRef.current.recordPacer({
               running: true,
               rateBpm: curRate,
@@ -2087,6 +2113,80 @@ export const App: React.FC = () => {
               exhale: cfg.exhale,
               holdOut: cfg.holdOut
           });
+      }
+  }, [activeProtocol]);
+
+  const handleUpdateBreathConfig = useCallback(
+      (
+          next: { inhale: number; holdIn: number; exhale: number; holdOut: number },
+          startIfStopped = false
+      ) => {
+          setBreathConfig({ ...next });
+          const cyc = next.inhale + next.holdIn + next.exhale + next.holdOut;
+          const rateBpm = cyc > 0 ? Number((60 / cyc).toFixed(1)) : 6.0;
+          if (cyc > 0) setResonantFreq(rateBpm);
+          const nowMs = Date.now();
+          cycleStartRef.current = nowMs;
+          if (startIfStopped && !isPacerRunningRef.current) {
+              sessionStartMsRef.current = nowMs;
+              setSessionElapsedSec(0);
+              beforeSnapshotRef.current = {
+                  bpm: hrmBpmRef.current,
+                  balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateBpm),
+                  rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
+                  protocolId: 'custom_header',
+                  protocolLabel: `${next.inhale}-${next.holdIn}-${next.exhale}-${next.holdOut}`,
+                  cadenceBpm: rateBpm
+              };
+              const dur = sessionDurationSecRef.current;
+              if (dur > 0) {
+                  protocolEndsAtRef.current = nowMs + dur * 1000;
+                  setProtocolRemainingSec(dur);
+              } else {
+                  protocolEndsAtRef.current = null;
+                  setProtocolRemainingSec(null);
+              }
+              if (audioEnabledRef.current) {
+                  breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+                  wasStdPacerAudioRef.current = true;
+              }
+              setIsPacerRunning(true);
+          }
+          sessionRecorderRef.current.recordPacer({
+              running: startIfStopped ? true : isPacerRunningRef.current,
+              rateBpm,
+              phase: startIfStopped && !isPacerRunningRef.current ? 'Inhale' : pacerStateRef.current.phase,
+              inhale: next.inhale,
+              holdIn: next.holdIn,
+              exhale: next.exhale,
+              holdOut: next.holdOut
+          });
+      },
+      []
+  );
+
+  const handleSelectSessionDuration = useCallback((sec: SessionDurationSec) => {
+      setSessionDurationSec(sec);
+      if (isPacerRunningRef.current) {
+          if (sec === 0) {
+              protocolEndsAtRef.current = null;
+              setProtocolRemainingSec(null);
+          } else {
+              protocolEndsAtRef.current = Date.now() + sec * 1000;
+              setProtocolRemainingSec(sec);
+          }
+      }
+  }, []);
+
+  const handleEnableBreathAudio = useCallback((noiseType?: NoiseColor) => {
+      if (!audioCtxRef.current) {
+          audioCtxRef.current = createAudioContext();
+      }
+      audioCtxRef.current?.resume();
+      setAudioEnabled(true);
+      if (isPacerRunningRef.current) {
+          breathAudioEngine.ensureStarted(noiseType || audioConfigRef.current.noiseType || 'brown');
+          wasStdPacerAudioRef.current = true;
       }
   }, []);
 
@@ -2995,6 +3095,19 @@ export const App: React.FC = () => {
               isDarkMode={isDarkMode}
             />
 
+            {/* GLOBAL SWEET-SPOT FINDER WIZARD (Accessible from any tab via Header Breath Pacer) */}
+            <SweetSpotWizardModal
+              isOpen={showSweetSpotWizard}
+              onClose={() => setShowSweetSpotWizard(false)}
+              coherenceScore={spectralMetrics.coherenceScore}
+              bpm={hrmData.bpm}
+              rmssd={vagalMetrics.rmssd}
+              isConnected={isConnected}
+              isDarkMode={isDarkMode}
+              onSetPacerRate={setGlobalPacerRate}
+              onLockWinner={rate => setResonantFreq(rate)}
+            />
+
             {/* STYLE CONSOLE */}
             {showStyleEditor && (
               <StyleEditor
@@ -3074,6 +3187,21 @@ export const App: React.FC = () => {
               cycleStartMsRef={cycleStartRef}
               onTogglePacer={togglePacer}
               onSetPacerRate={setGlobalPacerRate}
+              onUpdateBreathConfig={handleUpdateBreathConfig}
+              audioEnabled={audioEnabled}
+              onToggleAudio={toggleAudio}
+              onEnableAudio={handleEnableBreathAudio}
+              audioConfig={audioConfig}
+              onUpdateAudioConfig={patch => setAudioConfig(prev => ({ ...prev, ...patch }))}
+              sessionDurationSec={sessionDurationSec}
+              onSelectSessionDuration={handleSelectSessionDuration}
+              protocolRemainingSec={protocolRemainingSec}
+              sessionElapsedSec={sessionElapsedSec}
+              onFinishSession={finishCurrentSession}
+              palmHapticsEnabled={palmHapticsEnabled}
+              onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
+              onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
+              onOpenBreathStudio={() => handleOpenSuite('resonance_suite', 'pacer')}
               isRecordingSession={isRecordingSession}
               recordingElapsedSec={recordingElapsedSec}
               onToggleRecordSession={handleToggleRecordSession}

@@ -65,7 +65,9 @@ test('Stage 3 fixes enforce Stage-2 critic regressions and polish contracts', ()
 
   const dashboard = readRepoFile('components/modules/PrimaryBiofeedbackDashboard.tsx');
   assert.match(dashboard, /subscribePersonalResonanceProfile/);
-  assert.match(dashboard, /proto\.shortLabel/);
+  assert.equal(/CALM SANCTUARY FRONT DOOR BAR/.test(dashboard), false, 'Front-door bar must stay removed from Console');
+  assert.equal(/CalmMomentumStrip/.test(dashboard), false, 'Front-door CalmMomentumStrip must stay removed from Console');
+  assert.equal(/>Demo Explorer</.test(dashboard), false, 'Front-door Demo Explorer badge must stay removed from Console');
 
   const app = readRepoFile('App.tsx');
   assert.match(app, /chamber:\s*chamberId,\s*looks:/);
@@ -86,6 +88,8 @@ test('Stage 3 fixes enforce Stage-2 critic regressions and polish contracts', ()
   const header = readRepoFile('components/shell/WorkspaceHeader.tsx');
   assert.match(header, /audioArbiter\.subscribeBlindLock/);
   assert.match(header, /BLIND/);
+  assert.match(header, /HeaderBreathPacerPopover/);
+  assert.match(header, /Open Breath Pacer Studio/);
 
   const theater = readRepoFile('components/shell/FocusTheaterOverlay.tsx');
   assert.match(theater, /audioArbiter\.subscribeBlindLock/);
