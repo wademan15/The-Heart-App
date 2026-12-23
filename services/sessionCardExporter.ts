@@ -15,6 +15,16 @@ export interface SessionSummaryCardInput {
   sourceLabel: string;
   note?: string;
   records: CoherenceSessionRecord[];
+  isDarkMode?: boolean;
+  isIntuitive?: boolean;
+  themeName?: string;
+  themePalette?: {
+    bg: string;
+    card: string;
+    primary: string;
+    secondary: string;
+    text?: string;
+  };
 }
 
 function drawRoundedRect(
@@ -35,8 +45,8 @@ function drawRoundedRect(
 }
 
 /**
- * Generates and downloads a publication-grade 1200x675 Dark Obsidian Instrument
- * PNG Session Summary Card entirely client-side (zero external network calls).
+ * Generates and downloads a theme-matched 1200x675 PNG Session Summary Card
+ * entirely client-side (zero external network calls).
  */
 export function exportSessionSummaryPng(input: SessionSummaryCardInput): string {
   const width = 1200;
@@ -47,12 +57,27 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  // 1. Obsidian Chassis Background
-  ctx.fillStyle = '#05070c';
+  const dark = input.isDarkMode !== false;
+  const intuitive = Boolean(input.isIntuitive);
+  const bgColor = input.themePalette?.bg || (dark ? '#05070c' : '#f4f1ea');
+  const frameColor = input.themePalette?.card || (dark ? '#0b0f17' : '#ffffff');
+  const wellColor = dark ? '#070a11' : '#f8fafc';
+  const primaryHex = input.themePalette?.primary || (dark ? '#06b6d4' : '#0284c7');
+  const secondaryHex = input.themePalette?.secondary || (dark ? '#10b981' : '#0d9488');
+  const textStrong = dark ? '#f1f5f9' : '#0f172a';
+  const textMuted = dark ? '#94a3b8' : '#475569';
+  const textDim = dark ? '#64748b' : '#64748b';
+  const gridStroke = dark ? 'rgba(148, 163, 184, 0.05)' : 'rgba(15, 23, 42, 0.04)';
+  const borderStroke = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)';
+  const chartGuide = dark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+  const syntropyAccent = dark ? '#f59e0b' : '#b45309';
+
+  // 1. Theme-Matched Chassis Background
+  ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, width, height);
 
   // Subtle calibration grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.05)';
+  ctx.strokeStyle = gridStroke;
   ctx.lineWidth = 1;
   for (let x = 48; x < width; x += 48) {
     ctx.beginPath();
@@ -69,21 +94,21 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
 
   // Outer card frame
   drawRoundedRect(ctx, 36, 36, width - 72, height - 72, 18);
-  ctx.fillStyle = '#0b0f17';
+  ctx.fillStyle = frameColor;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.strokeStyle = borderStroke;
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   // 2. Header Zone
-  ctx.fillStyle = '#06b6d4';
+  ctx.fillStyle = primaryHex;
   ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('The He', 72, 94);
   const heWidth = ctx.measureText('The He').width;
-  ctx.fillStyle = '#f1f5f9';
+  ctx.fillStyle = textStrong;
   ctx.fillText('ART App', 72 + heWidth, 94);
 
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = textMuted;
   ctx.font = '500 14px "JetBrains Mono", ui-monospace, monospace';
   const dateStr = new Date().toLocaleString(undefined, {
     year: 'numeric',
@@ -92,22 +117,26 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
     hour: '2-digit',
     minute: '2-digit'
   });
+  const cardTitlePrefix = intuitive
+    ? 'HEART & BREATH SESSION SUMMARY'
+    : 'CARDIAC COHERENCE SESSION CARD';
+  const themeTag = input.themeName ? ` · ${input.themeName}` : '';
   ctx.fillText(
-    `CARDIAC COHERENCE SESSION CARD · ${input.circadianBucket} · ${dateStr}`,
+    `${cardTitlePrefix} · ${input.circadianBucket}${themeTag} · ${dateStr}`,
     72,
     122
   );
 
   // Right-side source label
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#06b6d4';
+  ctx.fillStyle = primaryHex;
   ctx.font = '600 13px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(input.sourceLabel, width - 72, 94);
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = textDim;
   ctx.font = '400 12px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(
-    input.personalZScore !== null
-      ? `Circadian Z-Score: ${input.personalZScore >= 0 ? '+' : ''}${input.personalZScore.toFixed(2)}σ`
+    !intuitive && input.personalZScore !== null
+      ? `Circadian Z-Score: ${input.personalZScore >= 0 ? '+' : ''}${input.personalZScore.toFixed(2)} sigma`
       : `${input.records.length} Local Snapshots Archived`,
     width - 72,
     120
@@ -115,7 +144,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   ctx.textAlign = 'left';
 
   // Header hairline divider
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.strokeStyle = borderStroke;
   ctx.beginPath();
   ctx.moveTo(72, 146);
   ctx.lineTo(width - 72, 146);
@@ -124,18 +153,20 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   // 3. 4 Primary Telemetry Readout Cards
   const kpis = [
     {
-      label: 'COHERENCE SCORE',
+      label: intuitive ? 'CALM BALANCE' : 'COHERENCE SCORE',
       value: `${Math.round(input.coherenceScore)}`,
       unit: '%',
-      sub: input.coherenceScore >= 70 ? 'High Baroreflex Lock' : 'Building Entrainment',
-      color: '#10b981'
+      sub: input.coherenceScore >= 70
+        ? (intuitive ? 'Steady & Balanced' : 'High Baroreflex Lock')
+        : (intuitive ? 'Settling In' : 'Building Entrainment'),
+      color: secondaryHex
     },
     {
-      label: 'VAGAL RMSSD',
+      label: intuitive ? 'HEART RECOVERY' : 'VAGAL RMSSD',
       value: `${Math.round(input.rmssd)}`,
       unit: 'ms',
-      sub: 'Parasympathetic Reserve',
-      color: '#06b6d4'
+      sub: intuitive ? 'Nervous-System Reserve' : 'Parasympathetic Reserve',
+      color: primaryHex
     },
     {
       label: 'HEART RATE',
@@ -144,15 +175,17 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       sub:
         input.recommendedInhaleSec && input.recommendedExhaleSec
           ? `Pace ${input.optimalCadenceBpm.toFixed(1)} (${input.recommendedInhaleSec}s/${input.recommendedExhaleSec}s)`
-          : `Optimal Pace ${input.optimalCadenceBpm.toFixed(1)} br/min`,
-      color: '#f1f5f9'
+          : intuitive
+            ? `Sweet Spot ${input.optimalCadenceBpm.toFixed(1)}/min`
+            : `Optimal Pace ${input.optimalCadenceBpm.toFixed(1)} br/min`,
+      color: textStrong
     },
     {
-      label: 'SYNTROPY INDEX',
+      label: intuitive ? 'RHYTHM HARMONY' : 'SYNTROPY INDEX',
       value: `${Math.round(input.syntropyIndex)}`,
       unit: '/100',
-      sub: 'Multi-Scale Harmonic Order',
-      color: '#f59e0b'
+      sub: intuitive ? 'Heart-Breath Smoothness' : 'Multi-Scale Harmonic Order',
+      color: syntropyAccent
     }
   ];
 
@@ -165,13 +198,13 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   kpis.forEach((kpi, idx) => {
     const x = 72 + idx * (cardW + cardGap);
     drawRoundedRect(ctx, x, cardY, cardW, cardH, 12);
-    ctx.fillStyle = '#070a11';
+    ctx.fillStyle = wellColor;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.strokeStyle = borderStroke;
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = textMuted;
     ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(kpi.label, x + 20, cardY + 30);
 
@@ -180,11 +213,11 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
     ctx.fillText(kpi.value, x + 20, cardY + 84);
     const valW = ctx.measureText(kpi.value).width;
 
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = textDim;
     ctx.font = '500 16px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(kpi.unit, x + 26 + valW, cardY + 84);
 
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = textDim;
     ctx.font = '400 12px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(kpi.sub, x + 20, cardY + 112);
   });
@@ -196,29 +229,33 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   const plotH = 228;
 
   drawRoundedRect(ctx, plotX, plotY, plotW, plotH, 14);
-  ctx.fillStyle = '#070a11';
+  ctx.fillStyle = wellColor;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.strokeStyle = borderStroke;
   ctx.stroke();
 
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = textMuted;
   ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
   const series = input.records.slice(0, 24).reverse();
   const hasTrend = series.length >= 2;
   ctx.fillText(
     hasTrend
-      ? `LONGITUDINAL COHERENCE & RMSSD CURVE (${series.length} SNAPSHOTS)`
-      : 'SYNTHETIC 0.10 HZ BAROREFLEX RESONANCE ENVELOPE (LIVE SNAPSHOT)',
+      ? intuitive
+        ? `SAVED CALM & HRV PROGRESS (${series.length} SNAPSHOTS)`
+        : `LONGITUDINAL COHERENCE & RMSSD CURVE (${series.length} SNAPSHOTS)`
+      : intuitive
+        ? 'LIVE HEART-BREATH WAVE SNAPSHOT'
+        : 'SYNTHETIC 0.10 HZ BAROREFLEX RESONANCE ENVELOPE (LIVE SNAPSHOT)',
     plotX + 24,
     plotY + 30
   );
 
   // Legend
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#10b981';
-  ctx.fillText('— Coherence %', plotX + plotW - 150, plotY + 30);
-  ctx.fillStyle = '#06b6d4';
-  ctx.fillText('— RMSSD ms', plotX + plotW - 24, plotY + 30);
+  ctx.fillStyle = secondaryHex;
+  ctx.fillText(intuitive ? '— Balance %' : '— Coherence %', plotX + plotW - 150, plotY + 30);
+  ctx.fillStyle = primaryHex;
+  ctx.fillText(intuitive ? '— HRV ms' : '— RMSSD ms', plotX + plotW - 24, plotY + 30);
   ctx.textAlign = 'left';
 
   // Plot region
@@ -228,7 +265,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   const gh = plotH - 76;
 
   // Horizontal guidelines
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.strokeStyle = chartGuide;
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const ly = gy + (gh / 4) * i;
@@ -273,7 +310,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
-    ctx.strokeStyle = '#06b6d4';
+    ctx.strokeStyle = primaryHex;
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
@@ -285,7 +322,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
-    ctx.strokeStyle = '#10b981';
+    ctx.strokeStyle = secondaryHex;
     ctx.lineWidth = 3;
     ctx.stroke();
 
@@ -294,7 +331,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
     ctx.lineTo(gx, gy + gh);
     ctx.closePath();
     const grad = ctx.createLinearGradient(0, gy, 0, gy + gh);
-    grad.addColorStop(0, 'rgba(16, 185, 129, 0.22)');
+    grad.addColorStop(0, dark ? 'rgba(16, 185, 129, 0.22)' : 'rgba(13, 148, 136, 0.18)');
     grad.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
     ctx.fillStyle = grad;
     ctx.fill();
@@ -305,7 +342,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       const py = gy + gh - (Math.min(100, rec.coherenceScore) / 100) * gh;
       ctx.beginPath();
       ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#10b981';
+      ctx.fillStyle = secondaryHex;
       ctx.fill();
     });
   } else {
@@ -322,7 +359,7 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
-    ctx.strokeStyle = '#10b981';
+    ctx.strokeStyle = secondaryHex;
     ctx.lineWidth = 3;
     ctx.stroke();
 
@@ -335,20 +372,20 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
-    ctx.strokeStyle = 'rgba(6, 182, 212, 0.75)';
+    ctx.strokeStyle = primaryHex;
     ctx.lineWidth = 2;
     ctx.stroke();
   }
 
   // 5. Footer Disclosure
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = textDim;
   ctx.font = '400 12px "JetBrains Mono", ui-monospace, monospace';
   const footerLeft = input.note
     ? `Note: ${input.note.slice(0, 68)} · 100% Private Local Telemetry`
-    : '100% Private Local Telemetry · Polar H10 130 Hz ECG / 200 Hz ACC & ODE Biophysics Studio';
+    : '100% Private Local Telemetry · Polar H10 130 Hz ECG / 200 Hz ACC';
   ctx.fillText(footerLeft, 72, height - 62);
   ctx.textAlign = 'right';
-  ctx.fillText('Experimental biofeedback research instrument — not medical diagnosis', width - 72, height - 62);
+  ctx.fillText('Wellness & research biofeedback instrument — not medical diagnosis', width - 72, height - 62);
   ctx.textAlign = 'left';
 
   const dataUrl = canvas.toDataURL('image/png');

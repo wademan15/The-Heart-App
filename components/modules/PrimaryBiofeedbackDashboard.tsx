@@ -31,6 +31,7 @@ import {
 import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
+import { getPersonalResonanceProfile, subscribePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
@@ -236,6 +237,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   );
   const [themeVersion, setThemeVersion] = useState(0);
   const [showSweetSpotWizard, setShowSweetSpotWizard] = useState(false);
+  const [personalProfile, setPersonalProfile] = useState(() => getPersonalResonanceProfile());
+  useEffect(() => subscribePersonalResonanceProfile(setPersonalProfile), []);
   const tapDetectorRef = useRef<PulseTapDetector>(new PulseTapDetector());
   const [tapReading, setTapReading] = useState<PulseTapReading>(() => tapDetectorRef.current.getState());
 
@@ -286,15 +289,47 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     return selectedCadence;
   }, [dockedBreath, isPacerRunning, breathConfig, selectedCadence]);
 
-  // Personal Empirical-Bayes cadence recommendation from Coherence Memory
+  // Personal Empirical-Bayes cadence recommendation from Coherence Memory, overridden immediately when Sweet-Spot Finder locks a profile
   const optimalRec = useMemo(() => {
+    let baseRec: ReturnType<typeof computeOptimalResonance> | null = null;
     try {
       const records = loadCoherenceSessions();
-      return computeOptimalResonance(records);
+      baseRec = computeOptimalResonance(records);
     } catch {
-      return null;
+      baseRec = null;
     }
-  }, [isConnected, isSimulating]);
+    if (personalProfile && personalProfile.rateBpm > 0) {
+      const cycleSec = 60 / personalProfile.rateBpm;
+      const exhRatio = personalProfile.exhaleRatio > 0 && personalProfile.exhaleRatio < 0.85 ? personalProfile.exhaleRatio : 0.58;
+      const inhSec = Math.round(cycleSec * (1 - exhRatio) * 10) / 10;
+      const exhSec = Math.round(cycleSec * exhRatio * 10) / 10;
+      if (baseRec) {
+        return {
+          ...baseRec,
+          hasEnoughData: true,
+          recommendedCadenceBpm: personalProfile.rateBpm,
+          recommendedInhaleSec: inhSec,
+          recommendedExhaleSec: exhSec
+        };
+      }
+      return {
+        hasEnoughData: true,
+        confidence: 'HIGH' as const,
+        recommendedCadenceBpm: personalProfile.rateBpm,
+        recommendedInhaleSec: inhSec,
+        recommendedExhaleSec: exhSec,
+        expectedCoherenceGain: 0,
+        bestCircadianWindow: null,
+        windowRecommendedCadenceBpm: null,
+        trendDeltaCoherence: null,
+        trendDeltaRmssd: null,
+        cadenceBins: [],
+        rationale: 'Locked from personal Sweet-Spot Finder.',
+        intuitiveRationale: 'Locked from your Sweet-Spot Finder.'
+      };
+    }
+    return baseRec;
+  }, [isConnected, isSimulating, personalProfile]);
 
   const hasLiveSignal = bpm > 0 && waveform.length > 0;
   const holistic = useMemo(
@@ -1505,7 +1540,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     }`}
                   >
                     <Wind size={12} className="shrink-0" />
-                    <span>{`${proto.label}${remText}`}</span>
+                    <span className="sm:hidden">{`${proto.shortLabel}${remText}`}</span>
+                    <span className="hidden sm:inline">{`${proto.label}${remText}`}</span>
                   </button>
                 );
               })}

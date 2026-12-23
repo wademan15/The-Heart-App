@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   Compass,
@@ -496,7 +497,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
     : 'bg-white border-slate-300 text-slate-900';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -673,4 +674,6 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : null;
 };

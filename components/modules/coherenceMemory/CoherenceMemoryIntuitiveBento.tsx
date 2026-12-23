@@ -209,6 +209,13 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
 
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json"
+        onChange={onImportJson}
+        className="hidden"
+      />
       <IntuitiveCommandBar
         isDarkMode={isDarkMode}
         coaching={coaching}
@@ -364,6 +371,47 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
             >
               <ImageDown size={11} />
               <span>Share Card</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={records.length === 0}
+              onClick={onExportCsv}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40 ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700/80 text-slate-300 hover:text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              <FileSpreadsheet size={11} />
+              <span>CSV</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={records.length === 0}
+              onClick={onExportJson}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-40 ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700/80 text-slate-300 hover:text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              <Download size={11} />
+              <span>JSON</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700/80 text-slate-300 hover:text-white'
+                  : 'bg-white border-slate-300 text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              <Upload size={11} />
+              <span>Import</span>
             </button>
           </>
         }
@@ -704,13 +752,6 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
                   <Upload size={11} />
                   <span>Import</span>
                 </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json"
-                  onChange={onImportJson}
-                  className="hidden"
-                />
               </div>
 
               {records.length > 0 &&

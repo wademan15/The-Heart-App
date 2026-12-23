@@ -256,7 +256,14 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
               min={NORM_MIN_AGE}
               max={NORM_MAX_AGE}
               value={ageDraft}
-              onChange={e => onAgeDraftChange(e.target.value)}
+              onChange={e => {
+                const raw = e.target.value;
+                onAgeDraftChange(raw);
+                const n = parseInt(raw, 10);
+                if (/^\d{2}$/.test(raw.trim()) && Number.isFinite(n) && n >= NORM_MIN_AGE && n <= NORM_MAX_AGE) {
+                  onUpdateAge(n);
+                }
+              }}
               onBlur={() => {
                 const n = parseInt(ageDraft, 10);
                 if (Number.isFinite(n)) onUpdateAge(n);

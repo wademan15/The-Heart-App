@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALIEN_CHAMBERS,
   AdaptiveQualityGovernor,
@@ -179,6 +179,38 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [audioLoading, setAudioLoading] = useState<SoundscapeLoadingState>(() => alienAudioEngine.getLoadingState());
   const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
   const breathDockRef = useRef<HTMLDivElement | null>(null);
+  const breathPopoverPanelRef = useRef<HTMLDivElement | null>(null);
+  const breathShiftRef = useRef(0);
+  const [breathShiftX, setBreathShiftX] = useState(0);
+
+  useLayoutEffect(() => {
+    if (activeDockPopover !== 'breath') {
+      if (breathShiftRef.current !== 0) {
+        breathShiftRef.current = 0;
+        setBreathShiftX(0);
+      }
+      return;
+    }
+    const clampBreathPopover = () => {
+      const el = breathPopoverPanelRef.current;
+      if (!el || typeof window === 'undefined') return;
+      const rect = el.getBoundingClientRect();
+      const baseLeft = rect.left - breathShiftRef.current;
+      const baseRight = rect.right - breathShiftRef.current;
+      const vw = window.innerWidth;
+      let next = 0;
+      if (baseLeft < 8) next = 8 - baseLeft;
+      else if (baseRight > vw - 8) next = vw - 8 - baseRight;
+      const rounded = Math.round(next);
+      if (rounded !== breathShiftRef.current) {
+        breathShiftRef.current = rounded;
+        setBreathShiftX(rounded);
+      }
+    };
+    clampBreathPopover();
+    window.addEventListener('resize', clampBreathPopover);
+    return () => window.removeEventListener('resize', clampBreathPopover);
+  }, [activeDockPopover, props.isPacerRunning]);
   const audioDockRef = useRef<HTMLDivElement | null>(null);
   const popoverCloseTimerRef = useRef<number | null>(null);
   const isDraggingAudioRef = useRef(false);
@@ -1700,7 +1732,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     return next;
                   });
                 }}
-                className={`px-2.5 py-1 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                className={`min-h-[36px] px-3 py-1.5 inline-flex items-center rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                   unfoldHelix
                     ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
                     : 'border-slate-500/35 bg-[#040814]/[0.90] text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
@@ -1723,7 +1755,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     return next;
                   });
                 }}
-                className={`px-2.5 py-1 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                className={`min-h-[36px] px-3 py-1.5 inline-flex items-center rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                   emphasizeFibers
                     ? 'border-cyan-300/65 bg-cyan-950/85 text-cyan-100'
                     : 'border-slate-500/35 bg-[#040814]/[0.90] text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
@@ -2079,9 +2111,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
 
         {/* Main Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
-        <div className="pointer-events-auto relative z-10 flex items-center gap-1 sm:gap-4 px-1.5 sm:px-4 max-w-full">
+        <div className="pointer-events-auto relative z-10 flex items-center gap-0.5 sm:gap-4 px-1 sm:px-4 max-w-full">
           {/* 5 Chambers with crisp 1-word labels */}
-          <div className="flex items-center gap-1 sm:gap-3">
+          <div className="flex items-center gap-0.5 sm:gap-3">
             {ALIEN_CHAMBERS.map((ch) => {
               const isAct = ch.id === activeChamber;
               return (
@@ -2091,14 +2123,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   onClick={() => selectChamber(ch.id)}
                   title={`Chamber ${ch.roman}: ${ch.name} — ${ch.goal}`}
                   aria-label={`Chamber ${ch.roman}: ${ch.name}`}
-                  className={`relative min-w-[44px] sm:min-w-[52px] min-h-[42px] px-1 sm:px-1.5 py-1 inline-flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-300 focus:outline-none ${
+                  className={`relative min-w-[38px] sm:min-w-[52px] min-h-[42px] px-0.5 sm:px-1.5 py-1 inline-flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-300 focus:outline-none ${
                     isAct
                       ? 'text-amber-200 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
                       : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12'
                   }`}
                 >
                   <ChamberGlyph id={ch.id} active={isAct} className="w-4 h-4 sm:w-5 sm:h-5" />
-                  <span className="text-[8.5px] sm:text-[9.5px] leading-none font-medium tracking-wide">
+                  <span className="text-[8px] sm:text-[9.5px] leading-none font-medium tracking-wide">
                     {CHAMBER_DOCK_LABELS[ch.id]}
                   </span>
                 </button>
@@ -2123,7 +2155,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               }}
               title={props.isPacerRunning ? 'Pause Breath Horizon (P)' : 'Start Guided Breath Horizon (P)'}
               aria-label="Toggle Breath Horizon Pacer"
-              className={`min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
+              className={`min-w-[36px] min-h-[36px] p-1.5 sm:p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
                 props.isPacerRunning
                   ? 'text-cyan-200 bg-cyan-400/15 border border-cyan-300/65 shadow-[0_0_16px_rgba(56,189,248,0.38)]'
                   : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12'
@@ -2138,9 +2170,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
 
             {activeDockPopover === 'breath' && (
-              <div className="absolute bottom-full right-[-2.5rem] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 pb-3 z-[35]">
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-[35]">
                 <div className="pb-8 sm:pb-9">
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-0.5 sm:gap-1 max-w-[calc(100vw-1.5rem)] w-max px-2 py-1.5 rounded-2xl sm:rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl">
+                <div
+                  ref={breathPopoverPanelRef}
+                  style={breathShiftX ? { transform: `translateX(${breathShiftX}px)` } : undefined}
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-0.5 sm:gap-1 max-w-[calc(100vw-1rem)] w-max px-2 py-1.5 rounded-2xl sm:rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl"
+                >
                   <button
                     type="button"
                     onClick={handleTogglePacer}
@@ -2209,7 +2245,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               data-tutorial-target="audio-btn"
               title={audioOn ? 'Open Sound Mixer (A to toggle audio)' : 'Start Audio & Open Sound Mixer (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
-              className={`min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
+              className={`min-w-[36px] min-h-[36px] p-1.5 sm:p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
                   ? 'text-amber-200 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
                   : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/12'

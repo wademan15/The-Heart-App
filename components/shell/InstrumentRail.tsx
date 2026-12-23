@@ -54,6 +54,8 @@ import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
 import { QUICK_MIX_PRESETS, isPresetMatched } from '../alien/AlienAudioMixerPopover';
 import { useSoundStudioState } from '../shared/SoundStudioPopover';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { getParentSuiteId } from '../../services/engineCapabilities';
+import { scoreEverydayMatch } from '../../services/everydaySearch';
 import { useMasterMute } from '../../hooks/useSettled';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
@@ -69,6 +71,7 @@ interface InstrumentRailProps {
   isOpen: boolean;
   onCloseMobile: () => void;
   activeModuleIds: string[];
+  suiteActiveTabs?: Record<string, string>;
   poweredModules: Record<string, boolean>;
   onJumpToModule: (id: string) => void;
   onFocusModule: (id: string) => void;
@@ -122,6 +125,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   isOpen,
   onCloseMobile,
   activeModuleIds,
+  suiteActiveTabs,
   poweredModules,
   onJumpToModule,
   onFocusModule,
@@ -202,22 +206,20 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const activeSet = useMemo(() => new Set(activeModuleIds), [activeModuleIds]);
 
   const filteredSuites = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return SUITE_CATALOG;
     return SUITE_CATALOG.filter(s => {
       const plain = getModuleIntuitiveCopy(s.id);
-      return (
-        s.title.toLowerCase().includes(q) ||
-        s.shortTitle.toLowerCase().includes(q) ||
-        (plain?.title.toLowerCase().includes(q) ?? false) ||
-        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
-        s.keywords.some(k => k.includes(q))
-      );
+      return scoreEverydayMatch(q, [
+        plain?.title ?? s.title,
+        `${s.title} ${s.shortTitle} ${plain?.shortTitle ?? ''}`,
+        s.keywords.join(' ')
+      ]) > 0;
     });
   }, [query]);
 
   const filteredByChapter = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     const map: Record<ModuleChapter, typeof MODULE_CATALOG> = {
       SANCTUARY: [],
       FRONTIER: [],
@@ -229,11 +231,11 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       const plain = getModuleIntuitiveCopy(m.id);
       if (
         q &&
-        !m.title.toLowerCase().includes(q) &&
-        !m.shortTitle.toLowerCase().includes(q) &&
-        !(plain?.title.toLowerCase().includes(q) ?? false) &&
-        !(plain?.shortTitle.toLowerCase().includes(q) ?? false) &&
-        !m.keywords.some(k => k.includes(q))
+        scoreEverydayMatch(q, [
+          plain?.title ?? m.title,
+          `${m.title} ${m.shortTitle} ${plain?.shortTitle ?? ''}`,
+          m.keywords.join(' ')
+        ]) === 0
       ) {
         continue;
       }
@@ -993,7 +995,10 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               {!isCollapsed && (
                 <ul className="mt-1 space-y-0.5">
                   {items.map(item => {
-                    const inDeck = activeSet.has(item.id);
+                    const parentSuite = getParentSuiteId(item.id);
+                    const inDeck =
+                      activeSet.has(item.id) ||
+                      Boolean(parentSuite && activeSet.has(parentSuite) && suiteActiveTabs?.[parentSuite] === item.id);
                     const powered = poweredModules[item.id] !== false;
                     const isAudioHere = audioState.activeModuleId === item.id;
                     const displayTitle =
@@ -1059,7 +1064,14 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
       {/* Footer Summary */}
       <div className={`px-3.5 py-2.5 border-t text-[11px] font-mono text-slate-500 shrink-0 ${borderCls}`}>
-        {SUITE_CATALOG.filter(s => activeSet.has(s.id)).length} of {SUITE_CATALOG.length} suites active
+        {(() => {
+          const activeSuiteCount = SUITE_CATALOG.filter(s => activeSet.has(s.id)).length;
+          if (activeSuiteCount > 0) {
+            return `${activeSuiteCount} of ${SUITE_CATALOG.length} suites active`;
+          }
+          const activeLabCount = MODULE_CATALOG.filter(m => activeSet.has(m.id)).length;
+          return `${activeLabCount} of ${MODULE_CATALOG.length} instruments active`;
+        })()}
       </div>
     </div>
   );

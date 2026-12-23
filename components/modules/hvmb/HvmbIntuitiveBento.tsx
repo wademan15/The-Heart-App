@@ -489,7 +489,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
           />
         </IntuitiveBentoCard>
 
-        <div className="flex flex-col gap-3.5 min-w-0">
+        <div className="flex flex-col gap-3.5 min-w-0 order-first md:order-none">
           <IntuitiveBentoCard
             title={stageMode === '3d' ? 'LIVE 3D SPIRAL HEART' : 'ONE-BEAT SQUEEZE & REFILL TIMELINE'}
             caption={

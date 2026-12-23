@@ -38,6 +38,7 @@ import { HeartLinkState } from '../../services/heartLink';
 import { BrandWordmark } from './BrandWordmark';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { audioArbiter } from '../../services/audioArbiter';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 import { useMasterMute } from '../../hooks/useSettled';
@@ -196,6 +197,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
+  const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
+  useEffect(() => audioArbiter.subscribeBlindLock(setBlindLocked), []);
   const bridgeSnap = useDockedBreathSnapshot();
   const useBridgePacer = Boolean(bridgeSnap && bridgeSnap.mode !== 'STANDARD');
   const effectivePacerRunning = useBridgePacer ? Boolean(bridgeSnap?.isRunning) : isPacerRunning;
@@ -462,10 +465,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
           <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0 shrink-0">
             <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
-              {pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
+              {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
             </span>
-            {pulseTapBpm !== null ? (
+            {blindLocked ? (
+              <span
+                title="Heart rate hidden during active blind heartbeat trial"
+                className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
+              >
+                BLIND
+              </span>
+            ) : pulseTapBpm !== null ? (
               <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
                 TAP
               </span>
@@ -584,9 +594,16 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           <div className="flex flex-wrap items-center gap-x-2 2xl:gap-x-3 gap-y-1.5 shrink-0 max-w-full">
             <div className="flex items-center gap-2 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
-                {pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
+                {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
               </span>
-              {pulseTapBpm !== null ? (
+              {blindLocked ? (
+                <span
+                  title="Heart rate hidden during active blind heartbeat trial"
+                  className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
+                >
+                  BLIND
+                </span>
+              ) : pulseTapBpm !== null ? (
                 <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
                   TAP
                 </span>

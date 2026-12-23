@@ -31,6 +31,7 @@ import {
   getCircadianBucket,
   loadCoherenceSessions
 } from './services/coherenceMemory';
+import { synthesizeHolisticState } from './services/holisticDashboardDsp';
 import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
 import { heartbeatAudioEngine } from './services/heartbeatAudioEngine';
@@ -78,7 +79,7 @@ import {
 } from './services/themeRuntime';
 import { GlobalLensContext, ScienceLens } from './components/shared/DualLensCard';
 import { ModuleFocusContext } from './components/ModuleWrapper';
-import { MODULE_MAP, WORKSPACE_PRESETS } from './config/moduleCatalog';
+import { CHAPTER_META, MODULE_MAP, WORKSPACE_PRESETS } from './config/moduleCatalog';
 import {
   ConsolidatedSuiteId,
   getParentSuiteId,
@@ -498,10 +499,10 @@ export const App: React.FC = () => {
     const startedAt = sessionStartMsRef.current;
     const elapsedSec = startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : sessionElapsedSec || 1;
     const curBpm = pulseTapBpm !== null && isPulseTapMode ? pulseTapBpm : hrmBpmRef.current;
-    const curBal = Math.round(spectralMetricsRef.current.coherenceScore || 0);
-    const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
     const cyc = breathConfigRef.current.inhale + breathConfigRef.current.holdIn + breathConfigRef.current.exhale + breathConfigRef.current.holdOut;
     const fallbackRate = cyc > 1 ? Number((60 / cyc).toFixed(1)) : 6.0;
+    const curBal = getLiveHolisticBalanceScore(curBpm, snap?.cadenceBpm || fallbackRate);
+    const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
     const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
       ? 'hardware'
       : isOpticalGateActiveRef.current
@@ -601,6 +602,21 @@ export const App: React.FC = () => {
     setLensVersion(v => v + 1);
   }, [activeLayoutId]);
 
+  const handleSelectLayout = useCallback((id: string) => {
+    setActiveLayoutId(id);
+    setFocusedModuleId(null);
+    setExperienceDoor(
+      id === 'alien_temple'
+        ? 'immerse'
+        : id === 'holistic_biofeedback' && globalLens === 'INTUITIVE'
+          ? 'calm'
+          : 'science'
+    );
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [globalLens]);
+
   const handleSelectProtocol = useCallback((protocolId: QuickBreathProtocolId) => {
     const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === protocolId);
     if (!spec) return;
@@ -615,7 +631,7 @@ export const App: React.FC = () => {
     setSessionElapsedSec(0);
     beforeSnapshotRef.current = {
       bpm: hrmBpmRef.current,
-      balance: Math.round(spectralMetricsRef.current.coherenceScore || 0),
+      balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateBpm),
       rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
       protocolId: spec.id,
       protocolLabel: spec.shortLabel,
@@ -645,9 +661,9 @@ export const App: React.FC = () => {
       const parsed = raw ? JSON.parse(raw) : {};
       const next = {
         ...parsed,
-        activeChamber: chamberId,
-        lookByChamber: {
-          ...(parsed?.lookByChamber || {}),
+        chamber: chamberId,
+        looks: {
+          ...(parsed?.looks || {}),
           [chamberId]: lookIndex
         }
       };
@@ -760,6 +776,31 @@ export const App: React.FC = () => {
   spectralMetricsRef.current = spectralMetrics;
   const vagalMetricsRef = useRef(vagalMetrics);
   vagalMetricsRef.current = vagalMetrics;
+  const mayerMetricsRef = useRef(mayerMetrics);
+  mayerMetricsRef.current = mayerMetrics;
+  const syntropyMetricsRef = useRef(syntropyMetrics);
+  syntropyMetricsRef.current = syntropyMetrics;
+  const waveformLenRef = useRef(waveform.length);
+  waveformLenRef.current = waveform.length;
+  const getLiveHolisticBalanceScore = (curBpm: number, cadenceBpm: number): number => {
+      const diag = diagnosticsMetricsRef.current;
+      const epochRej = Boolean(diag.sanitizerReport?.epochRejected);
+      const artRate = diag.sanitizerReport ? Math.max(0, 1 - diag.sanitizerReport.validEpochPct / 100) : 0;
+      const summary = synthesizeHolisticState({
+          bpm: curBpm,
+          diagnostics: diag,
+          vagal: vagalMetricsRef.current,
+          spectral: spectralMetricsRef.current,
+          mayer: mayerMetricsRef.current,
+          syntropy: syntropyMetricsRef.current,
+          targetBreathBpm: cadenceBpm,
+          pacerActive: isPacerRunningRef.current,
+          epochRejected: epochRej,
+          artifactRate: artRate,
+          hasLiveSignal: curBpm > 0 && waveformLenRef.current > 0
+      });
+      return Math.round(summary.holisticScore || 0);
+  };
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
   const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
@@ -2325,7 +2366,8 @@ export const App: React.FC = () => {
               ? `ODE Simulator · ${simPreset.replace(/_/g, ' ')}`
               : 'Standby Session';
 
-      exportSessionSummaryPng({
+      const activeTheme = getHeartThemeById(activeThemeId);
+      const filename = exportSessionSummaryPng({
           bpm: hrmData.bpm,
           rmssd: vagalMetrics.rmssd,
           coherenceScore: spectralMetrics.coherenceScore,
@@ -2334,8 +2376,20 @@ export const App: React.FC = () => {
           circadianBucket: bucket,
           personalZScore: zScore,
           sourceLabel,
-          records
+          records,
+          isDarkMode,
+          isIntuitive: globalLens === 'INTUITIVE',
+          themeName: activeTheme.name,
+          themePalette: {
+              bg: uiConfig.appBgColor,
+              card: `rgb(${uiConfig.cardRgb})`,
+              primary: uiConfig.primaryColor,
+              secondary: activeTheme.accents.harmony
+          }
       });
+      if (filename) {
+          showSessionNotice(`Downloaded ${filename} (${activeTheme.name})`);
+      }
       sensoryCueEngine.playChime('crystal', { freqHz: 528 });
   }, [
       hrmData.bpm,
@@ -2347,7 +2401,14 @@ export const App: React.FC = () => {
       isConnected,
       pmdStats,
       isSimulating,
-      simPreset
+      simPreset,
+      activeThemeId,
+      isDarkMode,
+      globalLens,
+      uiConfig.appBgColor,
+      uiConfig.cardRgb,
+      uiConfig.primaryColor,
+      showSessionNotice
   ]);
 
   const moduleFallback = (
@@ -2878,10 +2939,7 @@ export const App: React.FC = () => {
             <CommandPalette
               isOpen={searchOpen}
               onClose={() => setSearchOpen(false)}
-              onSelectWorkspace={id => {
-                setActiveLayoutId(id);
-                setFocusedModuleId(null);
-              }}
+              onSelectWorkspace={handleSelectLayout}
               onJumpToModule={handleJumpToModule}
               onFocusModule={handleFocusModule}
               themeMode={themeMode}
@@ -2960,10 +3018,7 @@ export const App: React.FC = () => {
             {activeLayoutId !== 'alien_temple' && (
             <WorkspaceHeader
               activeLayoutId={activeLayoutId}
-              onSelectLayout={id => {
-                setActiveLayoutId(id);
-                setFocusedModuleId(null);
-              }}
+              onSelectLayout={handleSelectLayout}
               isConnected={isConnected}
               isConnecting={isConnecting}
               btState={btState}
@@ -3048,14 +3103,12 @@ export const App: React.FC = () => {
                   }
                 }}
                 activeModuleIds={moduleOrder}
+                suiteActiveTabs={suiteActiveTabs}
                 poweredModules={poweredModules}
                 onJumpToModule={handleJumpToModule}
                 onFocusModule={handleFocusModule}
                 activeLayoutId={activeLayoutId}
-                onSelectLayout={id => {
-                  setActiveLayoutId(id);
-                  setFocusedModuleId(null);
-                }}
+                onSelectLayout={handleSelectLayout}
                 isConnected={isConnected}
                 isSimulating={isSimulating}
                 simPreset={simPreset}
@@ -3156,10 +3209,7 @@ export const App: React.FC = () => {
                   <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveLayoutId('alien_temple');
-                        setFocusedModuleId(null);
-                      }}
+                      onClick={() => handleSelectLayout('alien_temple')}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
                         isDarkMode
                           ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
@@ -3335,6 +3385,48 @@ export const App: React.FC = () => {
                     </div>
                   );
                 })()}
+
+                {/* 5-CHAPTER QUICK-JUMP BAR (Visible in All 44 Individual Labs deck) */}
+                {activeLayoutId === 'grand_unification' && (
+                  <div
+                    role="navigation"
+                    aria-label="Jump to lab chapter"
+                    className={`mb-3.5 px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 sticky top-[var(--shell-header-h,100px)] z-20 backdrop-blur-md ${
+                      isDarkMode
+                        ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.88)] border-slate-800/80'
+                        : 'bg-[rgb(var(--ht-card-rgb)/0.92)] border-slate-200'
+                    }`}
+                  >
+                    <span className={`text-[10.5px] font-semibold uppercase tracking-wider px-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                      Chapters:
+                    </span>
+                    {CHAPTER_META.map(ch => {
+                      const firstId = moduleOrder.find(mId => MODULE_MAP[mId]?.chapter === ch.id);
+                      if (!firstId) return null;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => {
+                            setMinimizedModules(prev => ({ ...prev, [firstId]: false }));
+                            setPoweredModules(prev => ({ ...prev, [firstId]: true }));
+                            window.requestAnimationFrame(() => {
+                              const el = document.getElementById(`module-slot-${firstId}`);
+                              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            });
+                          }}
+                          className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            isDarkMode
+                              ? 'border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50 hover:text-cyan-200'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-500 hover:text-cyan-900'
+                          }`}
+                        >
+                          {globalLens === 'INTUITIVE' ? ch.intuitiveLabel : ch.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
                 <main

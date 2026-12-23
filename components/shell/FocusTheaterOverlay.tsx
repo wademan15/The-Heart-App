@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Moon, Sun, X, MessageSquare, VolumeX, ChevronDown, Headphones } from 'lucide-react';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { audioArbiter } from '../../services/audioArbiter';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 
@@ -39,6 +40,8 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
 }) => {
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
+  const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
+  useEffect(() => audioArbiter.subscribeBlindLock(setBlindLocked), []);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
@@ -137,7 +140,7 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
           <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums min-w-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
             <span className={isDarkMode ? 'text-slate-200 font-semibold' : 'text-slate-900 font-semibold'}>Focus Theater</span>
             <span aria-hidden="true">·</span>
-            <span>{bpm > 0 ? Math.round(bpm) : '--'} BPM</span>
+            <span>{blindLocked ? '-- BPM · BLIND' : `${bpm > 0 ? Math.round(bpm) : '--'} BPM`}</span>
             <span aria-hidden="true">·</span>
             <span className={showCoherence && coherenceScore >= 70 ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700 font-semibold') : ''}>
               {showCoherence ? `${Math.round(coherenceScore)}%` : '--'} Coh

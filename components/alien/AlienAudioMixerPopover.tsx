@@ -782,6 +782,9 @@ const InfoToggleButton: React.FC<InfoToggleButtonProps> = ({
   </button>
 );
 
+// Persists each channel's pre-mute volume across Sound Mixer popover close/reopen cycles
+const channelPreMuteMemory: Record<string, number> = {};
+
 export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   active,
   config,
@@ -843,13 +846,13 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const [saveMixName, setSaveMixName] = useState<string>('');
   const [showSaveRow, setShowSaveRow] = useState<boolean>(false);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
-  const preMuteRef = useRef<Record<string, number>>({});
   const toggleChannelMute = (key: 'breathVolume' | 'turnaroundVolume' | 'droneVolume' | 'syncVolume' | 'heartbeatVolume', currentVal: number) => {
     if (currentVal > 0.005) {
-      preMuteRef.current[key] = currentVal;
+      channelPreMuteMemory[key] = currentVal;
       onUpdateConfig({ [key]: 0 } as Partial<AlienAudioMixerConfig>);
     } else {
-      const restore = preMuteRef.current[key] && preMuteRef.current[key] > 0.05 ? preMuteRef.current[key] : 0.45;
+      const remembered = channelPreMuteMemory[key];
+      const restore = remembered && remembered > 0.005 ? remembered : 0.45;
       onUpdateConfig({ [key]: restore } as Partial<AlienAudioMixerConfig>);
     }
   };
@@ -1789,9 +1792,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={config.noiseModel === 'off'}
                     aria-pressed={config.breathVolume <= 0.005}
                     onClick={() => toggleChannelMute('breathVolume', config.breathVolume)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       config.breathVolume <= 0.005
                         ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
                         : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
@@ -1911,9 +1915,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={config.turnaroundTimbre === 'off'}
                     aria-pressed={config.turnaroundVolume <= 0.005}
                     onClick={() => toggleChannelMute('turnaroundVolume', config.turnaroundVolume)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       config.turnaroundVolume <= 0.005
                         ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
                         : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
@@ -2019,9 +2024,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={config.droneTimbre === 'off'}
                     aria-pressed={config.droneVolume <= 0.005}
                     onClick={() => toggleChannelMute('droneVolume', config.droneVolume)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       config.droneVolume <= 0.005
                         ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
                         : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
@@ -2140,9 +2146,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={config.syncTimbre === 'off'}
                     aria-pressed={config.syncVolume <= 0.005}
                     onClick={() => toggleChannelMute('syncVolume', config.syncVolume)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       config.syncVolume <= 0.005
                         ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
                         : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
@@ -2470,9 +2477,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={config.heartbeatTimbre === 'off'}
                     aria-pressed={config.heartbeatVolume <= 0.005}
                     onClick={() => toggleChannelMute('heartbeatVolume', config.heartbeatVolume)}
-                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       config.heartbeatVolume <= 0.005
                         ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
                         : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'

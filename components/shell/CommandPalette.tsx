@@ -12,12 +12,15 @@ import {
   loadCustomMixPresets
 } from '../../services/soundMixPresets';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { POPULAR_SEARCH_SUGGESTIONS, scoreEverydayMatch } from '../../services/everydaySearch';
 
 interface CommandItem {
   id: string;
   label: string;
   sublabel: string;
+  desktopHint?: string;
   category: 'Workspace' | 'Action' | 'Instrument';
+  score?: number;
   onSelect: () => void;
 }
 
@@ -75,10 +78,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const q = query.trim().toLowerCase();
     const list: CommandItem[] = [];
 
+    const pushScored = (item: CommandItem, fields: Array<string | undefined | null>) => {
+      if (!q) {
+        list.push({ ...item, score: 1 });
+        return;
+      }
+      const s = scoreEverydayMatch(q, fields);
+      if (s > 0) {
+        list.push({ ...item, score: s });
+      }
+    };
+
     // Workspaces
     for (const ws of WORKSPACE_PRESETS) {
-      if (!q || ws.name.toLowerCase().includes(q) || ws.description.toLowerCase().includes(q)) {
-        list.push({
+      pushScored(
+        {
           id: `ws-${ws.id}`,
           label: ws.name,
           sublabel: `${ws.modules.length} instruments · Switch workspace`,
@@ -87,149 +101,219 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             onSelectWorkspace(ws.id);
             onClose();
           }
-        });
-      }
+        },
+        [ws.name, ws.shortName, ws.description, ws.id === 'alien_temple' ? '3d immersion temple chambers calm' : ws.id === 'holistic_biofeedback' ? 'calm sanctuary default home breathing stress' : ws.id === 'grand_unification' ? 'all 44 labs' : '']
+      );
     }
 
     // Quick Actions
-    const actions: CommandItem[] = [
+    const actions: Array<{ item: CommandItem; keywords: string }> = [
       {
-        id: 'act-theme-gallery',
-        label: 'Open Theme Gallery (20 Themes)',
-        sublabel: 'Browse Grounding, Warmth & Love, Supernatural, and Atelier environments',
-        category: 'Action',
-        onSelect: () => {
-          onOpenThemeGallery?.();
-          onClose();
-        }
+        item: {
+          id: 'act-door-calm',
+          label: 'Open Calm Sanctuary (Home Console)',
+          sublabel: 'Default heart-breath wave, protocols, pulse tap & gentle progress',
+          category: 'Action',
+          onSelect: () => {
+            onSelectWorkspace('holistic_biofeedback');
+            onClose();
+          }
+        },
+        keywords: 'calm sanctuary home default stress anxiety relax breath breathing sleep focus no strap camera tap'
       },
       {
-        id: 'act-theme',
-        label: themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)',
-        sublabel: themeMode === 'day' ? 'Switch to your last dark sanctuary theme' : 'Switch to your last warm daylight theme',
-        category: 'Action',
-        onSelect: () => {
-          onToggleDayNight();
-          onClose();
-        }
+        item: {
+          id: 'act-door-3d',
+          label: 'Enter 3D Immersion (5-Chamber Temple)',
+          sublabel: 'Full-screen living biofeedback visuals, sound mixer & visual guides',
+          category: 'Action',
+          onSelect: () => {
+            onSelectWorkspace('alien_temple');
+            onClose();
+          }
+        },
+        keywords: '3d immersion alien temple chambers zen visual calm relax sleep heart'
+      },
+      {
+        item: {
+          id: 'act-nostrap',
+          label: 'Use Without a Strap (Pulse Tap or Camera)',
+          sublabel: 'Jump to Home Console to tap your wrist pulse or use fingertip camera',
+          category: 'Action',
+          onSelect: () => {
+            onSelectWorkspace('holistic_biofeedback');
+            onClose();
+          }
+        },
+        keywords: 'no strap no gear without strap pulse tap fingertip camera phone optical ppg'
+      },
+      {
+        item: {
+          id: 'act-theme-gallery',
+          label: 'Open Theme Gallery (20 Themes)',
+          sublabel: 'Browse Grounding, Warmth & Love, Supernatural, and Atelier environments',
+          category: 'Action',
+          onSelect: () => {
+            onOpenThemeGallery?.();
+            onClose();
+          }
+        },
+        keywords: 'theme themes gallery color palette day night dark light appearance style'
+      },
+      {
+        item: {
+          id: 'act-theme',
+          label: themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)',
+          sublabel: themeMode === 'day' ? 'Switch to your last dark sanctuary theme' : 'Switch to your last warm daylight theme',
+          category: 'Action',
+          onSelect: () => {
+            onToggleDayNight();
+            onClose();
+          }
+        },
+        keywords: 'dark light day night mode theme contrast brightness'
       },
       ...(globalLens !== 'INTUITIVE'
         ? [
             {
-              id: 'act-lens-intuitive',
-              label: 'Switch All Cards to Intuitive Lens',
-              sublabel: 'Show approachable everyday explanations & simplified cues across all 44 modules',
-              category: 'Action' as const,
-              onSelect: () => {
-                onChangeGlobalLens('INTUITIVE');
-                onClose();
-              }
+              item: {
+                id: 'act-lens-intuitive',
+                label: 'Switch All Cards to Intuitive Lens',
+                sublabel: 'Show approachable everyday explanations & simplified cues across all 44 modules',
+                category: 'Action' as const,
+                onSelect: () => {
+                  onChangeGlobalLens('INTUITIVE');
+                  onClose();
+                }
+              },
+              keywords: 'intuitive simple plain english beginner easy calm lens'
             }
           ]
         : []),
       ...(globalLens === 'INTUITIVE'
         ? [
             {
-              id: 'act-lens-classical',
-              label: 'Switch All Cards to Empirical Lens',
-              sublabel: 'Show clinical physiology, DSP math & frontier biophysics across all 44 modules',
-              category: 'Action' as const,
-              onSelect: () => {
-                onChangeGlobalLens('CLASSICAL');
-                onClose();
-              }
+              item: {
+                id: 'act-lens-classical',
+                label: 'Switch All Cards to Empirical Lens',
+                sublabel: 'Show clinical physiology, DSP math & frontier biophysics across all 44 modules',
+                category: 'Action' as const,
+                onSelect: () => {
+                  onChangeGlobalLens('CLASSICAL');
+                  onClose();
+                }
+              },
+              keywords: 'empirical science lab clinical math equations metrics advanced lens'
             }
           ]
         : []),
       {
-        id: 'act-ble',
-        label: 'Connect Polar H10 / BLE Heart Rate Strap',
-        sublabel: 'Web Bluetooth 130 Hz ECG, 200 Hz ACC & RR stream',
-        category: 'Action',
-        onSelect: () => {
-          onConnectBluetooth();
-          onClose();
-        }
+        item: {
+          id: 'act-ble',
+          label: 'Connect Polar H10 / BLE Heart Rate Strap',
+          sublabel: 'Web Bluetooth 130 Hz ECG, 200 Hz ACC & RR stream',
+          category: 'Action',
+          onSelect: () => {
+            onConnectBluetooth();
+            onClose();
+          }
+        },
+        keywords: 'connect bluetooth polar h10 h9 wahoo garmin strap sensor heart rate'
       },
       {
-        id: 'act-sim',
-        label: isSimulating ? 'Pause Live ODE Demo Simulator' : 'Start Live ODE Demo Simulator',
-        sublabel: 'McSharry-Clifford synthetic cardiac & aortic waveform generator',
-        category: 'Action',
-        onSelect: () => {
-          onToggleSim();
-          onClose();
-        }
+        item: {
+          id: 'act-sim',
+          label: isSimulating ? 'Pause Live ODE Demo Simulator' : 'Start Live ODE Demo Simulator',
+          sublabel: 'Synthetic cardiac & aortic waveform generator for exploring without a strap',
+          category: 'Action',
+          onSelect: () => {
+            onToggleSim();
+            onClose();
+          }
+        },
+        keywords: 'demo simulator preview no strap test synthetic pause start'
       },
       {
-        id: 'act-voice',
-        label: sensoryCueEngine.getConfig().voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On',
-        sublabel: 'Toggle spoken eyes-closed guidance across all 44 instruments',
-        category: 'Action',
-        onSelect: () => {
-          const next = !sensoryCueEngine.getConfig().voiceEnabled;
-          sensoryCueEngine.updateConfig({ voiceEnabled: next });
-          if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-          onClose();
-        }
+        item: {
+          id: 'act-voice',
+          label: sensoryCueEngine.getConfig().voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On',
+          sublabel: 'Toggle spoken eyes-closed guidance across all 44 instruments',
+          category: 'Action',
+          onSelect: () => {
+            const next = !sensoryCueEngine.getConfig().voiceEnabled;
+            sensoryCueEngine.updateConfig({ voiceEnabled: next });
+            if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+            onClose();
+          }
+        },
+        keywords: 'voice spoken prompt eyes closed audio mute silence'
       },
       {
-        id: 'act-sound-studio',
-        label: alienAudioEngine.isActive() ? 'Stop Sound Studio' : 'Start Sound Studio',
-        sublabel: 'Unified generative music, CC0 acoustic chimes, heartbeat & nature soundscape',
-        category: 'Action',
-        onSelect: () => {
-          alienAudioEngine.toggle('horizon');
-          onClose();
-        }
+        item: {
+          id: 'act-sound-studio',
+          label: alienAudioEngine.isActive() ? 'Stop Sound Studio' : 'Start Sound Studio',
+          sublabel: 'Unified generative music, acoustic chimes, heartbeat & nature soundscape',
+          category: 'Action',
+          onSelect: () => {
+            alienAudioEngine.toggle('horizon');
+            onClose();
+          }
+        },
+        keywords: 'sound studio music audio ambient chime nature ocean mute'
       },
       ...(!q
         ? QUICK_MIX_PRESETS.slice(0, 4).map((preset) => ({
-            id: `act-mix-${preset.id}`,
-            label: `Sound Mix: ${preset.label}`,
-            sublabel: 'Apply Sound Studio starting mix and activate audio biofeedback',
-            category: 'Action' as const,
-            onSelect: () => {
-              alienAudioEngine.updateConfig(preset.patch);
-              if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
-              onClose();
-            }
+            item: {
+              id: `act-mix-${preset.id}`,
+              label: `Sound Mix: ${preset.label}`,
+              sublabel: 'Apply Sound Studio starting mix and activate audio biofeedback',
+              category: 'Action' as const,
+              onSelect: () => {
+                alienAudioEngine.updateConfig(preset.patch);
+                if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
+                onClose();
+              }
+            },
+            keywords: preset.label
           }))
         : []),
       {
-        id: 'act-cues',
-        label: sensoryCueEngine.getConfig().chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On',
-        sublabel: 'Toggle harmonic chimes and module sonification cues globally',
-        category: 'Action',
-        onSelect: () => {
-          const next = !sensoryCueEngine.getConfig().chimesEnabled;
-          sensoryCueEngine.updateConfig({ chimesEnabled: next });
-          if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
-          onClose();
-        }
+        item: {
+          id: 'act-cues',
+          label: sensoryCueEngine.getConfig().chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On',
+          sublabel: 'Toggle harmonic chimes and module sonification cues globally',
+          category: 'Action',
+          onSelect: () => {
+            const next = !sensoryCueEngine.getConfig().chimesEnabled;
+            sensoryCueEngine.updateConfig({ chimesEnabled: next });
+            if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+            onClose();
+          }
+        },
+        keywords: 'chimes cues bells sound audio feedback'
       },
       {
-        id: 'act-png',
-        label: 'Export Session Summary Card (PNG)',
-        sublabel: 'Download a 1200×675 Obsidian cardiac coherence report card',
-        category: 'Action',
-        onSelect: () => {
-          onExportSessionPng();
-          onClose();
-        }
+        item: {
+          id: 'act-png',
+          label: 'Export Session Summary Card (PNG)',
+          sublabel: 'Download a theme-matched 1200x675 session summary card',
+          category: 'Action',
+          onSelect: () => {
+            onExportSessionPng();
+            onClose();
+          }
+        },
+        keywords: 'export download share card png image summary save report'
       }
     ];
-    for (const act of actions) {
-      if (!q || act.label.toLowerCase().includes(q) || act.sublabel.toLowerCase().includes(q)) {
-        list.push(act);
-      }
+    for (const { item, keywords } of actions) {
+      pushScored(item, [item.label, item.sublabel, keywords]);
     }
 
     if (q) {
       for (const preset of ALL_SOUND_MIX_PRESETS) {
-        const hay = `${preset.label} ${preset.subtitle} ${preset.category} ${preset.tags.join(' ')}`.toLowerCase();
-        if (hay.includes(q)) {
-          list.push({
+        pushScored(
+          {
             id: `mix-preset-${preset.id}`,
             label: `Sound Mix: ${preset.label}`,
             sublabel: `${preset.category.toUpperCase()} · ${preset.subtitle}`,
@@ -239,12 +323,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
               onClose();
             }
-          });
-        }
+          },
+          [preset.label, preset.subtitle, `${preset.category} ${preset.tags.join(' ')} sound mix`]
+        );
       }
       for (const custom of loadCustomMixPresets()) {
-        if (custom.label.toLowerCase().includes(q) || 'saved custom mix'.includes(q)) {
-          list.push({
+        pushScored(
+          {
             id: `mix-custom-${custom.id}`,
             label: `Saved Mix: ${custom.label}`,
             sublabel: 'User saved Sound Studio mix',
@@ -254,17 +339,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
               onClose();
             }
-          });
-        }
+          },
+          [custom.label, 'saved custom mix']
+        );
       }
     }
 
     if (q && onSelectTheme) {
       for (const theme of HEART_THEMES) {
         const catLabel = THEME_CATEGORIES.find(c => c.id === theme.category)?.label ?? theme.category;
-        const hay = `${theme.name} ${theme.tagline} ${catLabel} ${theme.mode} theme`.toLowerCase();
-        if (hay.includes(q)) {
-          list.push({
+        pushScored(
+          {
             id: `theme-${theme.id}`,
             label: `Theme: ${theme.name}`,
             sublabel: `${catLabel} · ${theme.mode === 'light' ? 'Day' : 'Night'} · ${theme.tagline}`,
@@ -273,33 +358,29 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               onSelectTheme(theme.id);
               onClose();
             }
-          });
-        }
+          },
+          [theme.name, theme.tagline, `${catLabel} ${theme.mode} theme`]
+        );
       }
     }
 
     // 11 Consolidated Suites
     for (const suite of SUITE_CATALOG) {
       const plain = getModuleIntuitiveCopy(suite.id);
-      if (
-        !q ||
-        suite.title.toLowerCase().includes(q) ||
-        suite.shortTitle.toLowerCase().includes(q) ||
-        (plain?.title.toLowerCase().includes(q) ?? false) ||
-        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
-        suite.keywords.some(k => k.includes(q))
-      ) {
-        list.push({
+      const displayLabel = (globalLens === 'INTUITIVE' && plain?.title) || suite.title;
+      pushScored(
+        {
           id: `suite-${suite.id}`,
-          label: (globalLens === 'INTUITIVE' && plain?.title) || suite.title,
-          sublabel: `CONSOLIDATED SUITE · Jump to suite`,
+          label: displayLabel,
+          sublabel: 'CONSOLIDATED SUITE · Jump to suite',
           category: 'Instrument',
           onSelect: () => {
             onJumpToModule(suite.id);
             onClose();
           }
-        });
-      }
+        },
+        [displayLabel, `${suite.title} ${suite.shortTitle} ${plain?.shortTitle ?? ''}`, suite.keywords.join(' ')]
+      );
     }
 
     // All 44 Instruments (deep-links directly to suite tab or standalone lab)
@@ -307,25 +388,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       const plain = getModuleIntuitiveCopy(mod.id);
       const ch = CHAPTER_META.find(c => c.id === mod.chapter);
       const chapterLabel = ch ? (globalLens === 'INTUITIVE' ? ch.intuitiveLabel : ch.label) : mod.chapter;
-      if (
-        !q ||
-        mod.title.toLowerCase().includes(q) ||
-        (plain?.title.toLowerCase().includes(q) ?? false) ||
-        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
-        mod.shortTitle.toLowerCase().includes(q) ||
-        mod.keywords.some(k => k.includes(q))
-      ) {
-        list.push({
+      const displayLabel = (globalLens === 'INTUITIVE' && plain?.title) || mod.shortTitle;
+      pushScored(
+        {
           id: `mod-${mod.id}`,
-          label: (globalLens === 'INTUITIVE' && plain?.title) || mod.shortTitle,
-          sublabel: `${chapterLabel} · Jump to instrument (Shift+Enter for Focus Theater)`,
+          label: displayLabel,
+          sublabel: `${chapterLabel} · Jump to instrument`,
+          desktopHint: 'Shift+Enter: Focus',
           category: 'Instrument',
           onSelect: () => {
             onJumpToModule(mod.id);
             onClose();
           }
-        });
-      }
+        },
+        [displayLabel, `${mod.title} ${mod.shortTitle} ${plain?.title ?? ''} ${plain?.shortTitle ?? ''}`, `${chapterLabel} ${mod.keywords.join(' ')}`]
+      );
+    }
+
+    if (q) {
+      list.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     }
 
     return list.slice(0, 18);
@@ -397,16 +478,46 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Jump to 44 instruments, workspaces, or commands..."
+            placeholder="Search breathe, stress, 3D heart, no strap, export..."
             className="flex-1 min-w-0 bg-transparent text-sm focus:outline-none placeholder:text-slate-500"
           />
-          <kbd className="text-[10px] font-mono text-slate-500 shrink-0">ESC</kbd>
+          <kbd className="hidden sm:inline-block text-[10px] font-mono text-slate-500 shrink-0">ESC</kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            className={`sm:hidden min-h-[34px] px-2.5 rounded-lg border text-xs font-medium shrink-0 ${
+              isDarkMode ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            Close
+          </button>
         </div>
 
         <div className="max-h-[62vh] sm:max-h-[56vh] overflow-y-auto p-2 space-y-0.5">
           {items.length === 0 ? (
-            <div className="py-10 text-center text-xs font-mono text-slate-500">
-              No matching instruments or commands.
+            <div className="py-7 px-3 text-center space-y-3">
+              <div className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                No exact match — try one of these starting points:
+              </div>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {POPULAR_SEARCH_SUGGESTIONS.map(sug => (
+                  <button
+                    key={sug.label}
+                    type="button"
+                    onClick={() => {
+                      setQuery(sug.query);
+                      inputRef.current?.focus();
+                    }}
+                    className={`min-h-[34px] px-3 rounded-full border text-xs font-medium transition-colors ${
+                      isDarkMode
+                        ? 'border-cyan-500/40 bg-cyan-500/12 text-cyan-200 hover:bg-cyan-500/20'
+                        : 'border-cyan-500/50 bg-cyan-50 text-cyan-900 hover:bg-cyan-100'
+                    }`}
+                  >
+                    {sug.label}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             items.map((item, idx) => {
@@ -450,7 +561,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <Icon size={14} className={selected ? 'text-cyan-400 shrink-0' : 'text-slate-500 shrink-0'} />
                     <div className="min-w-0">
                       <div className="text-xs font-medium leading-snug break-words">{item.label}</div>
-                      <div className="text-[11px] font-mono text-slate-500 leading-snug break-words">{item.sublabel}</div>
+                      <div className="text-[11px] font-mono text-slate-500 leading-snug break-words">
+                        {item.sublabel}
+                        {item.desktopHint && (
+                          <span className="hidden sm:inline">{` (${item.desktopHint})`}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-500">
