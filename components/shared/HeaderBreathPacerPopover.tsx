@@ -355,7 +355,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
     <div
       role="dialog"
       aria-label="Breath Pacer Studio"
-      className={`w-[420px] max-w-[calc(100vw-1rem)] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl flex flex-col gap-3 ${shellCls}`}
+      className={`w-[420px] max-w-[calc(100vw-1rem)] max-h-[min(84vh,calc(100dvh-5.5rem))] overflow-y-auto rounded-xl border p-3 shadow-2xl flex flex-col gap-2.5 ${shellCls}`}
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
@@ -726,7 +726,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
         </div>
 
         {/* Noise Profile Selector */}
-        <div className="flex flex-wrap gap-1">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
           {NOISE_PROFILES.map(profile => {
             const active = audioConfig.noiseType === profile.id;
             return (
@@ -741,7 +741,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
                     onEnableAudio?.(profile.id);
                   }
                 }}
-                className={`h-6 px-2 rounded-md border text-[10.5px] font-medium inline-flex items-center gap-1 transition-colors ${
+                className={`h-6 px-1 rounded-md border text-[10px] font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
                   active
                     ? isDarkMode
                       ? 'border-slate-500 bg-slate-800 text-white'

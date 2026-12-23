@@ -240,6 +240,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
+  const [pacerPopoverPos, setPacerPopoverPos] = useState<{ left: number; top: number } | null>(null);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
@@ -268,6 +269,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const voicePopoverRef = useRef<HTMLDivElement>(null);
   const pacerPopoverRef = useRef<HTMLDivElement>(null);
   const mobilePacerPopoverRef = useRef<HTMLDivElement>(null);
+  const pacerPopoverPanelRef = useRef<HTMLDivElement>(null);
+  const pacerAnchorElRef = useRef<HTMLElement | null>(null);
   const headerDotRef = useRef<HTMLSpanElement>(null);
   const pillFillRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
@@ -409,6 +412,32 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
+  const computePacerPopoverPos = (anchor: HTMLElement | null): { left: number; top: number } => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const popW = Math.min(420, vw - 16);
+    if (!anchor) {
+      return { left: Math.max(8, Math.round((vw - popW) / 2)), top: 60 };
+    }
+    const r = anchor.getBoundingClientRect();
+    const left =
+      vw < 768
+        ? Math.max(8, Math.round((vw - popW) / 2))
+        : Math.max(8, Math.min(Math.round(r.left), vw - popW - 8));
+    const top = Math.max(52, Math.min(Math.round(r.bottom + 8), Math.max(52, vh - 160)));
+    return { left, top };
+  };
+
+  useEffect(() => {
+    if (!pacerPopoverOpen) return;
+    const syncPos = () => {
+      setPacerPopoverPos(computePacerPopoverPos(pacerAnchorElRef.current));
+    };
+    syncPos();
+    window.addEventListener('resize', syncPos);
+    return () => window.removeEventListener('resize', syncPos);
+  }, [pacerPopoverOpen]);
+
   useEffect(() => {
     if (!soundPopoverOpen && !voicePopoverOpen && !pacerPopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
@@ -422,7 +451,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       if (
         pacerPopoverOpen &&
         (!pacerPopoverRef.current || !pacerPopoverRef.current.contains(target)) &&
-        (!mobilePacerPopoverRef.current || !mobilePacerPopoverRef.current.contains(target))
+        (!mobilePacerPopoverRef.current || !mobilePacerPopoverRef.current.contains(target)) &&
+        (!pacerPopoverPanelRef.current || !pacerPopoverPanelRef.current.contains(target))
       ) {
         setPacerPopoverOpen(false);
       }
@@ -628,12 +658,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             >
               {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
-            <div className="relative inline-flex items-center shrink-0" ref={mobilePacerPopoverRef}>
+            <div className="relative inline-flex items-center shrink-0" ref={mobilePacerPopoverRef} data-pacer-anchor>
               <button
                 type="button"
-                onClick={() => {
+                onClick={e => {
                   const opening = !pacerPopoverOpen;
-                  if (opening) onCloseStyleEditor?.();
+                  if (opening) {
+                    onCloseStyleEditor?.();
+                    const anchor = (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
+                    pacerAnchorElRef.current = anchor;
+                    setPacerPopoverPos(computePacerPopoverPos(anchor));
+                  }
                   setSoundPopoverOpen(false);
                   setVoicePopoverOpen(false);
                   setPacerPopoverOpen(o => !o);
@@ -656,12 +691,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   {activeCadenceBpm.toFixed(1)}
                 </span>
               </button>
-
-              {pacerPopoverOpen && (
-                <div className="md:hidden fixed left-2 right-2 top-[60px] z-50 flex justify-center">
-                  {renderPacerPopoverContent()}
-                </div>
-              )}
             </div>
           </div>
 
@@ -1003,6 +1032,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
               }`}
               ref={pacerPopoverRef}
+              data-pacer-anchor
             >
               <div
                 className={`inline-flex items-center rounded-md border ${
@@ -1073,9 +1103,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={e => {
                     const opening = !pacerPopoverOpen;
-                    if (opening) onCloseStyleEditor?.();
+                    if (opening) {
+                      onCloseStyleEditor?.();
+                      const anchor = (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
+                      pacerAnchorElRef.current = anchor;
+                      setPacerPopoverPos(computePacerPopoverPos(anchor));
+                    }
                     setSoundPopoverOpen(false);
                     setVoicePopoverOpen(false);
                     setPacerPopoverOpen(o => !o);
@@ -1099,12 +1134,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   />
                 </button>
               </div>
-
-              {pacerPopoverOpen && (
-                <div className="hidden md:block absolute left-0 top-full mt-2 z-50">
-                  {renderPacerPopoverContent()}
-                </div>
-              )}
             </div>
           </div>
 
@@ -1444,6 +1473,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             className="h-full w-full origin-left will-change-transform"
             style={{ transform: 'scaleX(0)', backgroundColor: '#06b6d4' }}
           />
+        </div>
+      )}
+
+      {/* SINGLE VIEWPORT-CLAMPED BREATH PACER STUDIO POPOVER (Desktop + Mobile) */}
+      {pacerPopoverOpen && pacerPopoverPos && (
+        <div
+          ref={pacerPopoverPanelRef}
+          className="fixed z-50"
+          style={{ left: pacerPopoverPos.left, top: pacerPopoverPos.top }}
+        >
+          {renderPacerPopoverContent()}
         </div>
       )}
     </div>
