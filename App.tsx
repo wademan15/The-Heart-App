@@ -153,7 +153,7 @@ const CardiacLoopModule = lazyWithReload(() => import('./components/modules/Card
 const RecurrenceModule = lazyWithReload(() => import('./components/modules/RecurrenceModule').then(m => ({ default: m.RecurrenceModule })));
 
 import {
-  ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX, Sliders
+  ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
 } from 'lucide-react';
 
 const HR_SERVICE = "heart_rate";
@@ -3019,16 +3019,6 @@ export const App: React.FC = () => {
             <WorkspaceHeader
               activeLayoutId={activeLayoutId}
               onSelectLayout={handleSelectLayout}
-              experienceDoor={experienceDoor}
-              onSelectDoor={handleSelectDoor}
-              isCameraActive={isOpticalGateActive}
-              onToggleCamera={toggleOpticalGate}
-              isPulseTapMode={isPulseTapMode}
-              onTogglePulseTap={() => setIsPulseTapMode(v => {
-                const next = !v;
-                if (!next) setPulseTapBpm(null);
-                return next;
-              })}
               isConnected={isConnected}
               isConnecting={isConnecting}
               btState={btState}
@@ -3213,56 +3203,56 @@ export const App: React.FC = () => {
                   </Suspense>
                 </div>
               ) : (
-              <div className={
-                experienceDoor === 'calm' && globalLens === 'INTUITIVE'
-                  ? 'flex-1 min-w-0 min-h-[calc(100dvh-57px)] flex flex-col px-3 sm:px-4 lg:px-8 pt-2 sm:pt-4 pb-3 sm:pb-5'
-                  : 'flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20'
-              }>
-                {/* UNIFIED MOBILE TOP BAR: 3-Door Switcher + Sound + Day/Night + Search */}
-                <div className={`md:hidden mb-2.5 flex items-center justify-between gap-1.5 rounded-xl p-1 ${isDarkMode ? 'bg-black/30 backdrop-blur-xs' : ''}`}>
-                  <div
-                    role="tablist"
-                    aria-label="Experience mode"
-                    className={`flex-1 min-w-0 grid grid-cols-3 p-0.5 rounded-lg border ${
-                      isDarkMode ? 'bg-slate-950/75 border-slate-800/90' : 'bg-slate-100 border-slate-200'
-                    }`}
-                  >
-                    {(
-                      [
-                        { id: 'calm', label: 'Calm', fullLabel: 'Calm Sanctuary' },
-                        { id: 'immerse', label: '3D', fullLabel: '3D View' },
-                        { id: 'science', label: 'Labs', fullLabel: 'Science' }
-                      ] as const
-                    ).map(item => {
-                      const active = experienceDoor === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          aria-label={item.fullLabel}
-                          onClick={() => {
-                            setWelcomed(true);
-                            handleSelectDoor(item.id);
-                          }}
-                          className={`h-8 px-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center ${
-                            active
-                              ? isDarkMode
-                                ? 'bg-amber-500/20 text-amber-100 border border-amber-400/45'
-                                : 'bg-white text-slate-900 border border-slate-300 shadow-xs'
-                              : isDarkMode
-                                ? 'text-slate-400 border border-transparent'
-                                : 'text-slate-600 border border-transparent'
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20">
+                {/* MOBILE QUICK BAR (Global top workspace title removed: every suite and lab renders its own card header) */}
+                <div className="md:hidden mb-3">
+                  <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectLayout('alien_temple')}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isDarkMode
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      }`}
+                      title="Open Alien Mode (5-Chamber Harmonic Temple)"
+                    >
+                      <Headphones size={12} />
+                      <span>Alien</span>
+                    </button>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (masterMuted) {
+                          setMasterMuted(false);
+                          sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                          sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        } else {
+                          const next = !cueCfg.voiceEnabled;
+                          sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                          if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        }
+                      }}
+                      aria-pressed={cueCfg.voiceEnabled && !masterMuted}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        masterMuted
+                          ? isDarkMode
+                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
+                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
+                          : cueCfg.voiceEnabled
+                            ? isDarkMode
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                              : 'border-amber-500/60 bg-amber-50 text-amber-800'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      <MessageSquare size={12} />
+                      <span>{masterMuted ? 'Muted' : 'Voice'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -3274,31 +3264,31 @@ export const App: React.FC = () => {
                         }
                       }}
                       aria-pressed={soundActive && !masterMuted}
-                      aria-label={masterMuted ? 'Unmute sound' : soundActive ? 'Pause sound' : 'Start sound'}
-                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         masterMuted
                           ? isDarkMode
-                            ? 'bg-rose-950/45 text-rose-200/90'
-                            : 'bg-rose-50/90 text-rose-700'
+                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
+                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
                           : soundActive
                             ? isDarkMode
-                              ? 'bg-cyan-500/20 text-cyan-200'
-                              : 'bg-cyan-50 text-cyan-800'
+                              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                              : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
                             : isDarkMode
-                              ? 'bg-black/30 text-slate-300'
-                              : 'bg-white/80 text-slate-600'
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-600'
                       }`}
                     >
-                      {soundActive && !masterMuted ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                      {soundActive && !masterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                      <span>{masterMuted ? 'Muted' : 'Sound'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleToggleDayNight}
-                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         isDarkMode
-                          ? 'bg-black/30 text-slate-300'
-                          : 'bg-amber-50/90 text-amber-800'
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-amber-400/70 bg-amber-50 text-amber-800'
                       }`}
                       title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
                       aria-label={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
@@ -3311,13 +3301,13 @@ export const App: React.FC = () => {
                       type="button"
                       onClick={() => setSearchOpen(true)}
                       aria-label="Search 44 instruments"
-                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-transparent shrink-0 ${
+                      className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
                         isDarkMode
-                          ? 'bg-black/30 text-slate-300'
-                          : 'bg-white/80 text-slate-700'
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
-                      <Search size={13} />
+                      <Search size={14} />
                     </button>
                   </div>
                 </div>
@@ -3401,7 +3391,7 @@ export const App: React.FC = () => {
                   <div
                     role="navigation"
                     aria-label="Jump to lab chapter"
-                    className={`mb-3.5 px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 lg:sticky lg:top-[var(--shell-header-h,100px)] z-20 backdrop-blur-md ${
+                    className={`mb-3.5 px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 sticky top-[var(--shell-header-h,100px)] z-20 backdrop-blur-md ${
                       isDarkMode
                         ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.88)] border-slate-800/80'
                         : 'bg-[rgb(var(--ht-card-rgb)/0.92)] border-slate-200'
@@ -3440,15 +3430,11 @@ export const App: React.FC = () => {
 
                 {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
                 <main
-                  className={`${
-                    experienceDoor === 'calm' && globalLens === 'INTUITIVE' && moduleOrder.length === 1
-                      ? 'my-auto '
-                      : ''
-                  }${
+                  className={
                     gridMode === 'bento'
                       ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
                       : 'flex flex-col w-full'
-                  }`}
+                  }
                   style={{ gap: `${uiConfig.gap}px` }}
                 >
                   {moduleOrder.map((id, idx) => {
@@ -3482,30 +3468,13 @@ export const App: React.FC = () => {
                 </main>
 
                 {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
-                <footer
-                  className={`${
-                    experienceDoor === 'calm' && globalLens === 'INTUITIVE'
-                      ? 'mt-auto pt-4 sm:pt-5'
-                      : 'mt-8 sm:mt-14 pt-5 sm:pt-6'
-                  } border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${
-                    isDarkMode ? 'border-slate-800/70' : 'border-slate-200'
-                  }`}
-                >
-                  {experienceDoor === 'calm' && globalLens === 'INTUITIVE' ? (
-                    <>
-                      <div>The HeART App · Local-first on-device biofeedback</div>
-                      <div>Not a medical diagnostic device.</div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="font-mono">
-                        The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
-                      </div>
-                      <div>
-                        Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
-                      </div>
-                    </>
-                  )}
+                <footer className={`mt-8 sm:mt-14 pt-5 sm:pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+                  <div className="font-mono">
+                    The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
+                  </div>
+                  <div>
+                    Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
+                  </div>
                 </footer>
               </div>
               )}

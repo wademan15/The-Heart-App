@@ -12,7 +12,6 @@ import {
   HeartPulse,
   Play,
   ShieldAlert,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Waves,
@@ -45,12 +44,11 @@ import {
   type ExperienceDoor,
   type QuickBreathProtocolId
 } from '../../services/workspacePrefs';
-import {
-  getTimeOfDaySuggestion,
-  type CalmPracticeEntry,
-  type HowIFeelTag,
-  type PracticeContextTag,
-  type SessionDurationSec
+import type {
+  CalmPracticeEntry,
+  HowIFeelTag,
+  PracticeContextTag,
+  SessionDurationSec
 } from '../../services/calmSessionJournal';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
 import {
@@ -239,9 +237,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   );
   const [themeVersion, setThemeVersion] = useState(0);
   const [showSweetSpotWizard, setShowSweetSpotWizard] = useState(false);
-  const [showPaceTuner, setShowPaceTuner] = useState(false);
-  const isCalmSanctuary = experienceDoor === 'calm' && isIntuitive && focusedModuleId !== id;
-  const todPick = useMemo(() => getTimeOfDaySuggestion(new Date()), []);
   const [personalProfile, setPersonalProfile] = useState(() => getPersonalResonanceProfile());
   useEffect(() => subscribePersonalResonanceProfile(setPersonalProfile), []);
   const tapDetectorRef = useRef<PulseTapDetector>(new PulseTapDetector());
@@ -554,13 +549,12 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       }
 
       const padL = 12;
-      const padR = W < 540 ? 48 : 64; // 1-beat Breath Lead Preview horizon on right
+      const padR = 64; // 1-beat Breath Lead Preview horizon on right
       const padT = 18;
-      const padB = 20;
+      const padB = 18;
       const plotW = Math.max(40, W - padL - padR);
       const plotH = Math.max(30, H - padT - padB);
       const nowX = padL + plotW;
-      const winSec = W < 540 ? 26 : WAVE_WINDOW_SEC;
 
       // Draw 1-beat Breath Lead Preview Surfing Horizon
       const previewGrad = ctx.createLinearGradient(nowX, 0, W, 0);
@@ -578,53 +572,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw Breath guide curve (full-span warmup guide + recorded history + 1-beat future preview)
+      // Draw Breath guide curve (history + 1-beat future preview)
       const bCount = breathCountRef.current;
       const coupling = Math.max(0, Math.min(1, st.mayerLockPct / 100));
-      const cycSec = st.pacerActive
-        ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
-        : 60 / smoothBreathRateRef.current;
-      const previewRateBpm = 60 / Math.max(1, cycSec);
-      const inhFrac = st.pacerActive
-        ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
-        : 0.42;
-      const basePhaseCycles = st.pacerActive
-        ? ((st.pacerState.totalProgress % 1) + 1) % 1
-        : breathPhaseCyclesRef.current;
-
       if (bCount >= 4) {
-        // Fill warmup region on left with a serene continuous breathing-pace guide curve
-        const historyCoveredSec = Math.min(winSec, (bCount - 1) / BREATH_FS);
-        if (historyCoveredSec < winSec - 0.5) {
-          const joinX = nowX - (historyCoveredSec / winSec) * plotW;
-          const nWarm = 84;
-          ctx.save();
-          ctx.beginPath();
-          for (let w = 0; w <= nWarm; w++) {
-            const frac = w / nWarm;
-            const wx = padL + frac * Math.max(0, joinX - padL);
-            const ageSec = ((nowX - wx) / plotW) * winSec;
-            const rawPhase = basePhaseCycles - (ageSec * previewRateBpm) / 60;
-            const wVol = pacedBreathVolume(((rawPhase % 1) + 1) % 1, 60, inhFrac).volume;
-            const wy = padT + (1 - wVol) * plotH;
-            if (w === 0) ctx.moveTo(wx, wy);
-            else ctx.lineTo(wx, wy);
-          }
-          ctx.strokeStyle = `rgba(${cp.breathLineRgb}, ${cp.isDark ? 0.30 : 0.28})`;
-          ctx.lineWidth = 1.25;
-          ctx.setLineDash([4, 5]);
-          ctx.stroke();
-          ctx.restore();
-        }
-
         const bXs: number[] = [];
         const bYs: number[] = [];
-        const samplesInWin = Math.min(bCount, Math.floor(winSec * BREATH_FS));
+        const samplesInWin = Math.min(bCount, Math.floor(WAVE_WINDOW_SEC * BREATH_FS));
         const stride = Math.max(1, Math.floor(samplesInWin / 140));
         for (let k = 0; k < samplesInWin; k += stride) {
           const idx = bCount - 1 - k;
           const ageSec = k / BREATH_FS;
-          const x = nowX - (ageSec / winSec) * plotW;
+          const x = nowX - (ageSec / WAVE_WINDOW_SEC) * plotW;
           const y = padT + (1 - bBuf[idx]) * plotH;
           bXs.push(x);
           bYs.push(y);
@@ -636,7 +595,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ctx.strokeStyle = st.pacerActive
             ? `rgba(${cp.breathLineRgb}, ${(0.5 + 0.35 * coupling).toFixed(2)})`
             : cp.cursorLine;
-          ctx.lineWidth = st.pacerActive ? 1.8 : 1.35;
+          ctx.lineWidth = st.pacerActive ? 1.8 : 1.25;
           ctx.setLineDash(st.pacerActive ? [] : [4, 4]);
           ctx.stroke();
           ctx.restore();
@@ -644,6 +603,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         // Project upcoming +1-beat (~1.6 s) Breath Lead Preview curve into the right Surfing Horizon
         const previewSec = Math.max(1.2, 60 / Math.max(40, st.bpm || 60) * 1.6);
+        const cycSec = st.pacerActive
+          ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
+          : 60 / smoothBreathRateRef.current;
+        const previewRateBpm = 60 / Math.max(1, cycSec);
+        const inhFrac = st.pacerActive
+          ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
+          : 0.42;
+        const basePhaseCycles = st.pacerActive
+          ? ((st.pacerState.totalProgress % 1) + 1) % 1
+          : breathPhaseCyclesRef.current;
 
         ctx.save();
         ctx.beginPath();
@@ -727,8 +696,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           const ys: number[] = [];
           for (let k = cols - 1; k >= vStart; k--) {
             const ageSec = fluid.ageOf(k);
-            if (ageSec > winSec) break;
-            const x = nowX - (ageSec / winSec) * plotW;
+            const x = nowX - (ageSec / WAVE_WINDOW_SEC) * plotW;
             const norm = Math.max(-1, Math.min(1, (vals[k] - baselineRef.current) / halfSpan));
             const y = padT + (0.5 - 0.45 * norm) * plotH;
             xs.push(x);
@@ -736,51 +704,26 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           }
 
           if (xs.length >= 3) {
-            const headX = xs[0];
-            const tailX = xs[xs.length - 1];
-            const spanPx = Math.max(1, headX - tailX);
-            const isPartialWindow = tailX > padL + 8;
+            // 3-stop polychromatic horizontal gradient matching the active theme's approved palette
+            const strokeGrad = ctx.createLinearGradient(padL, 0, nowX, 0);
+            strokeGrad.addColorStop(0, cp.waveStops[0]);
+            strokeGrad.addColorStop(0.55, cp.waveStops[1]);
+            strokeGrad.addColorStop(1, cp.waveStops[2]);
 
-            // 3-stop polychromatic horizontal gradient; softly fades left tail while filling in
-            const strokeGrad = ctx.createLinearGradient(
-              isPartialWindow ? tailX : padL,
-              0,
-              isPartialWindow ? Math.max(tailX + 24, headX) : nowX,
-              0
-            );
-            if (isPartialWindow) {
-              const fadeStop = Math.min(0.28, 36 / Math.max(36, spanPx));
-              strokeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-              strokeGrad.addColorStop(fadeStop, cp.waveStops[0]);
-              strokeGrad.addColorStop(Math.max(fadeStop + 0.05, 0.62), cp.waveStops[1]);
-              strokeGrad.addColorStop(1, cp.waveStops[2]);
-            } else {
-              strokeGrad.addColorStop(0, cp.waveStops[0]);
-              strokeGrad.addColorStop(0.55, cp.waveStops[1]);
-              strokeGrad.addColorStop(1, cp.waveStops[2]);
-            }
-
-            // Layer 1: Bioluminescent ribbon fill under curve (tapered left edge during partial warmup)
-            if (spanPx > 32) {
-              ctx.save();
-              ctx.beginPath();
-              traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
-              ctx.lineTo(headX, H - padB);
-              if (isPartialWindow) {
-                ctx.lineTo(Math.min(headX, tailX + Math.min(44, spanPx * 0.45)), H - padB);
-                ctx.globalAlpha = Math.min(0.85, spanPx / (plotW * 0.5));
-              } else {
-                ctx.lineTo(tailX, H - padB);
-              }
-              ctx.closePath();
-              const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
-              fillGrad.addColorStop(0, cp.fillTopRgba);
-              fillGrad.addColorStop(0.52, cp.fillMidRgba);
-              fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
-              ctx.fillStyle = fillGrad;
-              ctx.fill();
-              ctx.restore();
-            }
+            // Layer 1: Bioluminescent ribbon fill under curve
+            ctx.save();
+            ctx.beginPath();
+            traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
+            ctx.lineTo(xs[0], H - padB);
+            ctx.lineTo(xs[xs.length - 1], H - padB);
+            ctx.closePath();
+            const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
+            fillGrad.addColorStop(0, cp.fillTopRgba);
+            fillGrad.addColorStop(0.52, cp.fillMidRgba);
+            fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+            ctx.fillStyle = fillGrad;
+            ctx.fill();
+            ctx.restore();
 
             // Layer 2: Soft coupling halo bloom
             ctx.save();
@@ -804,6 +747,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             ctx.restore();
 
             // Layer 4: Leading-edge convergence spark
+            const headX = xs[0];
             const headY = ys[0];
             const glowR = 5 + 4 * coupling;
             const rad = ctx.createRadialGradient(headX, headY, 0, headX, headY, glowR * 2.1);
@@ -823,15 +767,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         ctx.fillText('Connect your sensor or tap Demo to see your live heart & breath wave', W / 2, H / 2);
       }
 
-      // Labels (NOW anchored directly beneath vertical dashed playhead line)
-      ctx.fillStyle = cp.isDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(51, 65, 85, 0.78)';
+      // Labels
+      ctx.fillStyle = cp.axisText;
       ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`-${winSec}s`, padL, H - 5);
-      ctx.textAlign = 'center';
-      ctx.fillText('NOW', nowX, H - 5);
+      ctx.fillText(`-${WAVE_WINDOW_SEC}s`, padL, H - 5);
       ctx.textAlign = 'right';
-      ctx.fillText('NEXT', W - 8, H - 5);
+      ctx.fillText('NOW', W - 8, H - 5);
 
       ctx.restore();
     };
@@ -1246,197 +1188,501 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   ];
 
   const headerStateLabel = isIntuitive ? holistic.plainStateLabel : holistic.stateLabel;
-  const showCalmVitals = !isIntuitive || holistic.ready || isPulseTapMode;
-  const effectiveBreathDisplay =
-    breathRateDisplay > 0
-      ? breathRateDisplay
-      : holistic.ready && (isSimulating || pacerActive)
-        ? activeBreathBpm
-        : 0;
-  const subtleLabelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
-  const exploreButton = onToggleDeepMetrics ? (
-    <button
-      type="button"
-      onClick={onToggleDeepMetrics}
-      aria-expanded={showDeepMetrics}
-      className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-medium transition-colors ${
-        isCalmSanctuary
-          ? isDarkMode
-            ? 'border-white/[0.08] bg-black/20 text-slate-200 hover:border-white/20 hover:text-white'
-            : 'border-black/[0.08] bg-white/70 text-slate-800 hover:border-black/20 hover:bg-white'
-          : isDarkMode
-            ? 'border-slate-800/80 bg-slate-950/50 text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100'
-            : 'border-slate-200 bg-slate-50/90 text-slate-800 hover:border-cyan-500/50 hover:bg-white'
-      }`}
+  return (
+    <ModuleWrapper
+      id={id}
+      index={index}
+      title={{
+        intuitive: 'Holistic Biofeedback Console',
+        empirical: 'Holistic Biofeedback Console'
+      }}
+      subtitle={{
+        intuitive: 'Watch your heart and breath sync in real time',
+        empirical:
+          !hasLiveSignal || !holistic.ready
+            ? isSimulating || isConnected
+              ? 'Calibrating live signal — gathering initial heartbeats...'
+              : 'Standby — connect sensor or start demo'
+            : `${holistic.stateLabel} · Balance ${holistic.holisticScore}/100 · Mayer ${holistic.mayerLockPct.toFixed(0)}% · SQI ${holistic.sqiValidPct.toFixed(0)}%`
+      }}
+      icon={<HeartPulse size={16} />}
+      headerContent={
+        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+          <span
+            className="px-2 py-0.5 rounded-md border text-[11px] font-semibold"
+            style={{
+              borderColor: `${displayAccentHex}66`,
+              backgroundColor: `${displayAccentHex}18`,
+              color: displayAccentHex
+            }}
+          >
+            {headerStateLabel}
+          </span>
+          <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
+            {isConnected ? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE') : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+          </span>
+        </div>
+      }
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
+      hideMobileWindowControls
     >
-      <span className="truncate">{isCalmSanctuary ? 'Deeper Metrics' : 'Explore Deeper Metrics & 10 Suites'}</span>
-      {showDeepMetrics ? <ChevronUp size={15} className="shrink-0" /> : <ChevronDown size={15} className="shrink-0" />}
-    </button>
-  ) : null;
-
-  const innerContent = (
-      <div className="flex flex-col gap-2.5 sm:gap-3 min-w-0">
-        {/* DESKTOP FIRST-VISIT WHISPER (omitted in Calm Sanctuary for clean figure-ground) */}
-        {!isCalmSanctuary && !welcomed && onDismissWelcome && (
-          <div
-            className={`hidden md:flex items-center justify-between gap-3 px-1 text-xs leading-snug ${
-              isDarkMode ? 'text-slate-400' : 'text-slate-600'
-            }`}
-          >
-            <span>
-              Follow the live wave below, tap your pulse above with no gear, or connect a strap anytime. 100% private on-device.
-            </span>
-            <button
-              type="button"
-              onClick={onDismissWelcome}
-              className={`min-w-[32px] min-h-[32px] px-2 inline-flex items-center justify-center rounded-lg border shrink-0 text-[11px] ${
-                isDarkMode
-                  ? 'border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-                  : 'border-slate-200 text-slate-600 hover:text-slate-900'
+      <div className="flex flex-col gap-3 min-w-0">
+        {/* CALM SANCTUARY FRONT DOOR BAR (3-Door Switcher, Signal Sources, One-Tap Protocols) */}
+        <div className={`rounded-xl border p-2.5 sm:p-3.5 flex flex-col gap-2 ${cardBg}`}>
+          {!welcomed && onDismissWelcome && (
+            <div
+              className={`flex items-center justify-between gap-2 pb-2 border-b text-[11.5px] sm:text-xs leading-snug ${
+                isDarkMode ? 'border-slate-800/70 text-slate-300' : 'border-slate-200 text-slate-700'
               }`}
-              aria-label="Dismiss welcome note"
             >
-              <X size={13} />
-            </button>
-          </div>
-        )}
+              <span>
+                Welcome — follow the live wave right away, tap your own pulse with no gear, or connect a strap anytime. 100% private on-device.
+              </span>
+              <button
+                type="button"
+                onClick={onDismissWelcome}
+                className={`min-w-[40px] min-h-[40px] px-2.5 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                  isDarkMode
+                    ? 'border-slate-700/80 bg-slate-900/60 text-slate-300 hover:text-white hover:border-slate-500'
+                    : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                }`}
+                aria-label="Dismiss welcome note"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
 
-        {/* MOBILE-ONLY COMPACT NO-STRAP ROW (hidden in Calm Sanctuary — folded into Polar H10 menu) */}
-        {!isCalmSanctuary && !isConnected && (onTogglePulseTap || onToggleCamera) && (
-          <div
-            className={`md:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border backdrop-blur-sm text-xs ${
-              isDarkMode
-                ? 'bg-black/30 border-white/10 text-slate-200'
-                : 'bg-white/65 border-black/10 text-slate-800'
-            }`}
-          >
-            <span className={isDarkMode ? 'text-slate-200/90 font-medium' : 'text-slate-700 font-medium'}>No strap?</span>
-            <div className="flex items-center gap-1.5">
-              {onTogglePulseTap && (
-                <button
-                  type="button"
-                  onClick={onTogglePulseTap}
-                  aria-pressed={isPulseTapMode}
-                  className={`min-h-[32px] px-2.5 inline-flex items-center gap-1 rounded-full border text-[11.5px] font-medium transition-colors whitespace-nowrap ${
-                    isPulseTapMode
-                      ? isDarkMode
-                        ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                        : 'border-cyan-500 bg-cyan-50 text-cyan-900'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-950/60 text-slate-300'
-                        : 'border-slate-300 bg-white text-slate-700'
+          {/* Row A: 3-Door Path Switcher + Wake Lock indicator */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5">
+            {onSelectDoor && (
+              <div
+                role="tablist"
+                aria-label="Experience mode"
+                className={`grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center gap-1 p-1 rounded-xl border ${
+                  isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-100 border-slate-200'
+                }`}
+              >
+                {(
+                  [
+                    { id: 'calm', label: 'Calm Sanctuary' },
+                    { id: 'immerse', label: '3D Immersion' },
+                    { id: 'science', label: 'Science Lab' }
+                  ] as const
+                ).map(item => {
+                  const active = experienceDoor === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        onDismissWelcome?.();
+                        onSelectDoor(item.id);
+                      }}
+                      className={`min-h-[38px] px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium transition-colors leading-tight text-center inline-flex items-center justify-center ${
+                        active
+                          ? isDarkMode
+                            ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45'
+                            : 'bg-white text-slate-900 border border-slate-300 shadow-sm'
+                          : isDarkMode
+                            ? 'text-slate-400 hover:text-slate-200 border border-transparent'
+                            : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isPulseTapMode ? (
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                    isDarkMode
+                      ? 'border-cyan-400/50 bg-cyan-950/60 text-cyan-200'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
                   }`}
                 >
-                  <Hand size={12} />
-                  <span>Pulse Tap</span>
-                </button>
-              )}
-              {onToggleCamera && (
-                <button
-                  type="button"
-                  onClick={onToggleCamera}
-                  aria-pressed={isCameraActive}
-                  className={`min-h-[32px] px-2.5 inline-flex items-center gap-1 rounded-full border text-[11.5px] font-medium transition-colors whitespace-nowrap ${
-                    isCameraActive
-                      ? isDarkMode
-                        ? 'border-teal-400/55 bg-teal-500/15 text-teal-200'
-                        : 'border-teal-500 bg-teal-50 text-teal-800'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-950/60 text-slate-300'
-                        : 'border-slate-300 bg-white text-slate-700'
+                  Pulse Tap Active
+                </span>
+              ) : isSimulating && !isConnected ? (
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                    isDarkMode
+                      ? 'border-amber-400/50 bg-amber-950/60 text-amber-200'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
                   }`}
                 >
-                  <Camera size={12} />
-                  <span>Camera</span>
-                </button>
+                  Demo Explorer
+                </span>
+              ) : null}
+              {wakeLockActive && (
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                    isDarkMode
+                      ? 'border-emerald-400/40 bg-emerald-950/45 text-emerald-200'
+                      : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  Screen Awake
+                </span>
               )}
             </div>
           </div>
-        )}
 
-        {/* TEMPORAL INLINE STATUS: Active Bluetooth Scan */}
-        {isConnecting && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
-                : 'border-amber-400 bg-amber-50 text-amber-950'
-            }`}
-          >
-            <span className="leading-snug">
-              Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
-            </span>
-            {onCancelConnect && (
+          {/* Row B: Honest Signal Sources */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+            {onConnectBluetooth && (
               <button
                 type="button"
-                onClick={onCancelConnect}
-                className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
+                onClick={() => {
+                  if (isConnecting && onCancelConnect) {
+                    onCancelConnect();
+                  } else {
+                    onConnectBluetooth();
+                  }
+                }}
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  isConnecting
+                    ? isDarkMode
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                      : 'border-amber-500 bg-amber-100 text-amber-950'
+                    : isConnected
+                      ? isDarkMode
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
+                        : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
+                }`}
               >
-                Cancel
+                <Bluetooth size={13} />
+                <span>{isConnecting ? 'Cancel Scan' : isConnected ? 'Strap Connected' : 'Bluetooth Strap'}</span>
+              </button>
+            )}
+
+            {onToggleCamera && (
+              <button
+                type="button"
+                onClick={onToggleCamera}
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  isCameraActive
+                    ? isDarkMode
+                      ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
+                      : 'border-teal-500 bg-teal-50 text-teal-800'
+                    : isDarkMode
+                      ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-teal-400/50'
+                      : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500'
+                }`}
+              >
+                <Camera size={13} />
+                <span>{isCameraActive ? 'Stop Camera' : 'Fingertip Camera'}</span>
+              </button>
+            )}
+
+            {onTogglePulseTap && (
+              <button
+                type="button"
+                onClick={onTogglePulseTap}
+                aria-expanded={isPulseTapMode}
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  isPulseTapMode
+                    ? isDarkMode
+                      ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
+                    : isDarkMode
+                      ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
+                      : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
+                }`}
+              >
+                <Hand size={13} />
+                <span>Pulse Tap (No Gear)</span>
+              </button>
+            )}
+
+            {onToggleSim && !isConnected && (
+              <button
+                type="button"
+                onClick={onToggleSim}
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  isSimulating
+                    ? isDarkMode
+                      ? 'border-amber-400/50 bg-amber-950/60 text-amber-200'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                    : isDarkMode
+                      ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/40'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
+                }`}
+              >
+                {isSimulating ? <Square size={11} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
+                <span>{isSimulating ? 'Pause Demo' : 'Start Demo'}</span>
               </button>
             )}
           </div>
-        )}
 
-        {/* TEMPORAL INLINE PANEL: Active Pulse Tap */}
-        {isPulseTapMode && (
-          <div
-            className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-              isDarkMode ? 'border-cyan-500/35 bg-cyan-950/20' : 'border-cyan-300 bg-cyan-50/70'
-            }`}
-          >
-            <div className="space-y-1 min-w-0">
-              <div className={`text-xs font-semibold ${isDarkMode ? 'text-cyan-100' : 'text-cyan-950'}`}>
-                Place two fingers on your wrist or neck and tap on each heartbeat (or press Space).
-              </div>
-              <div className={`text-xs font-mono tabular-nums ${mutedText}`}>
-                {tapReading.bpm !== null
-                  ? `${tapReading.bpm} BPM · ${tapReading.steadinessPct ?? 0}% steady · ${tapReading.intervalCount} intervals`
-                  : `Taps: ${tapReading.tapCount}/4 needed for live estimate`}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handlePulseTap}
-                className={`min-h-[42px] px-4 rounded-xl text-sm font-semibold transition-transform active:scale-95 ${
-                  isDarkMode
-                    ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
-                    : 'bg-cyan-700 text-white hover:bg-cyan-800'
-                }`}
-              >
-                Tap Beat
-              </button>
-              <button
-                type="button"
-                onClick={handleResetPulseTap}
-                className={`min-h-[42px] px-3 rounded-xl border text-xs font-medium ${
-                  isDarkMode
-                    ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                Reset
-              </button>
-              {onTogglePulseTap && (
+          {/* Inline Bluetooth status ONLY while actively scanning (errors display once in top banner) */}
+          {isConnecting && (
+            <div
+              role="status"
+              className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                isDarkMode
+                  ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+                  : 'border-amber-400 bg-amber-50 text-amber-950'
+              }`}
+            >
+              <span className="leading-snug">
+                Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
+              </span>
+              {onCancelConnect && (
                 <button
                   type="button"
-                  onClick={onTogglePulseTap}
-                  aria-label="Close Pulse Tap"
-                  className={`min-w-[38px] min-h-[42px] inline-flex items-center justify-center rounded-xl border ${
-                    isDarkMode ? 'border-slate-700 text-slate-400 hover:text-white' : 'border-slate-300 text-slate-600'
-                  }`}
+                  onClick={onCancelConnect}
+                  className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
                 >
-                  <X size={15} />
+                  Cancel
                 </button>
               )}
             </div>
+          )}
+
+          {/* Inline Zero-Hardware Pulse Tap Panel */}
+          {isPulseTapMode && (
+            <div
+              className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                isDarkMode ? 'border-cyan-500/35 bg-cyan-950/20' : 'border-cyan-300 bg-cyan-50/70'
+              }`}
+            >
+              <div className="space-y-1 min-w-0">
+                <div className={`text-xs font-semibold ${isDarkMode ? 'text-cyan-100' : 'text-cyan-950'}`}>
+                  Place two fingers on your wrist or neck and tap on each heartbeat (or press Space).
+                </div>
+                <div className={`text-xs font-mono tabular-nums ${mutedText}`}>
+                  {tapReading.bpm !== null
+                    ? `${tapReading.bpm} BPM · ${tapReading.steadinessPct ?? 0}% steady · ${tapReading.intervalCount} intervals`
+                    : `Taps: ${tapReading.tapCount}/4 needed for live estimate`}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handlePulseTap}
+                  className={`min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-transform active:scale-95 ${
+                    isDarkMode
+                      ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                      : 'bg-cyan-700 text-white hover:bg-cyan-800'
+                  }`}
+                >
+                  Tap Beat
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetPulseTap}
+                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                    isDarkMode
+                      ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Row C: 4 One-Tap Guided Breath Protocols */}
+          {onSelectProtocol && (
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-0.5">
+              {QUICK_BREATH_PROTOCOLS.map(proto => {
+                const isActiveProto = pacerActive && activeProtocol === proto.id;
+                const remText =
+                  isActiveProto && protocolRemainingSec !== null
+                    ? ` · ${Math.floor(protocolRemainingSec / 60)}:${String(protocolRemainingSec % 60).padStart(2, '0')}`
+                    : '';
+                return (
+                  <button
+                    key={proto.id}
+                    type="button"
+                    onClick={() => {
+                      onDismissWelcome?.();
+                      if (isActiveProto) {
+                        onStopPacer();
+                        return;
+                      }
+                      onSelectProtocol(proto.id);
+                      window.requestAnimationFrame(() => {
+                        const rect = canvasRef.current?.getBoundingClientRect();
+                        if (rect && rect.bottom > window.innerHeight) {
+                          canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                      });
+                    }}
+                    title={isActiveProto ? 'Tap to stop guided breathing' : proto.subtitle}
+                    className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                      isActiveProto
+                        ? isDarkMode
+                          ? 'border-teal-400/60 bg-teal-500/20 text-teal-200'
+                          : 'border-teal-600 bg-teal-50 text-teal-900'
+                        : isDarkMode
+                          ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:border-teal-400/40 hover:text-slate-100'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-white'
+                    }`}
+                  >
+                    <Wind size={12} className="shrink-0" />
+                    <span className="sm:hidden">{`${proto.shortLabel}${remText}`}</span>
+                    <span className="hidden sm:inline">{`${proto.label}${remText}`}</span>
+                  </button>
+                );
+              })}
+              {pacerActive && (
+                <span className={`col-span-2 text-[11px] px-1 ${mutedText}`}>
+                  {getProtocolPhasePrompt(activeProtocol, pacerState.phase)}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Row D: Timer (2m / 5m / Open), Palm Haptics, Sweet-Spot Finder & Finish & Log */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-500/15">
+            {onSelectSessionDuration && (
+              <div
+                role="group"
+                aria-label="Session length"
+                className={`inline-flex items-center p-0.5 rounded-lg border ${
+                  isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-100'
+                }`}
+              >
+                {(
+                  [
+                    { sec: 120 as SessionDurationSec, label: '2m' },
+                    { sec: 300 as SessionDurationSec, label: '5m' },
+                    { sec: 0 as SessionDurationSec, label: 'Open' }
+                  ] as const
+                ).map(opt => {
+                  const active = sessionDurationSec === opt.sec;
+                  return (
+                    <button
+                      key={opt.sec}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSelectSessionDuration(opt.sec)}
+                      className={`min-h-[34px] px-2.5 rounded-md text-[11px] font-medium transition-colors ${
+                        active
+                          ? isDarkMode
+                            ? 'bg-teal-500/20 text-teal-200'
+                            : 'bg-white text-teal-900 shadow-xs'
+                          : isDarkMode
+                            ? 'text-slate-400 hover:text-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSweetSpotWizard(true)}
+              className={`min-h-[38px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                isDarkMode
+                  ? 'border-teal-400/45 bg-teal-950/35 text-teal-200 hover:bg-teal-900/45'
+                  : 'border-teal-600/45 bg-teal-50 text-teal-900 hover:bg-teal-100'
+              }`}
+            >
+              <Sparkles size={13} />
+              <span>Find My Sweet Spot (5m)</span>
+            </button>
+
+            {onTogglePalmHaptics && (
+              <button
+                type="button"
+                aria-pressed={palmHapticsEnabled}
+                onClick={onTogglePalmHaptics}
+                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                  palmHapticsEnabled
+                    ? isDarkMode
+                      ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
+                      : 'border-cyan-600 bg-cyan-50 text-cyan-900'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                <span>{palmHapticsEnabled ? 'Palm Haptics On' : 'Palm Haptics'}</span>
+              </button>
+            )}
+
+            {onFinishSession && pacerActive && sessionElapsedSec >= 15 && (
+              <button
+                type="button"
+                onClick={onFinishSession}
+                className={`ml-auto min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  isDarkMode
+                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                    : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                Finish &amp; Log
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* Session Complete Before -> After Card */}
+        {completedEntry && onUpdateEntryMeta && onUndoEntry && onDismissCompletedEntry && (
+          <SessionCompleteCard
+            entry={completedEntry}
+            journal={calmJournal}
+            isDarkMode={isDarkMode}
+            onUpdateMeta={onUpdateEntryMeta}
+            onUndo={onUndoEntry}
+            onClose={onDismissCompletedEntry}
+            onExportShareCard={() => onExportSessionPng?.()}
+          />
         )}
 
-        {/* Quiet single alert ONLY on real connected sensor noise or irregular rhythm */}
+        {/* Daily Time-of-Day Suggestion, Daily 3D Spotlight & Rhythm Path */}
+        {onSelectProtocol && onEnterSpotlight && (
+          <CalmMomentumStrip
+            journal={calmJournal}
+            latestBalance={holistic.holisticScore}
+            isDarkMode={isDarkMode}
+            onSelectProtocol={onSelectProtocol}
+            onEnterSpotlight={onEnterSpotlight}
+          />
+        )}
+
+        <SweetSpotWizardModal
+          isOpen={showSweetSpotWizard}
+          onClose={() => setShowSweetSpotWizard(false)}
+          coherenceScore={spectral.coherenceScore}
+          bpm={bpm}
+          rmssd={vagal.rmssd}
+          isConnected={isConnected}
+          isDarkMode={isDarkMode}
+          onSetPacerRate={onSetPacerRate}
+          onLockWinner={rate => setSelectedCadence(rate)}
+        />
+
+        {/* Quiet single alert ONLY on real connected sensor noise or irregular rhythm (never during Demo Explorer) */}
         {hasLiveSignal && !isSimulating && (holistic.irregularRhythmFlag || holistic.sqiGated) && (
           <div
             className={`px-3 py-2 rounded-xl border text-xs flex items-center gap-2 ${
@@ -1454,134 +1700,34 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
         )}
 
-        {/* ROW 1 (NOW FIRST ABOVE THE FOLD): Live Heart & Breath Wave + Overall Balance Dial */}
+        {/* ROW 1: Hero Biofeedback Stage — Live Heart-Breath Wave + Balance Ring & Breathing Guide */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
-          {/* Left 8 cols: 60 fps Heart & Breath Wave Surfer + Integrated Guided Breath Strip */}
-          <div className={`lg:col-span-8 rounded-2xl border overflow-hidden flex flex-col ${cardBg}`}>
+          {/* Left 8 cols: 60 fps Heart & Breath Wave Surfer */}
+          <div className={`lg:col-span-8 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
             <div
-              className={`px-3 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b ${
+              className={`px-3 sm:px-3.5 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 border-b ${
                 isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Activity size={14} className="text-teal-400 shrink-0" />
-                <span className="text-xs font-semibold whitespace-nowrap">
+                <span className="text-xs font-semibold">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
-                {(holistic.ready || !isIntuitive) && (
-                  <span className="text-[11px] font-mono tabular-nums whitespace-nowrap text-teal-400">
-                    {isIntuitive
-                      ? `${Math.round(holistic.mayerLockPct)}% harmony`
-                      : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
-                  </span>
-                )}
+                <span className="text-[11px] font-mono text-teal-400 tabular-nums">
+                  {isIntuitive
+                    ? `${Math.round(holistic.mayerLockPct)}% harmony`
+                    : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
+                </span>
                 {!isIntuitive && holistic.mayerPeakHz > 0 && (
-                  <span className="hidden sm:inline text-[11px] font-mono text-slate-500 tabular-nums">
+                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
                     · {(holistic.mayerPeakHz * 60).toFixed(1)}/m ({holistic.detuningMHz >= 0 ? '+' : ''}
                     {holistic.detuningMHz.toFixed(0)} mHz)
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-                {onSelectSessionDuration && (
-                  <div
-                    role="group"
-                    aria-label="Session length"
-                    className={`inline-flex items-center p-0.5 rounded-lg ${
-                      isDarkMode ? 'bg-white/[0.05]' : 'bg-black/[0.05]'
-                    }`}
-                  >
-                    {(
-                      [
-                        { sec: 120 as SessionDurationSec, label: '2m' },
-                        { sec: 300 as SessionDurationSec, label: '5m' },
-                        { sec: 0 as SessionDurationSec, label: 'Open' }
-                      ] as const
-                    ).map(opt => {
-                      const active = sessionDurationSec === opt.sec;
-                      return (
-                        <button
-                          key={opt.sec}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => onSelectSessionDuration(opt.sec)}
-                          className={`min-h-[28px] px-2 rounded-md text-[11px] font-medium transition-colors ${
-                            active
-                              ? isDarkMode
-                                ? 'bg-white/[0.13] text-white'
-                                : 'bg-white text-slate-900 shadow-xs'
-                              : isDarkMode
-                                ? 'text-slate-400 hover:text-slate-200'
-                                : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {!pacerActive && onSelectProtocol && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDismissWelcome?.();
-                      onSelectProtocol(todPick.protocolId);
-                    }}
-                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                      isDarkMode
-                        ? 'border-teal-400/45 bg-teal-500/15 text-teal-100 hover:bg-teal-500/25'
-                        : 'border-teal-600/50 bg-teal-50 text-teal-900 hover:bg-teal-100'
-                    }`}
-                  >
-                    <Play size={10} fill="currentColor" />
-                    <span>Begin</span>
-                  </button>
-                )}
-
-                {onFinishSession && pacerActive && sessionElapsedSec >= 5 && (
-                  <button
-                    type="button"
-                    onClick={onFinishSession}
-                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                      isDarkMode
-                        ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                        : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                  >
-                    Finish &amp; Log
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowPaceTuner(v => !v)}
-                  aria-expanded={showPaceTuner}
-                  className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                    showPaceTuner
-                      ? isDarkMode
-                        ? 'border-teal-400/55 bg-teal-500/15 text-teal-200'
-                        : 'border-teal-600 bg-teal-50 text-teal-900'
-                      : isDarkMode
-                        ? 'border-transparent bg-white/[0.05] text-slate-300 hover:text-white hover:bg-white/[0.10]'
-                        : 'border-transparent bg-black/[0.05] text-slate-700 hover:text-slate-950 hover:bg-black/[0.09]'
-                  }`}
-                >
-                  <Wind size={12} />
-                  <span>Tune Pace</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ON-DEMAND PACE TUNER DRAWER (1 click away — keeps front surface effortless) */}
-            {showPaceTuner && (
-              <div
-                className={`px-3 sm:px-3.5 py-2.5 border-b flex flex-wrap items-center gap-1.5 ${
-                  isDarkMode ? 'border-slate-800/60 bg-slate-950/40' : 'border-slate-200 bg-slate-50/70'
-                }`}
-              >
+              <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1596,18 +1742,27 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       onSetPacerRate(selectedCadence, true, 0.42);
                     }
                   }}
-                  className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  className={`min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                     pacerActive
                       ? isDarkMode
-                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                        : 'border-amber-400 bg-amber-50 text-amber-800'
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                        : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
                       : isDarkMode
-                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
-                        : 'border-cyan-400 bg-cyan-50 text-cyan-800'
+                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                        : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
                   }`}
                 >
                   {pacerActive ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-                  <span>{pacerActive ? `${activePhaseText} · ${activeBreathBpm.toFixed(1)}/m` : 'Start Guide'}</span>
+                  {pacerActive ? (
+                    <span>{`${activePhaseText} · ${activeBreathBpm.toFixed(1)}/m`}</span>
+                  ) : isIntuitive ? (
+                    <>
+                      <span className="sm:hidden">Start Guide</span>
+                      <span className="hidden sm:inline">Start Breathing Guide</span>
+                    </>
+                  ) : (
+                    <span>Pace Breath</span>
+                  )}
                 </button>
 
                 {optimalRec && optimalRec.recommendedCadenceBpm > 0 && (
@@ -1619,19 +1774,24 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       onSetPacerRate(c, true, 0.42);
                     }}
                     title="Use your personal best breathing pace from saved sessions"
-                    className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-mono whitespace-nowrap inline-flex items-center transition-colors ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-mono whitespace-nowrap inline-flex items-center transition-colors ${
                       isDarkMode
                         ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
                         : 'border-teal-400 bg-teal-50 text-teal-800 hover:bg-teal-100'
                     }`}
                   >
-                    {isIntuitive
-                      ? `My Best (${optimalRec.recommendedCadenceBpm.toFixed(1)}/m)`
-                      : `Optimal (${optimalRec.recommendedCadenceBpm.toFixed(1)})`}
+                    {isIntuitive ? (
+                      <>
+                        <span className="sm:hidden">{`Best ${optimalRec.recommendedCadenceBpm.toFixed(1)}/m`}</span>
+                        <span className="hidden sm:inline">{`My Best (${optimalRec.recommendedCadenceBpm.toFixed(1)}/m)`}</span>
+                      </>
+                    ) : (
+                      `Optimal (${optimalRec.recommendedCadenceBpm.toFixed(1)})`
+                    )}
                   </button>
                 )}
 
-                <div className="inline-flex flex-wrap items-center gap-1">
+                <div className="hidden sm:inline-flex items-center gap-1">
                   {QUICK_CADENCES.map(rate => (
                     <button
                       key={rate}
@@ -1640,7 +1800,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                         setSelectedCadence(rate);
                         onSetPacerRate(rate, true, 0.42);
                       }}
-                      className={`min-h-[32px] px-2 rounded border text-[10px] font-mono tabular-nums transition-colors ${
+                      className={`min-h-[32px] px-2 py-1 rounded border text-[10px] font-mono tabular-nums transition-colors ${
                         Math.abs(activeBreathBpm - rate) < 0.15
                           ? pacerActive
                             ? isDarkMode
@@ -1661,178 +1821,47 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
                 <button
                   type="button"
-                  onClick={() => setShowSweetSpotWizard(true)}
-                  className={`min-h-[34px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    isDarkMode
-                      ? 'border-teal-400/45 bg-teal-950/35 text-teal-200 hover:bg-teal-900/45'
-                      : 'border-teal-600/45 bg-teal-50 text-teal-900 hover:bg-teal-100'
-                  }`}
-                >
-                  <Sparkles size={12} />
-                  <span>Find My Sweet Spot</span>
-                </button>
-
-                {onTogglePalmHaptics && (
-                  <button
-                    type="button"
-                    aria-pressed={palmHapticsEnabled}
-                    onClick={onTogglePalmHaptics}
-                    className={`min-h-[34px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      palmHapticsEnabled
-                        ? isDarkMode
-                          ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
-                          : 'border-cyan-600 bg-cyan-50 text-cyan-900'
-                        : isDarkMode
-                          ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    <span>{palmHapticsEnabled ? 'Haptics On' : 'Haptics'}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
                   onClick={() => onOpenSuite('resonance_suite', 'pacer')}
-                  className={`ml-auto min-h-[34px] px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                  className={`ml-auto sm:ml-0 min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                     isDarkMode
                       ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                       : 'border-slate-200 text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Wind size={11} />
-                  <span>Breath Studio</span>
+                  <span>Studio</span>
                 </button>
               </div>
-            )}
-
-            <div className={`relative h-[154px] sm:h-[252px] w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
-              <canvas ref={canvasRef} className="w-full h-full block" />
             </div>
 
-            {/* INTEGRATED GUIDED BREATH STRIP (Borderless segmented row — zero nested boxes) */}
-            {onSelectProtocol && (
-              <div
-                className={`border-t flex flex-col ${
-                  isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
-                }`}
-              >
-                <div
-                  className={`grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x ${
-                    isDarkMode ? 'divide-slate-500/15' : 'divide-slate-300/60'
-                  }`}
-                >
-                  {QUICK_BREATH_PROTOCOLS.map(proto => {
-                    const isActiveProto = pacerActive && activeProtocol === proto.id;
-                    const isSuggested = !pacerActive && todPick.protocolId === proto.id;
-                    const remText =
-                      isActiveProto && protocolRemainingSec !== null
-                        ? ` · ${Math.floor(protocolRemainingSec / 60)}:${String(protocolRemainingSec % 60).padStart(2, '0')}`
-                        : '';
-                    return (
-                      <button
-                        key={proto.id}
-                        type="button"
-                        onClick={() => {
-                          onDismissWelcome?.();
-                          if (isActiveProto) {
-                            onStopPacer();
-                            return;
-                          }
-                          onSelectProtocol(proto.id);
-                          window.requestAnimationFrame(() => {
-                            const rect = canvasRef.current?.getBoundingClientRect();
-                            if (rect && rect.bottom > window.innerHeight) {
-                              canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }
-                          });
-                        }}
-                        title={
-                          isActiveProto
-                            ? 'Tap to stop guided breathing'
-                            : isSuggested
-                              ? `${todPick.periodLabel} suggestion — ${proto.subtitle}`
-                              : proto.subtitle
-                        }
-                        className={`relative min-h-[38px] sm:min-h-[42px] px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
-                          isActiveProto
-                            ? isDarkMode
-                              ? 'bg-teal-500/15 text-teal-100'
-                              : 'bg-teal-50 text-teal-900'
-                            : isSuggested
-                              ? isDarkMode
-                                ? 'bg-amber-500/[0.08] text-amber-100 hover:bg-amber-500/15'
-                                : 'bg-amber-50/75 text-amber-950 hover:bg-amber-100/70'
-                              : isDarkMode
-                                ? 'text-slate-300/90 hover:bg-slate-800/35 hover:text-slate-100'
-                                : 'text-slate-700 hover:bg-slate-100/70 hover:text-slate-950'
-                        }`}
-                      >
-                        {isSuggested && (
-                          <span
-                            className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {isActiveProto && <Wind size={12} className="shrink-0" />}
-                        <span className="truncate">{`${proto.shortLabel}${remText}`}</span>
-                        {isActiveProto && (
-                          <span
-                            className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-teal-400"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                {pacerActive && (
-                  <div className={`px-3 py-1.5 border-t text-[11px] text-center ${isDarkMode ? 'border-slate-800/60' : 'border-slate-200'} ${mutedText}`}>
-                    {getProtocolPhasePrompt(activeProtocol, pacerState.phase)}
-                  </div>
-                )}
-              </div>
-            )}
+            <div className={`relative h-48 sm:h-56 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
+              <canvas ref={canvasRef} className="w-full h-full block" />
+            </div>
           </div>
 
           {/* Right 4 cols: Live Overall Balance Ring + Vitals */}
-          <div className={`lg:col-span-4 rounded-xl border p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 ${cardBg}`}>
+          <div className={`lg:col-span-4 rounded-xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${cardBg}`}>
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold flex items-center gap-1.5">
                 <Sparkles size={13} style={{ color: displayAccentHex }} />
                 {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
               </span>
-              {isCalmSanctuary && isSimulating && !isConnected && !pacerActive ? (
-                <span
-                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${
-                    isDarkMode ? 'bg-amber-500/12 text-amber-200/85' : 'bg-amber-500/15 text-amber-900'
-                  }`}
-                >
-                  Preview
-                </span>
-              ) : (pacerActive || holistic.ready || !isIntuitive) && (
-                <span className={`text-[10px] font-mono ${mutedText}`}>
-                  {pacerActive
-                    ? isIntuitive
-                      ? 'Guided Breathing'
-                      : 'PACING'
-                    : isIntuitive
-                      ? 'Natural Rhythm'
-                      : 'REST'}
-                </span>
-              )}
+              <span className={`text-[10px] font-mono ${mutedText}`}>
+                {pacerActive
+                  ? isIntuitive
+                    ? 'Guided Breathing'
+                    : 'PACING'
+                  : isIntuitive
+                    ? 'Natural Rhythm'
+                    : 'REST'}
+              </span>
             </div>
 
             {/* Sculpted Theme-Matched Balance Dial */}
             <div className="flex flex-col items-center justify-center py-1">
               <SculptedBalanceDial
                 score={holistic.ready ? holistic.holisticScore : null}
-                stateLabel={
-                  activePhaseText ??
-                  (!holistic.ready && isIntuitive && isSimulating && !isConnected
-                    ? 'Settling'
-                    : headerStateLabel)
-                }
+                stateLabel={activePhaseText ?? headerStateLabel}
                 accentHex={displayAccentHex}
                 dialStyle={activeTheme.dialStyle}
                 waveStops={activeCanvasPalette.waveStops}
@@ -1842,11 +1871,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 oledCharts={activeTheme.oledCharts}
               />
               <p className={`text-[11px] text-center leading-snug mt-1 px-1 ${mutedText}`}>
-                {isIntuitive
-                  ? isSimulating && !isConnected && !holistic.ready
-                    ? 'Simulated rhythm — connect a sensor anytime.'
-                    : holistic.plainGuidance
-                  : holistic.empiricalGuidance}
+                {isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
               </p>
             </div>
 
@@ -1857,23 +1882,17 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               }`}
             >
               <div>
-                <div className={`text-[10px] flex items-center gap-1 ${subtleLabelCls}`}>
+                <div className="text-[10px] text-slate-500 flex items-center gap-1">
                   <Heart size={10} className="text-rose-400" />
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
                 <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {!showCalmVitals
-                    ? '--'
-                    : isPulseTapMode && tapReading.bpm !== null
-                      ? tapReading.bpm
-                      : bpm > 0
-                        ? Math.round(bpm)
-                        : '--'}
-                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>bpm</span>
+                  {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
                 </div>
               </div>
               <div>
-                <div className={`text-[10px] flex items-center justify-between ${subtleLabelCls}`}>
+                <div className="text-[10px] text-slate-500 flex items-center justify-between">
                   <span>{isIntuitive ? 'Calm HRV' : useHrCorrected ? 'cRMSSD' : 'RMSSD'}</span>
                   {!isIntuitive && hrc?.ready && (
                     <button
@@ -1887,58 +1906,37 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   )}
                 </div>
                 <div className="text-base font-bold text-cyan-400">
-                  {showCalmVitals && shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
-                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>ms</span>
+                  {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">ms</span>
                 </div>
               </div>
               <div>
-                <div className={`text-[10px] ${subtleLabelCls}`}>{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                <div className="text-[10px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
                 <div className="text-base font-bold text-teal-400">
-                  {showCalmVitals && effectiveBreathDisplay > 0 ? effectiveBreathDisplay.toFixed(1) : '--'}
-                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>/m</span>
+                  {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">/m</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ROW 2 (TEMPORAL NEXT): Session Complete Card + Balanced 3D Spotlight & Deep Metrics Row */}
-        {completedEntry && onUpdateEntryMeta && onUndoEntry && onDismissCompletedEntry && (
-          <SessionCompleteCard
-            entry={completedEntry}
-            journal={calmJournal}
-            isDarkMode={isDarkMode}
-            onUpdateMeta={onUpdateEntryMeta}
-            onUndo={onUndoEntry}
-            onClose={onDismissCompletedEntry}
-            onExportShareCard={() => onExportSessionPng?.()}
-          />
+        {/* Expandable Deeper Metrics & 10 Specialized Suites (collapsed by default in Calm Sanctuary) */}
+        {onToggleDeepMetrics && (
+          <button
+            type="button"
+            onClick={onToggleDeepMetrics}
+            aria-expanded={showDeepMetrics}
+            className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs font-medium transition-colors ${
+              isDarkMode
+                ? 'border-slate-800/80 bg-slate-900/45 text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100'
+                : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-cyan-500/50 hover:bg-white'
+            }`}
+          >
+            <span>Explore Deeper Metrics &amp; 10 Specialized Suites (44 Instruments)</span>
+            {showDeepMetrics ? <ChevronUp size={15} className="shrink-0" /> : <ChevronDown size={15} className="shrink-0" />}
+          </button>
         )}
-
-        {onSelectProtocol && onEnterSpotlight ? (
-          <CalmMomentumStrip
-            journal={calmJournal}
-            latestBalance={holistic.holisticScore}
-            isDarkMode={isDarkMode}
-            onSelectProtocol={onSelectProtocol}
-            onEnterSpotlight={onEnterSpotlight}
-            exploreControl={exploreButton}
-          />
-        ) : (
-          exploreButton
-        )}
-
-        <SweetSpotWizardModal
-          isOpen={showSweetSpotWizard}
-          onClose={() => setShowSweetSpotWizard(false)}
-          coherenceScore={spectral.coherenceScore}
-          bpm={bpm}
-          rmssd={vagal.rmssd}
-          isConnected={isConnected}
-          isDarkMode={isDarkMode}
-          onSetPacerRate={onSetPacerRate}
-          onLockWinner={rate => setSelectedCadence(rate)}
-        />
 
         {showDeepMetrics && (
           <div className="flex flex-col gap-3.5 min-w-0">
@@ -2234,69 +2232,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
         )}
       </div>
-  );
-
-  if (isCalmSanctuary) {
-    return (
-      <div id={`module-${id}`} className="w-full min-w-0">
-        {innerContent}
-      </div>
-    );
-  }
-
-  return (
-    <ModuleWrapper
-      id={id}
-      index={index}
-      title={{
-        intuitive: 'Holistic Biofeedback Console',
-        empirical: 'Holistic Biofeedback Console'
-      }}
-      subtitle={{
-        intuitive: 'Watch your heart and breath sync in real time',
-        empirical:
-          !hasLiveSignal || !holistic.ready
-            ? isSimulating || isConnected
-              ? 'Calibrating live signal — gathering initial heartbeats...'
-              : 'Standby — connect sensor or start demo'
-            : `${holistic.stateLabel} · Balance ${holistic.holisticScore}/100 · Mayer ${holistic.mayerLockPct.toFixed(0)}% · SQI ${holistic.sqiValidPct.toFixed(0)}%`
-      }}
-      icon={<HeartPulse size={16} />}
-      headerContent={
-        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-          <span
-            className="px-2 py-0.5 rounded-md border text-[11px] font-semibold"
-            style={{
-              borderColor: `${displayAccentHex}66`,
-              backgroundColor: `${displayAccentHex}18`,
-              color: displayAccentHex
-            }}
-          >
-            {headerStateLabel}
-          </span>
-          {isConnected && (
-            <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-              {isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE'}
-            </span>
-          )}
-        </div>
-      }
-      isMinimized={isMinimized}
-      isPowered={isPowered}
-      onToggleMinimize={onToggleMinimize}
-      onTogglePower={onTogglePower}
-      onOpenInfo={onOpenInfo}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      isDragOver={isDragOver}
-      mode={mode}
-      theme={theme}
-      isDarkMode={isDarkMode}
-      hideAudioButton
-      hideMobileWindowControls
-    >
-      {innerContent}
     </ModuleWrapper>
   );
 };

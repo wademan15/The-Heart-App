@@ -32,50 +32,69 @@ export interface CalmMomentumStripProps {
   isDarkMode: boolean;
   onSelectProtocol: (id: QuickBreathProtocolId) => void;
   onEnterSpotlight: (chamberId: AlienChamberId, lookIndex: AlienLookIndex) => void;
-  exploreControl?: React.ReactNode;
 }
 
 export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
   journal,
   latestBalance,
   isDarkMode,
-  onEnterSpotlight,
-  exploreControl
+  onSelectProtocol,
+  onEnterSpotlight
 }) => {
+  const suggestion = useMemo(() => getTimeOfDaySuggestion(new Date()), []);
   const spotlight = useMemo(() => getDaily3DSpotlight(new Date()), []);
   const rhythm = useMemo(() => computeRhythmPath(journal), [journal]);
   const band = useMemo(() => computeComfortBand(journal, latestBalance), [journal, latestBalance]);
 
   const cardCls = isDarkMode
-    ? 'border-white/[0.08] bg-black/20 text-slate-200'
-    : 'border-black/[0.08] bg-white/70 text-slate-800';
+    ? 'border-slate-800/80 bg-slate-950/50 text-slate-200'
+    : 'border-slate-200 bg-slate-50/90 text-slate-800';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
     <div className="flex flex-col gap-2 min-w-0">
-      <div className={`grid grid-cols-1 ${exploreControl ? 'lg:grid-cols-12' : ''} gap-3`}>
-        <div className={`${exploreControl ? 'lg:col-span-8' : ''} rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 min-h-[48px] ${cardCls}`}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${cardCls}`}>
+          <div className="min-w-0">
+            <div className={`text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+              <SunMedium size={12} />
+              <span>{`${suggestion.periodLabel} Pick`}</span>
+            </div>
+            <div className="text-xs font-medium truncate">{suggestion.headline}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectProtocol(suggestion.protocolId)}
+            className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              isDarkMode
+                ? 'border-teal-400/50 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25'
+                : 'border-teal-600/50 bg-teal-50 text-teal-900 hover:bg-teal-100'
+            }`}
+          >
+            Start
+          </button>
+        </div>
+
+        <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${cardCls}`}>
           <div className="min-w-0">
             <div className={`text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
               <Compass size={12} />
               <span>{"Today's 3D Room"}</span>
             </div>
-            <div className="text-xs font-medium truncate">{spotlight.name}</div>
+            <div className="text-xs font-medium truncate">{`${spotlight.roman} · ${spotlight.name}`}</div>
           </div>
           <button
             type="button"
             onClick={() => onEnterSpotlight(spotlight.chamberId, spotlight.lookIndex)}
-            className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               isDarkMode
-                ? 'border-white/15 bg-white/[0.06] text-amber-100 hover:bg-white/[0.12]'
-                : 'border-amber-500/45 bg-amber-50/85 text-amber-900 hover:bg-amber-100'
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                : 'border-amber-500/60 bg-amber-50 text-amber-900 hover:bg-amber-100'
             }`}
           >
             Enter 3D
           </button>
         </div>
-
-        {exploreControl && <div className="lg:col-span-4 flex">{exploreControl}</div>}
       </div>
 
       {journal.length > 0 && (
@@ -324,7 +343,6 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
   const [finished, setFinished] = useState(false);
   const [comfortNote, setComfortNote] = useState<string | null>(null);
   const [lockedRate, setLockedRate] = useState<number | null>(null);
-  const [airHungerRate, setAirHungerRate] = useState<number | null>(null);
   const [metrics, setMetrics] = useState<WizardStepMetric[]>(() =>
     WIZARD_CANDIDATE_RATES.map(rate => ({
       rate,
@@ -346,7 +364,6 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
     setFinished(false);
     setComfortNote(null);
     setLockedRate(null);
-    setAirHungerRate(null);
     setMetrics(
       WIZARD_CANDIDATE_RATES.map(rate => ({
         rate,
@@ -437,7 +454,6 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
   const handleAirHungerStepUp = () => {
     const saferRate = Math.min(7.0, Number((currentRate + 0.5).toFixed(1)));
     onSetPacerRate(saferRate, true, 0.42);
-    setAirHungerRate(saferRate);
     setMetrics(prev =>
       prev.map((m, i) => (i >= stepIdx && m.rate <= currentRate ? { ...m, skippedForComfort: true } : m))
     );
@@ -447,10 +463,8 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
     setFinished(true);
   };
 
-  const effectiveWinnerRate = airHungerRate ?? winner?.rate ?? 6.0;
-
   const handleLockWinner = () => {
-    const rate = effectiveWinnerRate;
+    const rate = winner?.rate ?? 6.0;
     const cycle = 60 / rate;
     const inh = Math.max(1.8, Math.round(cycle * 0.42 * 10) / 10);
     const exh = Math.max(2.2, Math.round((cycle - inh) * 10) / 10);
@@ -502,7 +516,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
               <span>5-Minute Sweet-Spot Finder</span>
             </div>
             <h2 className="text-base sm:text-lg font-semibold mt-0.5">
-              {finished ? `Your Calm Sweet Spot: ${effectiveWinnerRate.toFixed(1)}/min` : `Step ${stepIdx + 1} of 5 · ${currentRate.toFixed(1)} breaths/min`}
+              {finished ? `Your Calm Sweet Spot: ${(winner?.rate ?? 6.0).toFixed(1)}/min` : `Step ${stepIdx + 1} of 5 · ${currentRate.toFixed(1)} breaths/min`}
             </h2>
           </div>
           <button
@@ -652,7 +666,6 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
                 setFinished(false);
                 setComfortNote(null);
                 setLockedRate(null);
-                setAirHungerRate(null);
                 setMetrics(
                   WIZARD_CANDIDATE_RATES.map(rate => ({
                     rate,
