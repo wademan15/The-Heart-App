@@ -47,8 +47,8 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
   const band = useMemo(() => computeComfortBand(journal, latestBalance), [journal, latestBalance]);
 
   const cardCls = isDarkMode
-    ? 'border-slate-800/80 bg-slate-950/50 text-slate-200'
-    : 'border-slate-200 bg-slate-50/90 text-slate-800';
+    ? 'border-white/[0.08] bg-black/20 text-slate-200'
+    : 'border-black/[0.08] bg-white/70 text-slate-800';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
@@ -67,8 +67,8 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
             onClick={() => onEnterSpotlight(spotlight.chamberId, spotlight.lookIndex)}
             className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               isDarkMode
-                ? 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
-                : 'border-amber-500/60 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                ? 'border-white/15 bg-white/[0.06] text-amber-100 hover:bg-white/[0.12]'
+                : 'border-amber-500/45 bg-amber-50/85 text-amber-900 hover:bg-amber-100'
             }`}
           >
             Enter 3D

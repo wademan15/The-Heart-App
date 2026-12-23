@@ -736,26 +736,51 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           }
 
           if (xs.length >= 3) {
-            // 3-stop polychromatic horizontal gradient matching the active theme's approved palette
-            const strokeGrad = ctx.createLinearGradient(padL, 0, nowX, 0);
-            strokeGrad.addColorStop(0, cp.waveStops[0]);
-            strokeGrad.addColorStop(0.55, cp.waveStops[1]);
-            strokeGrad.addColorStop(1, cp.waveStops[2]);
+            const headX = xs[0];
+            const tailX = xs[xs.length - 1];
+            const spanPx = Math.max(1, headX - tailX);
+            const isPartialWindow = tailX > padL + 8;
 
-            // Layer 1: Bioluminescent ribbon fill under curve
-            ctx.save();
-            ctx.beginPath();
-            traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
-            ctx.lineTo(xs[0], H - padB);
-            ctx.lineTo(xs[xs.length - 1], H - padB);
-            ctx.closePath();
-            const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
-            fillGrad.addColorStop(0, cp.fillTopRgba);
-            fillGrad.addColorStop(0.52, cp.fillMidRgba);
-            fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
-            ctx.fillStyle = fillGrad;
-            ctx.fill();
-            ctx.restore();
+            // 3-stop polychromatic horizontal gradient; softly fades left tail while filling in
+            const strokeGrad = ctx.createLinearGradient(
+              isPartialWindow ? tailX : padL,
+              0,
+              isPartialWindow ? Math.max(tailX + 24, headX) : nowX,
+              0
+            );
+            if (isPartialWindow) {
+              const fadeStop = Math.min(0.28, 36 / Math.max(36, spanPx));
+              strokeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+              strokeGrad.addColorStop(fadeStop, cp.waveStops[0]);
+              strokeGrad.addColorStop(Math.max(fadeStop + 0.05, 0.62), cp.waveStops[1]);
+              strokeGrad.addColorStop(1, cp.waveStops[2]);
+            } else {
+              strokeGrad.addColorStop(0, cp.waveStops[0]);
+              strokeGrad.addColorStop(0.55, cp.waveStops[1]);
+              strokeGrad.addColorStop(1, cp.waveStops[2]);
+            }
+
+            // Layer 1: Bioluminescent ribbon fill under curve (tapered left edge during partial warmup)
+            if (spanPx > 32) {
+              ctx.save();
+              ctx.beginPath();
+              traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
+              ctx.lineTo(headX, H - padB);
+              if (isPartialWindow) {
+                ctx.lineTo(Math.min(headX, tailX + Math.min(44, spanPx * 0.45)), H - padB);
+                ctx.globalAlpha = Math.min(0.85, spanPx / (plotW * 0.5));
+              } else {
+                ctx.lineTo(tailX, H - padB);
+              }
+              ctx.closePath();
+              const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
+              fillGrad.addColorStop(0, cp.fillTopRgba);
+              fillGrad.addColorStop(0.52, cp.fillMidRgba);
+              fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+              ctx.fillStyle = fillGrad;
+              ctx.fill();
+              ctx.restore();
+            }
 
             // Layer 2: Soft coupling halo bloom
             ctx.save();
@@ -779,7 +804,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             ctx.restore();
 
             // Layer 4: Leading-edge convergence spark
-            const headX = xs[0];
             const headY = ys[0];
             const glowR = 5 + 4 * coupling;
             const rad = ctx.createRadialGradient(headX, headY, 0, headX, headY, glowR * 2.1);
@@ -1237,9 +1261,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       onClick={onToggleDeepMetrics}
       aria-expanded={showDeepMetrics}
       className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-medium transition-colors ${
-        isDarkMode
-          ? 'border-slate-800/80 bg-slate-950/50 text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100'
-          : 'border-slate-200 bg-slate-50/90 text-slate-800 hover:border-cyan-500/50 hover:bg-white'
+        isCalmSanctuary
+          ? isDarkMode
+            ? 'border-white/[0.08] bg-black/20 text-slate-200 hover:border-white/20 hover:text-white'
+            : 'border-black/[0.08] bg-white/70 text-slate-800 hover:border-black/20 hover:bg-white'
+          : isDarkMode
+            ? 'border-slate-800/80 bg-slate-950/50 text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100'
+            : 'border-slate-200 bg-slate-50/90 text-slate-800 hover:border-cyan-500/50 hover:bg-white'
       }`}
     >
       <span className="truncate">{isCalmSanctuary ? 'Deeper Metrics' : 'Explore Deeper Metrics & 10 Suites'}</span>
@@ -1440,15 +1468,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <span className="text-xs font-semibold whitespace-nowrap">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
-                {isCalmSanctuary && isSimulating && !isConnected && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${
-                      isDarkMode ? 'bg-amber-500/12 text-amber-200/85' : 'bg-amber-500/15 text-amber-900'
-                    }`}
-                  >
-                    Preview
-                  </span>
-                )}
                 {(holistic.ready || !isIntuitive) && (
                   <span className="text-[11px] font-mono tabular-nums whitespace-nowrap text-teal-400">
                     {isIntuitive
@@ -1518,7 +1537,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     }`}
                   >
                     <Play size={10} fill="currentColor" />
-                    <span>{sessionDurationSec === 0 ? 'Begin' : `Begin ${Math.round(sessionDurationSec / 60)}m`}</span>
+                    <span>Begin</span>
                   </button>
                 )}
 
@@ -1550,7 +1569,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                         : 'border-transparent bg-black/[0.05] text-slate-700 hover:text-slate-950 hover:bg-black/[0.09]'
                   }`}
                 >
-                  <SlidersHorizontal size={12} />
+                  <Wind size={12} />
                   <span>Tune Pace</span>
                 </button>
               </div>
@@ -1687,7 +1706,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </div>
             )}
 
-            <div className={`relative h-[164px] sm:h-56 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
+            <div className={`relative h-[154px] sm:h-[252px] w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
               <canvas ref={canvasRef} className="w-full h-full block" />
             </div>
 
@@ -1783,7 +1802,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <Sparkles size={13} style={{ color: displayAccentHex }} />
                 {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
               </span>
-              {(pacerActive || holistic.ready || !isIntuitive) && (
+              {isCalmSanctuary && isSimulating && !isConnected && !pacerActive ? (
+                <span
+                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap ${
+                    isDarkMode ? 'bg-amber-500/12 text-amber-200/85' : 'bg-amber-500/15 text-amber-900'
+                  }`}
+                >
+                  Preview
+                </span>
+              ) : (pacerActive || holistic.ready || !isIntuitive) && (
                 <span className={`text-[10px] font-mono ${mutedText}`}>
                   {pacerActive
                     ? isIntuitive
@@ -1800,7 +1827,12 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             <div className="flex flex-col items-center justify-center py-1">
               <SculptedBalanceDial
                 score={holistic.ready ? holistic.holisticScore : null}
-                stateLabel={activePhaseText ?? headerStateLabel}
+                stateLabel={
+                  activePhaseText ??
+                  (!holistic.ready && isIntuitive && isSimulating && !isConnected
+                    ? 'Settling'
+                    : headerStateLabel)
+                }
                 accentHex={displayAccentHex}
                 dialStyle={activeTheme.dialStyle}
                 waveStops={activeCanvasPalette.waveStops}
@@ -1812,7 +1844,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <p className={`text-[11px] text-center leading-snug mt-1 px-1 ${mutedText}`}>
                 {isIntuitive
                   ? isSimulating && !isConnected && !holistic.ready
-                    ? 'Preview rhythm active — connect a sensor anytime.'
+                    ? 'Simulated rhythm — connect a sensor anytime.'
                     : holistic.plainGuidance
                   : holistic.empiricalGuidance}
               </p>

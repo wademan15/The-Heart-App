@@ -3215,11 +3215,11 @@ export const App: React.FC = () => {
               ) : (
               <div className={
                 experienceDoor === 'calm' && globalLens === 'INTUITIVE'
-                  ? 'flex-1 min-w-0 min-h-[calc(100dvh-57px)] flex flex-col px-3 sm:px-4 lg:px-8 pt-3 sm:pt-5 pb-4 sm:pb-6'
+                  ? 'flex-1 min-w-0 min-h-[calc(100dvh-57px)] flex flex-col px-3 sm:px-4 lg:px-8 pt-2 sm:pt-4 pb-3 sm:pb-5'
                   : 'flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20'
               }>
-                {/* UNIFIED MOBILE TOP BAR: 3-Door Switcher + Sound + Day/Night + Themes + Search */}
-                <div className="md:hidden mb-2.5 flex items-center justify-between gap-1.5">
+                {/* UNIFIED MOBILE TOP BAR: 3-Door Switcher + Sound + Day/Night + Search */}
+                <div className={`md:hidden mb-2.5 flex items-center justify-between gap-1.5 rounded-xl p-1 ${isDarkMode ? 'bg-black/30 backdrop-blur-xs' : ''}`}>
                   <div
                     role="tablist"
                     aria-label="Experience mode"
@@ -3305,20 +3305,6 @@ export const App: React.FC = () => {
                     >
                       {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
                       <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowThemeGallery(true)}
-                      aria-label="Themes and appearance"
-                      title="Themes & appearance"
-                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-transparent shrink-0 ${
-                        isDarkMode
-                          ? 'bg-black/30 text-slate-300'
-                          : 'bg-white/80 text-slate-700'
-                      }`}
-                    >
-                      <Sliders size={13} />
                     </button>
 
                     <button
@@ -3454,11 +3440,15 @@ export const App: React.FC = () => {
 
                 {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
                 <main
-                  className={
+                  className={`${
+                    experienceDoor === 'calm' && globalLens === 'INTUITIVE' && moduleOrder.length === 1
+                      ? 'my-auto '
+                      : ''
+                  }${
                     gridMode === 'bento'
                       ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
                       : 'flex flex-col w-full'
-                  }
+                  }`}
                   style={{ gap: `${uiConfig.gap}px` }}
                 >
                   {moduleOrder.map((id, idx) => {
