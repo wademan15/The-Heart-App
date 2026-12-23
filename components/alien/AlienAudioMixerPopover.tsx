@@ -843,6 +843,16 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const [saveMixName, setSaveMixName] = useState<string>('');
   const [showSaveRow, setShowSaveRow] = useState<boolean>(false);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
+  const preMuteRef = useRef<Record<string, number>>({});
+  const toggleChannelMute = (key: 'breathVolume' | 'turnaroundVolume' | 'droneVolume' | 'syncVolume' | 'heartbeatVolume', currentVal: number) => {
+    if (currentVal > 0.005) {
+      preMuteRef.current[key] = currentVal;
+      onUpdateConfig({ [key]: 0 } as Partial<AlienAudioMixerConfig>);
+    } else {
+      const restore = preMuteRef.current[key] && preMuteRef.current[key] > 0.05 ? preMuteRef.current[key] : 0.45;
+      onUpdateConfig({ [key]: restore } as Partial<AlienAudioMixerConfig>);
+    }
+  };
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [detectedVoiceHz, setDetectedVoiceHz] = useState<number | null>(() =>
     moduleAudioFocus.getDetectedVoicePitchHz()
@@ -1777,6 +1787,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={config.breathVolume <= 0.005}
+                    onClick={() => toggleChannelMute('breathVolume', config.breathVolume)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      config.breathVolume <= 0.005
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.breathVolume <= 0.005 ? 'Unmute' : 'Mute'}
+                  </button>
                   <InfoToggleButton
                     channelId="breath"
                     channelTitle="Breath Sound"
@@ -1887,6 +1909,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={config.turnaroundVolume <= 0.005}
+                    onClick={() => toggleChannelMute('turnaroundVolume', config.turnaroundVolume)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      config.turnaroundVolume <= 0.005
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.turnaroundVolume <= 0.005 ? 'Unmute' : 'Mute'}
+                  </button>
                   <InfoToggleButton
                     channelId="turnaround"
                     channelTitle="Breath Turnarounds"
@@ -1983,6 +2017,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={config.droneVolume <= 0.005}
+                    onClick={() => toggleChannelMute('droneVolume', config.droneVolume)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      config.droneVolume <= 0.005
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.droneVolume <= 0.005 ? 'Unmute' : 'Mute'}
+                  </button>
                   <InfoToggleButton
                     channelId="drone"
                     channelTitle="Sync Background"
@@ -2092,6 +2138,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={config.syncVolume <= 0.005}
+                    onClick={() => toggleChannelMute('syncVolume', config.syncVolume)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      config.syncVolume <= 0.005
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.syncVolume <= 0.005 ? 'Unmute' : 'Mute'}
+                  </button>
                   <InfoToggleButton
                     channelId="sync"
                     channelTitle="Sync Chime"
@@ -2197,6 +2255,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={!config.ambientMusicEnabled}
+                    onClick={() => onUpdateConfig({ ambientMusicEnabled: !config.ambientMusicEnabled })}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      !config.ambientMusicEnabled
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.ambientMusicEnabled ? 'Mute' : 'Unmute'}
+                  </button>
                   <InfoToggleButton
                     channelId="ambient"
                     channelTitle="Ambient Music"
@@ -2398,6 +2468,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={config.heartbeatVolume <= 0.005}
+                    onClick={() => toggleChannelMute('heartbeatVolume', config.heartbeatVolume)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      config.heartbeatVolume <= 0.005
+                        ? isDarkMode ? 'border-rose-400/50 bg-rose-500/20 text-rose-200' : 'border-rose-400 bg-rose-50 text-rose-800'
+                        : isDarkMode ? 'border-white/12 text-slate-300 hover:border-white/25' : 'border-stone-200 text-stone-700 hover:border-stone-400'
+                    }`}
+                  >
+                    {config.heartbeatVolume <= 0.005 ? 'Unmute' : 'Mute'}
+                  </button>
                   <InfoToggleButton
                     channelId="heartbeat"
                     channelTitle="Heartbeat Pulse"

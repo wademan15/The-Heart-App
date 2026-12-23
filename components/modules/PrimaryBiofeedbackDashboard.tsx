@@ -43,6 +43,18 @@ import {
   type ExperienceDoor,
   type QuickBreathProtocolId
 } from '../../services/workspacePrefs';
+import type {
+  CalmPracticeEntry,
+  HowIFeelTag,
+  PracticeContextTag,
+  SessionDurationSec
+} from '../../services/calmSessionJournal';
+import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import {
+  CalmMomentumStrip,
+  SessionCompleteCard,
+  SweetSpotWizardModal
+} from './CalmRetentionWidgets';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type {
   BreathPhase,
@@ -104,6 +116,20 @@ export interface PrimaryBiofeedbackDashboardProps {
   onTogglePulseTap?: () => void;
   onPulseTapBpmChange?: (bpm: number | null) => void;
   wakeLockActive?: boolean;
+  // Stage 2 Closed-Loop Retention, Timers, Haptics & Sweet-Spot Finder
+  calmJournal?: CalmPracticeEntry[];
+  completedEntry?: CalmPracticeEntry | null;
+  sessionDurationSec?: SessionDurationSec;
+  onSelectSessionDuration?: (sec: SessionDurationSec) => void;
+  sessionElapsedSec?: number;
+  onFinishSession?: () => void;
+  onUpdateEntryMeta?: (id: string, patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }) => void;
+  onUndoEntry?: (id: string) => void;
+  onDismissCompletedEntry?: () => void;
+  onEnterSpotlight?: (chamberId: AlienChamberId, lookIndex: AlienLookIndex) => void;
+  palmHapticsEnabled?: boolean;
+  onTogglePalmHaptics?: () => void;
+  onExportSessionPng?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -173,6 +199,19 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   onTogglePulseTap,
   onPulseTapBpmChange,
   wakeLockActive = false,
+  calmJournal = [],
+  completedEntry = null,
+  sessionDurationSec = 120,
+  onSelectSessionDuration,
+  sessionElapsedSec = 0,
+  onFinishSession,
+  onUpdateEntryMeta,
+  onUndoEntry,
+  onDismissCompletedEntry,
+  onEnterSpotlight,
+  palmHapticsEnabled = false,
+  onTogglePalmHaptics,
+  onExportSessionPng,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -196,6 +235,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     resonantFreq >= 4 && resonantFreq <= 8 ? Number(resonantFreq.toFixed(1)) : 5.5
   );
   const [themeVersion, setThemeVersion] = useState(0);
+  const [showSweetSpotWizard, setShowSweetSpotWizard] = useState(false);
   const tapDetectorRef = useRef<PulseTapDetector>(new PulseTapDetector());
   const [tapReading, setTapReading] = useState<PulseTapReading>(() => tapDetectorRef.current.getState());
 
@@ -1361,26 +1401,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             )}
           </div>
 
-          {/* Inline Bluetooth status / error right beside source controls */}
-          {(isConnecting || (btError && !isConnected)) && (
+          {/* Inline Bluetooth status ONLY while actively scanning (errors display once in top banner) */}
+          {isConnecting && (
             <div
               role="status"
               className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
-                isConnecting
-                  ? isDarkMode
-                    ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
-                    : 'border-amber-400 bg-amber-50 text-amber-950'
-                  : isDarkMode
-                    ? 'border-rose-400/40 bg-rose-950/30 text-rose-200'
-                    : 'border-rose-300 bg-rose-50 text-rose-900'
+                isDarkMode
+                  ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+                  : 'border-amber-400 bg-amber-50 text-amber-950'
               }`}
             >
               <span className="leading-snug">
-                {isConnecting
-                  ? 'Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.'
-                  : btError}
+                Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
               </span>
-              {isConnecting && onCancelConnect && (
+              {onCancelConnect && (
                 <button
                   type="button"
                   onClick={onCancelConnect}
@@ -1482,7 +1516,131 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               )}
             </div>
           )}
+
+          {/* Row D: Timer (2m / 5m / Open), Palm Haptics, Sweet-Spot Finder & Finish & Log */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-500/15">
+            {onSelectSessionDuration && (
+              <div
+                role="group"
+                aria-label="Session length"
+                className={`inline-flex items-center p-0.5 rounded-lg border ${
+                  isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-100'
+                }`}
+              >
+                {(
+                  [
+                    { sec: 120 as SessionDurationSec, label: '2m' },
+                    { sec: 300 as SessionDurationSec, label: '5m' },
+                    { sec: 0 as SessionDurationSec, label: 'Open' }
+                  ] as const
+                ).map(opt => {
+                  const active = sessionDurationSec === opt.sec;
+                  return (
+                    <button
+                      key={opt.sec}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSelectSessionDuration(opt.sec)}
+                      className={`min-h-[34px] px-2.5 rounded-md text-[11px] font-medium transition-colors ${
+                        active
+                          ? isDarkMode
+                            ? 'bg-teal-500/20 text-teal-200'
+                            : 'bg-white text-teal-900 shadow-xs'
+                          : isDarkMode
+                            ? 'text-slate-400 hover:text-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSweetSpotWizard(true)}
+              className={`min-h-[38px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                isDarkMode
+                  ? 'border-teal-400/45 bg-teal-950/35 text-teal-200 hover:bg-teal-900/45'
+                  : 'border-teal-600/45 bg-teal-50 text-teal-900 hover:bg-teal-100'
+              }`}
+            >
+              <Sparkles size={13} />
+              <span>Find My Sweet Spot (5m)</span>
+            </button>
+
+            {onTogglePalmHaptics && (
+              <button
+                type="button"
+                aria-pressed={palmHapticsEnabled}
+                onClick={onTogglePalmHaptics}
+                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors ${
+                  palmHapticsEnabled
+                    ? isDarkMode
+                      ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
+                      : 'border-cyan-600 bg-cyan-50 text-cyan-900'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/55 text-slate-300 hover:text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                <span>{palmHapticsEnabled ? 'Palm Haptics On' : 'Palm Haptics'}</span>
+              </button>
+            )}
+
+            {onFinishSession && pacerActive && sessionElapsedSec >= 15 && (
+              <button
+                type="button"
+                onClick={onFinishSession}
+                className={`ml-auto min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  isDarkMode
+                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                    : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
+              >
+                Finish &amp; Log
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Session Complete Before -> After Card */}
+        {completedEntry && onUpdateEntryMeta && onUndoEntry && onDismissCompletedEntry && (
+          <SessionCompleteCard
+            entry={completedEntry}
+            journal={calmJournal}
+            isDarkMode={isDarkMode}
+            onUpdateMeta={onUpdateEntryMeta}
+            onUndo={onUndoEntry}
+            onClose={onDismissCompletedEntry}
+            onExportShareCard={() => onExportSessionPng?.()}
+          />
+        )}
+
+        {/* Daily Time-of-Day Suggestion, Daily 3D Spotlight & Rhythm Path */}
+        {onSelectProtocol && onEnterSpotlight && (
+          <CalmMomentumStrip
+            journal={calmJournal}
+            latestBalance={holistic.holisticScore}
+            isDarkMode={isDarkMode}
+            onSelectProtocol={onSelectProtocol}
+            onEnterSpotlight={onEnterSpotlight}
+          />
+        )}
+
+        <SweetSpotWizardModal
+          isOpen={showSweetSpotWizard}
+          onClose={() => setShowSweetSpotWizard(false)}
+          coherenceScore={spectral.coherenceScore}
+          bpm={bpm}
+          rmssd={vagal.rmssd}
+          isConnected={isConnected}
+          isDarkMode={isDarkMode}
+          onSetPacerRate={onSetPacerRate}
+          onLockWinner={rate => setSelectedCadence(rate)}
+        />
 
         {/* Quiet single alert ONLY on real connected sensor noise or irregular rhythm (never during Demo Explorer) */}
         {hasLiveSignal && !isSimulating && (holistic.irregularRhythmFlag || holistic.sqiGated) && (
@@ -1689,7 +1847,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
                 <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {bpm > 0 ? Math.round(bpm) : '--'}
+                  {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
                   <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
                 </div>
               </div>

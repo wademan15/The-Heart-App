@@ -460,7 +460,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </nav>
 
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
-          <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0">
+          <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0 shrink-0">
             <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
               {pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
@@ -474,9 +474,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 DEMO
               </span>
             ) : null}
-            <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+            <span className={`hidden min-[445px]:inline ${isDarkMode ? 'text-slate-700' : 'text-slate-300'}`} aria-hidden="true">·</span>
             <span
-              className={`whitespace-nowrap ${
+              className={`hidden min-[445px]:inline whitespace-nowrap ${
                 showCoherence && coherenceScore >= 70
                   ? isDarkMode
                     ? 'text-emerald-400 font-semibold'
@@ -497,7 +497,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               aria-pressed={effectivePacerRunning}
               aria-label="Toggle breath pacer"
               title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)}/m)`}
-              className={`h-9 w-9 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
+              className={`hidden min-[430px]:inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors shrink-0 ${
                 effectivePacerRunning
                   ? isDarkMode
                     ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
@@ -951,21 +951,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={() => {
                   onCloseStyleEditor?.();
-                  alienAudioEngine.toggle('horizon');
+                  if (masterMuted) {
+                    setMasterMuted(false);
+                    if (!soundState.active) alienAudioEngine.toggle('horizon');
+                  } else {
+                    alienAudioEngine.toggle('horizon');
+                  }
                 }}
-                aria-pressed={soundState.active}
+                aria-pressed={soundState.active && !masterMuted}
                 className={`${iconBtn} rounded-r-none border-r-0 ${
-                  soundState.active
+                  masterMuted
                     ? isDarkMode
-                      ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
-                      : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
-                    : ''
+                      ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
+                      : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
+                    : soundState.active
+                      ? isDarkMode
+                        ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
+                        : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
+                      : ''
                 }`}
-                title={soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
+                title={masterMuted ? 'Unmute and start Sound Studio' : soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
               >
-                {soundState.active ? <Headphones size={13} /> : <VolumeX size={13} />}
+                {soundState.active && !masterMuted ? <Headphones size={13} /> : <VolumeX size={13} />}
                 <span>
-                  Sound<span className="hidden 2xl:inline"> {soundState.active ? 'On' : 'Off'}</span>
+                  {masterMuted ? (
+                    <>Sound<span className="hidden 2xl:inline"> Muted</span></>
+                  ) : (
+                    <>Sound<span className="hidden 2xl:inline"> {soundState.active ? 'On' : 'Off'}</span></>
+                  )}
                 </span>
               </button>
               <button
@@ -1013,22 +1026,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={() => {
                   onCloseStyleEditor?.();
-                  const next = !cueCfg.voiceEnabled;
-                  sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                  if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  if (masterMuted) {
+                    setMasterMuted(false);
+                    sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                    sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  } else {
+                    const next = !cueCfg.voiceEnabled;
+                    sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                    if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  }
                 }}
-                aria-pressed={cueCfg.voiceEnabled}
+                aria-pressed={cueCfg.voiceEnabled && !masterMuted}
                 className={`${iconBtn} rounded-r-none border-r-0 ${
-                  cueCfg.voiceEnabled
+                  masterMuted
                     ? isDarkMode
-                      ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
-                      : '!border-amber-400 !bg-amber-50 !text-amber-800'
-                    : ''
+                      ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
+                      : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
+                    : cueCfg.voiceEnabled
+                      ? isDarkMode
+                        ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
+                        : '!border-amber-400 !bg-amber-50 !text-amber-800'
+                      : ''
                 }`}
-                title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
+                title={masterMuted ? 'Unmute and turn Voice Prompts On' : cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
               >
                 <MessageSquare size={13} />
-                <span className="hidden 2xl:inline">Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                <span className="hidden 2xl:inline">
+                  {masterMuted ? 'Voice Muted' : `Voice ${cueCfg.voiceEnabled ? 'On' : 'Off'}`}
+                </span>
               </button>
               <button
                 type="button"
@@ -1085,9 +1110,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     : '!border-rose-400 !bg-rose-50 !text-rose-700'
                   : ''
               }`}
-              title={masterMuted ? 'Unmute all sound' : 'Mute all sound (chimes, voice, tones)'}
+              title={masterMuted ? 'Unmute all sound' : 'Mute all sound (music, chimes, voice)'}
             >
-              {masterMuted ? <BellOff size={13} /> : <Bell size={13} />}
+              {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
               <span className="hidden 2xl:inline">{masterMuted ? 'Muted' : 'Mute All'}</span>
             </button>
 

@@ -1,0 +1,676 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Compass,
+  ImageDown,
+  RotateCcw,
+  Sparkles,
+  SunMedium,
+  Undo2,
+  Wind,
+  X
+} from 'lucide-react';
+import {
+  HOW_I_FEEL_TAGS,
+  PRACTICE_CONTEXT_TAGS,
+  computeComfortBand,
+  computeRhythmPath,
+  getDaily3DSpotlight,
+  getTimeOfDaySuggestion,
+  type CalmPracticeEntry,
+  type HowIFeelTag,
+  type PracticeContextTag
+} from '../../services/calmSessionJournal';
+import type { QuickBreathProtocolId } from '../../services/workspacePrefs';
+import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import { savePersonalResonanceProfile } from '../../services/resonanceProfileStore';
+
+export interface CalmMomentumStripProps {
+  journal: CalmPracticeEntry[];
+  latestBalance: number;
+  isDarkMode: boolean;
+  onSelectProtocol: (id: QuickBreathProtocolId) => void;
+  onEnterSpotlight: (chamberId: AlienChamberId, lookIndex: AlienLookIndex) => void;
+}
+
+export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
+  journal,
+  latestBalance,
+  isDarkMode,
+  onSelectProtocol,
+  onEnterSpotlight
+}) => {
+  const suggestion = useMemo(() => getTimeOfDaySuggestion(new Date()), []);
+  const spotlight = useMemo(() => getDaily3DSpotlight(new Date()), []);
+  const rhythm = useMemo(() => computeRhythmPath(journal), [journal]);
+  const band = useMemo(() => computeComfortBand(journal, latestBalance), [journal, latestBalance]);
+
+  const cardCls = isDarkMode
+    ? 'border-slate-800/80 bg-slate-950/50 text-slate-200'
+    : 'border-slate-200 bg-slate-50/90 text-slate-800';
+  const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+
+  return (
+    <div className="flex flex-col gap-2 min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${cardCls}`}>
+          <div className="min-w-0">
+            <div className={`text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+              <SunMedium size={12} />
+              <span>{`${suggestion.periodLabel} Pick`}</span>
+            </div>
+            <div className="text-xs font-medium truncate">{suggestion.headline}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectProtocol(suggestion.protocolId)}
+            className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              isDarkMode
+                ? 'border-teal-400/50 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25'
+                : 'border-teal-600/50 bg-teal-50 text-teal-900 hover:bg-teal-100'
+            }`}
+          >
+            Start
+          </button>
+        </div>
+
+        <div className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${cardCls}`}>
+          <div className="min-w-0">
+            <div className={`text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+              <Compass size={12} />
+              <span>{"Today's 3D Room"}</span>
+            </div>
+            <div className="text-xs font-medium truncate">{`${spotlight.roman} · ${spotlight.name}`}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onEnterSpotlight(spotlight.chamberId, spotlight.lookIndex)}
+            className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              isDarkMode
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                : 'border-amber-500/60 bg-amber-50 text-amber-900 hover:bg-amber-100'
+            }`}
+          >
+            Enter 3D
+          </button>
+        </div>
+      </div>
+
+      {journal.length > 0 && (
+        <div
+          className={`px-3 py-1.5 rounded-lg border text-[11px] flex flex-wrap items-center gap-x-2 gap-y-0.5 ${
+            isDarkMode ? 'border-slate-800/70 bg-slate-900/40 text-slate-300' : 'border-slate-200 bg-white text-slate-700'
+          }`}
+        >
+          <span className={`font-semibold ${isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}`}>
+            {rhythm.statusLabel}
+          </span>
+          <span className={mutedCls}>
+            {`${rhythm.activeDays7d} active day${rhythm.activeDays7d === 1 ? '' : 's'} this week (rest days protected)`}
+          </span>
+          {band.count7d >= 2 && (
+            <span className={mutedCls}>{`· 7-Day Comfort Band ${band.low}-${band.high}`}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export interface SessionCompleteCardProps {
+  entry: CalmPracticeEntry;
+  journal: CalmPracticeEntry[];
+  isDarkMode: boolean;
+  onUpdateMeta: (id: string, patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }) => void;
+  onUndo: (id: string) => void;
+  onClose: () => void;
+  onExportShareCard: () => void;
+}
+
+export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
+  entry,
+  journal,
+  isDarkMode,
+  onUpdateMeta,
+  onUndo,
+  onClose,
+  onExportShareCard
+}) => {
+  const band = useMemo(
+    () => computeComfortBand(journal, entry.afterBalance),
+    [journal, entry.afterBalance]
+  );
+
+  const deltaBpm = entry.afterBpm - entry.beforeBpm;
+  const deltaBal = entry.afterBalance - entry.beforeBalance;
+  const deltaHrv = entry.afterHrvMs - entry.beforeHrvMs;
+  const fmtDelta = (v: number, unit = '') => (v === 0 ? `steady` : `${v > 0 ? '+' : ''}${v}${unit}`);
+  const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+
+  const chipCls = (active: boolean) =>
+    `min-h-[38px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+      active
+        ? isDarkMode
+          ? 'border-teal-400/60 bg-teal-500/20 text-teal-100'
+          : 'border-teal-600 bg-teal-50 text-teal-900'
+        : isDarkMode
+          ? 'border-slate-700/80 bg-slate-900/60 text-slate-300 hover:border-slate-500'
+          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
+    }`;
+
+  return (
+    <div
+      role="region"
+      aria-label="Session Complete"
+      className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 ${
+        isDarkMode
+          ? 'border-emerald-400/45 bg-emerald-950/20 text-slate-100'
+          : 'border-emerald-500/50 bg-emerald-50/60 text-slate-900'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <CheckCircle2 size={16} className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'} />
+          <span className="text-sm font-semibold">Session Complete</span>
+          <span
+            className={`px-2 py-0.5 rounded-full border text-[10.5px] font-medium ${
+              entry.source === 'hardware'
+                ? isDarkMode
+                  ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                  : 'border-emerald-500 bg-emerald-100 text-emerald-900'
+                : isDarkMode
+                  ? 'border-amber-400/45 bg-amber-950/60 text-amber-200'
+                  : 'border-amber-400 bg-amber-50 text-amber-900'
+            }`}
+          >
+            {entry.source === 'hardware'
+              ? 'Saved to Private Calm Journal'
+              : entry.source === 'demo'
+                ? 'Demo Preview · Saved Locally'
+                : 'Saved Locally'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onUndo(entry.id)}
+            className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium ${
+              isDarkMode
+                ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+            }`}
+          >
+            <Undo2 size={13} />
+            <span>Undo Save</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close session summary"
+            className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium ${
+              isDarkMode
+                ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+            }`}
+          >
+            <X size={13} />
+            <span>Close</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Before -> After Summary */}
+      <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+        <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Heart Rate</div>
+          <div className="text-sm font-semibold mt-0.5">
+            {`${entry.beforeBpm > 0 ? entry.beforeBpm : '--'} to ${entry.afterBpm > 0 ? entry.afterBpm : '--'} BPM`}
+          </div>
+          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBpm, ' BPM')}</div>
+        </div>
+
+        <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Balance</div>
+          <div className="text-sm font-semibold mt-0.5">
+            {`${entry.beforeBalance > 0 ? entry.beforeBalance : '--'} to ${entry.afterBalance > 0 ? entry.afterBalance : '--'}`}
+          </div>
+          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBal, ' pts')}</div>
+        </div>
+
+        <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Calm HRV</div>
+          <div className="text-sm font-semibold mt-0.5">
+            {`${entry.beforeHrvMs > 0 ? entry.beforeHrvMs : '--'} to ${entry.afterHrvMs > 0 ? entry.afterHrvMs : '--'} ms`}
+          </div>
+          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaHrv, ' ms')}</div>
+        </div>
+      </div>
+
+      <div className={`text-xs ${mutedCls}`}>{band.summaryText}</div>
+
+      {/* 1-tap How I Feel */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={`text-[11px] font-medium mr-1 ${mutedCls}`}>How I Feel:</span>
+        {HOW_I_FEEL_TAGS.map(tag => (
+          <button
+            key={tag}
+            type="button"
+            aria-pressed={entry.feeling === tag}
+            onClick={() => onUpdateMeta(entry.id, { feeling: tag })}
+            className={chipCls(entry.feeling === tag)}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+
+      {/* 1-tap Context Tags */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={`text-[11px] font-medium mr-1 ${mutedCls}`}>Context:</span>
+        {PRACTICE_CONTEXT_TAGS.map(tag => (
+          <button
+            key={tag}
+            type="button"
+            aria-pressed={entry.contextTag === tag}
+            onClick={() => onUpdateMeta(entry.id, { contextTag: tag })}
+            className={chipCls(entry.contextTag === tag)}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <span className={`text-[11px] ${mutedCls}`}>
+          {`${entry.protocolLabel} · ${entry.cadenceBpm.toFixed(1)} breaths/min`}
+        </span>
+        <button
+          type="button"
+          onClick={onExportShareCard}
+          className={`min-h-[38px] px-3 inline-flex items-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+            isDarkMode
+              ? 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+              : 'border-amber-500/60 bg-amber-50 text-amber-900 hover:bg-amber-100'
+          }`}
+        >
+          <ImageDown size={14} />
+          <span>Download Share Card (PNG)</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export interface SweetSpotWizardModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  coherenceScore: number;
+  bpm: number;
+  rmssd: number;
+  isConnected: boolean;
+  isDarkMode: boolean;
+  onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onLockWinner?: (rateBpm: number) => void;
+}
+
+const WIZARD_CANDIDATE_RATES = [6.5, 6.0, 5.5, 5.0, 4.5] as const;
+const STEP_SECONDS = 60;
+
+interface WizardStepMetric {
+  rate: number;
+  samples: number;
+  coherenceSum: number;
+  maxBpm: number;
+  minBpm: number;
+  skippedForComfort: boolean;
+}
+
+export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
+  isOpen,
+  onClose,
+  coherenceScore,
+  bpm,
+  rmssd,
+  isConnected,
+  isDarkMode,
+  onSetPacerRate,
+  onLockWinner
+}) => {
+  const [stepIdx, setStepIdx] = useState(0);
+  const [remainingSec, setRemainingSec] = useState(STEP_SECONDS);
+  const [finished, setFinished] = useState(false);
+  const [comfortNote, setComfortNote] = useState<string | null>(null);
+  const [lockedRate, setLockedRate] = useState<number | null>(null);
+  const [metrics, setMetrics] = useState<WizardStepMetric[]>(() =>
+    WIZARD_CANDIDATE_RATES.map(rate => ({
+      rate,
+      samples: 0,
+      coherenceSum: 0,
+      maxBpm: 0,
+      minBpm: 999,
+      skippedForComfort: false
+    }))
+  );
+
+  const liveRef = useRef({ coherenceScore, bpm, rmssd });
+  liveRef.current = { coherenceScore, bpm, rmssd };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStepIdx(0);
+    setRemainingSec(STEP_SECONDS);
+    setFinished(false);
+    setComfortNote(null);
+    setLockedRate(null);
+    setMetrics(
+      WIZARD_CANDIDATE_RATES.map(rate => ({
+        rate,
+        samples: 0,
+        coherenceSum: 0,
+        maxBpm: 0,
+        minBpm: 999,
+        skippedForComfort: false
+      }))
+    );
+    onSetPacerRate(WIZARD_CANDIDATE_RATES[0], true, 0.42);
+  }, [isOpen, onSetPacerRate]);
+
+  useEffect(() => {
+    if (!isOpen || finished) return;
+    const id = window.setInterval(() => {
+      const { coherenceScore: coh, bpm: curBpm } = liveRef.current;
+      setMetrics(prev =>
+        prev.map((m, i) => {
+          if (i !== stepIdx) return m;
+          const validBpm = curBpm > 25 ? curBpm : 0;
+          return {
+            ...m,
+            samples: m.samples + 1,
+            coherenceSum: m.coherenceSum + (Number.isFinite(coh) ? coh : 0),
+            maxBpm: validBpm > 0 ? Math.max(m.maxBpm, validBpm) : m.maxBpm,
+            minBpm: validBpm > 0 ? Math.min(m.minBpm, validBpm) : m.minBpm
+          };
+        })
+      );
+      setRemainingSec(prev => {
+        if (prev <= 1) {
+          if (stepIdx < WIZARD_CANDIDATE_RATES.length - 1) {
+            const nextIdx = stepIdx + 1;
+            setStepIdx(nextIdx);
+            onSetPacerRate(WIZARD_CANDIDATE_RATES[nextIdx], true, 0.42);
+            return STEP_SECONDS;
+          }
+          setFinished(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isOpen, finished, stepIdx, onSetPacerRate]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const scored = useMemo(() => {
+    return metrics.map(m => {
+      const avgCoh = m.samples > 0 ? m.coherenceSum / m.samples : 0;
+      const swing = m.maxBpm > 0 && m.minBpm < 999 ? Math.max(0, m.maxBpm - m.minBpm) : 0;
+      const score = m.skippedForComfort ? 0 : Math.round(avgCoh * 0.7 + Math.min(100, swing * 4.5) * 0.3);
+      return { ...m, avgCoh, swing, score };
+    });
+  }, [metrics]);
+
+  const winner = useMemo(() => {
+    const eligible = scored.filter(s => !s.skippedForComfort && s.samples > 0);
+    if (eligible.length === 0) return scored[1] || scored[0];
+    return [...eligible].sort((a, b) => b.score - a.score)[0];
+  }, [scored]);
+
+  if (!isOpen) return null;
+
+  const currentRate = WIZARD_CANDIDATE_RATES[stepIdx] ?? 6.0;
+  const completedCount = metrics.filter(m => m.samples > 0 || m.skippedForComfort).length;
+
+  const handleNextPace = () => {
+    if (stepIdx < WIZARD_CANDIDATE_RATES.length - 1) {
+      const nextIdx = stepIdx + 1;
+      setStepIdx(nextIdx);
+      setRemainingSec(STEP_SECONDS);
+      onSetPacerRate(WIZARD_CANDIDATE_RATES[nextIdx], true, 0.42);
+    } else {
+      setFinished(true);
+    }
+  };
+
+  const handleAirHungerStepUp = () => {
+    const saferRate = Math.min(7.0, Number((currentRate + 0.5).toFixed(1)));
+    onSetPacerRate(saferRate, true, 0.42);
+    setMetrics(prev =>
+      prev.map((m, i) => (i >= stepIdx && m.rate <= currentRate ? { ...m, skippedForComfort: true } : m))
+    );
+    setComfortNote(
+      `Stepped up to a gentler pace (${saferRate.toFixed(1)} breaths/min) — keep breaths light and effortless.`
+    );
+    setFinished(true);
+  };
+
+  const handleLockWinner = () => {
+    const rate = winner?.rate ?? 6.0;
+    const cycle = 60 / rate;
+    const inh = Math.max(1.8, Math.round(cycle * 0.42 * 10) / 10);
+    const exh = Math.max(2.2, Math.round((cycle - inh) * 10) / 10);
+    try {
+      savePersonalResonanceProfile({
+        rateBpm: rate,
+        exhaleRatio: 0.58,
+        source: isConnected ? 'RESONANCE_TUNER' : 'MANUAL',
+        timestamp: Date.now(),
+        steps: scored.map(s => ({
+          rateBpm: s.rate,
+          swingBpm: Number(s.swing.toFixed(1)),
+          lockScore: Math.round(s.avgCoh),
+          lfPower: 0,
+          samples: s.samples,
+          composite: s.score
+        }))
+      });
+    } catch {
+      // Ignore profile storage errors
+    }
+    onSetPacerRate(rate, true, 0.42);
+    onLockWinner?.(rate);
+    setLockedRate(rate);
+    setComfortNote(`Locked ${rate.toFixed(1)} breaths/min (${inh}s in / ${exh}s out) across all views.`);
+  };
+
+  const panelCls = isDarkMode
+    ? 'bg-[#0b0f17] border-slate-700/80 text-slate-100'
+    : 'bg-white border-slate-300 text-slate-900';
+  const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Personal Sweet-Spot Finder"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 sm:p-5 bg-black/75"
+      onClick={onClose}
+    >
+      <div
+        className={`w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-4 ${panelCls}`}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className={`text-[10.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+              <Sparkles size={13} />
+              <span>5-Minute Sweet-Spot Finder</span>
+            </div>
+            <h2 className="text-base sm:text-lg font-semibold mt-0.5">
+              {finished ? `Your Calm Sweet Spot: ${(winner?.rate ?? 6.0).toFixed(1)}/min` : `Step ${stepIdx + 1} of 5 · ${currentRate.toFixed(1)} breaths/min`}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Sweet-Spot Finder"
+            className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border shrink-0 ${
+              isDarkMode ? 'border-slate-700 text-slate-300 hover:text-white' : 'border-slate-300 text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <p className={`text-xs leading-relaxed ${mutedCls}`}>
+          {finished
+            ? 'Compare how smoothly your heart wave responded to each pace below. Lock your favorite to reuse it everywhere.'
+            : 'Breathe softly with the guide for 60 seconds at each pace. Your body does not need big breaths — keep them quiet and easy.'}
+        </p>
+
+        {/* Live 5-Step Heart-Swing Comparison Bars */}
+        <div className="grid grid-cols-5 gap-2 pt-1">
+          {scored.map((m, idx) => {
+            const isCurrent = !finished && idx === stepIdx;
+            const isWinner = finished && winner?.rate === m.rate && !m.skippedForComfort;
+            const barPct = m.skippedForComfort ? 8 : Math.max(10, Math.min(100, m.score || (isCurrent ? 25 : 10)));
+            return (
+              <div key={m.rate} className="flex flex-col items-center gap-1.5">
+                <span className={`text-[10px] font-mono tabular-nums ${isWinner ? (isDarkMode ? 'text-teal-300 font-bold' : 'text-teal-700 font-bold') : mutedCls}`}>
+                  {m.skippedForComfort ? 'skip' : m.samples > 0 ? `${m.score}` : '--'}
+                </span>
+                <div className={`w-full h-24 rounded-xl border flex items-end p-1 overflow-hidden ${isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-100'}`}>
+                  <div
+                    className={`w-full rounded-lg transition-all duration-500 ${
+                      m.skippedForComfort
+                        ? 'bg-slate-600/40'
+                        : isWinner
+                          ? 'bg-emerald-400'
+                          : isCurrent
+                            ? 'bg-teal-400'
+                            : 'bg-cyan-500/60'
+                    }`}
+                    style={{ height: `${barPct}%` }}
+                  />
+                </div>
+                <span className={`text-[11px] font-mono tabular-nums ${isCurrent || isWinner ? 'font-bold' : mutedCls}`}>
+                  {m.rate.toFixed(1)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {comfortNote && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs ${
+              isDarkMode ? 'border-emerald-400/40 bg-emerald-950/30 text-emerald-200' : 'border-emerald-500/40 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            {comfortNote}
+          </div>
+        )}
+
+        {!finished ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+              <span className={mutedCls}>{`Step timer: ${remainingSec}s left`}</span>
+              <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>{`Live flow ${Math.round(coherenceScore)}%`}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAirHungerStepUp}
+              className={`w-full min-h-[40px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                isDarkMode
+                  ? 'border-amber-400/50 bg-amber-950/40 text-amber-100 hover:bg-amber-900/50'
+                  : 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              Feeling Air Hunger? Step Up Safely
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleNextPace}
+                className={`flex-1 min-h-[38px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
+                  isDarkMode
+                    ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
+                    : 'border-teal-600 bg-teal-600 text-white hover:bg-teal-700'
+                }`}
+              >
+                <Wind size={13} />
+                <span>{stepIdx < WIZARD_CANDIDATE_RATES.length - 1 ? 'Next Pace' : 'See Result'}</span>
+              </button>
+              {completedCount >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => setFinished(true)}
+                  className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium ${
+                    isDarkMode ? 'border-slate-700 text-slate-200 hover:border-slate-500' : 'border-slate-300 text-slate-700 hover:border-slate-400'
+                  }`}
+                >
+                  Finish Early
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLockWinner}
+              className={`flex-1 min-h-[42px] px-4 rounded-xl text-xs font-semibold transition-colors ${
+                lockedRate !== null
+                  ? isDarkMode
+                    ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-100'
+                    : 'bg-emerald-600 text-white'
+                  : isDarkMode
+                    ? 'bg-teal-400 text-slate-950 hover:bg-teal-300'
+                    : 'bg-teal-700 text-white hover:bg-teal-800'
+              }`}
+            >
+              {lockedRate !== null ? `Locked ${lockedRate.toFixed(1)}/min` : 'Lock Across All Views'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStepIdx(0);
+                setRemainingSec(STEP_SECONDS);
+                setFinished(false);
+                setComfortNote(null);
+                setLockedRate(null);
+                setMetrics(
+                  WIZARD_CANDIDATE_RATES.map(rate => ({
+                    rate,
+                    samples: 0,
+                    coherenceSum: 0,
+                    maxBpm: 0,
+                    minBpm: 999,
+                    skippedForComfort: false
+                  }))
+                );
+                onSetPacerRate(WIZARD_CANDIDATE_RATES[0], true, 0.42);
+              }}
+              className={`min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium ${
+                isDarkMode ? 'border-slate-700 text-slate-200 hover:border-slate-500' : 'border-slate-300 text-slate-700 hover:border-slate-400'
+              }`}
+            >
+              <RotateCcw size={13} />
+              <span>Run Again</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

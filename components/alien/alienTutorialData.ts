@@ -6,6 +6,7 @@
 
 import type { AlienChamberId, AlienLookIndex } from './alienTypes.ts';
 import { shaganSeal } from './shaganLanguage.ts';
+import { ALIEN_CODEX } from './alienCodexData.ts';
 
 export type AlienTutorialTargetKey =
   | 'future_arc'
@@ -583,9 +584,78 @@ export const ALIEN_TUTORIALS: Partial<
   }
 };
 
+const CODEX_TUTORIAL_CACHE = new Map<string, AlienTutorialBeat[]>();
+
 export function getTutorialForLook(
   chamber: AlienChamberId,
   look: AlienLookIndex
 ): AlienTutorialBeat[] | null {
-  return ALIEN_TUTORIALS[chamber]?.[look] ?? null;
+  const curated = ALIEN_TUTORIALS[chamber]?.[look];
+  if (curated) return curated;
+
+  const key = `${chamber}:${look}`;
+  const cached = CODEX_TUTORIAL_CACHE.get(key);
+  if (cached) return cached;
+
+  const chamberCodex = ALIEN_CODEX[chamber];
+  const lookCodex = chamberCodex?.looks[look];
+  if (!chamberCodex || !lookCodex) return null;
+
+  const beats: AlienTutorialBeat[] = [
+    {
+      id: `${chamber}_${look}_visual`,
+      targetKey: 'now_star',
+      transmissionTag: 'TRANSMISSION 01 / 04',
+      alienGlyphs: lookCodex.alienGlyphs,
+      alienReading: lookCodex.alienReading,
+      label: lookCodex.name.toUpperCase(),
+      decodedText: lookCodex.visualGuide.toUpperCase(),
+      subHint: lookCodex.transmission,
+      tagDesktop: { xPct: 50, yPct: 24 },
+      tagMobile: { xPct: 50, yPct: 24 },
+      anchorDesktop: { xPct: 50, yPct: 44 },
+      anchorMobile: { xPct: 50, yPct: 44 },
+      demoState: { coherence: 0.72, mayerLock: 0.74, pastGoldFill: 0.65, breathRateBpm: 5.5 },
+      durationMs: 7500
+    },
+    {
+      id: `${chamber}_${look}_practice`,
+      targetKey: 'future_arc',
+      transmissionTag: 'TRANSMISSION 02 / 04',
+      alienGlyphs: BEAT_SEAL_IA_2.glyphs,
+      alienReading: BEAT_SEAL_IA_2.reading,
+      label: 'HOW TO PRACTICE',
+      decodedText: lookCodex.practiceCue.toUpperCase(),
+      subHint: chamberCodex.goal,
+      tagDesktop: { xPct: 52, yPct: 24 },
+      tagMobile: { xPct: 50, yPct: 24 },
+      anchorDesktop: { xPct: 52, yPct: 54 },
+      anchorMobile: { xPct: 52, yPct: 54 },
+      demoState: { coherence: 0.85, mayerLock: 0.86, pastGoldFill: 0.82, breathRateBpm: 5.5 },
+      durationMs: 7500
+    },
+    {
+      id: `${chamber}_${look}_sound`,
+      targetKey: 'past_gold',
+      transmissionTag: 'TRANSMISSION 03 / 04',
+      alienGlyphs: BEAT_SEAL_AUDIO.glyphs,
+      alienReading: BEAT_SEAL_AUDIO.reading,
+      label: 'SOUND & HARMONY',
+      decodedText: lookCodex.audioGuide.toUpperCase(),
+      subHint: chamberCodex.chamberAudioOverview,
+      tagDesktop: { xPct: 48, yPct: 24 },
+      tagMobile: { xPct: 50, yPct: 24 },
+      anchorDesktop: { xPct: 48, yPct: 48 },
+      anchorMobile: { xPct: 48, yPct: 48 },
+      demoState: { coherence: 0.92, mayerLock: 0.92, pastGoldFill: 0.95, breathRateBpm: 5.5 },
+      durationMs: 7500
+    },
+    {
+      ...makeEyesClosedBeat(`${chamber}_${look}_audio`),
+      transmissionTag: 'TRANSMISSION 04 / 04'
+    }
+  ];
+
+  CODEX_TUTORIAL_CACHE.set(key, beats);
+  return beats;
 }

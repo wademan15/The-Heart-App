@@ -40,6 +40,19 @@ import { alienAudioEngine, computePacerBreathPhaseRad, type AlienNoiseModel } fr
 import { breathAudioEngine } from './services/breathAudioEngine';
 import { breathSessionBridge } from './services/breathSessionBridge';
 import { createAudioContext } from './services/audioArbiter';
+import { useMasterMute } from './hooks/useSettled';
+import {
+  appendCalmEntry,
+  loadCalmJournal,
+  subscribeCalmJournal,
+  undoCalmEntry,
+  updateCalmEntryMeta,
+  type CalmPracticeEntry,
+  type HowIFeelTag,
+  type PracticeContextTag,
+  type SessionDurationSec
+} from './services/calmSessionJournal';
+import { palmHaptics } from './services/palmHaptics';
 import {
   loadWorkspacePrefs,
   saveWorkspacePrefs,
@@ -358,6 +371,14 @@ export const App: React.FC = () => {
   const [isPulseTapMode, setIsPulseTapMode] = useState<boolean>(false);
   const [pulseTapBpm, setPulseTapBpm] = useState<number | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => wakeLockManager.isActive());
+  const [calmJournal, setCalmJournal] = useState<CalmPracticeEntry[]>(() => loadCalmJournal());
+  const [completedEntry, setCompletedEntry] = useState<CalmPracticeEntry | null>(null);
+  const [sessionDurationSec, setSessionDurationSec] = useState<SessionDurationSec>(120);
+  const [sessionElapsedSec, setSessionElapsedSec] = useState<number>(0);
+  const [palmHapticsEnabled, setPalmHapticsEnabled] = useState<boolean>(() => palmHaptics.isEnabled());
+  const [masterMuted, setMasterMuted] = useMasterMute();
+  const sessionStartMsRef = useRef<number | null>(null);
+  const beforeSnapshotRef = useRef<{ bpm: number; balance: number; rmssd: number; protocolId: string; protocolLabel: string; cadenceBpm: number } | null>(null);
   const [protocolRemainingSec, setProtocolRemainingSec] = useState<number | null>(null);
   const protocolEndsAtRef = useRef<number | null>(null);
   const [activeAlienChamber, setActiveAlienChamber] = useState<AlienChamberId>('horizon');
@@ -435,6 +456,8 @@ export const App: React.FC = () => {
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => alienAudioEngine.subscribeConfig((_cfg, active) => setSoundActive(active)), []);
   useEffect(() => wakeLockManager.subscribe(setWakeLockActive), []);
+  useEffect(() => subscribeCalmJournal(setCalmJournal), []);
+  useEffect(() => palmHaptics.subscribe(setPalmHapticsEnabled), []);
 
   // Persist user workspace preferences across reloads
   useEffect(() => {
@@ -470,16 +493,78 @@ export const App: React.FC = () => {
     wakeLockManager.setActive(isPacerRunning || isConnected || isRecordingSession || isPulseTapMode);
   }, [isPacerRunning, isConnected, isRecordingSession, isPulseTapMode]);
 
-  // Track active one-tap protocol countdown and optional final-60s sleep fade
+  const finishCurrentSession = useCallback(() => {
+    const snap = beforeSnapshotRef.current;
+    const startedAt = sessionStartMsRef.current;
+    const elapsedSec = startedAt ? Math.max(1, Math.round((Date.now() - startedAt) / 1000)) : sessionElapsedSec || 1;
+    const curBpm = pulseTapBpm !== null && isPulseTapMode ? pulseTapBpm : hrmBpmRef.current;
+    const curBal = Math.round(spectralMetricsRef.current.coherenceScore || 0);
+    const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
+    const cyc = breathConfigRef.current.inhale + breathConfigRef.current.holdIn + breathConfigRef.current.exhale + breathConfigRef.current.holdOut;
+    const fallbackRate = cyc > 1 ? Number((60 / cyc).toFixed(1)) : 6.0;
+    const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
+      ? 'hardware'
+      : isOpticalGateActiveRef.current
+        ? 'camera'
+        : isPulseTapMode
+          ? 'pulse_tap'
+          : 'demo';
+
+    const { entry } = appendCalmEntry({
+      durationSec: elapsedSec,
+      protocolId: snap?.protocolId || activeProtocol,
+      protocolLabel: snap?.protocolLabel || 'Guided Breath',
+      cadenceBpm: snap?.cadenceBpm || fallbackRate,
+      source,
+      beforeBpm: snap?.bpm || curBpm,
+      afterBpm: curBpm,
+      beforeBalance: snap?.balance || curBal,
+      afterBalance: curBal,
+      beforeHrvMs: snap?.rmssd || curRmssd,
+      afterHrvMs: curRmssd
+    });
+    setCompletedEntry(entry);
+    beforeSnapshotRef.current = null;
+    sessionStartMsRef.current = null;
+    setSessionElapsedSec(0);
+    protocolEndsAtRef.current = null;
+    setProtocolRemainingSec(null);
+    setIsPacerRunning(false);
+    if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
+      (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
+    }
+    sensoryCueEngine.playChime('crystal', { freqHz: 528 });
+  }, [activeProtocol, isPulseTapMode, pulseTapBpm, sessionElapsedSec]);
+
+  // Trigger optional palm haptics on discrete breath phase transitions
+  const lastHapticPhaseRef = useRef<BreathPhase | null>(null);
   useEffect(() => {
-    if (!isPacerRunning || protocolEndsAtRef.current === null) {
-      if (protocolRemainingSec !== null && !isPacerRunning) {
+    if (!isPacerRunning) {
+      lastHapticPhaseRef.current = null;
+      return;
+    }
+    if (lastHapticPhaseRef.current !== pacerState.phase) {
+      lastHapticPhaseRef.current = pacerState.phase;
+      palmHaptics.onBreathPhase(pacerState.phase);
+    }
+  }, [isPacerRunning, pacerState.phase]);
+
+  // Track active session elapsed seconds, countdown, and optional final-60s sleep fade
+  useEffect(() => {
+    if (!isPacerRunning) {
+      if (protocolRemainingSec !== null) {
         protocolEndsAtRef.current = null;
         setProtocolRemainingSec(null);
       }
       return;
     }
+    if (sessionStartMsRef.current === null) {
+      sessionStartMsRef.current = Date.now();
+    }
     const id = window.setInterval(() => {
+      if (sessionStartMsRef.current !== null) {
+        setSessionElapsedSec(Math.floor((Date.now() - sessionStartMsRef.current) / 1000));
+      }
       const endsAt = protocolEndsAtRef.current;
       if (endsAt === null) return;
       const remSec = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
@@ -491,24 +576,11 @@ export const App: React.FC = () => {
         );
       }
       if (remSec <= 0) {
-        protocolEndsAtRef.current = null;
-        setProtocolRemainingSec(null);
-        setIsPacerRunning(false);
-        if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
-          (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
-        }
-        setSessionNotice(`${spec?.shortLabel || 'Session'} complete — take a moment to notice how you feel.`);
-        if (sessionNoticeTimerRef.current !== null) {
-          window.clearTimeout(sessionNoticeTimerRef.current);
-        }
-        sessionNoticeTimerRef.current = window.setTimeout(() => {
-          setSessionNotice(null);
-          sessionNoticeTimerRef.current = null;
-        }, 5200);
+        finishCurrentSession();
       }
     }, 500);
     return () => window.clearInterval(id);
-  }, [isPacerRunning, activeProtocol]);
+  }, [isPacerRunning, activeProtocol, finishCurrentSession, protocolRemainingSec]);
 
   const handleChangeGlobalLens = useCallback((lens: ScienceLens) => {
     const nextLens: ScienceLens = lens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
@@ -535,10 +607,27 @@ export const App: React.FC = () => {
     setActiveProtocol(spec.id);
     setBreathConfig({ ...spec.config });
     const cycleSec = spec.config.inhale + spec.config.holdIn + spec.config.exhale + spec.config.holdOut;
-    if (cycleSec > 0) setResonantFreq(Number((60 / cycleSec).toFixed(1)));
+    const rateBpm = cycleSec > 0 ? Number((60 / cycleSec).toFixed(1)) : spec.rateBpm;
+    if (cycleSec > 0) setResonantFreq(rateBpm);
+    const chosenDur = sessionDurationSec > 0 ? sessionDurationSec : spec.durationSec;
     cycleStartRef.current = Date.now();
-    protocolEndsAtRef.current = Date.now() + spec.durationSec * 1000;
-    setProtocolRemainingSec(spec.durationSec);
+    sessionStartMsRef.current = Date.now();
+    setSessionElapsedSec(0);
+    beforeSnapshotRef.current = {
+      bpm: hrmBpmRef.current,
+      balance: Math.round(spectralMetricsRef.current.coherenceScore || 0),
+      rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
+      protocolId: spec.id,
+      protocolLabel: spec.shortLabel,
+      cadenceBpm: rateBpm
+    };
+    if (sessionDurationSec === 0) {
+      protocolEndsAtRef.current = null;
+      setProtocolRemainingSec(null);
+    } else {
+      protocolEndsAtRef.current = Date.now() + chosenDur * 1000;
+      setProtocolRemainingSec(chosenDur);
+    }
     if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
       (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
     }
@@ -547,6 +636,39 @@ export const App: React.FC = () => {
       wasStdPacerAudioRef.current = true;
     }
     setIsPacerRunning(true);
+  }, [sessionDurationSec]);
+
+  const handleEnterSpotlightChamber = useCallback((chamberId: AlienChamberId, lookIndex: number) => {
+    try {
+      const key = 'heartapp_alien_temple_state_v2';
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : {};
+      const next = {
+        ...parsed,
+        activeChamber: chamberId,
+        lookByChamber: {
+          ...(parsed?.lookByChamber || {}),
+          [chamberId]: lookIndex
+        }
+      };
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures
+    }
+    setActiveAlienChamber(chamberId);
+    setExperienceDoor('immerse');
+    setActiveLayoutId('alien_temple');
+    setFocusedModuleId(null);
+  }, []);
+
+  const handleUpdateEntryMeta = useCallback((id: string, patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }) => {
+    updateCalmEntryMeta(id, patch);
+    setCompletedEntry(prev => (prev && prev.id === id ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const handleUndoEntry = useCallback((id: string) => {
+    undoCalmEntry(id);
+    setCompletedEntry(prev => (prev && prev.id === id ? null : prev));
   }, []);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
@@ -2335,6 +2457,19 @@ export const App: React.FC = () => {
             })}
             onPulseTapBpmChange={setPulseTapBpm}
             wakeLockActive={wakeLockActive}
+            calmJournal={calmJournal}
+            completedEntry={completedEntry}
+            sessionDurationSec={sessionDurationSec}
+            onSelectSessionDuration={setSessionDurationSec}
+            sessionElapsedSec={sessionElapsedSec}
+            onFinishSession={finishCurrentSession}
+            onUpdateEntryMeta={handleUpdateEntryMeta}
+            onUndoEntry={handleUndoEntry}
+            onDismissCompletedEntry={() => setCompletedEntry(null)}
+            onEnterSpotlight={handleEnterSpotlightChamber}
+            palmHapticsEnabled={palmHapticsEnabled}
+            onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
+            onExportSessionPng={handleExportSessionPng}
             {...commonProps}
           />
         );
@@ -3039,43 +3174,62 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !cueCfg.voiceEnabled;
-                        sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                        if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        if (masterMuted) {
+                          setMasterMuted(false);
+                          sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                          sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        } else {
+                          const next = !cueCfg.voiceEnabled;
+                          sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                          if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        }
                       }}
-                      aria-pressed={cueCfg.voiceEnabled}
+                      aria-pressed={cueCfg.voiceEnabled && !masterMuted}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        cueCfg.voiceEnabled
+                        masterMuted
                           ? isDarkMode
-                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                            : 'border-amber-500/60 bg-amber-50 text-amber-800'
-                          : isDarkMode
-                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                            : 'border-slate-200 bg-white text-slate-600'
+                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
+                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
+                          : cueCfg.voiceEnabled
+                            ? isDarkMode
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                              : 'border-amber-500/60 bg-amber-50 text-amber-800'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-600'
                       }`}
                     >
                       <MessageSquare size={12} />
-                      <span>Voice</span>
+                      <span>{masterMuted ? 'Muted' : 'Voice'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
-                        alienAudioEngine.toggle('horizon');
+                        if (masterMuted) {
+                          setMasterMuted(false);
+                          if (!soundActive) alienAudioEngine.toggle('horizon');
+                        } else {
+                          alienAudioEngine.toggle('horizon');
+                        }
                       }}
-                      aria-pressed={soundActive}
+                      aria-pressed={soundActive && !masterMuted}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        soundActive
+                        masterMuted
                           ? isDarkMode
-                            ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                            : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
-                          : isDarkMode
-                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                            : 'border-slate-200 bg-white text-slate-600'
+                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
+                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
+                          : soundActive
+                            ? isDarkMode
+                              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                              : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                              : 'border-slate-200 bg-white text-slate-600'
                       }`}
                     >
-                      {soundActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                      <span>Sound</span>
+                      {soundActive && !masterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                      <span>{masterMuted ? 'Muted' : 'Sound'}</span>
                     </button>
 
                     <button

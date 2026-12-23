@@ -54,6 +54,7 @@ import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
 import { QUICK_MIX_PRESETS, isPresetMatched } from '../alien/AlienAudioMixerPopover';
 import { useSoundStudioState } from '../shared/SoundStudioPopover';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { useMasterMute } from '../../hooks/useSettled';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -182,6 +183,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const [showVoiceCustomizer, setShowVoiceCustomizer] = useState(false);
   const [showHeartbeatEditor, setShowHeartbeatEditor] = useState(false);
   const soundState = useSoundStudioState();
+  const [masterMuted, setMasterMuted] = useMasterMute();
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
@@ -538,13 +540,38 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           {/* Direct 1-Tap Sound Studio & Audio Control Block (Zero hidden drawers) */}
           <div className="space-y-2">
             <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Sound Studio & Voice</div>
+            <button
+              type="button"
+              onClick={() => setMasterMuted(!masterMuted)}
+              aria-pressed={masterMuted}
+              className={`w-full min-h-[36px] px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-semibold transition-colors ${
+                masterMuted
+                  ? isDarkMode
+                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                    : 'border-rose-400 bg-rose-50 text-rose-700'
+                  : idleBtnCls
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                <span>{masterMuted ? 'All Audio Muted' : 'Mute All Audio'}</span>
+              </span>
+              <span className="font-mono text-[10px]">{masterMuted ? 'MUTED' : 'LIVE'}</span>
+            </button>
             <div className={`p-2 rounded-lg border space-y-2 ${isDarkMode ? 'border-slate-800/90 bg-slate-900/40' : 'border-slate-200 bg-slate-50'}`}>
               <button
                 type="button"
-                onClick={() => alienAudioEngine.toggle('horizon')}
-                aria-pressed={soundState.active}
+                onClick={() => {
+                  if (masterMuted) {
+                    setMasterMuted(false);
+                    if (!soundState.active) alienAudioEngine.start('horizon');
+                  } else {
+                    alienAudioEngine.toggle('horizon');
+                  }
+                }}
+                aria-pressed={soundState.active && !masterMuted}
                 className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-semibold transition-colors ${
-                  soundState.active
+                  soundState.active && !masterMuted
                     ? isDarkMode
                       ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
                       : 'border-cyan-500 bg-cyan-50 text-cyan-800'
@@ -555,7 +582,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                   <Sparkles size={13} />
                   <span>Sound Studio</span>
                 </span>
-                <span className="font-mono text-[10px]">{soundState.active ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[10px]">{masterMuted ? 'MUTED' : soundState.active ? 'ON' : 'OFF'}</span>
               </button>
               <div className="flex flex-wrap gap-1">
                 {QUICK_MIX_PRESETS.slice(0, 4).map((preset) => {
@@ -589,13 +616,19 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const next = !cueCfg.voiceEnabled;
-                  sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                  if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  if (masterMuted) {
+                    setMasterMuted(false);
+                    sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                    sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  } else {
+                    const next = !cueCfg.voiceEnabled;
+                    sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                    if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                  }
                 }}
-                aria-pressed={cueCfg.voiceEnabled}
+                aria-pressed={cueCfg.voiceEnabled && !masterMuted}
                 className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
-                  cueCfg.voiceEnabled
+                  cueCfg.voiceEnabled && !masterMuted
                     ? isDarkMode
                       ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                       : 'border-amber-400 bg-amber-50 text-amber-800'
@@ -603,27 +636,33 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 }`}
               >
                 <MessageSquare size={13} />
-                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                <span>{masterMuted ? 'Voice Muted' : `Voice ${cueCfg.voiceEnabled ? 'On' : 'Off'}`}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  const next = !cueCfg.chimesEnabled;
-                  sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                  if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+                  if (masterMuted) {
+                    setMasterMuted(false);
+                    sensoryCueEngine.updateConfig({ chimesEnabled: true });
+                    sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+                  } else {
+                    const next = !cueCfg.chimesEnabled;
+                    sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                    if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+                  }
                 }}
-                aria-pressed={cueCfg.chimesEnabled}
+                aria-pressed={cueCfg.chimesEnabled && !masterMuted}
                 className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
-                  cueCfg.chimesEnabled
+                  cueCfg.chimesEnabled && !masterMuted
                     ? isDarkMode
                       ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
                       : 'border-cyan-400 bg-cyan-50 text-cyan-800'
                     : idleBtnCls
                 }`}
               >
-                {cueCfg.chimesEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+                {cueCfg.chimesEnabled && !masterMuted ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>{masterMuted ? 'Cues Muted' : `Cues ${cueCfg.chimesEnabled ? 'On' : 'Off'}`}</span>
               </button>
             </div>
 

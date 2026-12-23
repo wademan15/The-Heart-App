@@ -104,6 +104,13 @@ function loadSaved1ATuning(): HorizonLook1ATuning {
 }
 
 const LOOK_CODES = ['A', 'B', 'C', 'D', 'E'] as const;
+const CHAMBER_DOCK_LABELS: Record<AlienChamberId, string> = {
+  horizon: 'Horizon',
+  cymatic: 'Cymatic',
+  vessel: 'Heart',
+  mind: 'Mind',
+  peace: 'Peace'
+};
 const QUICK_BREATH_RATES = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0] as const;
 const EMPTY_ECG_TAIL: number[] = [];
 const CANVAS_2D_MAX_DPR: Record<ResolvedAlienQuality, number> = {
@@ -1894,7 +1901,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     key={lk.code}
                     type="button"
                     onClick={() => selectLook(lk.index)}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-colors flex items-center justify-between ${
+                    className={`w-full min-h-[36px] text-left px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between ${
                       isSel
                         ? 'bg-amber-400/15 border border-amber-300/40 text-amber-100'
                         : 'hover:bg-slate-800/60 text-slate-300/85 border border-transparent'
@@ -1925,7 +1932,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       setShowIrisDrawer(false);
                       props.onOpenModuleInTheater(modId);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-cyan-500/10 border border-transparent hover:border-cyan-400/30 transition-colors flex items-center justify-between group"
+                    className="w-full min-h-[36px] text-left px-2.5 py-2 rounded-lg hover:bg-cyan-500/10 border border-transparent hover:border-cyan-400/30 transition-colors flex items-center justify-between group"
                   >
                     <span className="text-xs font-light text-slate-300 group-hover:text-cyan-100 truncate">
                       {label}
@@ -1994,13 +2001,50 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
       )}
 
-      {/* Minimalist Bottom Glyph Dock (Locked to 100dvh, zero scroll) */}
+      {/* Single subtle floating Exit Zen pill (keeps Zen Mode truly chrome-free while 1-tap exitable on touch) */}
+      {zenMode && (
+        <button
+          type="button"
+          onClick={toggleZenMode}
+          className="fixed right-3 z-40 min-h-[36px] px-3 rounded-full border border-slate-500/35 bg-[#040814]/75 text-[10px] uppercase tracking-[0.14em] text-slate-200/80 opacity-45 hover:opacity-100 transition-opacity"
+          style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
+          aria-label="Exit Zen Mode"
+        >
+          Exit Zen
+        </button>
+      )}
+
+      {/* Minimalist Bottom Glyph Dock (Locked to 100dvh, hidden completely in Zen Mode) */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center justify-end pt-2 ${
-          activeDockPopover !== 'none' ? 'z-[35]' : 'z-20'
-        }`}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center justify-end pt-2 transition-opacity duration-500 ${
+          zenMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        } ${activeDockPopover !== 'none' ? 'z-[35]' : 'z-20'}`}
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
+        {/* Subtle interactive room prompt for rooms with tap / orbit / hold / hum affordances */}
+        {!zenMode &&
+          activeDockPopover === 'none' &&
+          (() => {
+            let prompt: string | null = null;
+            if (activeChamber === 'vessel' && (activeLook === 0 || activeLook === 4)) {
+              prompt = 'Drag to orbit 3D heart';
+            } else if (activeChamber === 'mind' && activeLook === 0) {
+              prompt = 'Tap sphere or press Space on each felt beat';
+            } else if (activeChamber === 'mind' && activeLook === 2) {
+              prompt = 'Hold sphere to test felt time';
+            } else if (activeChamber === 'mind' && activeLook === 3) {
+              prompt = 'Hum gently into mic to align halos';
+            } else if (activeChamber === 'peace' && (activeLook === 0 || activeLook === 4)) {
+              prompt = 'Tap star icon above to anchor calm state';
+            }
+            if (!prompt) return null;
+            return (
+              <div className="pointer-events-none mb-1 px-2.5 py-0.5 rounded-full bg-[#040814]/85 border border-slate-600/30 text-[10px] text-amber-100/90">
+                {prompt}
+              </div>
+            );
+          })()}
+
         {/* 5 Look Selector Micro-Pips (A · B · C · D · E) right above the glyph dock */}
         <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-2.5 mb-1.5 sm:mb-2.5">
           {chamberSpec.looks.map((lk, idx) => {
@@ -2035,9 +2079,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
 
         {/* Main Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
-        <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-5 px-2.5 sm:px-4 max-w-full">
-          {/* 5 Chambers */}
-          <div className="flex items-center gap-1.5 sm:gap-4">
+        <div className="pointer-events-auto relative z-10 flex items-center gap-1 sm:gap-4 px-1.5 sm:px-4 max-w-full">
+          {/* 5 Chambers with crisp 1-word labels */}
+          <div className="flex items-center gap-1 sm:gap-3">
             {ALIEN_CHAMBERS.map((ch) => {
               const isAct = ch.id === activeChamber;
               return (
@@ -2047,13 +2091,16 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   onClick={() => selectChamber(ch.id)}
                   title={`Chamber ${ch.roman}: ${ch.name} — ${ch.goal}`}
                   aria-label={`Chamber ${ch.roman}: ${ch.name}`}
-                  className={`relative min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
+                  className={`relative min-w-[44px] sm:min-w-[52px] min-h-[42px] px-1 sm:px-1.5 py-1 inline-flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-300 focus:outline-none ${
                     isAct
-                      ? 'text-amber-200 scale-110 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
-                      : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12 hover:scale-105'
+                      ? 'text-amber-200 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
+                      : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12'
                   }`}
                 >
-                  <ChamberGlyph id={ch.id} active={isAct} className="w-5 h-5 sm:w-6 sm:h-6" />
+                  <ChamberGlyph id={ch.id} active={isAct} className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <span className="text-[8.5px] sm:text-[9.5px] leading-none font-medium tracking-wide">
+                    {CHAMBER_DOCK_LABELS[ch.id]}
+                  </span>
                 </button>
               );
             })}
@@ -2091,9 +2138,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
 
             {activeDockPopover === 'breath' && (
-              <div className="absolute bottom-full right-[-4.75rem] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 pb-3 z-[35]">
+              <div className="absolute bottom-full right-[-2.5rem] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 pb-3 z-[35]">
                 <div className="pb-8 sm:pb-9">
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 max-w-[calc(100vw-1.25rem)] w-max px-2.5 py-1.5 rounded-2xl sm:rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-0.5 sm:gap-1 max-w-[calc(100vw-1.5rem)] w-max px-2 py-1.5 rounded-2xl sm:rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl">
                   <button
                     type="button"
                     onClick={handleTogglePacer}
