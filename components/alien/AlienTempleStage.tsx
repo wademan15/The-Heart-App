@@ -104,7 +104,7 @@ function loadSaved1ATuning(): HorizonLook1ATuning {
 }
 
 const LOOK_CODES = ['A', 'B', 'C', 'D', 'E'] as const;
-const QUICK_BREATH_RATES = [4.5, 5.0, 5.5, 6.0, 6.5] as const;
+const QUICK_BREATH_RATES = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0] as const;
 const EMPTY_ECG_TAIL: number[] = [];
 const CANVAS_2D_MAX_DPR: Record<ResolvedAlienQuality, number> = {
   performance: 1.0,
@@ -445,8 +445,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     return subscribeCoherenceSessions((records) => setPeaceRecords(records));
   }, []);
 
-  // Fetch live NOAA Space Weather gently in background (cached 5 min)
+  // Fetch live NOAA Space Weather lazily only when opening Chamber V (Peace)
+  const noaaFetchedRef = useRef(false);
   useEffect(() => {
+    if (activeChamber !== 'peace' || noaaFetchedRef.current) return;
+    noaaFetchedRef.current = true;
     let alive = true;
     fetchLiveSpaceWeather()
       .then((snap) => {
@@ -463,7 +466,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     return () => {
       alive = false;
     };
-  }, []);
+  }, [activeChamber]);
 
   // Whisper caption helper (shows briefly on chamber/look change, then dissolves into void)
   const whisperTimerRef = useRef<number | null>(null);
@@ -1249,7 +1252,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const roundedBpm = Math.round(st.smoothBpm);
       if (bpmTextRef.current && roundedBpm !== lastBpmDomRef.current) {
         lastBpmDomRef.current = roundedBpm;
-        bpmTextRef.current.textContent = String(roundedBpm);
+        bpmTextRef.current.textContent = `${roundedBpm} BPM`;
       }
 
       // Mutate stable AlienRenderFrame in place (zero per-frame object churn)
@@ -1510,7 +1513,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={props.onSwitchToLabWorkspace}
-            className="shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/[0.90] text-[10px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
+            className="shrink-0 min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/[0.90] text-[10px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
             title="Return to Main Setup (Holistic Biofeedback Console)"
           >
             <span aria-hidden="true">&#8592;</span>
@@ -1530,7 +1533,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={props.isConnected ? undefined : props.onConnectBluetooth}
-            className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+            className={`shrink-0 min-h-[36px] inline-flex items-center px-2.5 sm:px-3 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
               props.isConnected
                 ? 'border-emerald-400/45 bg-emerald-950/90 text-emerald-200'
                 : 'border-cyan-400/35 bg-[#040814]/[0.90] text-cyan-200/90 hover:bg-cyan-500/15 hover:border-cyan-300/60'
@@ -1544,10 +1547,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={props.onToggleSim}
-              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              className={`shrink-0 min-h-[36px] inline-flex items-center px-2.5 sm:px-3 py-1.5 rounded-full border text-[10px] tracking-[0.14em] uppercase transition-colors ${
                 props.isSimulating
-                  ? 'border-amber-300/40 bg-amber-950/75 text-amber-100/95 hover:bg-amber-900/80'
-                  : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-300/80 hover:text-amber-200'
+                  ? 'border-amber-300/75 bg-amber-950/90 text-amber-100 font-medium hover:bg-amber-900/90'
+                  : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-300/85 font-light hover:text-amber-200'
               }`}
               title={props.isSimulating ? 'Pause live demo signal' : 'Start live physiological demo signal'}
             >
@@ -1566,7 +1569,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   startTutorialFor(activeChamber, activeLook);
                 }
               }}
-              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              className={`hidden sm:inline-flex shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                 showTutorial
                   ? 'border-cyan-300/65 bg-cyan-950/85 text-cyan-100'
                   : 'border-amber-300/35 bg-[#040814]/[0.90] text-amber-100/90 hover:border-amber-300/65 hover:bg-amber-400/15'
@@ -1593,7 +1596,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   return next;
                 });
               }}
-              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              className={`hidden sm:inline-flex shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                 showHorizonTuner
                   ? 'border-amber-300/70 bg-amber-950/85 text-amber-100'
                   : 'border-cyan-400/35 bg-[#040814]/[0.90] text-cyan-100/90 hover:border-amber-300/60 hover:text-amber-100'
@@ -1616,7 +1619,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               closeDockPopover();
               setShowCodex((v) => !v);
             }}
-            className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border text-[11px] font-serif italic transition-colors ${
+            className={`hidden sm:inline-flex shrink-0 w-7 h-7 sm:w-8 sm:h-8 items-center justify-center rounded-full border text-[11px] font-serif italic transition-colors ${
               showCodex
                 ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
                 : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-amber-300/55 hover:text-amber-100'
@@ -1643,7 +1646,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 return next;
               });
             }}
-            className={`shrink-0 p-1.5 sm:p-2 rounded-full border transition-colors ${
+            className={`shrink-0 min-w-[36px] min-h-[36px] inline-flex items-center justify-center p-1.5 sm:p-2 rounded-full border transition-colors ${
               showIrisDrawer
                 ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
                 : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
@@ -1781,6 +1784,28 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
       )}
 
+      {/* Dismissible Bluetooth status / error banner inside full-bleed Alien Temple */}
+      {(props.isConnecting || props.btError) && !zenMode && (
+        <div
+          className="absolute left-1/2 -translate-x-1/2 z-40 w-[min(28rem,calc(100vw-1.5rem))] px-3.5 py-2.5 rounded-xl border border-amber-300/45 bg-[#040814]/[0.95] text-xs text-slate-100 shadow-2xl flex items-center justify-between gap-2.5"
+          style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 3.25rem)' }}
+          role="status"
+        >
+          <span className="leading-snug">
+            {props.isConnecting ? 'Looking for Bluetooth heart strap...' : props.btError}
+          </span>
+          {!props.isConnecting && props.onDismissBtError && (
+            <button
+              type="button"
+              onClick={props.onDismissBtError}
+              className="shrink-0 min-h-[32px] px-2.5 rounded-lg border border-slate-600/60 text-[11px] text-slate-200 hover:border-amber-300/60"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Subtle Slide-Over Constellation Iris Drawer (All Underlying Modules Wired In) */}
       {!zenMode && showIrisDrawer && (
         <div
@@ -1804,6 +1829,47 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               className="text-xs text-slate-400 hover:text-slate-200 px-2 py-1"
             >
               Close
+            </button>
+          </div>
+
+          {/* Mobile Quick Controls (moved from top bar below sm: for zero collision) */}
+          <div className="sm:hidden mb-3 pb-3 border-b border-slate-700/40 grid grid-cols-1 gap-1.5">
+            {activeTutorialBeats && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowIrisDrawer(false);
+                  startTutorialFor(activeChamber, activeLook);
+                }}
+                className="w-full min-h-[40px] px-3 rounded-lg border border-amber-300/40 bg-amber-950/40 text-xs text-amber-100 text-left flex items-center justify-between"
+              >
+                <span>Visual Guide</span>
+                <span className="text-[10px] uppercase tracking-widest text-amber-200/80">Open</span>
+              </button>
+            )}
+            {activeChamber === 'horizon' && activeLook === 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowIrisDrawer(false);
+                  setShowHorizonTuner(true);
+                }}
+                className="w-full min-h-[40px] px-3 rounded-lg border border-cyan-400/40 bg-cyan-950/35 text-xs text-cyan-100 text-left flex items-center justify-between"
+              >
+                <span>Physics Tuner</span>
+                <span className="text-[10px] uppercase tracking-widest text-cyan-200/80">Open</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowIrisDrawer(false);
+                setShowCodex(true);
+              }}
+              className="w-full min-h-[40px] px-3 rounded-lg border border-slate-600/45 bg-slate-900/60 text-xs text-slate-100 text-left flex items-center justify-between"
+            >
+              <span>Biofeedback Codex</span>
+              <span className="text-[10px] uppercase tracking-widest text-slate-300/80">Info</span>
             </button>
           </div>
 
@@ -1940,7 +2006,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     e.currentTarget.blur();
                   }}
                   title={`${lk.code} · ${lk.name} — ${lk.shortHint} (Key ${idx + 1})`}
-                  className="group relative p-1.5 flex items-center justify-center focus:outline-none"
+                  className="group relative min-w-[36px] min-h-[36px] p-2.5 flex items-center justify-center focus:outline-none"
                   aria-label={`${lk.code} ${lk.name}`}
                 >
                 <span
@@ -1973,7 +2039,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   onClick={() => selectChamber(ch.id)}
                   title={`Chamber ${ch.roman}: ${ch.name} — ${ch.goal}`}
                   aria-label={`Chamber ${ch.roman}: ${ch.name}`}
-                  className={`relative p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+                  className={`relative min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
                     isAct
                       ? 'text-amber-200 scale-110 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
                       : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12 hover:scale-105'
@@ -2002,7 +2068,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               }}
               title={props.isPacerRunning ? 'Pause Breath Horizon (P)' : 'Start Guided Breath Horizon (P)'}
               aria-label="Toggle Breath Horizon Pacer"
-              className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+              className={`min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
                 props.isPacerRunning
                   ? 'text-cyan-200 bg-cyan-400/15 border border-cyan-300/65 shadow-[0_0_16px_rgba(56,189,248,0.38)]'
                   : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12'
@@ -2018,11 +2084,12 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
             {activeDockPopover === 'breath' && (
               <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-[35]">
+                <div className="pb-8 sm:pb-9">
                 <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl whitespace-nowrap">
                   <button
                     type="button"
                     onClick={handleTogglePacer}
-                    className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors ${
+                    className={`min-h-[34px] px-2.5 inline-flex items-center rounded-full text-[10px] uppercase tracking-[0.12em] border transition-colors ${
                       props.isPacerRunning
                         ? 'bg-cyan-400/20 text-cyan-100 border-cyan-300/40'
                         : 'border-slate-600/45 text-slate-300 hover:text-white'
@@ -2030,6 +2097,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   >
                     {props.isPacerRunning ? 'On' : 'Off'}
                   </button>
+                  {props.isPacerRunning && (
+                    <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-[10px] font-medium text-cyan-100">
+                      {props.pacerState.phase === 'Inhale' ? 'Inhale' : props.pacerState.phase === 'Exhale' ? 'Exhale' : 'Hold'}
+                    </span>
+                  )}
                   <span className="h-3 w-px bg-slate-600/40 shrink-0" aria-hidden="true" />
                   {QUICK_BREATH_RATES.map((rate) => {
                     const totalSec =
@@ -2045,9 +2117,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                         type="button"
                         onClick={() => {
                           props.onSetPacerRate(rate, true);
-                          flashWhisper(`Breath Pace · ${rate.toFixed(1)} bpm`);
+                          flashWhisper(`Breath Pace · ${rate.toFixed(1)} breaths/min`);
                         }}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-light tracking-wider transition-colors ${
+                        className={`min-h-[34px] px-2.5 inline-flex items-center rounded-full text-[10px] font-light tracking-wider transition-colors ${
                           isCur
                             ? 'bg-cyan-400/20 text-cyan-100 border border-cyan-300/40'
                             : 'text-slate-400 hover:text-slate-100'
@@ -2057,6 +2129,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       </button>
                     );
                   })}
+                </div>
                 </div>
               </div>
             )}
@@ -2081,7 +2154,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               data-tutorial-target="audio-btn"
               title={audioOn ? 'Open Sound Mixer (A to toggle audio)' : 'Start Audio & Open Sound Mixer (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
-              className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+              className={`min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
                   ? 'text-amber-200 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
                   : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/12'
@@ -2127,12 +2200,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </div>
 
           {/* Single whisper-thin futuristic BPM numeral (direct DOM update -> zero React re-renders!) */}
-          <div
-            ref={bpmTextRef}
-            className="pl-0.5 sm:pl-1 text-[13px] sm:text-[14px] font-light tracking-[0.14em] sm:tracking-[0.16em] text-slate-100 tabular-nums min-w-[1.8rem] sm:min-w-[2.2rem] text-right shrink-0"
-            title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
-          >
-            {displayBpm}
+          <div className="pl-0.5 sm:pl-1 flex flex-col items-end justify-center shrink-0 leading-none">
+            <div
+              ref={bpmTextRef}
+              className="text-[12px] sm:text-[13px] font-light tracking-[0.08em] text-slate-100 tabular-nums whitespace-nowrap text-right"
+              title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
+            >
+              {displayBpm} BPM
+            </div>
+            {props.isSimulating && !props.isConnected && (
+              <span className="text-[8px] font-medium tracking-[0.16em] uppercase text-amber-200/90 mt-0.5">
+                DEMO
+              </span>
+            )}
           </div>
         </div>
       </div>

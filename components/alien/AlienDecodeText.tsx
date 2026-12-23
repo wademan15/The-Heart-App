@@ -31,6 +31,29 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
 }) => {
   const [progress, setProgress] = useState<number>(0);
   const [cycleTick, setCycleTick] = useState<number>(0);
+  const [fontReady, setFontReady] = useState<boolean>(() => {
+    try {
+      return typeof document !== 'undefined' && Boolean(document.fonts?.check?.('12px ShaganCuneiform'));
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (fontReady || typeof document === 'undefined' || !document.fonts?.load) return;
+    let alive = true;
+    document.fonts
+      .load('12px ShaganCuneiform')
+      .then(() => {
+        if (alive && document.fonts?.check?.('12px ShaganCuneiform')) {
+          setFontReady(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [fontReady]);
 
   const encodedGlyphs = useMemo(() => encodeDecodeBuffer(text), [text]);
 
@@ -93,12 +116,14 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
       slots.push({ ch: src, state: 'decoded' });
     } else if (i < cursor) {
       slots.push({
-        ch: getWavefrontShaganGlyph(i, cycleTick + Math.floor(cursor)),
+        ch: fontReady ? getWavefrontShaganGlyph(i, cycleTick + Math.floor(cursor)) : src,
         state: 'wavefront'
       });
     } else {
       slots.push({
-        ch: encodedGlyphs[i] ?? getWavefrontShaganGlyph(i, Math.floor(cycleTick / 2)),
+        ch: fontReady
+          ? (encodedGlyphs[i] ?? getWavefrontShaganGlyph(i, Math.floor(cycleTick / 2)))
+          : '.',
         state: 'glyph'
       });
     }
@@ -119,14 +144,22 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
             <span
               key={idx}
               aria-hidden="true"
-              className="font-shagan text-amber-200 [text-shadow:0_0_10px_rgba(251,191,36,0.92)]"
+              className={
+                fontReady
+                  ? 'font-shagan text-amber-200 [text-shadow:0_0_10px_rgba(251,191,36,0.92)]'
+                  : 'text-amber-200 [text-shadow:0_0_10px_rgba(251,191,36,0.92)]'
+              }
             >
               {slot.ch}
             </span>
           );
         }
         return (
-          <span key={idx} aria-hidden="true" className="font-shagan text-cyan-300/70">
+          <span
+            key={idx}
+            aria-hidden="true"
+            className={fontReady ? 'font-shagan text-cyan-300/70' : 'text-cyan-300/60'}
+          >
             {slot.ch}
           </span>
         );

@@ -330,7 +330,7 @@ export const useBioEngine = ({
         ecgSource: `McSharry-Clifford ODE`,
         ecgProtocol: `SIM · 130Hz ODE · ${label}`,
         ecgSampleRate: 130,
-        accSampleRate: 130,
+        accSampleRate: 200,
         packetsPerSec: 50,
         batteryLevel: 100,
         hasBattery: false

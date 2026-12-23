@@ -72,7 +72,7 @@ test('computeVascularIntuitiveSummary strictly suppresses mmHg unless canShowMmH
 test('VascularIntuitiveBento keeps camera CTA top-first and hides PAT/PTT/PWV/PPG jargon', () => {
   const src = fs.readFileSync(BENTO_PATH, 'utf8');
   assert.match(src, /<IntuitiveCommandBar/);
-  assert.match(src, /Start Fingertip Camera/);
+  assert.match(src, /Use Fingertip Camera/);
   assert.match(src, /Match to Cuff/);
   assert.doesNotMatch(src, /\b(PAT|PTT|PWV|PPG|SQI|ECG|PMD)\b/);
 

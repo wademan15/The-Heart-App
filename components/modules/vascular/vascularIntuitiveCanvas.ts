@@ -75,7 +75,7 @@ export function computeVascularIntuitiveSummary(args: {
   let shiftValue = '--';
   let shiftSub = gate.stage === 'WARMUP'
     ? `Gathering starting beats (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS_LOCAL})`
-    : 'Turn on camera or Demo Mode';
+    : 'Tap Use Fingertip Camera to measure live pulse travel';
   if (ready && primaryDeltaMs !== null && Number.isFinite(primaryDeltaMs)) {
     shiftValue = `${primaryDeltaMs >= 0 ? '+' : ''}${primaryDeltaMs.toFixed(1)} ms`;
     const toneHint =
@@ -142,7 +142,7 @@ export function buildVascularIntuitiveCoaching(args: {
   if (gate.stage === 'STANDBY') {
     return {
       tone: 'neutral',
-      text: 'Tap Start Fingertip Camera and rest one fingertip lightly over the rear lens and flash.'
+      text: 'Tap Use Fingertip Camera and rest one fingertip lightly over the rear lens and flash.'
     };
   }
   if (gate.stage === 'ACQUIRING') {

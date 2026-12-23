@@ -180,9 +180,9 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-slate-700/40 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-slate-700/40 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[10px] tracking-[0.26em] uppercase text-amber-300/85 font-light">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] tracking-[0.22em] uppercase text-amber-300/85 font-light">
               <span className="font-shagan text-sm sm:text-base text-amber-200 leading-none">
                 {chamberCodex.alienTitle}
               </span>
@@ -198,7 +198,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAlienScriptOnly((v) => !v)}
-                className={`px-2.5 py-1 rounded-full border text-[10px] uppercase tracking-[0.16em] transition-colors ${
+                className={`min-h-[36px] inline-flex items-center px-3 py-1.5 rounded-full border text-[10px] uppercase tracking-[0.14em] transition-colors whitespace-nowrap ${
                   alienScriptOnly
                     ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
                     : 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:border-cyan-300/60'
@@ -212,7 +212,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1 rounded-full border border-slate-600/40 bg-slate-900/70 text-[10px] uppercase tracking-[0.16em] text-slate-300 hover:text-white hover:border-slate-400/60 transition-colors"
+              className="min-h-[36px] inline-flex items-center px-3 py-1.5 rounded-full border border-slate-600/40 bg-slate-900/70 text-[10px] uppercase tracking-[0.14em] text-slate-300 hover:text-white hover:border-slate-400/60 transition-colors"
               aria-label="Close Codex"
             >
               Close
@@ -230,7 +230,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => setViewChamber(ch.id)}
-                  className={`py-1.5 px-1 rounded-lg border text-center transition-all ${
+                  className={`min-h-[36px] py-1.5 px-1 rounded-lg border text-center transition-all ${
                     sel
                       ? 'border-amber-300/60 bg-amber-400/15 text-amber-100'
                       : 'border-slate-700/40 bg-slate-900/40 text-slate-400 hover:text-slate-200 hover:border-slate-600'

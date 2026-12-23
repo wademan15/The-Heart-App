@@ -350,6 +350,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
 
   const [scenario, setScenario] = useState<SpaceWeatherScenario>('LIVE_NOAA');
   const [snapshot, setSnapshot] = useState<SpaceWeatherSnapshot | null>(null);
+  const isInitialLiveCheck = scenario === 'LIVE_NOAA' && snapshot === null;
   const [loading, setLoading] = useState(false);
   const [schumannBedOn, setSchumannBedOn] = useState<boolean>(() => spaceWeatherAudio.isActive());
   const [masterMuted, setMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
@@ -873,11 +874,11 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
   const accent = kp !== null ? kpColorFor(kp, isDarkMode) : isDarkMode ? '#94a3b8' : '#64748b';
   const stateLabel = s?.geomagneticState
     ? STATE_WORDS[lens][s.geomagneticState]
-    : loading
+    : loading || isInitialLiveCheck
       ? isIntuitive
-        ? 'Checking'
-        : 'Loading'
-      : 'No data';
+        ? 'Checking...'
+        : 'Checking...'
+      : 'Unavailable';
 
   const bzDir =
     s?.imfBzNt == null
@@ -896,8 +897,8 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
 
   const sourceLabel = !s
     ? isIntuitive
-      ? 'Getting latest data'
-      : 'Fetching NOAA'
+      ? 'Checking live NOAA feed...'
+      : 'Checking live NOAA feed...'
     : s.source === 'NOAA_LIVE'
       ? isIntuitive
         ? 'Live data'

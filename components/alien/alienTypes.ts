@@ -518,5 +518,8 @@ export interface AlienStageProps {
   isSimulating: boolean;
   onToggleSim: () => void;
   onConnectBluetooth: () => void;
+  btError?: string | null;
+  isConnecting?: boolean;
+  onDismissBtError?: () => void;
   onActiveChamberChange?: (chamber: AlienChamberId) => void;
 }

@@ -40,6 +40,15 @@ import { alienAudioEngine, computePacerBreathPhaseRad, type AlienNoiseModel } fr
 import { breathAudioEngine } from './services/breathAudioEngine';
 import { breathSessionBridge } from './services/breathSessionBridge';
 import { createAudioContext } from './services/audioArbiter';
+import {
+  loadWorkspacePrefs,
+  saveWorkspacePrefs,
+  resolveDoorTransition,
+  wakeLockManager,
+  QUICK_BREATH_PROTOCOLS,
+  type ExperienceDoor,
+  type QuickBreathProtocolId
+} from './services/workspacePrefs';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -146,9 +155,15 @@ const getLuminance = (hex: string) => {
 };
 
 export const App: React.FC = () => {
-  // UI State
-  const [userAge, setUserAge] = useState(30);
-  const [tuningSystem, setTuningSystem] = useState<TuningSystem>('JUST_INTONATION');
+  const initialPrefsRef = useRef<ReturnType<typeof loadWorkspacePrefs> | null>(null);
+  if (initialPrefsRef.current === null) {
+    initialPrefsRef.current = loadWorkspacePrefs();
+  }
+  const initialPrefs = initialPrefsRef.current;
+
+  // UI State (persisted via workspacePrefs)
+  const [userAge, setUserAge] = useState(initialPrefs.userAge);
+  const [tuningSystem, setTuningSystem] = useState<TuningSystem>(initialPrefs.tuningSystem);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [btState, setBtState] = useState<HeartLinkState>('idle');
@@ -270,7 +285,7 @@ export const App: React.FC = () => {
 
   // Simulation State — auto-starts in gentle Resonance Flow so instruments are alive on frame 1
   const [isSimulating, setIsSimulating] = useState(true);
-  const [simPreset, setSimPreset] = useState<SimPreset>('RESONANCE_FLOW');
+  const [simPreset, setSimPreset] = useState<SimPreset>(initialPrefs.simPreset);
   const simulatorRef = useRef<BioSimEngine | null>(null);
   
   // Hardware & I/O State
@@ -287,8 +302,10 @@ export const App: React.FC = () => {
   const [isPacerRunning, setIsPacerRunning] = useState(false);
   const isPacerRunningRef = useRef(false);
   isPacerRunningRef.current = isPacerRunning;
-  const [breathConfig, setBreathConfig] = useState({ inhale: 5.0, holdIn: 0.0, exhale: 5.0, holdOut: 0.0 });
-  const prevCycleDurRef = useRef<number>(10000);
+  const [breathConfig, setBreathConfig] = useState(initialPrefs.breathConfig);
+  const prevCycleDurRef = useRef<number>(
+    Math.max(1000, (initialPrefs.breathConfig.inhale + initialPrefs.breathConfig.holdIn + initialPrefs.breathConfig.exhale + initialPrefs.breathConfig.holdOut) * 1000)
+  );
   const activeOceanNodesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const [pacerState, setPacerState] = useState({ phase: 'Inhale' as BreathPhase, progress: 0, timeLeft: 5.0, totalProgress: 0 });
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -331,9 +348,17 @@ export const App: React.FC = () => {
   audioEnabledRef.current = audioEnabled;
   const wasStdPacerAudioRef = useRef<boolean>(false);
 
-  // Workspace Shell & Layout State (Alien Temple 5-Chamber Flagship default)
+  // Workspace Shell & Layout State (Calm Sanctuary default; persisted in workspacePrefs)
   const [activeModal, setActiveModal] = useState<string | null>(null);
-  const [activeLayoutId, setActiveLayoutId] = useState<string>('alien_temple');
+  const [activeLayoutId, setActiveLayoutId] = useState<string>(initialPrefs.activeLayoutId);
+  const [experienceDoor, setExperienceDoor] = useState<ExperienceDoor>(initialPrefs.door);
+  const [activeProtocol, setActiveProtocol] = useState<QuickBreathProtocolId>(initialPrefs.activeProtocol);
+  const [showDeepMetrics, setShowDeepMetrics] = useState<boolean>(initialPrefs.showDeepMetrics);
+  const [welcomed, setWelcomed] = useState<boolean>(initialPrefs.welcomed);
+  const [isPulseTapMode, setIsPulseTapMode] = useState<boolean>(false);
+  const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => wakeLockManager.isActive());
+  const [protocolRemainingSec, setProtocolRemainingSec] = useState<number | null>(null);
+  const protocolEndsAtRef = useRef<number | null>(null);
   const [activeAlienChamber, setActiveAlienChamber] = useState<AlienChamberId>('horizon');
   const [suiteActiveTabs, setSuiteActiveTabs] = useState<Record<TabbedSuiteId, string>>({
     master_vagal_hub: 'vagal_dynamics',
@@ -354,13 +379,12 @@ export const App: React.FC = () => {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   // Default to plain-language Intuitive lens; Empirical (full DSP equations/acronyms) is one click away.
-  const [globalLens, setGlobalLensState] = useState<ScienceLens>('INTUITIVE');
+  const [globalLens, setGlobalLensState] = useState<ScienceLens>(initialPrefs.globalLens);
   const [lensVersion, setLensVersion] = useState<number>(0);
-  const [gridMode, setGridMode] = useState<'bento' | 'stack'>('stack');
+  const [gridMode, setGridMode] = useState<'bento' | 'stack'>(initialPrefs.gridMode);
   const [railOpen, setRailOpen] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [focusedModuleId, setFocusedModuleId] = useState<string | null>(null);
-  const [showIntroBanner, setShowIntroBanner] = useState<boolean>(true);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [soundActive, setSoundActive] = useState<boolean>(() => alienAudioEngine.isActive());
 
@@ -409,10 +433,119 @@ export const App: React.FC = () => {
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => alienAudioEngine.subscribeConfig((_cfg, active) => setSoundActive(active)), []);
+  useEffect(() => wakeLockManager.subscribe(setWakeLockActive), []);
+
+  // Persist user workspace preferences across reloads
+  useEffect(() => {
+    saveWorkspacePrefs({
+      welcomed,
+      door: experienceDoor,
+      activeLayoutId,
+      globalLens,
+      breathConfig,
+      activeProtocol,
+      simPreset,
+      userAge,
+      tuningSystem,
+      gridMode,
+      showDeepMetrics
+    });
+  }, [
+    welcomed,
+    experienceDoor,
+    activeLayoutId,
+    globalLens,
+    breathConfig,
+    activeProtocol,
+    simPreset,
+    userAge,
+    tuningSystem,
+    gridMode,
+    showDeepMetrics
+  ]);
+
+  // Keep screen awake during active sessions (breath pacer, live strap, recording, or pulse tap)
+  useEffect(() => {
+    wakeLockManager.setActive(isPacerRunning || isConnected || isRecordingSession || isPulseTapMode);
+  }, [isPacerRunning, isConnected, isRecordingSession, isPulseTapMode]);
+
+  // Track active one-tap protocol countdown and optional final-60s sleep fade
+  useEffect(() => {
+    if (!isPacerRunning || protocolEndsAtRef.current === null) {
+      if (protocolRemainingSec !== null && !isPacerRunning) {
+        protocolEndsAtRef.current = null;
+        setProtocolRemainingSec(null);
+      }
+      return;
+    }
+    const id = window.setInterval(() => {
+      const endsAt = protocolEndsAtRef.current;
+      if (endsAt === null) return;
+      const remSec = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setProtocolRemainingSec(remSec);
+      const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === activeProtocol);
+      if (spec && spec.fadeOutLastSec > 0 && remSec <= spec.fadeOutLastSec && typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
+        (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(
+          Math.max(0, Math.min(1, remSec / spec.fadeOutLastSec))
+        );
+      }
+      if (remSec <= 0) {
+        protocolEndsAtRef.current = null;
+        setProtocolRemainingSec(null);
+        setIsPacerRunning(false);
+        if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
+          (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
+        }
+        setSessionNotice(`${spec?.shortLabel || 'Session'} complete — take a moment to notice how you feel.`);
+        if (sessionNoticeTimerRef.current !== null) {
+          window.clearTimeout(sessionNoticeTimerRef.current);
+        }
+        sessionNoticeTimerRef.current = window.setTimeout(() => {
+          setSessionNotice(null);
+          sessionNoticeTimerRef.current = null;
+        }, 5200);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isPacerRunning, activeProtocol]);
 
   const handleChangeGlobalLens = useCallback((lens: ScienceLens) => {
-    setGlobalLensState(lens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL');
+    const nextLens: ScienceLens = lens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
+    setGlobalLensState(nextLens);
+    if (nextLens === 'CLASSICAL') {
+      setShowDeepMetrics(true);
+    }
     setLensVersion(v => v + 1);
+  }, []);
+
+  const handleSelectDoor = useCallback((door: ExperienceDoor) => {
+    const resolved = resolveDoorTransition(door, activeLayoutId);
+    setExperienceDoor(resolved.door);
+    setActiveLayoutId(resolved.activeLayoutId);
+    setGlobalLensState(resolved.globalLens);
+    setShowDeepMetrics(resolved.showDeepMetrics);
+    setFocusedModuleId(null);
+    setLensVersion(v => v + 1);
+  }, [activeLayoutId]);
+
+  const handleSelectProtocol = useCallback((protocolId: QuickBreathProtocolId) => {
+    const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === protocolId);
+    if (!spec) return;
+    setActiveProtocol(spec.id);
+    setBreathConfig({ ...spec.config });
+    const cycleSec = spec.config.inhale + spec.config.holdIn + spec.config.exhale + spec.config.holdOut;
+    if (cycleSec > 0) setResonantFreq(Number((60 / cycleSec).toFixed(1)));
+    cycleStartRef.current = Date.now();
+    protocolEndsAtRef.current = Date.now() + spec.durationSec * 1000;
+    setProtocolRemainingSec(spec.durationSec);
+    if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
+      (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
+    }
+    if (audioEnabledRef.current) {
+      breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+      wasStdPacerAudioRef.current = true;
+    }
+    setIsPacerRunning(true);
   }, []);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
@@ -823,10 +956,14 @@ export const App: React.FC = () => {
       const SIM_FS = 130;
       const DT_SEC = 1 / SIM_FS;
       const DT_MS = 1000 / SIM_FS;
+      const DT_ACC_MS = 5.0; // 200 Hz ACC stream matching Polar H10 PMD rate
       if (!simulatorRef.current) simulatorRef.current = new BioSimEngine(SIM_FS, simPreset);
       let prevPhase = -Math.PI;
       let lastBeatMs = 0;
       let simClockMs = Date.now();
+      let simAccClockMs = simClockMs;
+      let prevAcc = { x: 0, y: 0, z: 1 };
+      let hasPrevAcc = false;
       let ecgPendingBatch: { v: number; t: number }[] = [];
       let accPendingBatch: { t: number; x: number; y: number; z: number }[] = [];
 
@@ -839,11 +976,16 @@ export const App: React.FC = () => {
           const behindMs = Math.max(0, wallNow - simClockMs);
           const steps = Math.min(10, Math.max(1, Math.round(behindMs / DT_MS)));
           if (behindMs > 500) {
-              // Long browser background pause: re-anchor clock cleanly without giant RR jump
-              simClockMs = wallNow - steps * DT_MS;
+              // Long browser background pause: shift clocks and lastBeatMs together so no fake RR spike occurs
+              const targetClockMs = wallNow - steps * DT_MS;
+              const jumpMs = targetClockMs - simClockMs;
+              simClockMs += jumpMs;
+              simAccClockMs += jumpMs;
+              if (lastBeatMs > 0) lastBeatMs += jumpMs;
           }
 
           for (let s = 0; s < steps; s++) {
+              const prevSampleT = simClockMs;
               simClockMs += DT_MS;
               const packet = sim.nextSample(DT_SEC);
               const sampleT = simClockMs;
@@ -852,14 +994,26 @@ export const App: React.FC = () => {
               ecgBufferRef.current.push({ i: sampleT, v: packet.voltage });
               ecgPendingBatch.push({ v: packet.voltage, t: sampleT });
 
-              const accSample = { t: sampleT, x: packet.acc.x, y: packet.acc.y, z: packet.acc.z };
-              accBufferRef.current.push(accSample);
-              accPendingBatch.push(accSample);
-
-              // Only feed simulated optical PPG when user explicitly turns Optical Gate ON
-              if (isOpticalGateActiveRef.current) {
-                  processOpticalSample(packet.ppg.val, sampleT, packet.ppg.redness);
+              // Sub-sample ACC linearly at 200 Hz (5.0 ms) to match Polar H10 hardware rate
+              if (!hasPrevAcc) {
+                  prevAcc = { x: packet.acc.x, y: packet.acc.y, z: packet.acc.z };
+                  hasPrevAcc = true;
               }
+              while (simAccClockMs <= sampleT) {
+                  const alpha = Math.max(0, Math.min(1, (simAccClockMs - prevSampleT) / DT_MS));
+                  const accSample = {
+                      t: simAccClockMs,
+                      x: prevAcc.x + (packet.acc.x - prevAcc.x) * alpha,
+                      y: prevAcc.y + (packet.acc.y - prevAcc.y) * alpha,
+                      z: prevAcc.z + (packet.acc.z - prevAcc.z) * alpha
+                  };
+                  accBufferRef.current.push(accSample);
+                  accPendingBatch.push(accSample);
+                  simAccClockMs += DT_ACC_MS;
+              }
+              prevAcc = { x: packet.acc.x, y: packet.acc.y, z: packet.acc.z };
+
+              // Never feed synthetic PPG when Optical Gate is active (camera stays honest).
 
               // Detect McSharry-Clifford R-peak crossing at theta = 0 with linear sub-sample interpolation
               const crossedRPeak = prevPhase <= 0 && prevPhase > -1.5 && packet.phase > 0;
@@ -1318,7 +1472,7 @@ export const App: React.FC = () => {
                   accActive: true,
                   batteryLevel: null,
                   ecgSampleRate: 130,
-                  accSampleRate: 130,
+                  accSampleRate: 200,
                   packetsPerSec: 50,
                   deviceName
               }
@@ -1489,6 +1643,7 @@ export const App: React.FC = () => {
               // Closing the device chooser throws NotFoundError (localized across browser languages).
               if (pickErr?.name === 'NotFoundError') {
                   console.info('[Bluetooth] Device chooser cancelled');
+                  setBtState('idle');
                   return;
               }
               if (pickErr?.name === 'SecurityError' || /permissions policy|disallowed/i.test(pickErr?.message || '')) {
@@ -1509,6 +1664,9 @@ export const App: React.FC = () => {
           await getHeartLink().connect(device);
       } catch (err: any) {
           console.error('[Bluetooth]', err);
+          if (!isConnectedRef.current) {
+              setBtState('idle');
+          }
           setError(err?.message || "Bluetooth connection failed. Check the strap is worn and moist, then try again.");
       } finally {
           connectingRef.current = false;
@@ -1533,8 +1691,12 @@ export const App: React.FC = () => {
       setIsSimulating(next);
   }, [disconnectBluetooth, stopReplay]);
   const handleSwitchToLabWorkspace = useCallback(() => {
+      setExperienceDoor('calm');
       setActiveLayoutId('holistic_biofeedback');
+      setGlobalLensState('INTUITIVE');
+      setShowDeepMetrics(false);
       setFocusedModuleId(null);
+      setLensVersion(v => v + 1);
   }, []);
 
   const retryLastBluetoothDevice = async () => {
@@ -1969,15 +2131,14 @@ export const App: React.FC = () => {
       } else {
           try {
               setOpticalState('NORMAL', 'SEARCHING');
-              if (isSimulating) {
-                  setIsOpticalGateActive(true);
-                  return;
-              }
               await opticalGateRef.current?.start();
               setIsOpticalGateActive(true);
           } catch (e) {
               console.error("Camera failed", e);
-              setError("Camera access denied or hardware not found.");
+              setIsOpticalGateActive(false);
+              setOpticalState('NORMAL', 'OFF');
+              showSessionNotice('No camera found or permission declined — try Pulse Tap (no gear) or continue in Demo Mode.');
+              setError('No camera found or permission declined — try Pulse Tap (no gear) or continue in Demo Mode.');
           }
       }
   };
@@ -2108,6 +2269,22 @@ export const App: React.FC = () => {
             isSimulating={isSimulating || isReplaying}
             epochRejected={epochRejected}
             artifactRate={artifactRate}
+            experienceDoor={experienceDoor}
+            onSelectDoor={handleSelectDoor}
+            welcomed={welcomed}
+            onDismissWelcome={() => setWelcomed(true)}
+            activeProtocol={activeProtocol}
+            protocolRemainingSec={protocolRemainingSec}
+            onSelectProtocol={handleSelectProtocol}
+            showDeepMetrics={showDeepMetrics}
+            onToggleDeepMetrics={() => setShowDeepMetrics(v => !v)}
+            isCameraActive={isOpticalGateActive}
+            onToggleCamera={toggleOpticalGate}
+            onConnectBluetooth={handleConnectBluetooth}
+            onToggleSim={handleToggleSim}
+            isPulseTapMode={isPulseTapMode}
+            onTogglePulseTap={() => setIsPulseTapMode(v => !v)}
+            wakeLockActive={wakeLockActive}
             {...commonProps}
           />
         );
@@ -2775,54 +2952,17 @@ export const App: React.FC = () => {
                       isSimulating={isSimulating || isReplaying}
                       onToggleSim={handleToggleSim}
                       onConnectBluetooth={handleConnectBluetooth}
+                      btError={error}
+                      isConnecting={isConnecting}
+                      onDismissBtError={() => {
+                        setError(null);
+                        setBtNeedsNewTab(false);
+                      }}
                     />
                   </Suspense>
                 </div>
               ) : (
               <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20">
-                {/* RAZOR-CLEAN DISMISSIBLE ORIENTATION STRIP (Zero duplicate CTA, keeps instruments above the fold) */}
-                {showIntroBanner && !isConnected && !isReplaying && (
-                  <div
-                    className={`mb-2.5 sm:mb-4 rounded-lg border px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
-                      isDarkMode
-                        ? 'bg-[#0b0f17] border-slate-800/80 text-slate-300'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                      <span className="leading-snug">
-                        Streaming{' '}
-                        <span className={`font-semibold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
-                          {simPreset.replace(/_/g, ' ').toLowerCase()}
-                        </span>{' '}
-                        demo.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveLayoutId('alien_temple');
-                          setShowIntroBanner(false);
-                        }}
-                        className={`hidden md:inline-flex items-center gap-1 font-medium whitespace-nowrap shrink-0 ${
-                          isDarkMode ? 'text-amber-400 hover:text-amber-300' : 'text-amber-700 hover:text-amber-800'
-                        }`}
-                      >
-                        <Headphones size={12} />
-                        <span>Alien Temple</span>
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowIntroBanner(false)}
-                      className={`p-1 rounded shrink-0 ${isDarkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700'}`}
-                      title="Dismiss notice"
-                      aria-label="Dismiss notice"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                )}
-
                 {/* MOBILE QUICK BAR (Global top workspace title removed: every suite and lab renders its own card header) */}
                 <div className="md:hidden mb-3">
                   <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
@@ -2894,6 +3034,7 @@ export const App: React.FC = () => {
                           : 'border-amber-400/70 bg-amber-50 text-amber-800'
                       }`}
                       title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+                      aria-label={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
                     >
                       {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
                       <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>

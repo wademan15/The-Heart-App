@@ -263,7 +263,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         <button
           type="button"
           onClick={onCloseMobile}
-          className={`lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+          className={`lg:hidden min-w-[40px] min-h-[40px] h-10 w-10 inline-flex items-center justify-center rounded-lg border shrink-0 ${
             isDarkMode
               ? 'border-slate-800 text-slate-300 hover:text-white'
               : 'border-slate-200 text-slate-600 hover:text-slate-900'
@@ -498,7 +498,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
+                className={`min-h-[36px] py-1.5 text-[11px] font-medium rounded-md transition-colors ${
                   globalLens === 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-emerald-300'
@@ -511,7 +511,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
+                className={`min-h-[36px] py-1.5 text-[11px] font-medium rounded-md transition-colors ${
                   globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
@@ -558,7 +558,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                         alienAudioEngine.updateConfig(preset.patch);
                         if (!soundState.active) alienAudioEngine.start('horizon');
                       }}
-                      className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors ${
+                      className={`min-h-[34px] px-2.5 py-1 inline-flex items-center rounded-full text-[10.5px] border transition-colors ${
                         matched
                           ? isDarkMode
                             ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
@@ -624,7 +624,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 onClick={() =>
                   sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
                 }
-                className={`inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${
+                className={`min-h-[34px] px-1.5 inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${
                   cueCfg.visualPulseEnabled
                     ? isDarkMode ? 'text-amber-300' : 'text-amber-700'
                     : 'text-slate-500'
@@ -739,14 +739,16 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               <button
                 type="button"
                 onClick={onToggleDayNight}
-                className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${
+                title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+                aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+                className={`h-9 min-h-[36px] px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${
                   themeMode === 'day'
                     ? 'border-amber-400 bg-amber-50 text-amber-800'
                     : idleBtnCls
                 }`}
               >
-                {themeMode === 'day' ? <Sun size={12} /> : <Moon size={12} />}
-                <span>{themeMode === 'day' ? 'Day' : 'Night'}</span>
+                {themeMode === 'day' ? <Moon size={12} /> : <Sun size={12} />}
+                <span>{themeMode === 'day' ? 'Night' : 'Day'}</span>
               </button>
 
               <button
@@ -989,7 +991,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                             onFocusModule(item.id);
                             onCloseMobile();
                           }}
-                          className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
+                          className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
                           title={`Open ${displayTitle} in Focus Theater`}
                           aria-label={`Focus ${displayTitle}`}
                         >

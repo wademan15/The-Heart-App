@@ -218,7 +218,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
                 }`}
               >
                 {isCameraActive ? <CameraOff size={13} /> : <Camera size={13} />}
-                <span>{isCameraActive ? 'Camera Active' : 'Start Fingertip Camera'}</span>
+                <span>{isCameraActive ? 'Camera Active' : 'Use Fingertip Camera'}</span>
               </button>
             ) : canDrivePacer ? (
               <button
@@ -263,7 +263,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
             {!cameraFirstPrimary && onToggleCamera && (
               <button type="button" onClick={onToggleCamera} className={utilBtnCls(isCameraActive)}>
                 <Camera size={12} />
-                <span>Use Camera</span>
+                <span>Use Fingertip Camera</span>
               </button>
             )}
             <button type="button" onClick={onToggleCalibrate} className={utilBtnCls(showCalibrate || gate.isCalibrated)}>
@@ -298,6 +298,13 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
           </>
         }
       />
+
+      {!isCameraActive && (
+        <div className={`px-3 py-1.5 rounded-xl border text-[11px] flex items-center gap-2 ${innerSurface} ${subtleText}`}>
+          <Camera size={12} className="shrink-0 opacity-80" />
+          <span>On-device only: camera frames are processed in your browser and never leave your device or get saved.</span>
+        </div>
+      )}
 
       <IntuitiveAudioNotice notice={audioNotice} onDismiss={onDismissAudioNotice} isDarkMode={isDarkMode} />
 

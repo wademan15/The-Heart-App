@@ -104,15 +104,15 @@ export function computeTelemetryIntuitiveSummary(
     } else if (input.isWarmingUp) {
       tierLabel = 'Warming Up';
       tierTone = 'amber';
+    } else if (input.sourceKind === 'SIMULATOR') {
+      tierLabel = 'Demo Signal';
+      tierTone = 'slate';
     } else if (input.contactPoor) {
       tierLabel = 'Check Contact';
       tierTone = 'rose';
     } else if (input.signalGated) {
       tierLabel = 'Needs Strap Check';
       tierTone = 'amber';
-    } else if (input.sourceKind === 'SIMULATOR') {
-      tierLabel = 'Demo Signal';
-      tierTone = 'slate';
     } else if (input.sourceKind === 'OPTICAL_PPG') {
       tierLabel = 'Camera Pulse';
       tierTone = 'amber';
@@ -232,6 +232,12 @@ export function buildTelemetryIntuitiveCoaching(
       tone: 'amber'
     };
   }
+  if (input.sourceKind === 'SIMULATOR') {
+    return {
+      text: `Demo heart is streaming cleanly (${Math.round(input.sqi ?? 0)}% clarity). Connect your real Polar H10 to run the 30-second strap check.`,
+      tone: 'slate'
+    };
+  }
   if (input.contactPoor) {
     return {
       text: 'The strap lost firm skin contact. Moisten the sensor pads and snug it just below your chest.',
@@ -242,12 +248,6 @@ export function buildTelemetryIntuitiveCoaching(
     return {
       text: `Glitches are elevated (${input.effectiveArtifactPct.toFixed(1)}%). Sit still briefly and adjust the strap so steady beats return.`,
       tone: 'amber'
-    };
-  }
-  if (input.sourceKind === 'SIMULATOR') {
-    return {
-      text: `Demo heart is streaming cleanly (${Math.round(input.sqi ?? 0)}% clarity). Connect your real Polar H10 to run the 30-second strap check.`,
-      tone: 'slate'
     };
   }
   if (input.sourceKind === 'OPTICAL_PPG') {

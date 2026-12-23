@@ -51,13 +51,13 @@ function formatMmSs(ms: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
-  { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
-  { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge' },
-  { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery' },
-  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' },
-  { id: 'DONG_CHIRP_BENCHMARK', label: 'Dong Chirp Benchmark' },
-  { id: 'PVC_ECTOPIC_STRESS', label: 'PVC & Ectopic Stress' }
+const SIM_PRESET_OPTIONS: { id: SimPreset; label: string; plainLabel: string }[] = [
+  { id: 'RESONANCE_FLOW', label: 'Resonance Flow', plainLabel: 'Calm Flow' },
+  { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge', plainLabel: 'High Alert' },
+  { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery', plainLabel: 'Deep Unwind' },
+  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy', plainLabel: 'Steady Sync' },
+  { id: 'DONG_CHIRP_BENCHMARK', label: 'Dong Chirp Benchmark', plainLabel: 'Rising Pace' },
+  { id: 'PVC_ECTOPIC_STRESS', label: 'PVC & Ectopic Stress', plainLabel: 'Skip Beat Test' }
 ];
 
 interface WorkspaceHeaderProps {
@@ -484,7 +484,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               aria-pressed={effectivePacerRunning}
               aria-label="Toggle breath pacer"
               title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)}/m)`}
-              className={`h-7 w-7 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
                 effectivePacerRunning
                   ? isDarkMode
                     ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
@@ -601,7 +601,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 <button
                   type="button"
                   onClick={onToggleSim}
-                  className={`h-7 px-2 2xl:px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
                     isSimulating
                       ? isDarkMode
                         ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
@@ -623,24 +623,22 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   )}
                 </button>
 
-                {isSimulating && (
-                  <select
-                    aria-label="Simulation physiological state"
-                    value={simPreset}
-                    onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
-                    className={`h-7 px-1.5 2xl:px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 max-w-[116px] 2xl:max-w-none w-auto ${
-                      isDarkMode
-                        ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
-                        : 'bg-white border-slate-300 text-slate-800'
-                    }`}
-                  >
-                    {SIM_PRESET_OPTIONS.map(opt => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <select
+                  aria-label="Simulation physiological state"
+                  value={simPreset}
+                  onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
+                  className={`h-8 px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 min-w-[138px] max-w-[190px] w-auto ${
+                    isDarkMode
+                      ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
+                      : 'bg-white border-slate-300 text-slate-800'
+                  }`}
+                >
+                  {SIM_PRESET_OPTIONS.map(opt => (
+                    <option key={opt.id} value={opt.id}>
+                      {isIntuitive ? opt.plainLabel : opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -751,7 +749,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                           ? 'Record raw 130 Hz ECG, 200 Hz ACC, RR & pacer session (.json)'
                           : 'Connect Polar H10 or Start Demo to record'
                     }
-                    className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                    className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                       isRecordingSession
                         ? isDarkMode
                           ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
@@ -888,7 +886,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`px-1.5 2xl:px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   globalLens === 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-emerald-300'
@@ -903,7 +901,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`px-1.5 2xl:px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
@@ -1081,11 +1079,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   ? '!border-amber-400 !bg-amber-50 !text-amber-800'
                   : ''
               }`}
-              title={themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)'}
+              title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
               aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
             >
-              {themeMode === 'day' ? <Sun size={13} /> : <Moon size={13} />}
-              <span className="hidden lg:inline">{themeMode === 'day' ? 'Day' : 'Night'}</span>
+              {themeMode === 'day' ? <Moon size={13} /> : <Sun size={13} />}
+              <span className="hidden lg:inline">{themeMode === 'day' ? 'Night' : 'Day'}</span>
             </button>
 
             {/* 20-Theme Gallery Button */}

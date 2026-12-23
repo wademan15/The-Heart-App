@@ -842,6 +842,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const [customPresets, setCustomPresets] = useState<CustomMixPreset[]>(() => loadCustomMixPresets());
   const [saveMixName, setSaveMixName] = useState<string>('');
   const [showSaveRow, setShowSaveRow] = useState<boolean>(false);
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [detectedVoiceHz, setDetectedVoiceHz] = useState<number | null>(() =>
     moduleAudioFocus.getDetectedVoicePitchHz()
@@ -1266,7 +1267,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'mix'}
                 onClick={() => setActiveTab('mix')}
-                className={`px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
                   activeTab === 'mix'
                     ? isDarkMode
                       ? 'bg-white/[0.14] text-white shadow-sm'
@@ -1283,7 +1284,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'advanced'}
                 onClick={() => setActiveTab('advanced')}
-                className={`px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
                   activeTab === 'advanced'
                     ? isDarkMode
                       ? 'bg-white/[0.14] text-white shadow-sm'
@@ -1299,21 +1300,9 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
             <button
               type="button"
-              onClick={onReset}
-              title="Reset Sound Mixer to Velvet Muse Defaults"
-              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                isDarkMode
-                  ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
-                  : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
-              }`}
-            >
-              Reset
-            </button>
-            <button
-              type="button"
               onClick={onClose}
               aria-label="Close Sound Mixer"
-              className={`w-7 h-7 inline-flex items-center justify-center rounded-xl border transition-colors ${
+              className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border transition-colors ${
                 isDarkMode
                   ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
                   : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
@@ -3178,6 +3167,55 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Bottom Safety Footer: 2-tap Reset moved far away from Close */}
+      <div
+        className={`px-4 sm:px-5 py-2 border-t flex items-center justify-between gap-2 shrink-0 ${
+          isDarkMode ? 'border-white/10 bg-black/20' : 'border-stone-200/80 bg-stone-100/60'
+        }`}
+      >
+        <span className={`text-[10.5px] ${surfaceTextSecondary}`}>
+          Audio settings save automatically.
+        </span>
+        {confirmReset ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmReset(false);
+                onReset();
+              }}
+              className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold border border-rose-400/60 bg-rose-500/20 text-rose-100 whitespace-nowrap"
+            >
+              Confirm Reset?
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(false)}
+              className={`min-h-[32px] px-2 rounded-lg text-[11px] border ${
+                isDarkMode
+                  ? 'border-white/15 text-slate-300 hover:text-white'
+                  : 'border-stone-300 text-stone-700 hover:text-stone-950'
+              }`}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            title="Reset Sound Mixer to Velvet Muse Defaults"
+            className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
+              isDarkMode
+                ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
+                : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
+            }`}
+          >
+            Reset Mix
+          </button>
+        )}
       </div>
     </div>
   );

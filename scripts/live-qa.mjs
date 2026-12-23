@@ -260,7 +260,10 @@ async function sampleCanvas(page, locator, { numFrames, intervalMs, stripMode, s
 async function openSuiteFromSidebar(page, nameMatcher) {
   await page.locator('button[aria-label*="instrument menu sidebar"]').first().click();
   await page.waitForTimeout(450);
-  const btn = page.locator('button:visible').filter({ hasText: nameMatcher }).last();
+  const liBtn = page.locator('aside li button:visible').filter({ hasText: nameMatcher }).first();
+  const btn = (await liBtn.count()) > 0
+    ? liBtn
+    : page.locator('aside button:visible').filter({ hasText: nameMatcher }).first();
   await btn.scrollIntoViewIfNeeded();
   await btn.click();
   await page.waitForTimeout(900);
@@ -288,7 +291,7 @@ async function main() {
 
   await page.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
   const mainBtn = page.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
-  await mainBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+  await mainBtn.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
   if (await mainBtn.count()) {
     await mainBtn.click();
     await page.waitForSelector('canvas', { state: 'visible', timeout: 10000 }).catch(() => {});
@@ -387,7 +390,7 @@ async function main() {
     dPage.on('pageerror', err => pageErrors.push(err.message));
     await dPage.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
     const dMain = dPage.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
-    await dMain.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    await dMain.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
     if (await dMain.count()) {
       await dMain.click();
       await dPage.waitForSelector('canvas', { state: 'visible', timeout: 10000 }).catch(() => {});
