@@ -60,7 +60,7 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
               <Compass size={12} />
               <span>{"Today's 3D Room"}</span>
             </div>
-            <div className="text-xs font-medium truncate">{`${spotlight.roman} · ${spotlight.name}`}</div>
+            <div className="text-xs font-medium truncate">{spotlight.name}</div>
           </div>
           <button
             type="button"

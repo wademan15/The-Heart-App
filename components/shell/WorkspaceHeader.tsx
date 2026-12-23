@@ -210,6 +210,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [morePopoverOpen, setMorePopoverOpen] = useState(false);
+  const [sensorMenuOpen, setSensorMenuOpen] = useState(false);
   const [showMoreVoice, setShowMoreVoice] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
@@ -239,6 +240,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
   const morePopoverRef = useRef<HTMLDivElement>(null);
+  const sensorMenuRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
   const desktopPhaseRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -353,7 +355,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   useEffect(() => {
-    if (!soundPopoverOpen && !voicePopoverOpen && !morePopoverOpen) return;
+    if (!soundPopoverOpen && !voicePopoverOpen && !morePopoverOpen && !sensorMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(e.target as Node)) {
         setSoundPopoverOpen(false);
@@ -364,12 +366,16 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       if (morePopoverOpen && morePopoverRef.current && !morePopoverRef.current.contains(e.target as Node)) {
         setMorePopoverOpen(false);
       }
+      if (sensorMenuOpen && sensorMenuRef.current && !sensorMenuRef.current.contains(e.target as Node)) {
+        setSensorMenuOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSoundPopoverOpen(false);
         setVoicePopoverOpen(false);
         setMorePopoverOpen(false);
+        setSensorMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -378,12 +384,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [soundPopoverOpen, voicePopoverOpen, morePopoverOpen]);
+  }, [soundPopoverOpen, voicePopoverOpen, morePopoverOpen, sensorMenuOpen]);
 
   const closeAllPopovers = () => {
     setSoundPopoverOpen(false);
     setVoicePopoverOpen(false);
     setMorePopoverOpen(false);
+    setSensorMenuOpen(false);
   };
 
   const activeTheme = getHeartThemeById(activeThemeId);
@@ -555,8 +562,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 TAP
               </span>
             ) : isSimulating && !isConnected ? (
-              <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
-                DEMO
+              <span className="px-1.5 py-0.5 rounded text-[8.5px] font-medium tracking-wide bg-amber-500/15 text-amber-200/90 border border-amber-400/30 leading-none">
+                {isCalmSanctuary ? 'Preview' : 'DEMO'}
               </span>
             ) : null}
             {!isCalmSanctuary && (
@@ -646,6 +653,115 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 <span className="hidden lg:inline">Connecting... (Cancel)</span>
                 <span className="lg:hidden">Connecting...</span>
               </button>
+            ) : isCalmSanctuary && (onTogglePulseTap || onToggleCamera) ? (
+              <div className="relative inline-flex items-center" ref={sensorMenuRef}>
+                <button
+                  type="button"
+                  onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
+                  className={`h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-l-lg border border-r-0 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    isDarkMode
+                      ? 'border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 hover:border-amber-300/60'
+                      : 'border-amber-600/40 bg-amber-50/85 text-amber-950 hover:bg-amber-100'
+                  }`}
+                >
+                  <Bluetooth size={13} />
+                  <span className="hidden lg:inline">
+                    {isConnecting ? 'Choosing... (Cancel)' : 'Connect Polar H10'}
+                  </span>
+                  <span className="lg:hidden">
+                    {isConnecting ? 'Cancel Scan' : 'Polar H10'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const opening = !sensorMenuOpen;
+                    if (opening) {
+                      closeAllPopovers();
+                      onCloseStyleEditor?.();
+                    }
+                    setSensorMenuOpen(opening);
+                  }}
+                  aria-expanded={sensorMenuOpen}
+                  aria-label="No-strap sensor options"
+                  title="Use Pulse Tap or Fingertip Camera without a strap"
+                  className={`h-9 w-7 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                    sensorMenuOpen || isPulseTapMode || isCameraActive
+                      ? isDarkMode
+                        ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                        : 'border-cyan-600/50 bg-cyan-50 text-cyan-900'
+                      : isDarkMode
+                        ? 'border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20'
+                        : 'border-amber-600/40 bg-amber-50/85 text-amber-950 hover:bg-amber-100'
+                  }`}
+                >
+                  <ChevronDown size={12} className={`transition-transform ${sensorMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {sensorMenuOpen && (
+                  <div
+                    className={`absolute right-0 top-full mt-2 w-60 max-w-[90vw] rounded-xl border p-1.5 shadow-2xl z-50 flex flex-col gap-0.5 ${
+                      isDarkMode
+                        ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                      No Strap? Try:
+                    </div>
+                    {onTogglePulseTap && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSensorMenuOpen(false);
+                          onTogglePulseTap();
+                        }}
+                        aria-pressed={isPulseTapMode}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isPulseTapMode
+                            ? isDarkMode
+                              ? 'bg-cyan-500/20 text-cyan-200'
+                              : 'bg-cyan-50 text-cyan-900'
+                            : isDarkMode
+                              ? 'hover:bg-slate-800/70'
+                              : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Hand size={13} className={isPulseTapMode ? 'text-cyan-400' : 'text-slate-400'} />
+                          <span>Pulse Tap</span>
+                        </span>
+                        <span className="text-[10.5px] text-slate-400">{isPulseTapMode ? 'Active' : 'Wrist tap'}</span>
+                      </button>
+                    )}
+                    {onToggleCamera && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSensorMenuOpen(false);
+                          onToggleCamera();
+                        }}
+                        aria-pressed={isCameraActive}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isCameraActive
+                            ? isDarkMode
+                              ? 'bg-teal-500/20 text-teal-200'
+                              : 'bg-teal-50 text-teal-900'
+                            : isDarkMode
+                              ? 'hover:bg-slate-800/70'
+                              : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Camera size={13} className={isCameraActive ? 'text-teal-400' : 'text-slate-400'} />
+                          <span>Fingertip Camera</span>
+                        </span>
+                        <span className="text-[10.5px] text-slate-400">{isCameraActive ? 'Active' : 'Optical'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               <button
                 type="button"
@@ -701,8 +817,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   TAP
                 </span>
               ) : isSimulating && !isConnected ? (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
-                  DEMO
+                <span className="px-1.5 py-0.5 rounded text-[9.5px] font-medium tracking-wide bg-amber-500/15 text-amber-200/90 border border-amber-400/30 leading-none">
+                  {isCalmSanctuary ? 'Preview' : 'DEMO'}
                 </span>
               ) : null}
               {!isCalmSanctuary && (
@@ -733,52 +849,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             {experienceDoor === 'calm' && isIntuitive ? (
               <>
-                {!isConnected && !isReplaying && (onTogglePulseTap || onToggleCamera) && (
-                  <div className={`flex items-center gap-1.5 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-                    <span className={`hidden xl:inline text-[11px] ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
-                      No strap:
-                    </span>
-                    {onTogglePulseTap && (
-                      <button
-                        type="button"
-                        onClick={onTogglePulseTap}
-                        aria-pressed={isPulseTapMode}
-                        className={`h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          isPulseTapMode
-                            ? isDarkMode
-                              ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
-                              : 'border-cyan-500 bg-cyan-50 text-cyan-900'
-                            : isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
-                              : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
-                        }`}
-                      >
-                        <Hand size={12} />
-                        <span>Pulse Tap</span>
-                      </button>
-                    )}
-                    {onToggleCamera && (
-                      <button
-                        type="button"
-                        onClick={onToggleCamera}
-                        aria-pressed={isCameraActive}
-                        className={`h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          isCameraActive
-                            ? isDarkMode
-                              ? 'border-teal-400/55 bg-teal-500/20 text-teal-200'
-                              : 'border-teal-500 bg-teal-50 text-teal-900'
-                            : isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
-                              : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
-                        }`}
-                      >
-                        <Camera size={12} />
-                        <span>Camera</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
                 {isConnected && (
                   <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2.5 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
                     <span>
@@ -1355,8 +1425,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <span className="hidden lg:inline">{themeMode === 'day' ? 'Night' : 'Day'}</span>
             </button>
 
-            {/* 20-Theme Gallery Button */}
-            {onOpenThemeGallery && (
+            {/* 20-Theme Gallery Button (Science Lab / Empirical — inside More menu in Calm Sanctuary) */}
+            {!isCalmSanctuary && onOpenThemeGallery && (
               <button
                 type="button"
                 onClick={() => {
@@ -1392,11 +1462,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     if (opening) onCloseStyleEditor?.();
                     setSoundPopoverOpen(false);
                     setVoicePopoverOpen(false);
+                    setSensorMenuOpen(false);
                     setMorePopoverOpen(o => !o);
                   }}
                   aria-expanded={morePopoverOpen}
                   aria-label="More audio and display controls"
-                  title="Voice, Mute All, PNG Card, Style & Guide"
+                  title="Themes, Voice, Mute All, PNG Card, Style & Guide"
                   className={`${iconBtn} ${
                     morePopoverOpen || showStyleEditor
                       ? isDarkMode
@@ -1406,7 +1477,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   }`}
                 >
                   <Sliders size={13} />
-                  <ChevronDown size={11} className={`transition-transform ${morePopoverOpen ? 'rotate-180' : ''}`} />
                 </button>
 
                 {morePopoverOpen && (
@@ -1417,6 +1487,31 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                         : 'bg-white border-slate-200 text-slate-800'
                     }`}
                   >
+                    {onOpenThemeGallery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          onCloseStyleEditor?.();
+                          onOpenThemeGallery();
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Palette size={13} className="text-slate-400" />
+                          <span>Themes</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                          <span className="truncate max-w-[110px]">{activeTheme.name}</span>
+                          <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                            <span className="w-2 h-2 rounded-full border border-black/15" style={{ backgroundColor: activeTheme.accents.primary }} />
+                            <span className="w-2 h-2 rounded-full border border-black/15" style={{ backgroundColor: activeTheme.accents.harmony }} />
+                          </span>
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
