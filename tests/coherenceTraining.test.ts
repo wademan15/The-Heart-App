@@ -59,6 +59,14 @@ test('a zone changes only after three seconds on the far side of a limit', () =>
   assert.equal(c.update(65, 7000), 'high');
 });
 
+test('a zone that was reached is kept until the score is clearly below its limit', () => {
+  const c = new T.ZoneClassifier(LIMITS);
+  c.update(60, 0);
+  for (let i = 1; i <= 20; i++) assert.equal(c.update(58, i * 1000), 'high', '58 is just under the limit of 60');
+  c.update(56, 21_000);
+  assert.equal(c.update(56, 24_000), 'mid');
+});
+
 test('a big jump lands only as far as the score stayed for the whole hold', () => {
   const c = new T.ZoneClassifier(LIMITS);
   c.update(20, 0);
