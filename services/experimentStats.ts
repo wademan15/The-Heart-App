@@ -89,6 +89,14 @@ export function bayesFactorNormal(z: number, n: number, tau: number): number {
   return Math.exp(((z * z) / 2) * (v / (1 + v))) / Math.sqrt(1 + v);
 }
 
+/** A Bayes factor in plain words, such as "3 to 1 for a hunch". */
+export function evidenceInWords(bf10: number, effect: string): string {
+  const odds = bf10 >= 1 ? bf10 : 1 / bf10;
+  if (odds < 1.5) return 'Evenly balanced';
+  const shown = odds >= 1000 ? 'Over 1,000' : odds >= 10 ? String(Math.round(odds)) : String(Math.round(odds * 10) / 10);
+  return `${shown} to 1 for ${bf10 >= 1 ? effect : 'chance'}`;
+}
+
 /** Pearson correlation. Null for fewer than 3 pairs or a series that never moves. */
 export function pearson(x: readonly number[], y: readonly number[]): number | null {
   const n = Math.min(x.length, y.length);

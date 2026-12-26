@@ -58,7 +58,7 @@ import {
   ingestRrPacket,
   isSessionPersistable
 } from '../../services/prestimulus_labDsp';
-import { HUNCH_PROTOCOL_V4 } from '../../services/hunchEvidence';
+import { HUNCH_PROTOCOL_V4, hunchBayesFactor } from '../../services/hunchEvidence';
 import { liveSessionGate } from '../../services/liveSessionGate';
 import { fieldRunner } from '../../services/fieldRng';
 import { OracleMetrics } from '../../types';
@@ -1635,12 +1635,6 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       );
     }
     if (comparison && statWarmup.inferentialReady) {
-      const fluke = comparison.pPerm ?? comparison.pWelch;
-      if (isIntuitive) {
-        return fluke < 0.05
-          ? `Your heart shifted differently before startling pictures than calm ones (about a ${Math.max(1, Math.round(fluke * 100))}% fluke chance). Repeat across more rounds before trusting it.`
-          : 'So far your heart before each picture looks similar for calm and startling ones, matching pure chance.';
-      }
       return `Welch t(${comparison.df.toFixed(1)}) = ${comparison.t.toFixed(2)}, p = ${fmtP(comparison.pWelch)}; permutation p = ${comparison.pPerm !== null ? fmtP(comparison.pPerm) : '--'}; d = ${comparison.cohenD.toFixed(2)} [${comparison.dCiLow.toFixed(2)}, ${comparison.dCiHigh.toFixed(2)}].`;
     }
     return t(
@@ -1722,7 +1716,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         inferentialReady: statWarmup.inferentialReady,
         canCompareGroups: Boolean(comparison),
         diffBpm: comparison ? comparison.diff : null,
-        pValue: comparison ? (comparison.pPerm ?? comparison.pWelch) : null
+        bf10: hunchBayesFactor(comparison)
       }),
     [
       isRunning,
@@ -1756,7 +1750,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         hideResults,
         totalClean: statWarmup.totalClean,
         inferentialReady: statWarmup.inferentialReady,
-        pValue: comparison ? (comparison.pPerm ?? comparison.pWelch) : null
+        bf10: hunchBayesFactor(comparison)
       }),
     [
       isRunning,

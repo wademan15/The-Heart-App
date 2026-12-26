@@ -22,7 +22,7 @@ test('computePreStimulusIntuitiveSummary locks results while sealed and unlocks 
     inferentialReady: true,
     canCompareGroups: true,
     diffBpm: 1.4,
-    pValue: 0.03
+    bf10: 4.2
   });
   assert.equal(sealed.tierLabel, 'Sealed Round');
   assert.equal(sealed.shiftDisplay, 'Sealed until finish');
@@ -44,13 +44,13 @@ test('computePreStimulusIntuitiveSummary locks results while sealed and unlocks 
     inferentialReady: true,
     canCompareGroups: true,
     diffBpm: 1.4,
-    pValue: 0.03
+    bf10: 4.2
   });
-  assert.equal(unsealed.dialPct, 97);
-  assert.equal(unsealed.dialCaption, 'ABOVE LUCK');
+  assert.equal(unsealed.dialPct, 100);
+  assert.equal(unsealed.dialCaption, 'CLEAN ROUNDS');
   assert.equal(unsealed.tierLabel, 'Hunch Gap Spotted');
   assert.equal(unsealed.shiftDisplay, '+1.40 beats/min');
-  assert.equal(unsealed.chanceDisplay, '3% luck odds');
+  assert.equal(unsealed.chanceDisplay, '4.2 to 1 for a hunch');
 });
 
 test('buildPreStimulusIntuitiveCoaching enforces fair-coin framing and zero emojis', () => {
@@ -66,7 +66,7 @@ test('buildPreStimulusIntuitiveCoaching enforces fair-coin framing and zero emoj
     hideResults: true,
     totalClean: 2,
     inferentialReady: false,
-    pValue: null
+    bf10: null
   });
   assert.equal(c.tone, 'amber');
   assert.match(c.text, /fair coin flip/i);

@@ -237,6 +237,16 @@ export interface HunchEvidence {
   curve: (number | null)[];
 }
 
+/** Evidence for a difference between the scenes against pure chance. Null before the shuffle test runs. */
+export function hunchBayesFactor(cmp: GroupComparison | null): number | null {
+  if (!cmp || cmp.pPerm === null) return null;
+  return bayesFactorNormal(
+    signedZFromP(cmp.pPerm, cmp.diff),
+    (cmp.nA * cmp.nB) / (cmp.nA + cmp.nB),
+    HUNCH_PROTOCOL_V4.priorTau
+  );
+}
+
 /** Pooled results so far, keyed by the hashes of the sessions in them. */
 const pooledCache = new Map<string, { comparison: GroupComparison | null; z: number | null }>();
 
@@ -266,14 +276,7 @@ export async function computeHunchEvidence(sessions: readonly LabSession[]): Pro
     cleanRounds: pooled.filter(t => !t.excluded).length,
     comparison,
     z,
-    bf10:
-      comparison && z !== null
-        ? bayesFactorNormal(
-            z,
-            (comparison.nA * comparison.nB) / (comparison.nA + comparison.nB),
-            HUNCH_PROTOCOL_V4.priorTau
-          )
-        : null,
+    bf10: hunchBayesFactor(comparison),
     drift: computeExpectationDrift(sessions.map(s => s.trials)),
     curve
   };
