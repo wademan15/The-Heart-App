@@ -139,15 +139,16 @@ test('Lab has two views and no legacy workspace presets anywhere in the shell', 
   assert.match(lab, /LAB_SUITE_COUNT\} Suites/, 'The Lab pill must show the real number of Lab suites');
 });
 
-test('An open suite has one header, and its tabs stay in one row on phones', () => {
+test('An open suite has one header, and all its tabs stay in sight', () => {
   const lab = readRepoFile('components/shell/LabHubView.tsx');
   const wrapper = readRepoFile('components/ModuleWrapper.tsx');
   const shell = readRepoFile('components/modules/ConsolidatedSuiteShell.tsx');
 
   assert.match(lab, /<SuitePageContext\.Provider value=\{true\}>/);
   assert.match(wrapper, /if \(isSuitePage && !isEmbedded && !isFocused\) \{/);
-  assert.match(shell, /flex flex-nowrap sm:flex-wrap/);
-  assert.match(shell, /overflow-x-auto sm:overflow-visible/);
+  const tabBar = shell.slice(shell.indexOf('role="tablist"'), shell.indexOf('role="tablist"') + 300);
+  assert.match(tabBar, /flex flex-wrap/);
+  assert.doesNotMatch(tabBar, /overflow-x-auto|flex-nowrap/, 'A tab scrolled off the side is a hidden instrument (live-qa: clippedTablists is 0)');
 });
 
 test('Every screen has an address: App keeps the address bar and the screen in step', () => {
@@ -198,4 +199,10 @@ test('Search clears and takes the focus in the commit that opens it, so no typed
   const palette = readRepoFile('components/shell/CommandPalette.tsx');
   assert.match(palette, /useLayoutEffect\(\(\) => \{\s+if \(!isOpen\) return;\s+setQuery\(''\);\s+setSelectedIdx\(0\);\s+inputRef\.current\?\.focus\(\);/);
   assert.doesNotMatch(palette, /setTimeout\(\(\) => inputRef\.current\?\.focus\(\)/);
+});
+
+test('A new page starts at the top at once, with no animated slide past its content', () => {
+  const app = readRepoFile('App.tsx');
+  assert.match(app, /window\.scrollTo\(\{ top: 0, behavior: 'auto' \}\)/);
+  assert.doesNotMatch(app, /window\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/);
 });
