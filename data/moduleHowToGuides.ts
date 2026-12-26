@@ -258,7 +258,8 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
       'Optionally turn on Sounds (off by default) for eyes-closed runs; the header speaker icon mutes in one click.',
       'Press "Start Protocol" and stay still through Baseline → 5 s blind window → 3 s reveal → jittered cooldown.',
       'Results unseal when all planned trials finish. Compare the Calm vs. Arousing average curve, d with its CI, and the permutation p.',
-      'Cumulative Evidence pools every completed, sealed session. Save Record moves the whole ledger to another device.'
+      'Cumulative Evidence pools every completed, sealed session. Save Record moves the whole ledger to another device.',
+      'Field mode: lock an aim (Up/Down) and 5/10/20 min, then test coherence against a 200 bit/s random stream with an exact fair-bit null.'
     ],
     tips: [
       'Avoid moving, talking, or sudden breaths mid-trial; trials with poor beat coverage are excluded automatically.',

@@ -62,6 +62,7 @@ export interface PreStimulusIntuitiveBentoProps {
   chartWrapRef: React.RefObject<HTMLDivElement | null>;
   curvesReady: boolean;
   evidencePanel: React.ReactNode;
+  experimentSwitch: React.ReactNode;
 }
 
 const signed = (v: number, digits = 2): string => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
@@ -102,7 +103,8 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
   chartRedrawKey,
   chartWrapRef,
   curvesReady,
-  evidencePanel
+  evidencePanel,
+  experimentSwitch
 }) => {
   const [stageMode, setStageMode] = useState<PreStimulusIntuitiveStageMode>('screen');
   const [showPastRounds, setShowPastRounds] = useState(false);
@@ -153,6 +155,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
         coaching={coaching}
         primary={
           <>
+            {experimentSwitch}
             {!isRunning ? (
               <button
                 type="button"

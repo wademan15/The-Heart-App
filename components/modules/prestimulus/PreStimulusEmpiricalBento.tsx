@@ -141,6 +141,7 @@ export interface PreStimulusEmpiricalBentoProps {
   exportCsv: () => void;
   canStart: boolean;
   evidencePanel: React.ReactNode;
+  experimentSwitch: React.ReactNode;
   exportPng: () => void;
   setViewSessionId: (id: string) => void;
   drawStage: (ctx: CanvasDrawContext) => void;
@@ -203,6 +204,7 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
   exportCsv,
   canStart,
   evidencePanel,
+  experimentSwitch,
   exportPng,
   setViewSessionId,
   drawStage,
@@ -215,6 +217,7 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
         <ModuleActionStrip
           left={
             <>
+              {experimentSwitch}
               {idle ? (
                 <ActionToggleButton
                   active={canStart}
