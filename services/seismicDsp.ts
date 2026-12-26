@@ -720,6 +720,31 @@ export function evaluateSeismicState(
 // Stateful SeismicAnalyzer (Real-Time Live Trace + STFT + Ensemble Engine)
 // ---------------------------------------------------------------------------
 
+/** Each axis averaged from 20 to 220 ms after the R peaks, when the valves open and the chest is pushed. */
+function averageAxesOverBeats(
+  t: ArrayLike<number>,
+  axes: readonly [ArrayLike<number>, ArrayLike<number>, ArrayLike<number>],
+  rPeaksMs: readonly number[],
+  fs: number
+): [Float32Array, Float32Array, Float32Array] | null {
+  const points = Math.max(4, Math.round(0.2 * fs));
+  const out: [Float32Array, Float32Array, Float32Array] = [
+    new Float32Array(points),
+    new Float32Array(points),
+    new Float32Array(points)
+  ];
+  let beats = 0;
+  let i = 0;
+  for (const r of rPeaksMs.slice(-MAX_ENSEMBLE_BEATS)) {
+    if (!(r + 20 >= t[0])) continue;
+    while (i < t.length && t[i] < r + 20) i++;
+    if (i + points > t.length) break;
+    for (let a = 0; a < 3; a++) for (let k = 0; k < points; k++) out[a][k] += axes[a][i + k];
+    beats++;
+  }
+  return beats >= SEISMIC_MIN_WARMUP_BEATS ? out : null;
+}
+
 export class SeismicAnalyzer {
   private t: number[] = [];
   private z: number[] = [];
@@ -1346,11 +1371,16 @@ export class SeismicAnalyzer {
       const bpX = zeroPhaseBandpass(this.ax, fs, hpLo, hpHi);
       const bpY = zeroPhaseBandpass(this.ay, fs, hpLo, hpHi);
       const bpZ = zeroPhaseBandpass(this.az, fs, hpLo, hpHi);
+      // The direction to look along is the one the heartbeat pushes in. With the ECG at hand that is
+      // read off the averaged beat, so a tremor or a sway on another axis cannot turn it.
+      const beatLocked =
+        mode === 'ECG_GATED' && ecgRPeaksMs ? averageAxesOverBeats(t, [bpX, bpY, bpZ], ecgRPeaksMs, fs) : null;
+      const [dirX, dirY, dirZ] = beatLocked ?? [bpX, bpY, bpZ];
       let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
-      for (let i = 0; i < n; i++) {
-        const vx = bpX[i];
-        const vy = bpY[i];
-        const vz = bpZ[i];
+      for (let i = 0; i < dirX.length; i++) {
+        const vx = dirX[i];
+        const vy = dirY[i];
+        const vz = dirZ[i];
         c00 += vx * vx; c01 += vx * vy; c02 += vx * vz;
         c11 += vy * vy; c12 += vy * vz; c22 += vz * vz;
       }

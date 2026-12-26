@@ -1947,9 +1947,9 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       resolveSecondaryRespRate(
         chestRespBpm,
         isAccActive,
-        diagnostics?.porgesBohrerRsa?.slopeRangeEdrBpm
+        diagnostics?.ecgBreathBpm ?? undefined
       ),
-    [chestRespBpm, isAccActive, diagnostics?.porgesBohrerRsa?.slopeRangeEdrBpm]
+    [chestRespBpm, isAccActive, diagnostics?.ecgBreathBpm]
   );
 
   const linkedPacerNow = Boolean(isPacerRunning || bridgeRunning);

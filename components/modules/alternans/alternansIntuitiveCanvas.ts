@@ -1,10 +1,20 @@
 import { traceMonotoneSpline, traceMonotoneSplineReverse } from '../../../services/superfluidSpectrum.ts';
+import { PATTERN_HOLD_BEATS } from '../../../services/twaAnalyzer.ts';
+import type { AlternansEffectiveVerdict } from '../../../services/alternansDsp.ts';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 export interface AlternansSteadinessSummary {
   steadinessPct: number | null;
-  tierLabel: 'Rock Steady' | 'Mostly Steady' | 'Uneven Recovery' | 'Beat-Timing Sensor' | 'Collecting Beats' | 'Adjust Strap' | 'Standby';
+  tierLabel:
+    | 'Rock Steady'
+    | 'Mostly Steady'
+    | 'Uneven Recovery'
+    | 'Chest Moving'
+    | 'Beat-Timing Sensor'
+    | 'Collecting Beats'
+    | 'Adjust Strap'
+    | 'Standby';
   tierTone: 'teal' | 'sky' | 'amber';
   statusLine: string;
 }
@@ -18,7 +28,10 @@ export interface AlternansSteadinessInput {
   cleanTracking: boolean;
   deltaUv: number;
   noiseUv: number;
-  kScore: number;
+  /** T-wave height, so a gap can be read as a share of the wave. */
+  tAmpUv: number;
+  verdict: AlternansEffectiveVerdict;
+  heldBeats?: number;
   progress: number;
   validBeats: number;
   respAliasingAtRisk: boolean;
@@ -26,9 +39,18 @@ export interface AlternansSteadinessInput {
   isSimulating?: boolean;
 }
 
+/** How much of the recovery wave even and odd beats share (0-100 %). Only a gap beyond the noise counts. */
+export function evenOddMatchPct(deltaUv: number, noiseUv: number, tAmpUv: number): number {
+  const d = Number.isFinite(deltaUv) ? deltaUv : 0;
+  const n = Number.isFinite(noiseUv) ? noiseUv : 0;
+  const gap = Math.sqrt(Math.max(0, d * d - n * n));
+  return clamp(Math.round(100 * (1 - gap / Math.max(100, Math.abs(tAmpUv) || 0))), 0, 100);
+}
+
 /**
- * Pure 0-100% Beat Steadiness score (higher = more even recovery between odd and even beats).
- * Returns null whenever the stream is not actively tracking clean 130 Hz ECG beats.
+ * The even-odd match and what it means. The words follow the analyzer's verdict, which only calls
+ * a pattern once it has held for 16 beats; the percent is the measured match itself.
+ * The percent is null whenever the stream is not actively tracking clean 130 Hz ECG beats.
  */
 export function computeAlternansSteadinessSummary(
   input: AlternansSteadinessInput
@@ -78,37 +100,54 @@ export function computeAlternansSteadinessSummary(
     };
   }
 
-  const netExcessUv = Math.max(0, input.deltaUv - input.noiseUv);
-  const kExcess = Math.max(0, input.kScore - 1.0);
-  const steadinessPct = clamp(Math.round(100 - netExcessUv * 1.6 - kExcess * 8), 0, 100);
+  const steadinessPct = evenOddMatchPct(input.deltaUv, input.noiseUv, input.tAmpUv);
+  const held = input.heldBeats ?? 0;
 
-  if (steadinessPct >= 88) {
+  if (input.verdict === 'WHOLE_BEAT') {
     return {
       steadinessPct,
-      tierLabel: 'Rock Steady',
-      tierTone: 'teal',
-      statusLine: input.respAliasingAtRisk
-        ? `Even and odd beats match closely. Breathing near ${input.respBpm ? `${input.respBpm.toFixed(1)}/min` : 'half heart speed'} — try the 6/min guide for the clearest check.`
-        : 'Even and odd heartbeats are recharging along one smooth, matching curve.'
+      tierLabel: 'Chest Moving',
+      tierTone: 'sky',
+      statusLine:
+        'Every other beat is bigger all over, spike and recovery together. That is your chest moving with a quick breath, so slow your breathing to see the recovery itself.'
     };
   }
 
-  if (steadinessPct >= 65) {
+  if (input.verdict === 'DETECTED') {
+    return {
+      steadinessPct,
+      tierLabel: 'Uneven Recovery',
+      tierTone: 'amber',
+      statusLine: `Every other heartbeat recovers a little differently, and it has held for ${held} beats. Stay still and watch whether it grows or fades.`
+    };
+  }
+
+  if (input.respAliasingAtRisk) {
+    return {
+      steadinessPct,
+      tierLabel: input.verdict === 'BORDERLINE' ? 'Mostly Steady' : 'Rock Steady',
+      tierTone: input.verdict === 'BORDERLINE' ? 'sky' : 'teal',
+      statusLine: `Breathing near ${input.respBpm ? `${input.respBpm.toFixed(1)}/min` : 'half your heart speed'} can sway every other beat. Try the 6/min guide for the clearest check.`
+    };
+  }
+
+  if (input.verdict === 'BORDERLINE') {
     return {
       steadinessPct,
       tierLabel: 'Mostly Steady',
       tierTone: 'sky',
-      statusLine: input.respAliasingAtRisk
-        ? 'Breathing pace is near half your heart speed — try the 6/min guide for the clearest check.'
-        : 'Recovery waves stay close together. Relax your shoulders and keep breathing slowly.'
+      statusLine:
+        held > 0
+          ? `A small every-other-beat difference has shown for ${held} beats. It counts once it holds for ${PATTERN_HOLD_BEATS}.`
+          : 'Recovery waves stay close together. Relax your shoulders and keep breathing slowly.'
     };
   }
 
   return {
     steadinessPct,
-    tierLabel: 'Uneven Recovery',
-    tierTone: 'amber',
-    statusLine: 'Even and odd recovery waves drifted apart slightly — sit still and retest calmly.'
+    tierLabel: 'Rock Steady',
+    tierTone: 'teal',
+    statusLine: 'Even and odd heartbeats are recharging along one smooth, matching curve.'
   };
 }
 
@@ -117,20 +156,8 @@ export function buildAlternansIntuitiveCoachingLine(input: AlternansSteadinessIn
 }
 
 /**
- * Compute 0-100% steadiness value from a historical trend delta/noise point.
- */
-export function computeTrendPointSteadinessPct(deltaUv: number, noiseUv: number): number {
-  const safeDelta = Number.isFinite(deltaUv) ? deltaUv : 0;
-  const safeNoise = Number.isFinite(noiseUv) ? Math.max(0, noiseUv) : 0;
-  const netExcess = Math.max(0, safeDelta - safeNoise);
-  const kApprox = safeNoise > 0.5 ? safeDelta / safeNoise : 1;
-  const kExcess = Math.max(0, kApprox - 1.0);
-  return clamp(Math.round(100 - netExcess * 1.6 - kExcess * 8), 0, 100);
-}
-
-/**
  * 60 fps concentric twin-ring harmony dial (inner teal Beat A, outer sky Beat B).
- * Rings breathe slightly out of phase when uneven and align concentrically at >= 88%.
+ * Rings slide apart when every other beat differs and sit on one centre when they match.
  */
 export function drawBeatSteadinessDialCanvas(args: {
   ctx: CanvasRenderingContext2D;
@@ -138,11 +165,14 @@ export function drawBeatSteadinessDialCanvas(args: {
   height: number;
   elapsed: number;
   steadinessPct: number | null;
+  tone: AlternansSteadinessSummary['tierTone'];
   progress: number;
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, elapsed, steadinessPct, progress, isDarkMode, isFrozen } = args;
+  const { ctx, width, height, elapsed, steadinessPct, tone, progress, isDarkMode, isFrozen } = args;
+  const steady = steadinessPct !== null && tone === 'teal';
+  const uneven = steadinessPct !== null && tone === 'amber';
   ctx.clearRect(0, 0, width, height);
 
   const cx = width * 0.5;
@@ -159,12 +189,12 @@ export function drawBeatSteadinessDialCanvas(args: {
 
   const t = isFrozen ? 0 : elapsed;
   const frac = steadinessPct !== null ? steadinessPct / 100 : clamp(progress, 0, 1);
-  const mismatch = steadinessPct !== null ? Math.max(0, (100 - steadinessPct) / 100) : 0.25;
-  const driftPx = steadinessPct !== null && steadinessPct < 88 ? Math.sin(t * 2.1) * mismatch * 5.2 : Math.sin(t * 1.4) * 0.6;
+  const mismatch = steadinessPct !== null ? Math.max(0.2, Math.min(1, (100 - steadinessPct) / 25)) : 0.25;
+  const driftPx = uneven ? Math.sin(t * 2.1) * mismatch * 5.2 : Math.sin(t * 1.4) * 0.6;
   const startAngle = -Math.PI / 2;
 
   // Soft radial halo when locked steady
-  if (steadinessPct !== null && steadinessPct >= 88) {
+  if (steady) {
     const glow = ctx.createRadialGradient(cx, cy, innerR * 0.35, cx, cy, outerR + 18);
     glow.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.12)' : 'rgba(13,148,136,0.08)');
     glow.addColorStop(1, 'rgba(45,212,191,0)');
@@ -182,7 +212,7 @@ export function drawBeatSteadinessDialCanvas(args: {
   ctx.stroke();
 
   if (frac > 0.01) {
-    ctx.strokeStyle = steadinessPct !== null && steadinessPct < 65 ? amberColor : skyColor;
+    ctx.strokeStyle = uneven ? amberColor : skyColor;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx + driftPx * 0.45, cy, outerR, startAngle, startAngle + Math.PI * 2 * frac);
@@ -197,7 +227,7 @@ export function drawBeatSteadinessDialCanvas(args: {
   ctx.stroke();
 
   if (frac > 0.01) {
-    ctx.strokeStyle = steadinessPct !== null && steadinessPct < 65 ? amberColor : tealColor;
+    ctx.strokeStyle = uneven ? amberColor : tealColor;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx - driftPx * 0.45, cy, innerR, startAngle, startAngle + Math.PI * 2 * frac);
@@ -244,7 +274,7 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   hasTemplates: boolean;
   progress: number;
   validBeats: number;
-  steadinessPct: number | null;
+  tone: AlternansSteadinessSummary['tierTone'];
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
@@ -260,10 +290,11 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
     hasTemplates,
     progress,
     validBeats,
-    steadinessPct,
+    tone,
     isDarkMode,
     isFrozen
   } = args;
+  const uneven = tone === 'amber';
 
   ctx.clearRect(0, 0, width, height);
 
@@ -366,7 +397,7 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
     traceMonotoneSplineReverse(ctx, wxs, woy, wxs.length, true);
     ctx.closePath();
     ctx.fillStyle =
-      steadinessPct !== null && steadinessPct < 65
+      uneven
         ? isDarkMode
           ? 'rgba(251,191,36,0.22)'
           : 'rgba(180,83,9,0.14)'
@@ -387,7 +418,7 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
 
   // Odd beats wave
   ctx.lineWidth = 2.2;
-  ctx.strokeStyle = steadinessPct !== null && steadinessPct < 65 ? amber : sky;
+  ctx.strokeStyle = uneven ? amber : sky;
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, oYs, n, false);
   ctx.stroke();
@@ -397,11 +428,11 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   ctx.textAlign = 'left';
   ctx.fillStyle = teal;
   ctx.fillText('Even Beats', padX, 16);
-  ctx.fillStyle = steadinessPct !== null && steadinessPct < 65 ? amber : sky;
+  ctx.fillStyle = uneven ? amber : sky;
   ctx.fillText('Odd Beats', padX + 78, 16);
   const legendRight = padX + 78 + ctx.measureText('Odd Beats').width;
 
-  if (steadinessPct !== null && steadinessPct >= 88) {
+  if (tone === 'teal') {
     const fullBadge = 'One Single Line = Steady';
     ctx.font = '600 9.5px Inter, system-ui, sans-serif';
     const fits = legendRight + 8 + ctx.measureText(fullBadge).width + 16 <= width - padX;
@@ -427,14 +458,18 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   ctx.textAlign = 'left';
 }
 
+/** The trend runs from half matching to fully matching, where every real reading sits. */
+const TREND_FLOOR_PCT = 50;
+const STEADY_FROM_PCT = 90;
+
 /**
- * 6-minute intuitive steadiness trend (0-100%, higher = steadier recovery).
+ * 6-minute even-odd match (higher = steadier recovery).
  */
 export function drawIntuitiveSteadinessTrendCanvas(args: {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
-  points: ReadonlyArray<{ ageSec: number; deltaUv: number; noiseUv: number }>;
+  points: ReadonlyArray<{ ageSec: number; deltaUv: number; noiseUv: number; tAmpUv: number }>;
   hoverX: number | null;
   isDarkMode: boolean;
 }): void {
@@ -453,16 +488,18 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
   const muted = isDarkMode ? '#94a3b8' : '#475569';
   const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
 
-  // Soft teal target zone (88-100%)
-  const y88 = padT + (1 - 0.88) * plotH;
+  const yOf = (pct: number) =>
+    padT + (1 - (Math.max(TREND_FLOOR_PCT, pct) - TREND_FLOOR_PCT) / (100 - TREND_FLOOR_PCT)) * plotH;
+
+  // Soft teal target zone
   ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.10)' : 'rgba(13,148,136,0.08)';
-  ctx.fillRect(padL, padT, plotW, y88 - padT);
+  ctx.fillRect(padL, padT, plotW, yOf(STEADY_FROM_PCT) - padT);
 
   // Horizontal percentage guides
   ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'right';
-  for (const pct of [100, 75, 50, 25]) {
-    const gy = padT + (1 - pct / 100) * plotH;
+  for (const pct of [100, 90, 80, 70, 60]) {
+    const gy = yOf(pct);
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -476,7 +513,7 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
   ctx.textAlign = 'left';
   ctx.fillStyle = teal;
   ctx.font = '600 9.5px Inter, system-ui, sans-serif';
-  ctx.fillText('Steady Zone (88-100%)', padL + 6, padT + 11);
+  ctx.fillText(`Steady Zone (${STEADY_FROM_PCT}-100%)`, padL + 6, padT + 11);
 
   if (points.length < 2) {
     ctx.textAlign = 'center';
@@ -494,9 +531,9 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
   const pcts: number[] = [];
   for (const p of sorted) {
     const fracX = clamp(1 - p.ageSec / maxAge, 0, 1);
-    const sPct = computeTrendPointSteadinessPct(p.deltaUv, p.noiseUv);
+    const sPct = evenOddMatchPct(p.deltaUv, p.noiseUv, p.tAmpUv);
     xs.push(padL + fracX * plotW);
-    ys.push(padT + (1 - sPct / 100) * plotH);
+    ys.push(yOf(sPct));
     pcts.push(sPct);
   }
 
@@ -552,7 +589,7 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
     ctx.arc(xs[best], ys[best], 3.8, 0, Math.PI * 2);
     ctx.fill();
 
-    const tip = `${pcts[best]}% steady`;
+    const tip = `${pcts[best]}% match`;
     ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     const tw = ctx.measureText(tip).width + 12;
     const bx = Math.min(width - padR - tw, Math.max(padL, xs[best] - tw * 0.5));

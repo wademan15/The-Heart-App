@@ -355,7 +355,7 @@ test('P0-5: Slow resonance breathing (5.5 breaths/min) preserves PB-RSA, gates H
     t += rr / 1000;
   }
 
-  const pb = computePorgesBohrerRsa(slowRr, undefined, 130, 5.5);
+  const pb = computePorgesBohrerRsa(slowRr, 5.5);
   assert.equal(pb.ready, true);
   assert.equal(pb.rsaInLfBand, true);
   assert.ok(

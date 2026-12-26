@@ -1459,13 +1459,11 @@ export function computeHrCorrectedHrv(
 }
 
 /**
- * TRACK 5B, 5C & 6A: Porges-Bohrer (PB) Moving-Polynomial RSA Filter, Single-Lead QRS
- * Slope-Range EDR, and Mid-Frequency (0.08-0.15 Hz) Attentional Effort Index.
+ * TRACK 5B, 5C & 6A: Porges-Bohrer (PB) Moving-Polynomial RSA Filter and Mid-Frequency
+ * (0.08-0.15 Hz) Attentional Effort Index.
  */
 export function computePorgesBohrerRsa(
   rrMs: ArrayLike<number>,
-  rawEcgSamples?: ArrayLike<number>,
-  ecgFs = 130,
   respRateBpm?: number
 ): PorgesBohrerRsaMetrics {
   const empty: PorgesBohrerRsaMetrics = {
@@ -1473,7 +1471,6 @@ export function computePorgesBohrerRsa(
     pbRsaLnMs2: 0,
     p2tRsaMs: 0,
     driftRemovedPct: 0,
-    slopeRangeEdrBpm: 0,
     mfAttentionPower: 0,
     mfWorkloadState: 'CALIBRATING',
     rsaInLfBand: false,
@@ -1485,12 +1482,6 @@ export function computePorgesBohrerRsa(
   const u = resampleUniformLocal(cleanRr, fs, 90);
   if (u.length < 48) return empty;
   const N = u.length;
-
-  // Single-Lead QRS Upward/Downward Slope-Range EDR
-  let slopeRangeEdrBpm = 0;
-  if (rawEcgSamples && rawEcgSamples.length >= ecgFs * 6) {
-    slopeRangeEdrBpm = computeSingleLeadSlopeRangeEdr(rawEcgSamples, ecgFs);
-  }
 
   // Unfiltered linear-detrended Hann PSD for both respiratory peak estimation and unbiased MF attentional power
   const uDet = detrendLinear(u);
@@ -1524,9 +1515,7 @@ export function computePorgesBohrerRsa(
   const resolvedRespBpm =
     respRateBpm && respRateBpm > 3
       ? respRateBpm
-      : slopeRangeEdrBpm > 3
-        ? slopeRangeEdrBpm
-        : peakRespHz * 60;
+      : peakRespHz * 60;
   const rsaInLfBand = resolvedRespBpm > 3 && resolvedRespBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM;
   const respHz = clamp(resolvedRespBpm / 60, 0.055, 0.42);
   const rsaLoHz = rsaInLfBand ? Math.max(0.055, respHz - 0.04) : 0.12;
@@ -1621,94 +1610,11 @@ export function computePorgesBohrerRsa(
     pbRsaLnMs2,
     p2tRsaMs,
     driftRemovedPct,
-    slopeRangeEdrBpm,
     mfAttentionPower,
     mfWorkloadState,
     rsaInLfBand,
     activeRsaBandHz: [Number(rsaLoHz.toFixed(3)), Number(rsaHiHz.toFixed(3))]
   };
-}
-
-/**
- * Single-lead QRS upward/downward slope-range ECG-Derived Respiration (EDR).
- * Tracks respiratory chest impedance/axis modulation via beat-by-beat max(dV/dt) - min(dV/dt).
- */
-export function computeSingleLeadSlopeRangeEdr(ecg: ArrayLike<number>, fs = 130): number {
-  const n = ecg.length;
-  if (n < fs * 5) return 0;
-  const win = Math.max(6, Math.round(fs * 0.12));
-  const minPeakDist = Math.round(fs * 0.35);
-
-  // Derivative series
-  const d1 = new Float64Array(n);
-  let meanAbsD = 0;
-  for (let i = 1; i < n; i++) {
-    d1[i] = ecg[i] - ecg[i - 1];
-    meanAbsD += Math.abs(d1[i]);
-  }
-  meanAbsD /= n;
-  const thresh = meanAbsD * 3.8;
-
-  const beatTimes: number[] = [];
-  const slopeRanges: number[] = [];
-  let lastBeat = -minPeakDist;
-
-  for (let i = win; i < n - win; i++) {
-    if (i - lastBeat < minPeakDist) continue;
-    if (Math.abs(d1[i]) > thresh) {
-      let maxUp = -Infinity;
-      let minDown = Infinity;
-      let peakIdx = i;
-      let maxAbs = 0;
-      for (let k = -win; k <= win; k++) {
-        const idx = i + k;
-        if (d1[idx] > maxUp) maxUp = d1[idx];
-        if (d1[idx] < minDown) minDown = d1[idx];
-        if (Math.abs(ecg[idx]) > maxAbs) {
-          maxAbs = Math.abs(ecg[idx]);
-          peakIdx = idx;
-        }
-      }
-      beatTimes.push(peakIdx / fs);
-      slopeRanges.push(maxUp - minDown);
-      lastBeat = peakIdx;
-    }
-  }
-
-  if (slopeRanges.length < 6) return 0;
-  // Resample slope-range sequence to 2 Hz and find spectral peak in [0.08, 0.45] Hz (4.8..27 BPM)
-  const t0 = beatTimes[0];
-  const tEnd = beatTimes[beatTimes.length - 1];
-  const dur = tEnd - t0;
-  if (dur < 5) return 0;
-  const eFs = 2;
-  const num = Math.floor(dur * eFs);
-  const sig = new Float64Array(num);
-  let bi = 0;
-  for (let i = 0; i < num; i++) {
-    const t = t0 + i / eFs;
-    while (bi < beatTimes.length - 2 && beatTimes[bi + 1] < t) bi++;
-    const dt = Math.max(1e-6, beatTimes[bi + 1] - beatTimes[bi]);
-    const u = clamp((t - beatTimes[bi]) / dt, 0, 1);
-    sig[i] = slopeRanges[bi] * (1 - u) + slopeRanges[bi + 1] * u;
-  }
-  const det = detrendLinear(sig);
-  const nfft = nextPow2(Math.max(64, det.length * 2));
-  const re = new Float64Array(nfft);
-  const im = new Float64Array(nfft);
-  for (let i = 0; i < det.length; i++) re[i] = det[i];
-  fftInPlace(re, im, false);
-  const df = eFs / nfft;
-  let bestF = 0;
-  let bestP = -1;
-  for (let k = Math.ceil(0.08 / df); k <= Math.floor(0.45 / df); k++) {
-    const p = re[k] * re[k] + im[k] * im[k];
-    if (p > bestP) {
-      bestP = p;
-      bestF = k * df;
-    }
-  }
-  return bestF * 60;
 }
 
 /**
@@ -1822,13 +1728,23 @@ export function computeBaselliClosedLoop(
   };
 }
 
+/** A 130 Hz strap cannot follow QT more finely than about 1 ms from beat to beat. */
+const QT_VAR_FLOOR_MS2 = 1;
+/** The index and its bands describe a resting heart; above this rate T runs into the next P. */
+const QTVI_MIN_RR_MS = 600;
+
 /**
  * TRACK 9A: Beat-to-Beat QT Variability Index (Berger QTVI).
  * QTVI = log10( (QTv / QTm^2) / (HRv / HRm^2) )
+ *
+ * With the noise error of every QT reading given, that share of the variance is taken off first.
+ * A band is named only when what is left is clearly there, or when even its upper limit is steady;
+ * otherwise the reading says the signal is too noisy to tell.
  */
 export function computeQtvi(
   qtIntervalsMs: ArrayLike<number>,
-  rrIntervalsMs: ArrayLike<number>
+  rrIntervalsMs: ArrayLike<number>,
+  qtErrorsMs?: ArrayLike<number>
 ): QtviMetrics {
   const rawN = Math.min(
     qtIntervalsMs ? qtIntervalsMs.length : 0,
@@ -1836,14 +1752,18 @@ export function computeQtvi(
   );
   const cleanQt: number[] = [];
   const cleanRr: number[] = [];
+  let noiseVar = 0;
   for (let i = 0; i < rawN; i++) {
     const q = qtIntervalsMs[qtIntervalsMs.length - rawN + i];
     const r = rrIntervalsMs[rrIntervalsMs.length - rawN + i];
     if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
       cleanQt.push(clamp(q, 200, 640));
       cleanRr.push(clamp(r, 250, 2200));
+      const e = qtErrorsMs ? qtErrorsMs[qtErrorsMs.length - rawN + i] : 0;
+      noiseVar += Number.isFinite(e) ? e * e : 0;
     }
   }
+  noiseVar /= Math.max(1, cleanQt.length);
   const n = cleanQt.length;
   if (n < 60) {
     return {
@@ -1892,17 +1812,31 @@ export function computeQtvi(
   hrVar /= n - 1;
 
   // Floor HR variance to physiological quantization bound so ultra-steady paced RR does not divide by ~0
-  const qtNorm = Math.max(1e-9, qtVar / Math.max(1e4, qtMean * qtMean));
   const hrNorm = Math.max(1e-5, hrVar / Math.max(100, hrMean * hrMean));
-  const qtvi = clamp(Math.log10(qtNorm / hrNorm), -3.5, 2.5);
+  const indexOf = (varMs2: number) =>
+    clamp(Math.log10(Math.max(QT_VAR_FLOOR_MS2, varMs2) / Math.max(1e4, qtMean * qtMean) / hrNorm), -3.5, 2.5);
+  const heartVar = Math.max(0, qtVar - noiseVar);
+  const twoSe = 2 * qtVar * Math.sqrt(2 / (n - 1));
+  const qtvi = indexOf(heartVar);
   const riskBand: QtviMetrics['riskBand'] =
-    qtvi >= -0.47 ? 'ELEVATED' : qtvi >= -1.0 ? 'BORDERLINE' : 'NORMAL';
+    rrMean < QTVI_MIN_RR_MS
+      ? 'NOT_AT_REST'
+      : indexOf(heartVar + twoSe) < -1
+        ? 'NORMAL'
+        : qtErrorsMs && heartVar < Math.max(twoSe, 2 * noiseVar)
+          ? 'TOO_NOISY'
+          : qtvi >= -0.47
+            ? 'ELEVATED'
+            : qtvi >= -1.0
+              ? 'BORDERLINE'
+              : 'NORMAL';
 
   return {
-    ready: true,
+    ready: riskBand !== 'NOT_AT_REST' && riskBand !== 'TOO_NOISY',
     qtvi,
     qtMeanMs: qtMean,
-    qtVarMs2: qtVar,
+    qtVarMs2: heartVar,
+    qtNoiseMs: Math.sqrt(noiseVar),
     rrMeanMs: rrMean,
     rrVarMs2: rrVar,
     beatCount: n,

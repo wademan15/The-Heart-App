@@ -293,8 +293,8 @@ test('FLIP-2: Breath cadence brackets distinguish 8.5 BPM pacer cap from 9.0 BPM
   );
   assert.deepEqual(lfGate, [true, true, true, false]);
 
-  const pbAt87 = computePorgesBohrerRsa(rrMs, undefined, 130, 8.7);
-  const pbAt93 = computePorgesBohrerRsa(rrMs, undefined, 130, 9.3);
+  const pbAt87 = computePorgesBohrerRsa(rrMs, 8.7);
+  const pbAt93 = computePorgesBohrerRsa(rrMs, 9.3);
   assert.equal(pbAt87.rsaInLfBand, true);
   assert.equal(pbAt93.rsaInLfBand, false);
 });

@@ -1,4 +1,5 @@
 import type { TWAMetrics } from '../types';
+import { StrapFilterUndo } from './strapFilter.ts';
 
 /**
  * Single-lead T-wave alternans analyzer (research telemetry, not a diagnostic).
@@ -34,8 +35,13 @@ import type { TWAMetrics } from '../types';
  *    pattern. Those weights are orthogonal to true alternans and sit above the
  *    respiratory band, so they measure what the max-|Δ| statistic reads from
  *    noise alone (it is always > 0).
- *  - K = (ΔV − mean surrogate) / SD surrogate. K ≥ 3 is treated as alternans
- *    above noise, mirroring the spectral-method significance rule.
+ *  - K = (ΔV − mean surrogate) / SD surrogate.
+ *  - Noise clears any single bar now and then (K ≥ 3 about once in 90 looks), so a
+ *    pattern counts only when K ≥ 4 and ΔV ≥ 2 x noise, with the same sign and place,
+ *    for 16 more beats. That rule gave no false pattern in 100 ten-minute noise runs
+ *    and still finds 10 µV.
+ *  - When the R waves alternate along with the T waves, the whole beat is swinging
+ *    (a breath or movement every second beat), and that is reported instead.
  *  - MMA ΔV = Nearing & Verrier modified moving average (1/8 update, step
  *    limited to ±32 µV per beat), reported as a secondary smoothed value.
  */
@@ -45,6 +51,11 @@ const GRID_STEP_MS = 10;
 const GRID_N = 55; // 60 … 600 ms after R (prevents clipping QTc > 430 ms at lower HRs)
 const WIN_START_MS = 90; // after the S wave / J point
 const SLOTS = 64;
+export const PATTERN_K = 4;
+const PATTERN_RATIO = 2;
+/** A pattern already proven is only let go once it falls under this. */
+const RELEASE_K = 3;
+export const PATTERN_HOLD_BEATS = 16;
 const MIN_PER_PARITY = 12;
 const RING = 8192;
 const SURROGATE_BINS = [23, 24, 25, 26, 27, 28, 29, 30]; // of 64 → 0.36–0.47 cycles/beat
@@ -99,11 +110,11 @@ class TwaBiquad {
   }
 }
 
-/** Pre-resampling anti-alias (<= 35 Hz) + dual 50/60 Hz mains notch chain. */
+/** Full-height T waves (strap filter undone), then anti-alias (<= 35 Hz) and 50/60 Hz mains notches. */
 class TwaPreFilter {
-  private stages: TwaBiquad[];
+  private stages: { process(x: number): number }[];
   constructor(fs: number) {
-    const stages: TwaBiquad[] = [];
+    const stages: { process(x: number): number }[] = [new StrapFilterUndo(fs)];
     const lpfHz = Math.min(35, fs * 0.42);
     if (lpfHz > 5 && lpfHz < fs * 0.48) {
       stages.push(TwaBiquad.lowpass(lpfHz, fs));
@@ -132,6 +143,7 @@ interface Detection {
 interface Beat {
   idx: number;
   x: Float32Array; // µV on the grid, NaN where not covered
+  r: number; // R height in mV
 }
 
 const median = (values: number[]): number => {
@@ -213,8 +225,10 @@ export class TwaAnalyzer {
   private mmaCount: [number, number] = [0, 0];
   private finalized = 0;
   private computedAt = -1;
+  /** The pattern being watched: since which beat, which way round, and where in the T wave. */
+  private pattern: { from: number; sign: number; at: number; proven: boolean } | null = null;
 
-  private trend: { d: number; n: number }[] = [];
+  private trend: { d: number; n: number; t: number }[] = [];
   private lastTrendT = 0;
   private cached: TWAMetrics = emptyTwaMetrics();
 
@@ -357,6 +371,7 @@ export class TwaAnalyzer {
     this.mma = [null, null];
     this.mmaCount = [0, 0];
     this.computedAt = -1;
+    this.pattern = null;
   }
 
   private v(i: number): number {
@@ -645,7 +660,7 @@ export class TwaAnalyzer {
     }
     this.morphStreak = 0;
 
-    const beat: Beat = { idx, x: x as Float32Array };
+    const beat: Beat = { idx, x: x as Float32Array, r: b.amp };
     this.beats.push(beat);
     while (this.beats.length && this.beats[0].idx <= idx - SLOTS) this.beats.shift();
 
@@ -737,6 +752,33 @@ export class TwaAnalyzer {
       }
     }
     return { peak, at };
+  }
+
+  /** Beats for which the same alternation has stood clear of the noise, or 0. */
+  private followPattern(stands: boolean, k: number, sign: number, at: number): number {
+    const same =
+      this.pattern !== null && this.pattern.sign === sign && Math.abs(this.pattern.at - at) * GRID_STEP_MS <= 40;
+    if (same && (stands || (this.pattern!.proven && k >= RELEASE_K))) {
+      this.pattern!.at = at;
+    } else {
+      this.pattern = stands ? { from: this.finalized, sign, at, proven: false } : null;
+    }
+    if (!this.pattern) return 0;
+    const held = this.finalized - this.pattern.from;
+    if (held >= PATTERN_HOLD_BEATS) this.pattern.proven = true;
+    return held;
+  }
+
+  /** How much of the T-wave alternation the R waves show too: 1 = the whole beat grows and shrinks. */
+  private wholeBeatShare(even: Beat[], odd: Beat[], tAmpUv: number, deltaUv: number): number {
+    const mean = (g: Beat[]) => g.reduce((s, b) => s + b.r, 0) / g.length;
+    const mE = mean(even);
+    const mO = mean(odd);
+    const spread = (g: Beat[], m: number) => g.reduce((s, b) => s + (b.r - m) ** 2, 0) / Math.max(1, g.length - 1);
+    const se = Math.sqrt(spread(even, mE) / even.length + spread(odd, mO) / odd.length);
+    const gap = Math.abs(mE - mO);
+    if (gap < 4 * se || deltaUv <= 0) return 0;
+    return ((gap / ((mE + mO) / 2)) * Math.abs(tAmpUv)) / deltaUv;
   }
 
   private compute(): TWAMetrics {
@@ -849,7 +891,15 @@ export class TwaAnalyzer {
     m.kScore = k;
     m.mmaUv = mmaUv;
     m.tAmpUv = tAmp;
-    m.verdict = k >= 3 && main.peak > 1.5 * noise ? 'DETECTED' : k >= 2 ? 'BORDERLINE' : 'BELOW_NOISE';
+    const stands = k >= PATTERN_K && main.peak >= PATTERN_RATIO * noise;
+    m.heldBeats = this.followPattern(stands, k, Math.sign(diff[mainPk.at]) || 1, main.at);
+    m.verdict = this.pattern?.proven
+      ? this.wholeBeatShare(even, odd, tAmp, main.peak) >= 0.4
+        ? 'WHOLE_BEAT'
+        : 'DETECTED'
+      : stands || k >= 3
+        ? 'BORDERLINE'
+        : 'BELOW_NOISE';
     m.confidence =
       usable.length >= 48 && m.rejectRate <= 0.2 && noise <= 10
         ? 'HIGH'
@@ -885,7 +935,8 @@ export class TwaAnalyzer {
         this.lastTrendT = this.lastT;
         this.trend.push({
           d: Math.round(this.cached.deltaUv * 10) / 10,
-          n: Math.round(this.cached.noiseUv * 10) / 10
+          n: Math.round(this.cached.noiseUv * 10) / 10,
+          t: Math.round(this.cached.tAmpUv ?? 0)
         });
         if (this.trend.length > TREND_MAX) this.trend.shift();
         this.cached.trend = this.trend.slice();

@@ -152,7 +152,9 @@ export interface TWAMetrics {
   beatParity: 'ODD' | 'EVEN';
   /** NO_ECG = no raw ECG stream; ACQUIRING = collecting beats; TRACKING = estimates valid */
   status?: 'NO_ECG' | 'ACQUIRING' | 'TRACKING';
-  verdict?: 'NONE' | 'BELOW_NOISE' | 'BORDERLINE' | 'DETECTED';
+  /** DETECTED = held for 16 beats; WHOLE_BEAT = the R waves alternate too, so the chest is moving, not the T wave */
+  verdict?: 'NONE' | 'BELOW_NOISE' | 'BORDERLINE' | 'DETECTED' | 'WHOLE_BEAT';
+  heldBeats?: number; // beats for which the same alternation has stood clear of the noise
   confidence?: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
   deltaUv?: number; // max |median even − median odd| in the ST-T window
   deltaAtMs?: number; // where that maximum sits, ms after R
@@ -167,7 +169,7 @@ export interface TWAMetrics {
   sampleRate?: number;
   heartRate?: number;
   templates?: TWATemplates;
-  trend?: { d: number; n: number }[]; // ΔV and noise floor, one point per 5 s
+  trend?: { d: number; n: number; t?: number }[]; // ΔV, noise floor and T-wave height, one point per 5 s
 }
 
 export interface GaitMetrics {
@@ -470,7 +472,9 @@ export interface DiagnosticsMetrics {
   totalPower: number;
   lfNu: number; 
   hfNu: number; 
-  respRate: number; 
+  respRate: number;
+  /** Breaths/min read from the shape of the heartbeats, or null while no rate is clear. */
+  ecgBreathBpm?: number | null;
   mainPeak: number;       
   coherenceScore: number; 
 
@@ -855,7 +859,6 @@ export interface PorgesBohrerRsaMetrics {
   pbRsaLnMs2: number;      // Porges-Bohrer moving-polynomial filtered RSA ln(ms^2)
   p2tRsaMs: number;        // Peak-to-Trough RSA (ms)
   driftRemovedPct: number; // Share of slow baseline variance stripped by PB filter
-  slopeRangeEdrBpm: number; // Single-lead QRS upward/downward slope-range EDR
   mfAttentionPower: number; // Mid-frequency (0.08-0.15 Hz) normalized power
   mfWorkloadState: 'LOW_LOAD' | 'MODERATE_LOAD' | 'HIGH_COGNITIVE_LOAD' | 'CALIBRATING';
   rsaInLfBand?: boolean;
@@ -884,11 +887,13 @@ export interface QtviMetrics {
   ready: boolean;
   qtvi: number;       // log10((QTv / QTm^2) / (HRv / HRm^2))
   qtMeanMs: number;
-  qtVarMs2: number;
+  qtVarMs2: number; // the heart's own part: noise variance already taken off
+  qtNoiseMs?: number; // spread that noise alone puts on one QT reading
   rrMeanMs: number;
   rrVarMs2: number;
   beatCount: number;
-  riskBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' | 'CALIBRATING';
+  /** TOO_NOISY = the spread seen could be noise; NOT_AT_REST = heart rate above 100 */
+  riskBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' | 'CALIBRATING' | 'TOO_NOISY' | 'NOT_AT_REST';
   exploratorySingleLead?: boolean;
 }
 

@@ -56,6 +56,8 @@ import {
 import { AlternansEmpiricalBento } from './alternans/AlternansEmpiricalBento';
 import { AlternansIntuitiveBento } from './alternans/AlternansIntuitiveBento';
 import { computeAlternansSteadinessSummary } from './alternans/alternansIntuitiveCanvas';
+import { PATTERN_HOLD_BEATS, PATTERN_K } from '../../services/twaAnalyzer';
+import { describeQtSteadiness } from '../../services/qtSteadiness';
 
 interface AlternansModuleProps {
   id: string;
@@ -150,7 +152,7 @@ function getPalette(isDarkMode: boolean, verdict: AlternansEffectiveVerdict): Al
       ? amber
       : verdict === 'DETECTED'
         ? amber
-        : verdict === 'BORDERLINE'
+        : verdict === 'BORDERLINE' || verdict === 'WHOLE_BEAT'
           ? isDarkMode
             ? '#38bdf8'
             : '#0284c7'
@@ -463,6 +465,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   const kScore = Number.isFinite(activeMetrics.kScore) ? (activeMetrics.kScore as number) : 0;
   const mmaUv = Number.isFinite(activeMetrics.mmaUv) ? (activeMetrics.mmaUv as number) : 0;
   const validBeats = activeMetrics.validBeats ?? 0;
+  const heldBeats = activeMetrics.heldBeats ?? 0;
   const rejectPct = Math.round(gate.twaRejectRate * 100);
   const effectiveArtifactPct = Math.round(gate.effectiveArtifactRate * 100);
   const tracking = gate.phase === 'TRACKING';
@@ -738,8 +741,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     if (gate.effectiveVerdict === 'DETECTED') {
       return isIntuitive ? 'Every-other-beat pattern' : 'Alternans Above Noise';
     }
+    if (gate.effectiveVerdict === 'WHOLE_BEAT') {
+      return isIntuitive ? 'Chest moving with the beat' : 'QRS Alternates Too';
+    }
     if (gate.effectiveVerdict === 'BORDERLINE') {
-      return isIntuitive ? 'Too close to call' : 'Borderline (K 2-3)';
+      if (isIntuitive) return 'Too close to call';
+      return heldBeats > 0 ? `Borderline (Held ${heldBeats}/${PATTERN_HOLD_BEATS} Beats)` : 'Borderline (K 3-4)';
     }
     return isIntuitive ? 'Steady' : 'Below Noise Floor';
   })();
@@ -789,12 +796,24 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
     if (gate.effectiveVerdict === 'DETECTED') {
       if (isIntuitive) {
-        return `Even and odd beats differ by about ${deltaUv.toFixed(0)} µV, above the ${noiseUv.toFixed(0)} µV background wobble. Check strap contact and stay still to verify it persists. Research metric only, not a medical test.`;
+        return `Every other heartbeat recovers a little differently, by about ${deltaUv.toFixed(0)} µV, and it has held for ${heldBeats} beats. The background wobble is ${noiseUv.toFixed(0)} µV.`;
       }
-      return `Even-odd ΔV ${deltaUv.toFixed(1)} µV clears the ${noiseUv.toFixed(1)} µV surrogate noise floor (K = ${kScore.toFixed(1)}). Single-lead chest-strap telemetry; confirm stillness and strap contact. Research only, not clinical TWA.`;
+      return `ΔV ${deltaUv.toFixed(1)} µV clears the ${noiseUv.toFixed(1)} µV surrogate floor (K = ${kScore.toFixed(1)}) and has held for ${heldBeats} beats while R-wave height stayed even: period-2 repolarization.`;
+    }
+
+    if (gate.effectiveVerdict === 'WHOLE_BEAT') {
+      if (isIntuitive) {
+        return 'Every other beat is bigger all over, the spike as well as the recovery wave. That is your chest moving with a quick breath or a small motion. Slow your breathing to see the recovery itself.';
+      }
+      return `R-wave height alternates along with the T wave (ΔV ${deltaUv.toFixed(1)} µV, K = ${kScore.toFixed(1)}): breathing or motion at half the heart rate, not repolarization. Slow the breath to separate them.`;
     }
 
     if (gate.effectiveVerdict === 'BORDERLINE') {
+      if (heldBeats > 0) {
+        return isIntuitive
+          ? `A small every-other-beat difference has shown for ${heldBeats} beats. It counts once it holds for ${PATTERN_HOLD_BEATS}.`
+          : `ΔV ${deltaUv.toFixed(1)} µV clears the ${noiseUv.toFixed(1)} µV surrogate floor (K = ${kScore.toFixed(1)}), held for ${heldBeats} of the ${PATTERN_HOLD_BEATS} beats it takes to rule out chance.`;
+      }
       if (isIntuitive) {
         return `Beat-to-beat difference (${deltaUv.toFixed(0)} µV) is only slightly above background wobble (${noiseUv.toFixed(0)} µV). Stay still and breathe smoothly as more beats average in.`;
       }
@@ -1558,6 +1577,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   })();
 
   const qtvi = diagnostics?.qtvi;
+  const qtSteady = describeQtSteadiness(qtvi, isIntuitive);
   const intuitiveSummary = computeAlternansSteadinessSummary({
     gateOpen: gate.gateOpen,
     sourceMode: gate.sourceMode,
@@ -1567,7 +1587,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     cleanTracking,
     deltaUv,
     noiseUv,
-    kScore,
+    tAmpUv: activeMetrics.tAmpUv ?? 0,
+    verdict: gate.effectiveVerdict,
+    heldBeats,
     progress: activeMetrics.progress ?? 0,
     validBeats,
     respAliasingAtRisk: respAliasing.atRisk,
@@ -1580,7 +1602,8 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     return raw.map((pt, idx) => ({
       ageSec: (total - 1 - idx) * 5,
       deltaUv: pt.d,
-      noiseUv: pt.n
+      noiseUv: pt.n,
+      tAmpUv: pt.t ?? 0
     }));
   }, [gate.gateOpen, activeMetrics.trend]);
 
@@ -1662,7 +1685,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           cleanTracking={cleanTracking}
           deltaUv={deltaUv}
           noiseUv={noiseUv}
-          kScore={kScore}
+          tAmpUv={activeMetrics.tAmpUv ?? 0}
+          verdict={gate.effectiveVerdict}
+          heldBeats={heldBeats}
           progress={activeMetrics.progress ?? 0}
           validBeats={validBeats}
           respAliasingAtRisk={respAliasing.atRisk}
@@ -1674,9 +1699,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           oddVals={compactVectors.odd}
           winIndices={compactVectors.winIndices}
           trendPoints={intuitiveTrendPoints}
-          qtviReady={Boolean(gate.qtviAllowed && qtvi?.ready)}
-          qtMeanMs={qtvi?.qtMeanMs}
-          qtviBand={qtvi?.riskBand}
+          qtSteadiness={gate.qtviAllowed && qtvi ? qtvi : null}
           hasActiveBaseline={Boolean(activeBaseline)}
           baselineDeltaUv={baselineDiffUv}
           linkedPacerRunning={linkedPacerRunning}
@@ -2169,7 +2192,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               unit={cleanTracking ? 'µV' : undefined}
               provenance={directProv}
               tooltip="Identical ΔV estimator run on the same beats weighted at 0.36-0.47 cycles/beat (orthogonal to 0.5 cycles/beat alternans), measuring the noise-only reading."
-              sublabel={cleanTracking ? `K = ${kScore.toFixed(1)} (>= 3 significant)` : 'Surrogate split'}
+              sublabel={cleanTracking ? `K = ${kScore.toFixed(1)} (>= ${PATTERN_K} for ${PATTERN_HOLD_BEATS} beats counts)` : 'Surrogate split'}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -2242,38 +2265,19 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                   <span className={mutedText}>
                     {isIntuitive ? 'Paused — waiting for fresh trace' : 'Paused — Awaiting Fresh ECG'}
                   </span>
-                ) : qtvi?.ready && Number.isFinite(qtvi.qtvi) ? (
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span>
-                      {isIntuitive ? `Spread ${qtvi.qtvi.toFixed(2)}` : `QTVI ${qtvi.qtvi.toFixed(2)}`}
-                    </span>
-                    <span
-                      className="text-xs"
-                      style={{
-                        color:
-                          qtvi.riskBand === 'NORMAL'
-                            ? palette.teal
-                            : qtvi.riskBand === 'BORDERLINE'
-                              ? palette.amber
-                              : palette.rose
-                      }}
-                    >
-                      {qtvi.riskBand === 'NORMAL'
-                        ? isIntuitive
-                          ? 'STEADY'
-                          : 'NORMAL'
-                        : qtvi.riskBand === 'BORDERLINE'
-                          ? 'BORDERLINE'
-                          : isIntuitive
-                            ? 'VARIABLE'
-                            : 'ELEVATED LABILITY'}
-                    </span>
-                  </span>
                 ) : (
-                  <span className={mutedText}>
-                    {isIntuitive
-                      ? 'Collecting paired heartbeats for timing spread...'
-                      : 'Acquiring >= 12 paired 130 Hz ECG QT-RR beats...'}
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    {qtvi?.ready && (
+                      <span>
+                        {isIntuitive ? `Spread ${Math.sqrt(qtvi.qtVarMs2).toFixed(1)} ms` : `QTVI ${qtvi.qtvi.toFixed(2)}`}
+                      </span>
+                    )}
+                    <span
+                      className={qtSteady.tone === 'none' ? mutedText : 'text-xs'}
+                      style={qtSteady.tone === 'none' ? undefined : { color: palette[qtSteady.tone] }}
+                    >
+                      {qtSteady.text}
+                    </span>
                   </span>
                 )}
               </div>
@@ -2291,10 +2295,10 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               {isIntuitive
                 ? gate.isSimulating
                   ? 'Demo mode uses a simulated heartbeat wave; connect a Polar H10 chest strap for real measurements.'
-                  : 'Measured from the raw Polar H10 chest strap trace. Strap filtering can slightly soften the tail of the recovery wave.'
+                  : 'Measured beat by beat from the raw Polar H10 trace, with the sensor noise taken off.'
                 : gate.isSimulating
-                  ? 'Simulated 130 Hz McSharry-Clifford ECG (model reference only; no hardware ~0.7 Hz HPF).'
-                  : 'Requires raw 130 Hz PMD ECG beat templates (note: Polar H10 ~0.7 Hz hardware HPF may attenuate late T-wave tails).'}
+                  ? 'Simulated 130 Hz McSharry-Clifford ECG, sent through the same high-pass a Polar H10 applies.'
+                  : `Each beat's ST-T is stretched onto one reference wave after the strap's own high-pass is undone. Noise on one QT reading: ${(qtvi?.qtNoiseMs ?? 0).toFixed(1)} ms, taken off the variance.`}
             </div>
           </div>
         )}
@@ -2305,10 +2309,10 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           laymanBody="After each beat squeezes, your heart muscle resets electrically — drawn as the smooth hill after every tall spike on a Polar H10 chest strap trace. This tool averages every second beat and compares them to the beats in between, while testing against background wobble so normal noise is never mistaken for a real pattern. Basic heart-rate straps only send beat timing and cannot see this wave."
           laymanTakeaway="Steady reading below background wobble means even and odd beats are recharging smoothly and evenly. Sit still and keep the strap moist for cleanest results."
           classicalTitle="Even vs Odd T-Wave Averaging with a Matched Surrogate Noise Test"
-          classicalBody="R peaks are located directly in the 130 Hz PMD ECG with parabolic sub-sample refinement, and each beat's ST-T segment is referenced to the linear PR-to-PR isoelectric baseline to cancel respiratory wander. Beats around an abrupt RR step > 20% (ectopy), abnormal R amplitude, baseline jumps, or outlying ST-T shape are excluded while preserving absolute beat parity so the A/B phase never flips. ΔV is the maximum gap between median-clipped even and odd averages across the last 64 slots. The noise floor runs the identical estimator at 0.36-0.47 cycles/beat (orthogonal to 0.5 cycles/beat alternans). Single-lead chest-strap telemetry for research only; not a clinical TWA test."
+          classicalBody="R peaks are located directly in the 130 Hz PMD ECG with parabolic sub-sample refinement, and each beat's ST-T segment is referenced to the linear PR-to-PR isoelectric baseline to cancel respiratory wander. Beats around an abrupt RR step > 20% (ectopy), abnormal R amplitude, baseline jumps, or outlying ST-T shape are excluded while preserving absolute beat parity so the A/B phase never flips. ΔV is the maximum gap between median-clipped even and odd averages across the last 64 slots. The noise floor runs the identical estimator at 0.36-0.47 cycles/beat (orthogonal to 0.5 cycles/beat alternans). A pattern counts at K >= 4 and twice the floor once it has held for 16 beats, and only while the R waves stay even; if they alternate too, the chest is moving."
           classicalFormula="ΔV = max |T_even(t) - T_odd(t)|  |  K = (ΔV - mu_noise) / sigma_noise  |  SQI gate > 20% artifacts"
           frontierTitle="Period-Doubling Bifurcation in Ventricular Repolarization"
-          frontierBody="In excitable cardiac tissue, steep action-potential duration restitution or unstable intracellular calcium cycling can undergo a period-doubling bifurcation into an ABAB alternating trajectory at exactly 0.5 cycles/beat. The alternans ratio normalizes this branch split against peak T-wave amplitude, and the integrated ST-T split area measures branch divergence across the repolarization window. Because broadband noise always yields a non-zero even-odd gap, only a split clearing the orthogonal spectral null (K >= 3) indicates genuine period-2 dynamics."
+          frontierBody="In excitable cardiac tissue, steep action-potential duration restitution or unstable intracellular calcium cycling can undergo a period-doubling bifurcation into an ABAB alternating trajectory at exactly 0.5 cycles/beat. The alternans ratio normalizes this branch split against peak T-wave amplitude, and the integrated ST-T split area measures branch divergence across the repolarization window. Because broadband noise always yields a non-zero even-odd gap, only a split that clears the orthogonal spectral null (K >= 4) and holds for 16 beats indicates genuine period-2 dynamics."
           frontierCitation="Nearing & Verrier (2002) Modified Moving Average · Smith et al. (1988) Spectral TWA · Berger et al. (1997) QTVI"
           isDarkMode={isDarkMode}
         />

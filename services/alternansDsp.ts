@@ -36,7 +36,8 @@ export type AlternansEffectiveVerdict =
   | 'SQI_GATED'
   | 'BELOW_NOISE'
   | 'BORDERLINE'
-  | 'DETECTED';
+  | 'DETECTED'
+  | 'WHOLE_BEAT';
 
 export interface StorageLike {
   getItem(key: string): string | null;
