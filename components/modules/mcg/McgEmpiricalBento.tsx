@@ -404,7 +404,7 @@ export const McgEmpiricalBento: React.FC<McgEmpiricalBentoProps> = ({
               : signalSource.mode === 'WARMING_UP'
                 ? `Warming up ECG (${signalSource.warmupPct}%)`
                 : signalSource.mode === 'HR_ONLY'
-                  ? `${signalSource.isSimulated ? 'Sim' : 'Live'} HR · 1.15 mV ref`
+                  ? 'Typical 1.15 mV heart, not scaled to you'
                   : 'Reference 1.15 mV · 1/r³'
           }
           tooltip="Derived forward dipole field B(r) = B0 * (r0 / r)^3 scaled from ECG R-wave amplitude, not a direct magnetometer measurement."

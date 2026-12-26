@@ -7,6 +7,7 @@ import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
   IntuitiveCommandBar,
+  IntuitiveRrOnlyFallbackCard,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -113,7 +114,7 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
     drawMcgFieldDialCanvas(ctx, width, height, {
       pct: cur.nearFieldSharePct,
       tierTone: cur.tierTone,
-      active: cur.pulseDrivePct > 0,
+      active: cur.pulseDrivePct !== 0,
       isDarkMode: dark,
       phaseSec: phaseRef.current
     });
@@ -342,12 +343,12 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className={subtleText}>Heartbeat Pulse Drive</span>
-                <span className={`font-semibold tabular-nums ${headingText}`}>{summary.pulseDrivePct}%</span>
+                <span className={`font-semibold tabular-nums ${headingText}`}>{summary.pulseDrivePct === null ? '--' : `${summary.pulseDrivePct}%`}</span>
               </div>
               <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${isDarkMode ? 'bg-teal-400' : 'bg-teal-600'}`}
-                  style={{ width: `${summary.pulseDrivePct}%` }}
+                  style={{ width: `${summary.pulseDrivePct ?? 0}%` }}
                 />
               </div>
             </div>
@@ -421,6 +422,8 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
                   ariaLabel="Heart magnetic field distance drop-off curve"
                 />
               </div>
+            ) : summary.pulseDrivePct === null ? (
+              <IntuitiveRrOnlyFallbackCard featureTitle="Your magnetic pulse" isDarkMode={isDarkMode} />
             ) : (
               <div className={`w-full h-[204px] sm:h-[220px] rounded-xl border overflow-hidden ${innerSurface}`}>
                 <CanvasStage

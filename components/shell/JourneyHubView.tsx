@@ -21,6 +21,7 @@ import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { PatternsCard } from '../journey/PatternsCard';
+import { TrainingPathCard } from '../journey/TrainingPathCard';
 
 /**
  * Journey answers one question: how am I changing over time?
@@ -210,6 +211,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
             </div>
           </div>
 
+          <TrainingPathCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
+
           <PatternsCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 
           <button
@@ -356,7 +359,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                       {entry.protocolLabel}
                     </div>
                     <div className={`text-[11px] font-mono tabular-nums ${mutedCls}`}>
-                      {`${new Date(entry.timestamp).toLocaleString()} · ${fmtMmSs(entry.durationSec * 1000)} · ${entry.cadenceBpm.toFixed(1)}/m`}
+                      {`${new Date(entry.timestamp).toLocaleString()} · ${fmtMmSs(entry.durationSec * 1000)}${entry.kind === 'retention' ? '' : ` · ${entry.cadenceBpm.toFixed(1)}/m`}`}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
                       {entry.beforeBpm > 0 && entry.afterBpm > 0 && (

@@ -108,7 +108,7 @@ const renderEmpiricalProvBadge = (p: ChannelProvenance, isDarkMode: boolean) => 
         : 'text-sky-800 border-sky-300 bg-sky-50'
     },
     SCHEMATIC: {
-      text: 'schematic',
+      text: 'beat times',
       cls: isDarkMode
         ? 'text-cyan-300 border-cyan-700/80 bg-cyan-950/30'
         : 'text-cyan-800 border-cyan-300 bg-cyan-50'

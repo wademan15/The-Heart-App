@@ -420,7 +420,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
   // Update clean R-wave amplitude only when signal is clean & not reference-idle
   const effectiveCarrierAmpMv = useMemo(() => {
-    if (signalSource.mode === 'REFERENCE') {
+    if (signalSource.mode === 'REFERENCE' || signalSource.mode === 'HR_ONLY') {
       return REF_CARRIER_AMP_MV;
     }
     if (!sqiGate.gated && Number.isFinite(carrierAmpMv) && carrierAmpMv > 0.1) {
@@ -480,7 +480,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     b0Pt,
     fieldFt,
     respRate: effectiveRespRate,
-    sqiGated: sqiGate.gated
+    sqiGated: sqiGate.gated,
+    signalMode: signalSource.mode
   });
   live3DRef.current = {
     explorerMode: plain ? 'MCG_DIPOLE' : explorerMode,
@@ -490,7 +491,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     b0Pt,
     fieldFt,
     respRate: effectiveRespRate,
-    sqiGated: sqiGate.gated
+    sqiGated: sqiGate.gated,
+    signalMode: signalSource.mode
   };
 
   // Sync audio parameters immediately when probe distance or mode changes while active
@@ -751,7 +753,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           innerMat.emissiveIntensity = 0.2 + env * 0.45;
           outerMat.emissiveIntensity = 0.15 + env * 0.35;
           arrow.setLength(0.45 + env * 0.3, 0.12, 0.07);
-          vectorLoop.visible = s.showVectorLoop;
+          vectorLoop.visible = s.showVectorLoop && s.signalMode !== 'HR_ONLY'; // no ECG, no loop to show
           vectorLoopMat.opacity = 0.4 + env * 0.45;
 
           for (const { spec, ring } of sensorRings) {
@@ -892,6 +894,15 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         ctx.beginPath();
         ctx.arc(xs[count - 1], ys[count - 1], 2.8, 0, Math.PI * 2);
         ctx.fill();
+      } else if (st.signalMode === 'HR_ONLY') {
+        // Beat times say nothing about the shape of the pulse, so the line stays flat
+        ctx.strokeStyle = synthColor;
+        ctx.globalAlpha = 0.4;
+        ctx.beginPath();
+        ctx.moveTo(0, mid);
+        ctx.lineTo(w, mid);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       } else {
         // Smooth 60 fps beat-locked synthetic sweep with continuous per-column evaluation (zero stepping)
         const now = performance.now();
@@ -995,9 +1006,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           : st.signalMode === 'WARMING_UP'
             ? `warming up ${st.warmupPct}%`
             : st.signalMode === 'HR_ONLY'
-              ? st.isSimulated
-                ? st.lens === 'INTUITIVE' ? 'Demo heartbeat' : 'sim HR ref'
-                : st.lens === 'INTUITIVE' ? 'Live heartbeat' : 'live HR ref'
+              ? st.lens === 'INTUITIVE' ? 'Needs a chest strap ECG' : 'no ECG'
               : st.lens === 'INTUITIVE' ? 'Reference pulse' : '1.15 mV ref';
 
       const labelText =
@@ -1349,11 +1358,11 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       return {
         label: signalSource.isSimulated
           ? plain
-            ? 'Model from Demo HR (1.15 mV ref)'
-            : 'Model · Simulated HR (1.15 mV ref)'
+            ? 'Typical heart, demo beat times'
+            : 'Reference 1.15 mV · simulated beat times'
           : plain
-            ? 'Model from Live HR (1.15 mV ref)'
-            : 'Model · Live HR (1.15 mV ref)',
+            ? 'Typical heart, your beat times'
+            : 'Reference 1.15 mV · live beat times',
         tone: isDarkMode
           ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
           : 'border-cyan-300 bg-cyan-50 text-cyan-800',
@@ -1400,7 +1409,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             : signalSource.mode === 'WARMING_UP'
               ? `Warming up live ECG stream (${signalSource.warmupPct}%) — previewing beat-locked dipole model`
               : signalSource.mode === 'HR_ONLY'
-                ? 'Beat-locked dipole model using live heart rate and 1.15 mV reference'
+                ? 'Paused: this sensor sends beat timing only, and the pulse shape needs an ECG'
                 : 'Illustrative beat-locked dipole example (64 BPM · 1.15 mV reference)',
         chartTitle: 'How fast the modeled field fades with distance (drag to move probe)',
         chartHint: 'Drag or tap distance',

@@ -18,6 +18,7 @@ import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
 import { ModuleAudioPopover } from '../shared/ModuleAudioPopover';
 import { InstallAppCard } from '../shared/InstallAppCard';
+import { TrainingCueToggle } from '../shared/TrainingCueToggle';
 import type { ScienceLens } from '../shared/DualLensCard';
 
 /**
@@ -248,6 +249,8 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
                 </span>
                 <span className="font-mono text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
               </button>
+
+              <TrainingCueToggle isDarkMode={isDarkMode} />
             </div>
 
             <div className="space-y-2">
