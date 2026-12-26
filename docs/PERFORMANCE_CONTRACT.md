@@ -31,3 +31,11 @@
 ## 6. Build-Time CSS (Zero Runtime Tailwind CDN)
 - Tailwind CSS MUST be compiled at build time (`tailwind.config.js`, `postcss.config.js`, `index.css` imported in `index.tsx`).
 - Never reintroduce `<script src="https://cdn.tailwindcss.com">` or an external `<script type="importmap">` in `index.html`.
+
+## 7. Offline Shell & Update Safety
+- `build/heartPwaPlugin.ts` writes the list of files stored at install (HTML, JS, CSS, fonts, icons, the default backdrop). **That list MUST NOT include audio.** Audio and other backdrops are stored on first use, keyed by content.
+- `services/pwa/sw.ts` MUST NOT call `skipWaiting()` outside its `SKIP_WAITING` message handler. A new version always waits for the page to let it in.
+- **An update MUST NOT reload the page while `liveSessionGate` (`services/liveSessionGate.ts`) is on.** Any new kind of session that a reload would interrupt sets its own reason on the gate.
+- Fonts come from `public/fonts/` through `styles/fonts.css`. Never reintroduce a third-party font host.
+- After a deploy, a browser that already had the app shows the old build for a few seconds, then refreshes itself once when idle. The footer commit is the truth. A fresh browser context always gets the newest build. Opening the site with `?nosw` removes the offline copy.
+- `tests/pwaOfflineShell.test.ts` enforces this section.
