@@ -1200,10 +1200,20 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         ctx.fillStyle = pal.axis;
         ctx.textAlign = 'center';
         ctx.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
+        const labelW = ctx.measureText(cache.shortTimeLabels[0]).width;
+        // Keep the newest label clear of the SIM / LIVE tag that shares this row
+        const labelRight = padL + plotW - (showLiveMarker ? 34 : 0);
+        const lastX = Math.min(labelRight - labelW / 2, xs[n - 1]);
+        let prevRight = -Infinity;
         for (let k = 0; k < cache.labelIndices.length; k++) {
           const idx = cache.labelIndices[k];
-          const x = Math.max(padL + 18, Math.min(padL + chartW - 18, xs[idx]));
+          const isLast = idx === n - 1;
+          const x = isLast ? lastX : Math.max(padL + 18, xs[idx]);
+          const leftLimit = prevRight + 8;
+          const rightLimit = isLast ? Infinity : lastX - labelW / 2 - 8;
+          if (x - labelW / 2 < leftLimit || x + labelW / 2 > rightLimit) continue;
           ctx.fillText(cache.shortTimeLabels[idx], x, height - 9);
+          prevRight = x + labelW / 2;
         }
 
         // Crosshair hover probe (DOM inspector bar renders full details with zero overlap)

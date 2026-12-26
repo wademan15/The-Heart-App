@@ -11,13 +11,14 @@ Run live post-deploy verification against `https://wademan15.github.io/The-Heart
 2. Run the live QA script (pass a scratch output directory outside the repo so no untracked PNGs enter git):
    - Fast regression check (~35s, default after routine UI/visualizer deploys):
      `node scripts/live-qa.mjs --mode quick --out "<scratchDir>"`
-   - Full 11-suite sweep (use for broad visual or theme audits):
+   - Full Lab sweep (~3-4 min, opens every module tab in every Lab suite; use for broad visual or theme audits):
      `node scripts/live-qa.mjs --mode full --out "<scratchDir>"`
    - Add `--theme night` when verifying Dark Mode changes.
 3. Inspect the JSON output and view every saved filmstrip PNG in `<scratchDir>` with `read_file`.
 4. Confirm every gate is green before reporting done:
    - `pageErrors` is empty.
    - `docOverflow` is `false`, `squishedHeaders` is `0`, `clippedTablists` is `0`.
+   - In full mode, `Lab module coverage` has `openedModules` equal to `expectedModules` (the run fails if a suite or module is missing, crashes, or none are found).
    - `Heart & Breath Wave` has `flags: []` and visually renders smooth unclipped sine waves.
    - `Valve Motion` has `canvasYDriftPx: 0` (zero vertical layout bounce).
    - No unintended `DARK_IN_DAY`, `SCALE_PUMP`, `JUMP_SPIKE`, or `VERTICAL_CLIFF` flags remain on touched visualizers.

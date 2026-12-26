@@ -38,6 +38,7 @@ import { getPersonalResonanceProfile, subscribePersonalResonanceProfile } from '
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { wrapCanvasText } from '../../services/canvasText';
 import { getActiveHeartTheme, getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
 import { SculptedBalanceDial } from '../shared/SculptedBalanceDial';
 import { PulseTapDetector, type PulseTapReading } from '../../services/pulseTapDetector';
@@ -391,6 +392,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     breathConfig,
     isDarkMode,
     hasLiveSignal,
+    hasFeed: isConnected || isSimulating,
     chestRespBpm
   });
   liveRef.current = {
@@ -402,6 +404,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     breathConfig,
     isDarkMode,
     hasLiveSignal,
+    hasFeed: isConnected || isSimulating,
     chestRespBpm
   };
 
@@ -766,7 +769,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         ctx.fillStyle = cp.axisText;
         ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Connect your sensor or tap Demo to see your live heart & breath wave', W / 2, H / 2);
+        const message = st.hasFeed
+          ? 'Listening for your first heartbeats...'
+          : 'Connect your sensor or tap Demo to see your live heart & breath wave';
+        // Stay left of the NOW cursor and its breath preview, wrapping on narrow phones
+        const maxTextW = plotW - 24;
+        const lines = wrapCanvasText(s => ctx.measureText(s).width, message, maxTextW);
+        lines.forEach((line, i) => {
+          ctx.fillText(line, padL + plotW / 2, padT + plotH / 2 + (i - (lines.length - 1) / 2) * 17, maxTextW);
+        });
       }
 
       // Labels

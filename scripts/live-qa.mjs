@@ -269,6 +269,101 @@ async function openSuiteFromSidebar(page, nameMatcher) {
   await page.waitForTimeout(900);
 }
 
+async function openLabSuiteList(page) {
+  await page.locator('nav[aria-label="Primary app navigation"] button:visible').filter({ hasText: /^Lab$/ }).click();
+  const suitesPill = page.locator('button:visible').filter({ hasText: /^\d+ Suites$/ }).first();
+  const backToLab = page.locator('button:visible:not(nav button)').filter({ hasText: /^Lab$/ }).first();
+  await suitesPill.or(backToLab).first().waitFor({ state: 'visible', timeout: 10000 });
+  if (!(await suitesPill.count())) await backToLab.click();
+  await suitesPill.click({ timeout: 10000 });
+  return suitesPill;
+}
+
+/**
+ * Opens every module tab of every Lab suite. The expected totals come from the page itself
+ * (the "N Suites" pill and each card's "N labs" badge), so a suite or tab that stops
+ * rendering is reported as a failure instead of silently shrinking the sweep.
+ */
+async function sweepLabModules(page, opts) {
+  const checks = [];
+  const pill = await openLabSuiteList(page);
+  // The pill also counts the Home console, which has no Lab card
+  const expectedSuites = (parseInt((await pill.textContent()) || '', 10) || 0) - 1;
+  const openButtons = page.locator('button:visible').filter({ hasText: /^Open$/ });
+  await openButtons.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  const nSuites = await openButtons.count();
+  const labCounts = await page
+    .locator('span:visible')
+    .filter({ hasText: /^\d+ labs$/ })
+    .evaluateAll(els => els.map(el => parseInt(el.textContent || '', 10)));
+  const expectedModules = labCounts.reduce((a, b) => a + b, 0);
+  let openedModules = 0;
+
+  for (let s = 0; s < nSuites; s++) {
+    let suiteName = `Suite ${s + 1}`;
+    try {
+      if (s > 0) await openLabSuiteList(page);
+      await openButtons.nth(s).click({ timeout: 5000 });
+      const tl = page.locator('[role="tablist"]:has(~ [role="tabpanel"])').first();
+      await tl.waitFor({ state: 'visible', timeout: 15000 });
+      suiteName = (await tl.getAttribute('aria-label')) || suiteName;
+      const tabs = tl.locator('button[role="tab"]');
+      const nTabs = await tabs.count();
+      if (nTabs !== labCounts[s]) {
+        checks.push({ view: suiteName, error: `expected ${labCounts[s]} modules, found ${nTabs}` });
+      }
+      for (let k = 0; k < nTabs; k++) {
+        const tabName = ((await tabs.nth(k).textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
+        const view = `${suiteName} :: ${tabName}`;
+        try {
+          checks.push({ view, ...(await checkLabModule(page, tl, tabs.nth(k), view, opts)) });
+          openedModules++;
+        } catch (err) {
+          checks.push({ view, error: String(err.message || err).split('\n')[0] });
+        }
+      }
+    } catch (err) {
+      checks.push({ view: suiteName, error: String(err.message || err).split('\n')[0] });
+    }
+  }
+
+  const complete = nSuites > 0 && nSuites === expectedSuites && openedModules > 0 && openedModules === expectedModules;
+  checks.push({
+    view: 'Lab module coverage',
+    openedSuites: nSuites,
+    expectedSuites,
+    openedModules,
+    expectedModules,
+    ...(complete ? {} : { error: 'lab_sweep_incomplete' })
+  });
+  return checks;
+}
+
+async function checkLabModule(page, tl, tabBtn, view, opts) {
+  await tabBtn.scrollIntoViewIfNeeded({ timeout: 3000 });
+  await tabBtn.click({ timeout: 3000 });
+  const panel = tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]');
+  // The module heading appears once its lazy chunk has loaded and rendered
+  await panel.locator('h2:visible, h3:visible').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.waitForTimeout(850);
+  if ((await tabBtn.getAttribute('aria-selected')) !== 'true') throw new Error('tab did not open');
+  const crash = panel.locator('h3').filter({ hasText: /System Failure|New Build Available/i });
+  if (await crash.count()) throw new Error(`module crashed: ${(await crash.first().textContent())?.trim()}`);
+  const layout = await auditLayout(page);
+  const canvas = panel.locator('canvas:visible').first();
+  const motion = (await canvas.count())
+    ? await sampleCanvas(page, canvas, {
+        numFrames: 8,
+        intervalMs: 220,
+        stripMode: 'auto',
+        slug: view.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 90),
+        outDir: opts.out,
+        theme: opts.theme
+      })
+    : { status: 'SVG_ONLY' };
+  return { ...layout, ...motion };
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   fs.mkdirSync(opts.out, { recursive: true });
@@ -345,39 +440,7 @@ async function main() {
     await openSuiteFromSidebar(page, /Vagal & Nervous System Hub|Master Vagal & Autonomic Hub/i);
     checks.push({ view: 'Master Vagal Hub', ...(await auditLayout(page)) });
   } else {
-    await openSuiteFromSidebar(page, '11 Suites');
-    await page.waitForTimeout(1000);
-    const suiteLabels = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('div[role="tablist"]'))
-        .map(el => el.getAttribute('aria-label'))
-        .filter(lbl => lbl && !/view mode|drill|mode/i.test(lbl))
-    );
-    for (const lbl of [...new Set(suiteLabels)]) {
-      const tl = page.locator(`div[role="tablist"][aria-label="${lbl}"]`).first();
-      if (!(await tl.count())) continue;
-      const tabs = tl.locator('button[role="tab"]');
-      const nTabs = await tabs.count();
-      for (let k = 0; k < nTabs; k++) {
-        const tabBtn = tabs.nth(k);
-        const tabName = ((await tabBtn.textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
-        await tabBtn.scrollIntoViewIfNeeded({ timeout: 3000 });
-        await tabBtn.click({ timeout: 3000 });
-        await page.waitForTimeout(850);
-        const layout = await auditLayout(page);
-        const panelCanvas = tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]//canvas').first();
-        const motion = (await panelCanvas.count())
-          ? await sampleCanvas(page, panelCanvas, {
-              numFrames: 8,
-              intervalMs: 220,
-              stripMode: 'auto',
-              slug: `${lbl}_${tabName}`.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 60),
-              outDir: opts.out,
-              theme: opts.theme
-            })
-          : { status: 'SVG_ONLY' };
-        checks.push({ view: `${lbl} :: ${tabName}`, ...layout, ...motion });
-      }
-    }
+    checks.push(...(await sweepLabModules(page, opts)));
   }
 
   // Desktop & tablet canvas-height + open Sound Mixer geometry & clipping gate
