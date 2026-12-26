@@ -162,3 +162,17 @@ test('The shell carries no disclaimer line', () => {
   const app = readRepoFile('App.tsx');
   assert.doesNotMatch(app, /not a medical diagnostic device/);
 });
+
+test('A suite title is never cut: it wraps to two lines on a phone', () => {
+  const lab = readRepoFile('components/shell/LabHubView.tsx');
+  const title = lab.match(/<h1 className=\{`([^`]*)`\}>\{displayTitle\}<\/h1>/);
+  assert.ok(title, 'The suite page keeps one h1 with the suite name');
+  assert.match(title[1], /line-clamp-2/);
+  assert.doesNotMatch(title[1], /\btruncate\b/);
+});
+
+test('Search closes with Escape wherever the focus is, and listens only while open', () => {
+  const palette = readRepoFile('components/shell/CommandPalette.tsx');
+  assert.match(palette, /if \(!isOpen\) return;\s+const closeOnEscape = \(e: KeyboardEvent\) => \{/);
+  assert.match(palette, /window\.removeEventListener\('keydown', closeOnEscape\)/);
+});

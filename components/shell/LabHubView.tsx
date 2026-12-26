@@ -85,7 +85,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
           </button>
 
           <div className="min-w-0 flex-1">
-            <h1 className={`text-sm sm:text-base font-semibold leading-tight truncate ${titleCls}`}>{displayTitle}</h1>
+            <h1 className={`text-[13px] sm:text-base font-semibold leading-tight line-clamp-2 break-words ${titleCls}`}>{displayTitle}</h1>
             {displaySubtitle && (
               <p className={`hidden md:block text-xs leading-snug truncate ${mutedCls}`}>{displaySubtitle}</p>
             )}
