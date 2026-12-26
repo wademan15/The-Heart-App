@@ -1,5 +1,5 @@
 
-import { DiagnosticsMetrics } from '../types';
+import type { DiagnosticsMetrics } from '../types';
 
 export const INITIAL_DIAGNOSTICS: DiagnosticsMetrics = {
     sdnn: 0, rmssd: 0, sdsd: 0, nn50: 0, pnn50: 0, meanRr: 0, meanHr: 0, sdnnIndex: 0,
