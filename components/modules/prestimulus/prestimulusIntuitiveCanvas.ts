@@ -5,6 +5,8 @@
  * Strictly zero DOM/React dependencies so unit tests run directly under Node.
  */
 
+import { evidenceInWords } from '../../../services/experimentStats.ts';
+
 export type PreStimulusIntuitiveStageMode = 'screen' | 'curve';
 export type PreStimulusCoachingTone = 'teal' | 'amber' | 'slate' | 'sky' | 'rose' | 'neutral';
 
@@ -29,7 +31,8 @@ export interface PreStimulusIntuitiveSummaryInput {
   inferentialReady: boolean;
   canCompareGroups: boolean;
   diffBpm: number | null;
-  pValue: number | null;
+  /** Evidence for a hunch against chance (Bayes factor) */
+  bf10: number | null;
 }
 
 export interface PreStimulusIntuitiveSummary {
@@ -57,7 +60,8 @@ export interface PreStimulusCoachingInput {
   hideResults: boolean;
   totalClean: number;
   inferentialReady: boolean;
-  pValue: number | null;
+  /** Evidence for a hunch against chance (Bayes factor) */
+  bf10: number | null;
 }
 
 const clamp = (v: number, lo: number, hi: number): number =>
@@ -88,23 +92,20 @@ export function computePreStimulusIntuitiveSummary(
           )
         : 0;
 
-  const aboveLuckPct =
-    !input.hideResults && input.inferentialReady && input.pValue !== null && Number.isFinite(input.pValue)
-      ? clamp(Math.round((1 - input.pValue) * 100), 1, 99)
-      : null;
+  const hasResult = !input.hideResults && input.inferentialReady && input.bf10 !== null;
 
   const dialPct = input.isRunning
     ? roundsProgressPct
-    : aboveLuckPct !== null
-      ? aboveLuckPct
+    : hasResult
+      ? cleanCoveragePct
       : input.hasLiveSignal && input.isSignalFresh && !input.signalNoisy
         ? cleanCoveragePct
         : null;
 
   const dialCaption = input.isRunning
     ? 'ROUND PROGRESS'
-    : aboveLuckPct !== null
-      ? 'ABOVE LUCK'
+    : hasResult
+      ? 'CLEAN ROUNDS'
       : input.hasLiveSignal && input.isSignalFresh && !input.signalNoisy
         ? 'SIGNAL READY'
         : 'HEART HUNCH';
@@ -117,13 +118,16 @@ export function computePreStimulusIntuitiveSummary(
   } else if (input.isRunning) {
     tierLabel = 'Round Active';
     tierTone = 'sky';
-  } else if (input.inferentialReady && input.pValue !== null) {
-    if (input.pValue < 0.05) {
+  } else if (input.inferentialReady && input.bf10 !== null) {
+    if (input.bf10 >= 3) {
       tierLabel = 'Hunch Gap Spotted';
       tierTone = 'teal';
-    } else {
+    } else if (input.bf10 <= 1 / 3) {
       tierLabel = 'Everyday Chance';
       tierTone = 'sky';
+    } else {
+      tierLabel = 'Undecided';
+      tierTone = 'slate';
     }
   } else if (input.hasLiveSignal && input.cleanBeats < input.warmupTarget && !input.signalNoisy) {
     tierLabel = 'Warming Up';
@@ -148,10 +152,9 @@ export function computePreStimulusIntuitiveSummary(
   if (input.hideResults) {
     chanceDisplay = 'Locked for fairness';
     chanceSub = 'Prevents peeking mid-session';
-  } else if (input.inferentialReady && input.pValue !== null && Number.isFinite(input.pValue)) {
-    const flukePct = Math.max(1, Math.round(input.pValue * 100));
-    chanceDisplay = input.pValue < 0.05 ? `${flukePct}% luck odds` : 'Matches Chance';
-    chanceSub = 'Checked against 10,000 fair coin-flip shuffles';
+  } else if (input.inferentialReady && input.bf10 !== null) {
+    chanceDisplay = evidenceInWords(input.bf10, 'a hunch');
+    chanceSub = 'How far your clean pictures tip the scale';
   }
 
   return {
@@ -219,17 +222,17 @@ export function buildPreStimulusIntuitiveCoaching(
       tone: 'teal'
     };
   }
-  if (input.inferentialReady && input.pValue !== null && !input.hideResults) {
-    const flukePct = Math.max(1, Math.round(input.pValue * 100));
-    return input.pValue < 0.05
-      ? {
-          text: `Your heart shifted differently before startling vs calm scenes (about ${flukePct}% luck odds). Repeat more rounds to be sure.`,
-          tone: 'teal'
-        }
-      : {
-          text: 'So far your heart before calm and startling scenes looks similar, matching everyday chance.',
-          tone: 'sky'
-        };
+  if (input.inferentialReady && input.bf10 !== null && !input.hideResults) {
+    const words = evidenceInWords(input.bf10, 'a hunch');
+    if (input.bf10 >= 3) {
+      return {
+        text: `Your heart shifted differently before startling and calm scenes: ${words}. More sessions will firm it up.`,
+        tone: 'teal'
+      };
+    }
+    return input.bf10 <= 1 / 3
+      ? { text: `So far your heart does the same before calm and startling scenes: ${words}.`, tone: 'sky' }
+      : { text: 'The scale has not tipped either way yet. More pictures will settle it.', tone: 'slate' };
   }
   if (input.totalClean > 0 && !input.inferentialReady) {
     return {

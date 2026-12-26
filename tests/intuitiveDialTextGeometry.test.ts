@@ -285,7 +285,7 @@ test('Wave 6 dials enforce 2-line geometry, zero descenders, >=8px air gap, and 
         const ps = createMockCtx();
         drawPreStimulusReadinessDialCanvas(ps.ctx, w, h, {
           pct,
-          caption: pct === null ? 'HEART HUNCH' : 'ABOVE LUCK',
+          caption: pct === null ? 'HEART HUNCH' : 'CLEAN ROUNDS',
           tierTone: pct === null ? 'slate' : 'teal',
           active: pct !== null,
           isDarkMode,

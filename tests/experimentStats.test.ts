@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bayesFactorNormal,
+  evidenceInWords,
   normCdf,
   normInv,
   pearson,
@@ -37,4 +38,12 @@ test('bayesFactorNormal favours chance at z = 0, rises with z and matches a hand
 test('pearson measures a straight link and ignores a flat series', () => {
   near(pearson([1, 2, 3, 4], [2, 4, 6, 8])!, 1, 1e-12);
   assert.equal(pearson([5, 5, 5], [1, 2, 3]), null);
+});
+
+test('evidenceInWords names the side the odds favour', () => {
+  assert.equal(evidenceInWords(3, 'a hunch'), '3 to 1 for a hunch');
+  assert.equal(evidenceInWords(0.25, 'a hunch'), '4 to 1 for chance');
+  assert.equal(evidenceInWords(1.2, 'a hunch'), 'Evenly balanced');
+  assert.equal(evidenceInWords(40.4, 'your aim'), '40 to 1 for your aim');
+  assert.equal(evidenceInWords(1e6, 'your aim'), 'Over 1,000 to 1 for your aim');
 });

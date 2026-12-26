@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import { useLens } from '../../shared/DualLensCard';
+import { evidenceInWords } from '../../../services/experimentStats';
 import { HUNCH_PROTOCOL_V4 } from '../../../services/hunchEvidence';
 import { IntuitiveBentoCard, getIntuitiveBentoSurface } from '../vagalHub/IntuitiveBentoPrimitives';
 import { drawEvidenceCurve } from './prestimulusIntuitiveCanvas';
@@ -44,14 +45,12 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
   );
 
   const p = evidence?.comparison?.pPerm ?? null;
-  const oddsLine =
-    p === null
-      ? evidence && evidence.sessions > 0
+  const resultLine =
+    evidence?.bf10 != null
+      ? evidenceInWords(evidence.bf10, 'a hunch')
+      : evidence && evidence.sessions > 0
         ? `${evidence.cleanRounds} of ${HUNCH_PROTOCOL_V4.minRounds} clean`
-        : 'No strap sessions yet'
-      : p < 0.05
-        ? `${Math.max(1, Math.round(p * 100))}% luck odds`
-        : 'Matches Chance';
+        : 'No strap sessions yet';
 
   const tallyLine = [
     `${plural(tally.completed, 'session')} counted, ${plural(evidence?.cleanRounds ?? 0, 'clean round')}`,
@@ -89,7 +88,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-[minmax(200px,1fr)_2fr] gap-3 items-center min-w-0">
         <div className="min-w-0">
           {isIntuitive ? (
-            <div className={`text-2xl font-bold tabular-nums leading-tight ${headingText}`}>{oddsLine}</div>
+            <div className={`text-2xl font-bold tabular-nums leading-tight ${headingText}`}>{resultLine}</div>
           ) : (
             <dl className="flex flex-col gap-1 text-xs font-mono tabular-nums">
               {numbers.map(([label, value]) => (

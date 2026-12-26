@@ -2,6 +2,7 @@
  * Plain-language readouts and the canvas of the Heart Field experiment. Pure: every number
  * is worked out before drawing, and the draw functions only place it on the canvas.
  */
+import { evidenceInWords } from '../../../services/experimentStats.ts';
 import { aimedDeviation, type FieldAnalysis, type FieldEvidence, type FieldRun } from '../../../services/fieldExperimentDsp.ts';
 
 /** How long the finished line takes to draw itself, once. */
@@ -10,8 +11,9 @@ export const FIELD_REVEAL_MS = 3000;
 export const formatClock = (sec: number): string =>
   `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
-const luckOdds = (p: number): string =>
-  p < 0.05 ? `${Math.max(1, Math.round(p * 100))}% luck odds` : 'Matches Chance';
+/** How often fair bits would do at least this well, in words. */
+const chanceShare = (p: number): string =>
+  p < 0.001 ? 'fewer than 1 in 1,000' : p < 0.1 ? `1 in ${Math.round(1 / p)}` : `${Math.round(p * 100)} of 100`;
 
 export interface FieldPlainText {
   headline: string;
@@ -33,20 +35,23 @@ export function describeFieldRun(run: FieldRun | null, a: FieldAnalysis | null):
     };
   }
   return {
-    headline: luckOdds(a.p),
-    detail: `${a.p < 0.05 ? 'Bits leaned your way more when your heart was steadier.' : 'Bits did not follow your steadier moments.'} ${bits}`
+    headline: a.p < 0.05 ? 'Bits followed your heart' : 'Bits went their own way',
+    detail: `Pure chance links bits and steadiness this well in ${chanceShare(a.p)} runs. ${bits}`
   };
 }
 
 export function describeFieldEvidence(e: FieldEvidence | null): FieldPlainText {
   const runs = (n: number) => `${n} ${n === 1 ? 'run' : 'runs'}`;
   if (!e || e.counted + e.stopped + e.notScoreable === 0) {
-    return { headline: 'No strap runs yet', detail: 'Finished strap runs add up here' };
+    return { headline: 'No strap runs yet', detail: 'A run counts when it reaches its full length.' };
   }
   const parts = [`${runs(e.counted)} counted`, `${e.stopped} stopped early`];
   if (e.notScoreable > 0) parts.push(`${e.notScoreable} could not be scored`);
   return {
-    headline: e.linkP === null ? 'Not enough yet' : luckOdds(e.linkP),
+    headline:
+      e.linkBf10 === null
+        ? 'Not enough yet'
+        : evidenceInWords(e.linkBf10, e.linkZ! >= 0 ? 'your aim' : 'the other way'),
     detail: parts.join(' · ')
   };
 }
