@@ -77,6 +77,8 @@ import { ModuleShield } from './components/system/ModuleShield';
 import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, DAY_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
 import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
 import { SessionStrip, type SessionStripProps } from './components/shell/SessionStrip';
+import { formatShellRoute, isShellHash, parseShellRoute, shellRoutePageKey, type ShellRoute } from './services/shellRoute';
+import { INSTRUMENT_MAP } from './config/instrumentMap';
 import { getHeartThemeById, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID } from './config/themes';
 import {
   applyHeartThemeToDocument,
@@ -381,6 +383,9 @@ export const App: React.FC = () => {
     initialPrefs.activeLayoutId === 'alien_temple' ? 'alien' : 'home'
   );
   const lastNonAlienTabRef = useRef<Exclude<FooterTabId, 'alien'>>('home');
+  const footerTabRef = useRef<FooterTabId>(footerTab);
+  footerTabRef.current = footerTab;
+  const [routeHydrated, setRouteHydrated] = useState<boolean>(false);
   const [selectedLabSuiteId, setSelectedLabSuiteId] = useState<ConsolidatedSuiteId | null>(null);
   const [labSubView, setLabSubView] = useState<LabSubView>('suites');
   const [journeySection, setJourneySection] = useState<JourneySubTab>('progress');
@@ -638,56 +643,6 @@ export const App: React.FC = () => {
     setLensVersion(v => v + 1);
   }, [activeLayoutId]);
 
-  const handleSelectLayout = useCallback((id: string) => {
-    setActiveLayoutId(id);
-    setFocusedModuleId(null);
-    if (id === 'alien_temple') {
-      setFooterTab(prev => {
-        if (prev !== 'alien') lastNonAlienTabRef.current = prev;
-        return 'alien';
-      });
-    } else if (id === 'holistic_biofeedback') {
-      setFooterTab('home');
-      lastNonAlienTabRef.current = 'home';
-      setSelectedLabSuiteId(null);
-    } else if (id === 'grand_unification') {
-      setFooterTab('lab');
-      lastNonAlienTabRef.current = 'lab';
-      setSelectedLabSuiteId(null);
-      setLabSubView('all44');
-    } else if (id === 'consolidated_observatory') {
-      setFooterTab('lab');
-      lastNonAlienTabRef.current = 'lab';
-      setSelectedLabSuiteId(null);
-      setLabSubView('suites');
-    } else if (id === 'clinical_hrv') {
-      setFooterTab('lab');
-      lastNonAlienTabRef.current = 'lab';
-      setSelectedLabSuiteId(null);
-      setLabSubView('clinical');
-    } else if (id === 'art_sound_3d') {
-      setFooterTab('lab');
-      lastNonAlienTabRef.current = 'lab';
-      setSelectedLabSuiteId(null);
-      setLabSubView('art_sound');
-    } else if (id === 'frontier_lab') {
-      setFooterTab('lab');
-      lastNonAlienTabRef.current = 'lab';
-      setSelectedLabSuiteId(null);
-      setLabSubView('frontier');
-    }
-    setExperienceDoor(
-      id === 'alien_temple'
-        ? 'immerse'
-        : id === 'holistic_biofeedback' && globalLens === 'INTUITIVE'
-          ? 'calm'
-          : 'science'
-    );
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [globalLens]);
-
   const handleSelectFooterTab = useCallback((tab: FooterTabId) => {
     setFocusedModuleId(null);
     if (tab === 'alien') {
@@ -704,6 +659,8 @@ export const App: React.FC = () => {
       setActiveLayoutId('holistic_biofeedback');
       setExperienceDoor(globalLens === 'INTUITIVE' ? 'calm' : 'science');
     } else if (tab === 'lab') {
+      // Tapping Lab while already in Lab returns to the suites, like any tab bar.
+      if (footerTabRef.current === 'lab') setSelectedLabSuiteId(null);
       lastNonAlienTabRef.current = 'lab';
       setFooterTab('lab');
       setActiveLayoutId(prev =>
@@ -1148,6 +1105,94 @@ export const App: React.FC = () => {
           }, 50);
       });
   }, [activeLayoutId, handleOpenSuite]);
+
+  // ---- Shell routes: every screen has an address, so Back works and screens can be linked ----
+  const applyShellRoute = useCallback((route: ShellRoute) => {
+      if (route.tab === 'lab') {
+          const suite = route.suiteId ? INSTRUMENT_MAP.find(sm => sm.id === route.suiteId) : undefined;
+          if (suite) {
+              const tabId = suite.instruments.some(inst => inst.id === route.instrumentId) ? route.instrumentId : undefined;
+              handleOpenSuite(suite.id, tabId);
+              return;
+          }
+          setFocusedModuleId(null);
+          setSelectedLabSuiteId(null);
+          setLabSubView(route.view === 'all' ? 'all44' : 'suites');
+          setFooterTab('lab');
+          lastNonAlienTabRef.current = 'lab';
+          if (route.view === 'all') {
+              setActiveLayoutId('grand_unification');
+          } else {
+              setActiveLayoutId('consolidated_observatory');
+          }
+          setExperienceDoor('science');
+          return;
+      }
+      handleSelectFooterTab(route.tab);
+      if (route.tab === 'journey') setJourneySection(route.section);
+      if (route.tab === 'you') setYouSection(route.section);
+  }, [handleOpenSuite, handleSelectFooterTab]);
+  const applyShellRouteRef = useRef(applyShellRoute);
+  applyShellRouteRef.current = applyShellRoute;
+
+  const currentShellRoute: ShellRoute =
+      footerTab === 'home'
+          ? { tab: 'home' }
+          : footerTab === 'alien'
+            ? { tab: 'alien' }
+            : footerTab === 'lab'
+              ? selectedLabSuiteId && selectedLabSuiteId !== 'holistic_dashboard'
+                  ? { tab: 'lab', view: 'suites', suiteId: selectedLabSuiteId, instrumentId: suiteActiveTabs[selectedLabSuiteId] }
+                  : { tab: 'lab', view: labSubView === 'all44' ? 'all' : 'suites' }
+              : footerTab === 'journey'
+                ? { tab: 'journey', section: journeySection }
+                : { tab: 'you', section: youSection };
+  const currentShellHash = formatShellRoute(currentShellRoute);
+  const currentShellPageKey = shellRoutePageKey(currentShellRoute);
+  const currentShellHashRef = useRef(currentShellHash);
+  currentShellHashRef.current = currentShellHash;
+  const lastShellPageKeyRef = useRef<string | null>(null);
+
+  const handleNavigateRoute = useCallback((hash: string) => {
+      const route = parseShellRoute(hash);
+      if (route) applyShellRouteRef.current(route);
+  }, []);
+
+  // Address bar -> screen: once on load, then on Back, Forward and pasted links.
+  useEffect(() => {
+      if (typeof window === 'undefined') return;
+      const syncFromAddress = () => {
+          const route = parseShellRoute(window.location.hash);
+          if (route && formatShellRoute(route) !== currentShellHashRef.current) {
+              applyShellRouteRef.current(route);
+          }
+      };
+      syncFromAddress();
+      setRouteHydrated(true);
+      window.addEventListener('popstate', syncFromAddress);
+      window.addEventListener('hashchange', syncFromAddress);
+      return () => {
+          window.removeEventListener('popstate', syncFromAddress);
+          window.removeEventListener('hashchange', syncFromAddress);
+      };
+  }, []);
+
+  // Screen -> address bar: a new page adds a Back step, a change inside a page replaces it.
+  useEffect(() => {
+      if (!routeHydrated || typeof window === 'undefined') return;
+      const here = window.location.hash;
+      // A hash that is not a shell route (an invite link, for example) belongs to its owner.
+      if (here && !isShellHash(here)) return;
+      if (here !== currentShellHash) {
+          const url = window.location.pathname + window.location.search + currentShellHash;
+          if (lastShellPageKeyRef.current !== null && lastShellPageKeyRef.current !== currentShellPageKey) {
+              window.history.pushState(window.history.state, '', url);
+          } else {
+              window.history.replaceState(window.history.state, '', url);
+          }
+      }
+      lastShellPageKeyRef.current = currentShellPageKey;
+  }, [routeHydrated, currentShellHash, currentShellPageKey]);
 
   const handleOpenBreathPacer = useCallback(() => {
       handleJumpToModule('pacer');
@@ -3179,7 +3224,11 @@ export const App: React.FC = () => {
             <CommandPalette
               isOpen={searchOpen}
               onClose={() => setSearchOpen(false)}
-              onSelectWorkspace={handleSelectLayout}
+              onNavigate={handleNavigateRoute}
+              onToggleCamera={toggleOpticalGate}
+              onTogglePulseTap={handleTogglePulseTap}
+              onToggleRecordSession={handleToggleRecordSession}
+              isRecordingSession={isRecordingSession}
               onJumpToModule={handleJumpToModule}
               onFocusModule={handleFocusModule}
               themeMode={themeMode}
@@ -3270,7 +3319,6 @@ export const App: React.FC = () => {
             {/* STICKY MISSION-CONTROL HEADER (hidden in full-bleed Alien Temple void) */}
             {footerTab !== 'alien' && (
             <WorkspaceHeader
-              onSelectLayout={handleSelectLayout}
               activeTab={footerTab}
               onSelectTab={handleSelectFooterTab}
               isConnected={isConnected}
@@ -3519,21 +3567,17 @@ export const App: React.FC = () => {
                         setLabSubView(v);
                         if (v === 'all44') {
                           setActiveLayoutId('grand_unification');
-                        } else if (v === 'suites') {
+                        } else {
                           setActiveLayoutId('consolidated_observatory');
-                        } else if (v === 'clinical') {
-                          setActiveLayoutId('clinical_hrv');
-                        } else if (v === 'art_sound') {
-                          setActiveLayoutId('art_sound_3d');
-                        } else if (v === 'frontier') {
-                          setActiveLayoutId('frontier_lab');
                         }
                       }}
                       globalLens={globalLens}
                       isDarkMode={isDarkMode}
                       primaryColor={uiConfig.primaryColor}
                       onOpenSearch={() => setSearchOpen(true)}
-                      onFocusModule={handleFocusModule}
+                      onOpenSuiteInfo={openModuleInfo}
+                      gridMode={gridMode}
+                      onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
                       activeModuleIds={moduleOrder}
                       suiteMetrics={{
                         master_vagal_hub: vagalMetrics.rmssd > 0 ? `${Math.round(vagalMetrics.rmssd)} ms` : undefined,
@@ -3629,9 +3673,6 @@ export const App: React.FC = () => {
                 <footer className={`mt-8 sm:mt-14 pt-5 sm:pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
                   <div className="font-mono">
                     The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
-                  </div>
-                  <div>
-                    Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
                   </div>
                 </footer>
               </div>

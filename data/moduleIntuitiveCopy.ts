@@ -194,8 +194,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   prestimulus_lab: {
-    title: 'Heart Hunch Check',
-    shortTitle: 'Heart Hunch Check',
+    title: 'Heart Experiments',
+    shortTitle: 'Heart Experiments',
     howTo: {
       summary: 'A sealed, fair coin-flip picture game that checks whether your heart shifts in the 5-second waiting window before calm or startling scenes appear.',
       target: 'Complete all 10, 20, or 30 rounds with results sealed until the end',
@@ -743,12 +743,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Contemplative & Inner Sense',
     shortTitle: 'Contemplative & Inner Sense',
     howTo: {
-      summary: 'Four top-first inner-awareness instruments: Chest Pulse Echo, Heartbeat Sense, Time Perception, and Heart Hunch Check.',
+      summary: 'Four top-first inner-awareness instruments: Chest Pulse Echo, Heartbeat Sense, Time Perception, and Heart Experiments.',
       target: 'Still, effortless attention with consistent Intuitive Bento dials across all 4 awareness practices',
       steps: [
         'Start in Chest Pulse Echo for a guided gentle-pause practice with live wave and spectrum feedback.',
         'Use Heartbeat Sense and Time Perception for blind-safe heartbeat awareness and inner-clock checks.',
-        'Run Heart Hunch Check for a sealed coin-flip anticipation game checked against fair random shuffles.'
+        'Open Heart Experiments for the sealed coin-flip Hunch game and the Heart Field test, both checked against fair chance.'
       ]
     }
   },

@@ -545,7 +545,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'prestimulus_lab',
-        label: tabLabelFor('prestimulus_lab', 'Anticipatory HRV & IG PP'),
+        label: tabLabelFor('prestimulus_lab', 'Presentiment & Heart Field'),
         render: () => renderLegacyModule('prestimulus_lab'),
         footer: isIntuitive
           ? undefined

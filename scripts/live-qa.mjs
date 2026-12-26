@@ -281,20 +281,20 @@ async function openLabSuiteList(page) {
 
 /**
  * Opens every module tab of every Lab suite. The expected totals come from the page itself
- * (the "N Suites" pill and each card's "N labs" badge), so a suite or tab that stops
+ * (the "N Suites" pill and each card's "N instruments" badge), so a suite or tab that stops
  * rendering is reported as a failure instead of silently shrinking the sweep.
  */
 async function sweepLabModules(page, opts) {
   const checks = [];
   const pill = await openLabSuiteList(page);
-  // The pill also counts the Home console, which has no Lab card
-  const expectedSuites = (parseInt((await pill.textContent()) || '', 10) || 0) - 1;
+  // The pill shows the number of Lab suites (the Home console is the Home tab, not a Lab card)
+  const expectedSuites = parseInt((await pill.textContent()) || '', 10) || 0;
   const openButtons = page.locator('button:visible').filter({ hasText: /^Open$/ });
   await openButtons.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   const nSuites = await openButtons.count();
   const labCounts = await page
     .locator('span:visible')
-    .filter({ hasText: /^\d+ labs$/ })
+    .filter({ hasText: /^\d+ (instruments|labs)$/ })
     .evaluateAll(els => els.map(el => parseInt(el.textContent || '', 10)));
   const expectedModules = labCounts.reduce((a, b) => a + b, 0);
   let openedModules = 0;

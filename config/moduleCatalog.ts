@@ -133,11 +133,11 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'prestimulus_lab',
-    title: 'Pre-Stimulus & IG Oracle',
-    shortTitle: 'Pre-Stimulus & IG Oracle',
+    title: 'Pre-Stimulus & Heart Field Lab',
+    shortTitle: 'Pre-Stimulus & Heart Field Lab',
     chapter: 'FRONTIER',
     span: 'wide',
-    keywords: ['prestimulus', 'presentiment', 'anticipatory', 'hrv', 'trial']
+    keywords: ['prestimulus', 'presentiment', 'anticipatory', 'hrv', 'trial', 'hunch', 'intuition', 'experiment', 'field', 'random']
   },
   {
     id: 'syntropy_wave',
