@@ -1,5 +1,11 @@
 import React, { useId } from 'react';
 import type { ThemeDialStyle } from '../../config/themes';
+import {
+  DIAL_GEOMETRY,
+  computeSafeChordWidth,
+  estimateSvgCaptionWidth,
+  formatDialCaption
+} from '../../services/dialCaption';
 
 export interface SculptedBalanceDialProps {
   score: number | null;
@@ -106,6 +112,11 @@ export const SculptedBalanceDial: React.FC<SculptedBalanceDialProps> = ({
   const effectiveDark = oledCharts || isDarkMode;
   const valueTextColor = oledCharts ? '#f8fafc' : isDarkMode ? '#f8fafc' : '#1b1917';
   const strokeWidth = dialStyle === 'swiss_chronograph' || dialStyle === 'oled_bezel' ? 6.5 : 7.5;
+  const captionText = formatDialCaption(stateLabel);
+  const safeChord = computeSafeChordWidth(DIAL_GEOMETRY.captionY, DIAL_GEOMETRY.captionFontSize);
+  const maxCaptionSvgWidth = Math.floor(safeChord - 2);
+  const needsCompress =
+    estimateSvgCaptionWidth(captionText, DIAL_GEOMETRY.captionFontSize, 0.04) > maxCaptionSvgWidth;
 
   const renderBezelLayer = () => {
     switch (dialStyle) {
@@ -434,22 +445,39 @@ export const SculptedBalanceDial: React.FC<SculptedBalanceDialProps> = ({
         {score === null && (
           <circle cx={CX} cy={CY - RING_R} r={3.6} fill={waveStops[2]} opacity={0.9} />
         )}
-      </svg>
 
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 pointer-events-none">
-        <span
-          className="text-3xl font-mono font-bold tabular-nums leading-none"
-          style={{ color: valueTextColor }}
+        {/* Strictly 2-line chord-bounded SVG readout inside the inner ring */}
+        <text
+          x={CX}
+          y={DIAL_GEOMETRY.valueY}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={valueTextColor}
+          fontSize={score !== null ? 29 : 25}
+          fontWeight={700}
+          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
         >
           {score !== null ? score : '--'}
-        </span>
-        <span
-          className="text-[10px] font-medium mt-1.5 leading-tight max-w-[84px] truncate"
-          style={{ color: oledCharts ? waveStops[0] : accentHex }}
-        >
-          {stateLabel}
-        </span>
-      </div>
+        </text>
+        {captionText && (
+          <text
+            x={CX}
+            y={DIAL_GEOMETRY.captionY}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={oledCharts ? waveStops[0] : accentHex}
+            fontSize={DIAL_GEOMETRY.captionFontSize}
+            fontWeight={600}
+            letterSpacing="0.04em"
+            fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
+            {...(needsCompress
+              ? { textLength: maxCaptionSvgWidth, lengthAdjust: 'spacingAndGlyphs' }
+              : {})}
+          >
+            {captionText}
+          </text>
+        )}
+      </svg>
     </div>
   );
 };

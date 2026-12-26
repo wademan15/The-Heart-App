@@ -19,6 +19,12 @@ import { drawTwoHeartSyncDialCanvas } from '../components/modules/dyadicSync/dya
 import { drawSpaceWeatherDialCanvas } from '../components/modules/spaceWeather/spaceWeatherIntuitiveCanvas.ts';
 import { drawTelemetryDialCanvas } from '../components/modules/telemetry/telemetryIntuitiveCanvas.ts';
 import { drawDiagnosticsDialCanvas } from '../components/modules/diagnostics/diagnosticsIntuitiveCanvas.ts';
+import {
+  DIAL_GEOMETRY,
+  computeSafeChordWidth,
+  estimateSvgCaptionWidth,
+  formatDialCaption
+} from '../services/dialCaption.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -446,4 +452,61 @@ test('No Intuitive dial canvas draws large literal descender words (LM-007 sourc
       );
     }
   }
+});
+
+test('SculptedBalanceDial captions never exceed inner ring chord or use ellipsis truncation', () => {
+  const safeChord = computeSafeChordWidth(DIAL_GEOMETRY.captionY, DIAL_GEOMETRY.captionFontSize);
+  const labels = [
+    'SPONTANEOUS COHERENCE',
+    'STRONG VAGAL RESERVE',
+    'CALM RESTING BALANCE',
+    'RESONANT LOCK',
+    'TUNING RESONANCE',
+    'SYMPATHETIC TILT',
+    'EXERTION / ABOVE VT1',
+    'HRF PARADOX',
+    'SIGNAL SETTLING',
+    'ECTOPIC RHYTHM PATTERN',
+    'IRREGULAR RHYTHM PATTERN',
+    'AWAITING SIGNAL',
+    'WARMING UP',
+    'Ready to Connect',
+    'Natural Flow',
+    'Deep Resonance',
+    'Finding Your Rhythm',
+    'Deep Recovery',
+    'Calm & Balanced',
+    'Elevated Tension',
+    'High Physical Strain',
+    'Skipped-Beat Pattern',
+    'Irregular Beat Timing',
+    'Check Strap Contact',
+    'Choppy Rhythm',
+    'Breathe In',
+    'Breathe Out',
+    'Hold Softly',
+    'Very Unexpected Extremely Long Status Label'
+  ];
+
+  // Scrape every literal stateLabel / plainStateLabel in holisticDashboardDsp.ts
+  const dspSrc = fs.readFileSync(path.join(ROOT, 'services/holisticDashboardDsp.ts'), 'utf8');
+  for (const m of dspSrc.matchAll(/(?:plainStateLabel|stateLabel):\s*'([^']+)'/g)) {
+    labels.push(m[1]);
+  }
+
+  for (const raw of new Set(labels)) {
+    const cap = formatDialCaption(raw);
+    assert.ok(cap.length > 0, `Caption for "${raw}" must be non-empty`);
+    assert.ok(cap.length <= DIAL_GEOMETRY.maxCaptionChars, `Caption "${cap}" for "${raw}" exceeds ${DIAL_GEOMETRY.maxCaptionChars} chars`);
+    assert.equal(cap.includes('...'), false, `Caption "${cap}" must never contain ellipsis`);
+    const est = estimateSvgCaptionWidth(cap, DIAL_GEOMETRY.captionFontSize, 0.04);
+    assert.ok(
+      est <= safeChord,
+      `Caption "${cap}" for "${raw}" estimated width ${est.toFixed(1)} exceeds safe chord ${safeChord.toFixed(1)}`
+    );
+  }
+
+  const dialSrc = fs.readFileSync(path.join(ROOT, 'components/shared/SculptedBalanceDial.tsx'), 'utf8');
+  assert.equal(/max-w-\[84px\]/.test(dialSrc), false, 'SculptedBalanceDial must not use max-w-[84px] HTML overlay');
+  assert.equal(/\btruncate\b/.test(dialSrc), false, 'SculptedBalanceDial must not truncate caption text with CSS ellipsis');
 });

@@ -2,12 +2,14 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Compass,
   Expand,
   Heart,
   HeartPulse,
+  Info,
   Play,
   ShieldAlert,
   Sparkles,
@@ -18,6 +20,9 @@ import {
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
 import { ModuleAudioPopover } from '../shared/ModuleAudioPopover';
+import { ModuleHowToDrawer } from '../shared/ModuleHowToDrawer';
+import { CoachingCueBar } from '../shared/ModuleTemplatePrimitives';
+import { getModuleHowToGuide } from '../../data/moduleHowToGuides';
 import {
   detectSampleShift,
   glide,
@@ -229,6 +234,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const [useHrCorrected, setUseHrCorrected] = useState(false);
+  const [showHomeHowTo, setShowHomeHowTo] = useState(false);
   const [selectedCadence, setSelectedCadence] = useState<number>(() =>
     resonantFreq >= 4 && resonantFreq <= 8 ? Number(resonantFreq.toFixed(1)) : 5.5
   );
@@ -1184,6 +1190,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   ];
 
   const headerStateLabel = isIntuitive ? holistic.plainStateLabel : holistic.stateLabel;
+  const homeHowToGuide = useMemo(() => {
+    const base = getModuleHowToGuide(id);
+    const intuitiveCopy = getModuleIntuitiveCopy(id);
+    if (!isIntuitive || !intuitiveCopy) return base;
+    return {
+      ...base,
+      ...intuitiveCopy.howTo,
+      sensorNote: intuitiveCopy.howTo.sensorNote ?? 'Heart strap or demo mode',
+      tips: intuitiveCopy.howTo.tips,
+      shortcuts: undefined
+    };
+  }, [id, isIntuitive]);
 
   const waveHeaderSubtitle = (
     <>
@@ -1571,7 +1589,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         {/* CARD 1: Hero Heart & Breath Wave */}
         <div className={`rounded-2xl border overflow-hidden flex flex-col ${cardBg}`}>
           <div
-            className={`px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 border-b ${
+            className={`px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b ${
               isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
             }`}
           >
@@ -1591,10 +1609,43 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               />
               <button
                 type="button"
+                onClick={() => setShowHomeHowTo(v => !v)}
+                aria-expanded={showHomeHowTo}
+                aria-controls={`howto-${id}`}
+                title={showHomeHowTo ? 'Hide How to Use Guide' : 'Show Quick-Start How to Use Guide'}
+                className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  showHomeHowTo
+                    ? isDarkMode
+                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                <BookOpen size={12} />
+                <span className="md:hidden">Guide</span>
+                <span className="hidden md:inline">How to Use</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenInfo}
+                aria-label="Full Physics and Theory Documentation"
+                title="Full Physics & Theory Documentation"
+                className={`h-8 w-8 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                  isDarkMode
+                    ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                <Info size={13} />
+              </button>
+              <button
+                type="button"
                 onClick={() => setFocusedModuleId(id)}
                 aria-label="Expand Heart & Breath Wave"
                 title="Open in Focus Theater"
-                className={`hidden sm:inline-flex h-7 w-7 rounded-lg border items-center justify-center transition-colors ${
+                className={`hidden sm:inline-flex h-7 w-7 rounded-lg border items-center justify-center transition-colors shrink-0 ${
                   isDarkMode
                     ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
                     : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
@@ -1605,6 +1656,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             </div>
           </div>
 
+          {showHomeHowTo && (
+            <ModuleHowToDrawer
+              id={id}
+              title={isIntuitive ? 'Holistic Biofeedback Console' : 'Holistic Biofeedback Console'}
+              guide={homeHowToGuide}
+              isDarkMode={isDarkMode}
+              accentColor={displayAccentHex}
+              onClose={() => setShowHomeHowTo(false)}
+              onOpenFullInfo={onOpenInfo}
+            />
+          )}
+
           <div className={`relative h-52 sm:h-60 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
             <canvas ref={canvasRef} className="w-full h-full block" />
           </div>
@@ -1612,20 +1675,37 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         {/* CARD 2: Full-Width Overall Balance Card */}
         <div className={`rounded-2xl border p-4 sm:p-5 flex flex-col gap-3 ${cardBg}`}>
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold flex items-center gap-1.5">
               <Sparkles size={13} style={{ color: displayAccentHex }} />
               {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
             </span>
-            <span className={`text-[11px] font-mono ${mutedText}`}>
-              {pacerActive
-                ? isIntuitive
-                  ? 'Guided Breathing'
-                  : 'PACING'
-                : isIntuitive
-                  ? 'Natural Rhythm'
-                  : 'REST'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+              <span
+                className="px-2 py-0.5 rounded-md border font-semibold"
+                style={{
+                  borderColor: `${displayAccentHex}66`,
+                  backgroundColor: `${displayAccentHex}18`,
+                  color: displayAccentHex
+                }}
+              >
+                {headerStateLabel}
+              </span>
+              <span className={mutedText}>
+                {isConnected ? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE') : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+              </span>
+              <span className={`hidden sm:inline ${mutedText}`}>
+                {`· ${
+                  pacerActive
+                    ? isIntuitive
+                      ? 'Guided Breathing'
+                      : 'PACING'
+                    : isIntuitive
+                      ? 'Natural Rhythm'
+                      : 'REST'
+                }`}
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8">
@@ -1692,8 +1772,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
         </div>
 
-        {/* Empirical Mode automatically expands the Spectrum + 3 Autonomic Pillars */}
-        {!isIntuitive && autonomicDetailRow}
+        {/* Always show live Spectrum + 3 Autonomic Feedback Cards in both Intuitive & Empirical */}
+        {autonomicDetailRow}
+
+        {/* Live Coaching Feedback & Tips Strip */}
+        <div className={`rounded-2xl border px-4 pb-3 pt-1 ${cardBg}`}>
+          <CoachingCueBar
+            prefix={isIntuitive ? 'Live Feedback:' : 'Autonomic Cue:'}
+            text={isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
+            accentColor={displayAccentHex}
+            isDarkMode={isDarkMode}
+          />
+        </div>
       </div>
     );
   }
@@ -1733,6 +1823,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </span>
         </div>
       }
+      coachingCue={{
+        intuitive: holistic.plainGuidance,
+        empirical: holistic.empiricalGuidance
+      }}
+      coachingPrefix={{
+        intuitive: 'Live Feedback:',
+        empirical: 'Autonomic Cue:'
+      }}
+      coachingAccentColor={displayAccentHex}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

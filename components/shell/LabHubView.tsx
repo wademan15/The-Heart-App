@@ -221,7 +221,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
               key={opt.id}
               type="button"
               onClick={() => onChangeLabSubView(opt.id)}
-              className={`h-8 px-3 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`h-8 px-2 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? isDarkMode
                     ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
