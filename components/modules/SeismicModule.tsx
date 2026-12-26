@@ -52,6 +52,7 @@ import {
   resolveSeismicProvenance,
   saveSeismicRecords
 } from '../../services/seismicDsp';
+import { BEAT_STANDS_OUT_SE } from '../../services/beatAverage';
 
 interface SeismicModuleProps {
   id: string;
@@ -174,6 +175,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensLabels> = {
       SQI_GATED: 'Signal quality pause',
       MOTION_ARTIFACT: 'Too much movement',
       WARMUP: 'Gathering heartbeats',
+      NO_CLEAR_BEAT: 'Taps too faint to read',
       CRISP_VALVES: 'Clear valve taps',
       TRACKING: 'Tracking chest taps'
     }
@@ -209,6 +211,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensLabels> = {
       SQI_GATED: 'SQI Gate Active',
       MOTION_ARTIFACT: 'Motion Artifact',
       WARMUP: 'Acquiring Ensemble',
+      NO_CLEAR_BEAT: 'No Beat Above Noise',
       CRISP_VALVES: 'Crisp Valve Transients',
       TRACKING: 'Broadband Chest Energy'
     }
@@ -222,6 +225,7 @@ const STATE_ACCENT_DARK: Record<SeismicOperationalState, string> = {
   SQI_GATED: '#f59e0b',
   MOTION_ARTIFACT: '#f87171',
   WARMUP: '#38bdf8',
+  NO_CLEAR_BEAT: '#fbbf24',
   CRISP_VALVES: '#fb923c',
   TRACKING: '#fbbf24'
 };
@@ -233,6 +237,7 @@ const STATE_ACCENT_LIGHT: Record<SeismicOperationalState, string> = {
   SQI_GATED: '#d97706',
   MOTION_ARTIFACT: '#dc2626',
   WARMUP: '#0284c7',
+  NO_CLEAR_BEAT: '#b45309',
   CRISP_VALVES: '#ea580c',
   TRACKING: '#b45309'
 };
@@ -278,7 +283,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // Controls & view state
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
   const [gainZoom, setGainZoom] = useState<GainZoom>(1);
-  const [scgMode, setScgMode] = useState<ScgDetectionMode>('TEMPLATE');
+  const [scgMode, setScgMode] = useState<ScgDetectionMode>('ECG_GATED');
   const [highlightValveBand, setHighlightValveBand] = useState<boolean>(true);
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
 
@@ -1568,7 +1573,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // --- Derived display readouts ---
   const valvePct = Math.round(effectiveSnap.valveIndex * 100);
   const fiducialsValid = evaluation.fiducialsValid;
-  const showValveValue = effectiveSnap.hasData && effectiveSnap.bandSupported && effectiveSnap.valveReady;
+  const showValveValue =
+    effectiveSnap.hasData && effectiveSnap.bandSupported && effectiveSnap.valveReady && opState !== 'NO_CLEAR_BEAT';
   const showStillValue = effectiveSnap.hasData && opState !== 'STALE';
   const showConsValue = Boolean(effectiveSnap.ensemble) && opState !== 'STALE';
 
@@ -1661,6 +1667,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       return isIntuitive
         ? `Gathering clean heartbeats (${effectiveSnap.beats} of ${SEISMIC_MIN_WARMUP_BEATS}). Stay still and breathe gently while your average valve shape forms.`
         : `Warming up SCG ensemble (${effectiveSnap.beats}/${SEISMIC_MIN_WARMUP_BEATS} aligned beats). Stay still to lock zero-phase MC/AO/AC fiducials.`;
+    }
+    if (opState === 'NO_CLEAR_BEAT') {
+      return isIntuitive
+        ? 'Your heart taps are hidden in the background right now. Snug the strap just under your chest, lean back, and let a slow breath out.'
+        : `No deflection in the ${effectiveSnap.beats}-beat average clears ${BEAT_STANDS_OUT_SE} standard errors, so MC/AO/AC and their intervals stay blank until one does.`;
     }
     if (isIntuitive) {
       return effectiveSnap.consistency >= 60

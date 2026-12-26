@@ -48,7 +48,7 @@
   - Keep `SeismicAnalyzer` stillness non-mutating with `dcEstimate` gravity compensation, preserve `ECG_GATED` `R -> AO` (`RJ`) PEP contract, rebuild calibrated orientation basis on `BiomechanicsTracker.reset()`, and use 15 s ACC baseline in `computeRespiratoryAxisTiltRad`.
   - Clear `KinematicAnalyzer` on `> 5 s` forward gaps and compute 12 s high-pass 3D respiration PCA with DC-centered `respDcX/Y/Z` and matched 20 s `rsaGain`.
 - **ECG Zero-Lag Lock & EDR (`services/ecgDsp.ts`, `components/modules/spark/sparkPepEngine.ts`):**
-  - Keep zero-lag `tOut = tIn` on crystal-clocked samples, adaptive `estDtMs` PLL on host timestamps, zero-phase RSA-anchored forward-wrapping EDR, and multi-beat QRS polarity lock in `SparkPepEngine`.
+  - Keep zero-lag `tOut = tIn` on crystal-clocked samples, adaptive `estDtMs` PLL on host timestamps, and zero-phase RSA-anchored forward-wrapping EDR. In `SparkPepEngine`, R is whichever way the taller deflection points over the last few beats; never lock it on the first waves seen, which put R on the S-wave in half of all starts.
 - **No Made-Up Intervals**: a sensor that sends heart rate without RR intervals sets `hrmData.heartRateOnly`; `rrIntervals` stays empty and every HRV, spectral and nonlinear reading stays off. `60000 / bpm` may only pace the pulse animation and its sound.
 - **The Worker Always Answers**: every `PROCESS_BEAT` gets `RESULTS_READY` or `BEAT_FAILED`. Without an answer the app never sends the next beat and all numbers freeze.
 - **Coherence Is the Last Minute**: `spectral.coherenceScore` (and its alias `diagnostics.coherence60s`) is the share of power within 0.015 Hz of the tallest peak between 0.04 and 0.26 Hz over the last 60 s, and reads 0 until 60 s of beats are in. Band powers, LF/HF and the drawn spectrum keep the full window. Never compute it over the full window: it then falls for two minutes after slow breathing starts. `evaluateRhythmSmoothness` may lower it only for patterns that run through the whole series (alternation, square steps, one-sided ramps), never for one sharp beat.
@@ -63,6 +63,11 @@
   - `EcgProcessor.analyze()` is the only source of QRS width and QTc. Never add a single-beat estimate beside it.
   - ECG breathing adds the spectra of four beat-shape marks and the beat timing. Timing stays out below 9 breaths/min, where blood-pressure waves imitate breathing. Order of trust: chest motion while still, then ECG, then beat timing alone.
 - **Beat Detection on Real Skin Contact:** halve both `spki` and `npki` when no beat is found for 2.5 s, keep the R-peak listener on the pipeline state so rebuilding the detector never drops it, and judge electrode noise against beat height, never in absolute mV.
+- **Nothing Timed From Noise (`services/beatAverage.ts`):** Valve opening, valve closing, PEP and ejection time come from the beat-averaged motion, and only where it stands at least `BEAT_STANDS_OUT_SE` standard errors above zero. Beats lined up on their own peak must also repeat more than 60 ms away from it. Never time a single beat. When nothing stands out the state is `NO_CLEAR_BEAT` and every timing is blank.
+- **Cuff-Matched Pressure (`HemodynamicAnalyzer`):**
+  - Lock and track on pulse arrival time (PAT), never on PTT. A measured PEP is held and taken off the whole transit trend at once, so the trend never switches between two quantities.
+  - An arrival step of 25 ms or more between two beats that then holds is a camera or Bluetooth clock slip. Take it out and carry on.
+  - Pressure follows `2 / gamma * ln(PAT0 / PAT)` with `gamma = 0.017` per mmHg.
 
 ---
 
@@ -87,5 +92,6 @@
 - [tests/cameraPulse.test.ts](../tests/cameraPulse.test.ts) & [tests/phoneHeartSource.test.ts](../tests/phoneHeartSource.test.ts) — Fingertip camera beats: timed on the video frame clock, dropped rather than filled in, delivered as BLE heart-rate packets. `isConnected` may mean camera; ask `getPhoneHeartKind()`. The camera never supplies ECG or chest motion.
 - [tests/fullRepoDspVerification.test.ts](../tests/fullRepoDspVerification.test.ts) — Stages 1–4 end-to-end polar protocol, HRF/spectral/resonance, 3D orientation/SCG, and nonlinear/distributional invariants.
 - [tests/polarEcgUpgrade.test.ts](../tests/polarEcgUpgrade.test.ts) & [tests/polarH10AccuracyUpgrade.test.ts](../tests/polarH10AccuracyUpgrade.test.ts) — Packet-1 anchoring, PMD bit-unpacking, QRS polarity, SQI gating, and HRV estimators.
+- [tests/chestMotionTiming.test.ts](../tests/chestMotionTiming.test.ts) — No valve timing, PEP or heart rate from a strap that feels nothing; steady cuff-matched pressure through sensor changes.
 - [tests/seismicDsp.test.ts](../tests/seismicDsp.test.ts) & [tests/bentovDsp.test.ts](../tests/bentovDsp.test.ts) — SCG valve detection, Weissler LVET windows, and Bentov thoracic resonance.
 - [tests/performanceGuardrails.test.ts](../tests/performanceGuardrails.test.ts) — Performance invariants in [PERFORMANCE_CONTRACT.md](PERFORMANCE_CONTRACT.md).

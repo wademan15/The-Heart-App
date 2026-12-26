@@ -11,6 +11,8 @@
  * PEP (Q-onset → AO) and the R → AO interval are both reported.
  */
 
+import { averagedBeatStandardError, largestDeflection, standsOut } from '../../../services/beatAverage.ts';
+
 export interface EcgSample { i: number; v: number }
 export interface AccSample { t: number; x: number; y: number; z: number }
 
@@ -137,12 +139,10 @@ export class SparkPepEngine {
 
   // R-peak detector state
   private detCursor = 0; // index into ecg arrays (next sample to evaluate)
-  private ampEnvelope = 0;
+  /** Decaying height of the tallest recent deflection, up and down. */
+  private envUp = 0;
+  private envDown = 0;
   private polarity = 1;
-  private polarityLocked = false;
-  private polarityVotes = 0;
-  private oppPolarityStreak = 0;
-  private lastOppSampleT = -Infinity;
   private lastRTime = 0;
   private pendingR: { t: number; rr: number }[] = [];
 
@@ -160,11 +160,14 @@ export class SparkPepEngine {
   reset() {
     this.ecgT = []; this.ecgV = []; this.accT = []; this.accZ = [];
     this.lastEcgT = -Infinity; this.lastAccT = -Infinity;
-    this.detCursor = 0; this.ampEnvelope = 0; this.lastRTime = 0;
-    this.polarity = 1; this.polarityLocked = false; this.polarityVotes = 0;
-    this.oppPolarityStreak = 0; this.lastOppSampleT = -Infinity;
-    this.pendingR = []; this.beats = []; this.rrHistory = []; this.rejectedFlags = [];
+    this.detCursor = 0; this.envUp = 0; this.envDown = 0; this.polarity = 1;
+    this.forgetBeats();
     this.latest = null; this.trend = [];
+  }
+
+  private forgetBeats() {
+    this.lastRTime = 0;
+    this.pendingR = []; this.beats = []; this.rrHistory = []; this.rejectedFlags = [];
   }
 
   getTrend(): TrendPoint[] { return this.trend; }
@@ -205,8 +208,9 @@ export class SparkPepEngine {
   }
 
   /**
-   * Streaming R-peak detector: high-pass (sample − 160 ms local mean), auto polarity,
-   * decaying amplitude envelope threshold, 280 ms refractory, 120 ms look-ahead confirmation.
+   * Streaming R-peak detector: high-pass (sample − 160 ms local mean), decaying amplitude
+   * envelope threshold, 280 ms refractory, 120 ms look-ahead confirmation. R is whichever way
+   * the taller deflection points, so a strap worn upside down works and an S-wave is never R.
    */
   private detectRPeaks() {
     const t = this.ecgT, v = this.ecgV;
@@ -225,39 +229,17 @@ export class SparkPepEngine {
 
     for (let i = this.detCursor; i < n - 1 && t[i] <= tLimit; i++) {
       const h = hpAt(i);
-      const a = Math.abs(h);
       // envelope decays ~ per sample (time-aware)
       const dt = t[i] - t[i - 1];
-      this.ampEnvelope *= Math.exp(-Math.max(0, dt) / 2500);
-      if (!this.polarityLocked) {
-        if (a > this.ampEnvelope) {
-          this.ampEnvelope = a;
-          const candPol = h >= 0 ? 1 : -1;
-          if (candPol === this.polarity) {
-            this.polarityVotes++;
-          } else {
-            this.polarity = candPol;
-            this.polarityVotes = 1;
-          }
-          if (this.polarityVotes >= 3) {
-            this.polarityLocked = true;
-          }
-        }
-      } else {
-        if (h * this.polarity > this.ampEnvelope) {
-          this.ampEnvelope = h * this.polarity;
-          this.oppPolarityStreak = 0;
-        } else if (h * this.polarity < -1.15 * this.ampEnvelope && t[i] - this.lastOppSampleT >= 280) {
-          this.lastOppSampleT = t[i];
-          this.oppPolarityStreak++;
-          if (this.oppPolarityStreak >= 4) {
-            this.polarity *= -1;
-            this.oppPolarityStreak = 0;
-            this.ampEnvelope = a;
-          }
-        }
+      const decay = Math.exp(-Math.max(0, dt) / 2500);
+      this.envUp = Math.max(this.envUp * decay, h);
+      this.envDown = Math.max(this.envDown * decay, -h);
+      const [own, other] = this.polarity > 0 ? [this.envUp, this.envDown] : [this.envDown, this.envUp];
+      if (other > own * 1.15) {
+        this.polarity *= -1;
+        this.forgetBeats();
       }
-      const thr = this.ampEnvelope * 0.55;
+      const thr = Math.max(own, other) * 0.55;
       const sh = h * this.polarity;
       if (sh < thr || sh <= 0) continue;
       if (this.lastRTime && t[i] - this.lastRTime < 280) continue;
@@ -371,18 +353,12 @@ export class SparkPepEngine {
     for (let i = 0; i < EPOCH_LEN; i++) { ecg[i] /= use.length; scg[i] /= use.length; }
 
     // --- AO: largest |SCG| deflection in systolic window ---
-    const aoFrom = R_INDEX + Math.round(AO_SEARCH_START_MS / GRID_MS);
-    const aoTo = R_INDEX + Math.round(AO_SEARCH_END_MS / GRID_MS);
-    let aoIdx = -1, aoAbs = 0;
-    for (let i = aoFrom; i <= aoTo; i++) {
-      const a = Math.abs(scg[i]);
-      if (a > aoAbs) { aoAbs = a; aoIdx = i; }
-    }
-    // Noise floor: pre-R diastolic segment
-    let noise = 0;
-    for (let i = 0; i < R_INDEX - 10; i++) noise += scg[i] * scg[i];
-    noise = Math.sqrt(noise / Math.max(1, R_INDEX - 10));
-    const aoValid = aoIdx > 0 && aoAbs > noise * 2.2;
+    const aoIdx = largestDeflection(
+      scg,
+      R_INDEX + Math.round(AO_SEARCH_START_MS / GRID_MS),
+      R_INDEX + Math.round(AO_SEARCH_END_MS / GRID_MS)
+    );
+    const aoValid = aoIdx > 0 && standsOut(scg, averagedBeatStandardError(use.map(b => b.scg), scg), aoIdx);
 
     // --- Q-onset: walk back from R until slope falls below 12% of max upstroke ---
     let maxSlope = 0;

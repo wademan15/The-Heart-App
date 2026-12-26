@@ -51,8 +51,8 @@ export interface VascularTransitModuleProps {
   sanitizerReport?: SanitizerReport;
   isCameraActive?: boolean;
   mlConfidence?: number;
-  /** sys <= 0 clears the anchor; anchorPtt pins the reference PTT. */
-  onCalibrate?: (sys: number, dia: number, anchorPtt?: number) => void;
+  /** sys <= 0 clears the anchor; anchorPat pins the reference pulse arrival time. */
+  onCalibrate?: (sys: number, dia: number, anchorPat?: number) => void;
   onToggleCamera?: () => void;
   /** Optional Gold-Standard SQI, hardware provenance, and unified Breath Pacer props. */
   epochRejected?: boolean;
@@ -280,7 +280,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       loaded &&
       typeof loaded.sys === 'number' &&
       typeof loaded.dia === 'number' &&
-      typeof loaded.ptt === 'number' &&
+      typeof loaded.pat === 'number' &&
       typeof loaded.ts === 'number'
     ) {
       return loaded;
@@ -490,10 +490,10 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           lastSyncedAnchorSigRef.current = 'HW:NONE';
         } else {
           setExpiredAnchorHours(null);
-          const sig = `HW:${storedAnchor.sys}:${storedAnchor.dia}:${storedAnchor.ptt}:${storedAnchor.ts}`;
+          const sig = `HW:${storedAnchor.sys}:${storedAnchor.dia}:${storedAnchor.pat}:${storedAnchor.ts}`;
           if (lastSyncedAnchorSigRef.current !== sig || metrics.calibrationStatus !== 'CALIBRATED') {
             lastSyncedAnchorSigRef.current = sig;
-            onCalibrate?.(storedAnchor.sys, storedAnchor.dia, storedAnchor.ptt);
+            onCalibrate?.(storedAnchor.sys, storedAnchor.dia, storedAnchor.pat);
           }
         }
       } else if (lastSyncedAnchorSigRef.current !== 'HW:NONE') {
@@ -506,10 +506,10 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       // Simulator or disconnected: NEVER restore persisted hardware cuff anchor into demo data
       if (demoAnchor && isCuffAnchorValid(demoAnchor, now)) {
         setExpiredAnchorHours(null);
-        const sig = `DEMO:${demoAnchor.sys}:${demoAnchor.dia}:${demoAnchor.ptt}:${demoAnchor.ts}`;
+        const sig = `DEMO:${demoAnchor.sys}:${demoAnchor.dia}:${demoAnchor.pat}:${demoAnchor.ts}`;
         if (lastSyncedAnchorSigRef.current !== sig || metrics.calibrationStatus !== 'CALIBRATED') {
           lastSyncedAnchorSigRef.current = sig;
-          onCalibrate?.(demoAnchor.sys, demoAnchor.dia, demoAnchor.ptt);
+          onCalibrate?.(demoAnchor.sys, demoAnchor.dia, demoAnchor.pat);
         }
       } else {
         if (demoAnchor) {
@@ -761,9 +761,9 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
 
   const lockAnchor = () => {
     if (!gate.canLockCuff) return;
-    const next: CuffAnchor = { sys: calSys, dia: calDia, ptt, ts: Date.now() };
+    const next: CuffAnchor = { sys: calSys, dia: calDia, pat, ts: Date.now() };
     setExpiredAnchorHours(null);
-    onCalibrate?.(next.sys, next.dia, next.ptt);
+    onCalibrate?.(next.sys, next.dia, next.pat);
     if (gate.canPersistHardware) {
       writeJson(ANCHOR_KEY, next);
       setStoredAnchor(next);
@@ -1192,7 +1192,9 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   }, []);
 
   // --- 60 fps Fluid Beat-to-Beat PTT Trend Renderer ------------------------
-  const calRefMs = gate.isCalibrated ? finiteNum(metrics.calibrationPttMs || activeAnchor?.ptt) : 0;
+  // The cuff is locked to arrival time; the chart shows transit time once a PEP is known
+  const calPatMs = gate.isCalibrated ? finiteNum(metrics.calibrationPatMs || activeAnchor?.pat) : 0;
+  const calRefMs = calPatMs > 0 && pepMeasured ? Math.max(40, calPatMs - pep) : calPatMs;
   const baselineRefMs = gate.baselineReady && trendStats.baselineSeedMs !== null ? trendStats.baselineSeedMs : 0;
   const targetTrendBounds = useMemo(
     () => computeTrendBounds(displayBeats, [calRefMs, baselineRefMs]),

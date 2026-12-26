@@ -9,6 +9,7 @@
 import type { DiagnosticsMetrics } from '../types';
 import type { EnsembleResult, PepBaseline, TrendPoint } from '../components/modules/spark/sparkPepEngine';
 import type { MetricProvenance } from '../components/shared/DualLensCard';
+import { averagedBeatStandardError, standsOut } from './beatAverage.ts';
 
 // ---- Canonical Grid & Threshold Constants ---------------------------------
 export const SPARK_EPOCH_PRE_MS = 120;
@@ -430,7 +431,10 @@ export function refineEnsembleFiducials(raw: EnsembleResult): EnsembleResult {
   const useInverted = posVal < negVal * 0.65;
   const aoIdx = useInverted ? negIdx : posIdx;
   const aoAmp = useInverted ? negVal : posVal;
-  const aoValid = aoIdx > 0 && aoAmp > Math.max(SPARK_MIN_SCG_AMP_G, preNoise * 2.0);
+  const aoValid =
+    aoIdx > 0 &&
+    aoAmp > Math.max(SPARK_MIN_SCG_AMP_G, preNoise * 2.0) &&
+    standsOut(scgBp, averagedBeatStandardError(recentScgBp, scgBp), aoIdx);
 
   const toMs = (idx: number) => (idx - SPARK_R_INDEX) * SPARK_GRID_MS;
   const aoMs = aoValid ? toMs(aoIdx) : null;

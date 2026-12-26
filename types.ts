@@ -385,7 +385,7 @@ export interface HemodynamicMetrics {
     cameraState: 'OFF' | 'SEARCHING' | 'COVER_LENS' | 'MEASURING' | 'COOLDOWN';
     perfusionIndex?: number;      // AC/DC optical perfusion (%)
     pttBeats?: number[];          // Beat-to-beat PTT (ms), oldest first, up to 60
-    calibrationPttMs?: number;    // Reference PTT locked with the cuff anchor
+    calibrationPatMs?: number;    // Pulse arrival time (PAT) locked with the cuff anchor
     rejectedBeatPct?: number;     // Share of recent beats rejected as outliers (0-100)
     deltaPatMs?: number;          // Relative PAT shift vs session baseline (ms)
     deltaPttMs?: number;          // Relative PTT shift vs session baseline (ms)
