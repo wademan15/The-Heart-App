@@ -49,6 +49,8 @@
   - Clear `KinematicAnalyzer` on `> 5 s` forward gaps and compute 12 s high-pass 3D respiration PCA with DC-centered `respDcX/Y/Z` and matched 20 s `rsaGain`.
 - **ECG Zero-Lag Lock & EDR (`services/ecgDsp.ts`, `components/modules/spark/sparkPepEngine.ts`):**
   - Keep zero-lag `tOut = tIn` on crystal-clocked samples, adaptive `estDtMs` PLL on host timestamps, zero-phase RSA-anchored forward-wrapping EDR, and multi-beat QRS polarity lock in `SparkPepEngine`.
+- **Coherence Is the Last Minute**: `spectral.coherenceScore` (and its alias `diagnostics.coherence60s`) is the share of power within 0.015 Hz of the tallest peak between 0.04 and 0.26 Hz over the last 60 s, and reads 0 until 60 s of beats are in. Band powers, LF/HF and the drawn spectrum keep the full window. Never compute it over the full window: it then falls for two minutes after slow breathing starts. `evaluateRhythmSmoothness` may lower it only for patterns that run through the whole series (alternation, square steps, one-sided ramps), never for one sharp beat.
+- **One Heart Age**: `vagal.physioAge` is `vagalAgeFromLn` read at the measured RMSSD, after 60 s of beats. It is 0 (hidden) for a flat or alternating rhythm. No other factor may change it.
 - **One Averaged Beat for QRS, QTc and Breathing (`services/ecgDsp.ts`, `services/beatPipeline.ts`, `services/breathRate.ts`):**
   - Measure waves only on the raw strip filtered forward and backward (`undistorted()`). The live causal filters push the T wave about 90 ms late and bend it below the baseline, which read QTc near 580 ms on a healthy resting recording.
   - Stop the T-wave search before the next beat, so a fast heart rate cannot hand it the next QRS.
