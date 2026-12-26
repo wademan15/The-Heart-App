@@ -49,6 +49,12 @@
   - Clear `KinematicAnalyzer` on `> 5 s` forward gaps and compute 12 s high-pass 3D respiration PCA with DC-centered `respDcX/Y/Z` and matched 20 s `rsaGain`.
 - **ECG Zero-Lag Lock & EDR (`services/ecgDsp.ts`, `components/modules/spark/sparkPepEngine.ts`):**
   - Keep zero-lag `tOut = tIn` on crystal-clocked samples, adaptive `estDtMs` PLL on host timestamps, zero-phase RSA-anchored forward-wrapping EDR, and multi-beat QRS polarity lock in `SparkPepEngine`.
+- **One Averaged Beat for QRS, QTc and Breathing (`services/ecgDsp.ts`, `services/beatPipeline.ts`, `services/breathRate.ts`):**
+  - Measure waves only on the raw strip filtered forward and backward (`undistorted()`). The live causal filters push the T wave about 90 ms late and bend it below the baseline, which read QTc near 580 ms on a healthy resting recording.
+  - Stop the T-wave search before the next beat, so a fast heart rate cannot hand it the next QRS.
+  - `EcgProcessor.analyze()` is the only source of QRS width and QTc. Never add a single-beat estimate beside it.
+  - ECG breathing adds the spectra of four beat-shape marks and the beat timing. Timing stays out below 9 breaths/min, where blood-pressure waves imitate breathing. Order of trust: chest motion while still, then ECG, then beat timing alone.
+- **Beat Detection on Real Skin Contact:** halve both `spki` and `npki` when no beat is found for 2.5 s, keep the R-peak listener on the pipeline state so rebuilding the detector never drops it, and judge electrode noise against beat height, never in absolute mV.
 
 ---
 
@@ -69,6 +75,7 @@
 
 ## 6. Guarded Regression Suites
 
+- [tests/realH10Replay.test.ts](../tests/realH10Replay.test.ts) — Real Polar H10 recordings (rest, sleep, run, poor contact) replayed through the strap path and the shipped worker.
 - [tests/fullRepoDspVerification.test.ts](../tests/fullRepoDspVerification.test.ts) — Stages 1–4 end-to-end polar protocol, HRF/spectral/resonance, 3D orientation/SCG, and nonlinear/distributional invariants.
 - [tests/polarEcgUpgrade.test.ts](../tests/polarEcgUpgrade.test.ts) & [tests/polarH10AccuracyUpgrade.test.ts](../tests/polarH10AccuracyUpgrade.test.ts) — Packet-1 anchoring, PMD bit-unpacking, QRS polarity, SQI gating, and HRV estimators.
 - [tests/seismicDsp.test.ts](../tests/seismicDsp.test.ts) & [tests/bentovDsp.test.ts](../tests/bentovDsp.test.ts) — SCG valve detection, Weissler LVET windows, and Bentov thoracic resonance.

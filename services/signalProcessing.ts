@@ -694,8 +694,10 @@ export class SpectralAnalyzer {
     let cohLocalF = 0;
     let cohEdgeP = 0;
     let cohEdgeF = 0;
-    let respMaxP = 0;
-    let respPeakF = 0;
+    let breathP = 0;
+    let breathF = 0;
+    let slowP = 0;
+    let slowF = 0;
     const noiseBins: number[] = [];
 
     for (let i = 0; i < freqs.length; i++) {
@@ -717,16 +719,26 @@ export class SpectralAnalyzer {
           cohLocalF = f;
         }
       }
-      // Start respiratory search at 0.065 Hz (3.9 bpm) so 4.0-4.7 bpm deep resonance is captured
-      if (f >= 0.065 && f <= 0.4 && p > respMaxP) {
-        respMaxP = p;
-        respPeakF = f;
+      // Breathing has to be a peak of its own; the edge of the slow-wave slope is not one
+      if (f >= 0.065 && f <= 0.4 && i > 0 && i + 1 < psd.length && p >= psd[i - 1] && p > psd[i + 1]) {
+        if (f >= 0.15 && p > breathP) {
+          breathP = p;
+          breathF = f;
+        } else if (f < 0.15 && p > slowP) {
+          slowP = p;
+          slowF = f;
+        }
       }
       if (f > 0.4) {
         noiseBins.push(p);
       }
     }
     const cohPeakF = cohLocalF > 0 ? cohLocalF : cohEdgeF;
+
+    // A rhythm slower than 9 a minute is breathing when it holds most of the power, as it does while
+    // pacing slowly. Otherwise it is a blood-pressure wave, and breathing is the peak above it.
+    const slowShare = slowF > 0 && lf + hf > 0 ? integrateBand(slowF - 0.015, slowF + 0.015) / (lf + hf) : 0;
+    const respHz = slowShare >= 0.5 || breathF === 0 ? slowF : breathF;
 
     // Resolution-independent coherence: integrated power in +/- 0.015 Hz around resonance peak [0.04..0.26 Hz] / total power,
     // gated by physiological variance floor (excludes flatlines/sub-ms dust) and optional Nyquist-safe HRF smoothness.
@@ -767,7 +779,7 @@ export class SpectralAnalyzer {
       lfNu,
       hfNu,
       dominantFreq: peakF,
-      respRate: (respPeakF || peakF) * 60,
+      respRate: respHz * 60,
       coherenceScore,
       spectralState,
       stateDescription,
@@ -1561,41 +1573,37 @@ export class SchumannAnalyzer {
   }
 }
 
+/** R-wave height beat by beat. QRS width and QTc come from the averaged beat in `EcgProcessor.analyze`. */
 export class CarrierWaveAnalyzer {
-  qtc: number = 0;
-  qrsDuration: number = 0;
   rawEcgBuffer: { t: number; v: number }[] = [];
-  tWaveAmps: number[] = [];
   rWaveAmps: number[] = [];
-  alternansVolts: number = 0;
   beatCount: number = 0;
   /** Clean (non-ectopic) beats with baseline-corrected R amplitude, for envelope/EDR analysis. */
   envelopeBeats: EnvelopeBeat[] = [];
   ectopicCount: number = 0;
   private lastBeatEctopic = false;
   private recentRr: number[] = [];
-  private qtIntervalsMs: number[] = [];
-  private qtPairedRrMs: number[] = [];
 
   private lastRTime = 0;
-  private pendingQrsTime = 0;
-
-  getQtHistory(): { qt: number[]; rr: number[] } {
-    return { qt: [...this.qtIntervalsMs], rr: [...this.qtPairedRrMs] };
-  }
+  /** A beat still waiting for the samples after its R peak, with the beat before it. */
+  private pending: { t: number; prevT: number } | null = null;
 
   processSample(mv: number, time: number): CarrierWaveMetrics | null {
     this.rawEcgBuffer.push({ t: time, v: mv });
     if (this.rawEcgBuffer.length > 1200) this.rawEcgBuffer.shift();
-    // Measure pending beat's full symmetric QRS window once samples through [pendingR + 60 ms] have arrived
-    if (this.pendingQrsTime > 0 && time >= this.pendingQrsTime + 65) {
-      this.measureQrsWindow(this.pendingQrsTime);
-      this.pendingQrsTime = 0;
-    }
+    // Measure the pending beat once samples through [R + 60 ms] have arrived
+    if (this.pending && time >= this.pending.t + 65) this.flushPending();
     return null;
   }
 
-  private measureQrsWindow(beatTime: number) {
+  private flushPending() {
+    if (!this.pending) return;
+    const { t, prevT } = this.pending;
+    this.pending = null;
+    this.measureRWave(t, prevT);
+  }
+
+  private measureRWave(beatTime: number, prevRTime: number) {
     const rStart = beatTime - 60;
     const rEnd = beatTime + 60;
     const rWindow = this.rawEcgBuffer.filter(s => s.t >= rStart && s.t <= rEnd);
@@ -1639,7 +1647,7 @@ export class CarrierWaveAnalyzer {
       }
     }
 
-    const rr = this.lastRTime > 0 && rMaxTime > this.lastRTime ? rMaxTime - this.lastRTime : 0;
+    const rr = prevRTime > 0 && rMaxTime > prevRTime ? rMaxTime - prevRTime : 0;
     const rrMed = this.recentRr.length >= 4 ? median(this.recentRr) : 0;
     const ectopic = rr > 0 && rrMed > 0 && Math.abs(rr - rrMed) / rrMed > 0.2;
     if (rr > 250 && rr < 2200) {
@@ -1658,27 +1666,6 @@ export class CarrierWaveAnalyzer {
         if (this.envelopeBeats.length > 96) this.envelopeBeats.shift();
       }
     }
-
-    // Symmetric full-width half-maximum across BOTH sides of R-peak
-    const threshold = rMaxAbs * 0.5;
-    let leftT = rMaxTime;
-    for (let i = rWindow.length - 1; i >= 0; i--) {
-      if (rWindow[i].t < rMaxTime && Math.abs(rWindow[i].v - iso) < threshold) {
-        leftT = rWindow[i].t;
-        break;
-      }
-    }
-    let rightT = rMaxTime;
-    for (let i = 0; i < rWindow.length; i++) {
-      if (rWindow[i].t > rMaxTime && Math.abs(rWindow[i].v - iso) < threshold) {
-        rightT = rWindow[i].t;
-        break;
-      }
-    }
-    const fwhm = rightT - leftT;
-    if (fwhm > 10) {
-      this.qrsDuration = Math.min(180, Math.max(60, fwhm * 1.6));
-    }
   }
 
   onBeat(beatTime: number) {
@@ -1688,122 +1675,21 @@ export class CarrierWaveAnalyzer {
       return;
     }
 
-    // Flush any pending QRS window if not yet processed
-    if (this.pendingQrsTime > 0 && beatTime > this.pendingQrsTime + 60) {
-      this.measureQrsWindow(this.pendingQrsTime);
-      this.pendingQrsTime = 0;
-    }
+    // Flush the previous beat if it is still waiting
+    if (this.pending && beatTime > this.pending.t + 60) this.flushPending();
 
-    // Search for previous beat's T-wave & descending-tangent T-end relative to lastRTime
-    let tPeakTime = 0;
-    let tEndTime = 0;
-    if (this.lastRTime > 0) {
-      const prPrev: number[] = [];
-      for (let i = 0; i < this.rawEcgBuffer.length; i++) {
-        const s = this.rawEcgBuffer[i];
-        if (s.t >= this.lastRTime - 120 && s.t <= this.lastRTime - 50) prPrev.push(s.v);
-      }
-      const isoPrev = prPrev.length >= 3 ? median(prPrev) : 0;
-
-      const winStart = this.lastRTime + 120;
-      const winEnd = Math.min(beatTime - 80, this.lastRTime + 480);
-      if (winEnd > winStart) {
-        const tPts: { t: number; v: number }[] = [];
-        let maxAbsV = -Infinity;
-        let peakIdx = -1;
-        for (let i = 0; i < this.rawEcgBuffer.length; i++) {
-          const s = this.rawEcgBuffer[i];
-          if (s.t >= winStart && s.t <= winEnd) {
-            const dev = s.v - isoPrev;
-            tPts.push({ t: s.t, v: dev });
-            if (Math.abs(dev) > maxAbsV) {
-              maxAbsV = Math.abs(dev);
-              tPeakTime = s.t;
-              peakIdx = tPts.length - 1;
-            }
-          }
-        }
-        if (tPts.length >= 4 && peakIdx >= 0 && isFinite(maxAbsV)) {
-          const tSign = tPts[peakIdx].v >= 0 ? 1 : -1;
-          this.tWaveAmps.push(tPts[peakIdx].v);
-          if (this.tWaveAmps.length > 16) this.tWaveAmps.shift();
-
-          // Descending-tangent T-end (Lepeschkin/Surawicz): steepest downslope after T-peak extrapolated to isoelectric line
-          let bestSlope = 0;
-          let bestIdx = -1;
-          for (let k = peakIdx; k < tPts.length - 1; k++) {
-            const dt = tPts[k + 1].t - tPts[k].t;
-            if (dt <= 0) continue;
-            const downSlope = ((tPts[k].v - tPts[k + 1].v) * tSign) / dt;
-            if (downSlope > bestSlope) {
-              bestSlope = downSlope;
-              bestIdx = k;
-            }
-          }
-          if (bestIdx >= 0 && bestSlope > 1e-5) {
-            const midT = 0.5 * (tPts[bestIdx].t + tPts[bestIdx + 1].t);
-            const midVal = 0.5 * (tPts[bestIdx].v + tPts[bestIdx + 1].v) * tSign;
-            const rawEnd = midT + Math.max(0, midVal / bestSlope);
-            tEndTime = Math.min(tPeakTime + 145, Math.max(tPeakTime + 55, rawEnd));
-          } else {
-            tEndTime = tPeakTime + 90;
-          }
-
-          // T-Wave Alternans (uV): mean absolute difference between consecutive odd/even T-wave peaks
-          if (this.tWaveAmps.length >= 4) {
-            const n = this.tWaveAmps.length;
-            let oddSum = 0;
-            let oddCnt = 0;
-            let evenSum = 0;
-            let evenCnt = 0;
-            for (let k = Math.max(0, n - 8); k < n; k++) {
-              if (k % 2 === 0) {
-                evenSum += this.tWaveAmps[k];
-                evenCnt++;
-              } else {
-                oddSum += this.tWaveAmps[k];
-                oddCnt++;
-              }
-            }
-            if (oddCnt > 0 && evenCnt > 0) {
-              this.alternansVolts = Math.abs(evenSum / evenCnt - oddSum / oddCnt) * 1000;
-            }
-          }
-        }
-      }
-    }
-
-    // Queue QRS measurement so both pre-R and post-R (+60 ms) samples are present before FWHM
-    const latestBufT = this.rawEcgBuffer[this.rawEcgBuffer.length - 1]?.t ?? 0;
-    if (latestBufT >= beatTime + 60) {
-      this.measureQrsWindow(beatTime);
-      this.pendingQrsTime = 0;
-    } else {
-      this.pendingQrsTime = beatTime;
-    }
-
-    // Bazett QTc (ms) & Beat-to-Beat QT History for Berger QTVI (Q-onset ~ lastR - 35 ms to tangent T-end)
-    if (this.lastRTime > 0 && tEndTime > this.lastRTime) {
-      const rawQT = tEndTime - (this.lastRTime - 35);
-      const rr = beatTime - this.lastRTime;
-      if (rr > 250 && rr < 2200 && rawQT >= 200 && rawQT <= 640) {
-        this.qtc = rawQT / Math.sqrt(rr / 1000);
-        this.qtIntervalsMs.push(rawQT);
-        this.qtPairedRrMs.push(rr);
-        if (this.qtIntervalsMs.length > 128) {
-          this.qtIntervalsMs.shift();
-          this.qtPairedRrMs.shift();
-        }
-      }
-    }
+    // Wait for the samples after R (+60 ms) before measuring
+    this.pending = { t: beatTime, prevT: this.lastRTime };
     this.lastRTime = beatTime;
+    const latestBufT = this.rawEcgBuffer[this.rawEcgBuffer.length - 1]?.t ?? 0;
+    if (latestBufT >= beatTime + 60) this.flushPending();
   }
 
   getBeatParity(): 'ODD' | 'EVEN' {
     return this.beatCount % 2 === 0 ? 'EVEN' : 'ODD';
   }
 
-  getMetrics(): CarrierWaveMetrics {
+  getMetrics(qtc = 0, qrsDuration = 0): CarrierWaveMetrics {
     if (this.rWaveAmps.length < 6) {
       return {
         status: 'BUFFERING',
@@ -1813,8 +1699,8 @@ export class CarrierWaveAnalyzer {
         state: 'BUFFERING',
         message: 'Buffering Signal...',
         envelopeBuffer: [...this.rWaveAmps],
-        qtc: this.qtc,
-        qrsDuration: this.qrsDuration,
+        qtc,
+        qrsDuration,
         ectopicCount: this.ectopicCount
       };
     }
@@ -1836,8 +1722,8 @@ export class CarrierWaveAnalyzer {
         ? this.envelopeBeats.slice(-64).map(b => b.amp)
         : this.rWaveAmps.slice(-64),
       envelopeTimes: this.envelopeBeats.slice(-64).map(b => b.t),
-      qtc: this.qtc,
-      qrsDuration: this.qrsDuration,
+      qtc,
+      qrsDuration,
       cv_percent: a.cvPercent,
       edrBpm: a.edrBpm,
       edrPower: a.edrPower,

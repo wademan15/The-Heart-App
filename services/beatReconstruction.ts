@@ -674,26 +674,25 @@ export function screenPreSanitizedRhythm(
     }
     const m = sum / len;
     let varS = 0;
-    let hfResS = 0;
-    let hfCnt = 0;
+    const heights: number[] = [];
+    const jitter: number[] = [];
     for (let i = 0; i < len; i++) {
-      const d = rawEcgSamples[off + i] - m;
-      varS += d * d;
+      const cur = rawEcgSamples[off + i];
+      varS += (cur - m) ** 2;
+      heights.push(Math.abs(cur - m));
       if (i >= 1 && i < len - 1) {
-        const prev = rawEcgSamples[off + i - 1];
-        const cur = rawEcgSamples[off + i];
-        const next = rawEcgSamples[off + i + 1];
-        // Exclude steep QRS spikes
-        if (Math.abs(next - prev) < 0.35) {
-          const r = cur - (prev + cur + next) / 3;
-          hfResS += r * r;
-          hfCnt++;
-        }
+        jitter.push(Math.abs(cur - (rawEcgSamples[off + i - 1] + cur + rawEcgSamples[off + i + 1]) / 3));
       }
     }
     const std = Math.sqrt(varS / len);
-    const hfNoise = hfCnt > 10 ? Math.sqrt(hfResS / hfCnt) * 3 : 0;
-    if (std < 0.004 || maxAbs > 8 || maxFlat > 12 || hfNoise > 0.12) {
+    // Noise between beats, as a share of beat height. Taking the median keeps the steep QRS samples
+    // out of it: they made a clean, fast ECG look noisy. Clean strap recordings stay under 0.03
+    // even on a hard run, and noise with no heartbeat in it reads about 0.4.
+    heights.sort((a, b) => a - b);
+    jitter.sort((a, b) => a - b);
+    const beatHeight = heights[Math.floor(0.99 * (len - 1))];
+    const noiseSd = 1.82 * jitter[jitter.length >> 1];
+    if (std < 0.004 || maxAbs > 8 || maxFlat > 12 || noiseSd > 0.16 * beatHeight) {
       ecgHighFreqNoiseFlag = true;
     }
   }

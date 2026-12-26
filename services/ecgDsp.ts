@@ -8,13 +8,15 @@
  * - Pan-Tompkins-style R-peak detector (5–15 Hz band, derivative², 150 ms integration,
  *   adaptive threshold, 250 ms refractory) with signed 3-point parabolic sub-sample
  *   interpolation and analytical filter group-delay compensation (`trueT`).
- * - Single-lead Slope-Range ECG-Derived Respiration (EDR) with live breathing rate and phase.
+ * - ECG-Derived Respiration (EDR): breathing rate from `breathRate.ts`, phase from the QRS slope range.
  * - Median-beat template with P / QRS / T fiducials, QT/QTc, and exploratory beat-to-beat QTVI.
+ *   Built from the raw samples filtered forward and backward, so no wave is moved or bent.
  * - Predictive next-beat ec-Systole / ec-Diastole cardiac-phase gating windows.
  * - Signal-quality assessment (flat / lead-off, saturation, HF noise, dropouts, true rate).
  */
 
 import { computeQtvi } from './advancedNeurocardiologyDsp.ts';
+import { estimateBreathing, type BreathBeat } from './breathRate.ts';
 import { alignSharedHwTime } from './polarPmd.ts';
 
 export type EcgFilterMode = 'MONITOR' | 'DIAGNOSTIC' | 'RAW';
@@ -177,7 +179,7 @@ export interface EdrState {
   phaseRad: number | null;
   /** True during the expiratory half-cycle (optimal baroreflex vagal gating window). */
   isExhaling: boolean | null;
-  /** Autocorrelation periodicity confidence (0..1). */
+  /** 0..1. Noise alone stays below 0.5 about 19 times in 20. */
   confidence: number;
   samples: EdrSample[];
 }
@@ -244,7 +246,7 @@ export interface EcgAnalysis {
   qtcFridericia: number | null;
   /** Exploratory beat-to-beat QT Variability Index (note: H10 0.7 Hz hardware HP affects T-wave tails). */
   qtvi?: number | null;
-  /** Single-lead slope-range ECG-Derived Respiration estimate. */
+  /** ECG-Derived Respiration estimate. */
   edr?: EdrState;
   /** Predictive next-beat ec-Systole / ec-Diastole gating window. */
   phasePrediction?: CardiacPhasePrediction | null;
@@ -287,11 +289,32 @@ const interpAt = (t: number[], v: number[], target: number): number | null => {
   return v[i - 1] + (v[i] - v[i - 1]) * f;
 };
 
+/** Smooth curve through the samples: straight lines would cut the top off a QRS at 130 Hz. */
+const cubicAt = (t: number[], v: number[], target: number): number | null => {
+  const i = lowerBound(t, target);
+  if (i < 2 || i > t.length - 2) return interpAt(t, v, target);
+  const t0 = t[i - 1];
+  const t1 = t[i];
+  const f = t1 > t0 ? (target - t0) / (t1 - t0) : 0;
+  const a = v[i - 2];
+  const b = v[i - 1];
+  const c = v[i];
+  const d = v[i + 1];
+  return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+};
+
 // ---------------------------------------------------------------------------
 // Processor
 // ---------------------------------------------------------------------------
 
 const RING_MS = 30_000;
+/** Breathing is slow, so its beats are kept for longer than the strip. */
+const BREATH_MS = 64_000;
+/** Beats averaged for the wave measurements: the last 20 s, up to 30 of them. */
+const TEMPLATE_WINDOW_MS = 20_000;
+const TEMPLATE_MAX_BEATS = 30;
+/** Baseline just before the QRS, after the P wave (ms from R). */
+const PR_LEVEL_MS: readonly [number, number] = [-110, -55];
 const REFRACTORY_MS = 250;
 const QRS_CENTER_HZ = 15;
 
@@ -340,6 +363,7 @@ export class EcgProcessor {
   private polCount = 0;
   private oppPolStreak = 0;
   private qtHistory: { peakT: number; qt: number; rr: number }[] = [];
+  private breathBeats: BreathBeat[] = [];
 
   /** Called for every newly accepted R peak (live only). */
   onBeat: ((p: RPeak) => void) | null = null;
@@ -360,6 +384,7 @@ export class EcgProcessor {
     this.peaks.length = 0;
     this.edr.length = 0;
     this.qtHistory.length = 0;
+    this.breathBeats.length = 0;
     if (fsHint) this.fs = fsHint;
     this.estDtMs = 1000 / Math.max(1, this.fs);
     this.lastRef = null;
@@ -506,6 +531,10 @@ export class EcgProcessor {
     let e = 0;
     while (e < this.edr.length && this.edr[e].t < cutoff) e++;
     if (e) this.edr.splice(0, e);
+    const breathCutoff = this.t[this.t.length - 1] - BREATH_MS;
+    let b = 0;
+    while (b < this.breathBeats.length && this.breathBeats[b].t < breathCutoff) b++;
+    if (b) this.breathBeats.splice(0, b);
   }
 
   private detect(t: number, x: number) {
@@ -533,9 +562,11 @@ export class EcgProcessor {
       return;
     }
 
-    // Recover from amplitude drops (electrode shift, posture change).
+    // Recover from amplitude drops (electrode shift, posture change). The noise level has to fall
+    // too: a contact spike can leave it above every real QRS, and only new peaks would lower it.
     if (t - this.lastAnyBeatT > 2500) {
       this.spki *= 0.5;
+      this.npki *= 0.5;
       this.lastAnyBeatT = t - 1200;
     }
 
@@ -664,6 +695,7 @@ export class EcgProcessor {
 
     if (slopeRange > 0) {
       this.pushEdrSample(trueT, slopeRange, rAmp);
+      this.pushBreathBeat(trueT, slopeRange, Math.sign(peak.amp) || 1);
     }
 
     if (this.onBeat) this.onBeat(peak);
@@ -676,6 +708,31 @@ export class EcgProcessor {
     const mad = median(recent.map(s => Math.abs(s.slopeRange - med))) * 1.4826;
     const scale = mad > 1e-3 ? mad : Math.max(1, med * 0.1);
     this.edr[this.edr.length - 1].normalized = Math.max(-4, Math.min(4, (slopeRange - med) / scale));
+  }
+
+  /** Measure on the raw samples what breathing does to this beat. */
+  private pushBreathBeat(rMs: number, steepness: number, sign: number) {
+    const at = (ms: number) => lowerBound(this.t, rMs + ms);
+    const from = at(PR_LEVEL_MS[0]);
+    if (from < 1 || rMs + 80 > this.t[this.t.length - 1]) return;
+    const level = median(this.raw.slice(from, at(PR_LEVEL_MS[1]) + 1));
+
+    let top = at(-25);
+    for (let i = top + 1; i <= at(25); i++) {
+      if ((this.raw[i] - this.raw[top]) * sign > 0) top = i;
+    }
+    // The true top lies between two samples.
+    const ym = this.raw[top - 1];
+    const y0 = this.raw[top];
+    const yp = this.raw[top + 1];
+    const den = ym - 2 * y0 + yp;
+    const shift = den * sign < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den)) : 0;
+    const height = (y0 - 0.25 * (ym - yp) * shift - level) * sign;
+
+    let area = 0;
+    for (let i = at(-60); i <= at(80); i++) area += (this.raw[i] - level) * sign;
+
+    this.breathBeats.push({ t: rMs, height, area, level, steepness });
   }
 
   /**
@@ -767,6 +824,24 @@ export class EcgProcessor {
     };
   }
 
+  /**
+   * The raw strip filtered forward and then backward, so every wave keeps its place and shape.
+   * The live filters cannot do that: they push the T wave about 90 ms late and bend it.
+   */
+  private undistorted(): number[] {
+    const out = this.raw.slice();
+    for (let pass = 0; pass < 2; pass++) {
+      const stages: Biquad[] = [];
+      if (40 < this.fs * 0.45) stages.push(Biquad.lowpass(40, this.fs));
+      if (this.notch > 0 && this.notch < this.fs * 0.49) stages.push(Biquad.notch(this.notch, this.fs));
+      const chain = new FilterChain(stages);
+      const start = out[0];
+      for (let i = 0; i < out.length; i++) out[i] = chain.process(out[i] - start) + start;
+      out.reverse();
+    }
+    return out;
+  }
+
   analyze(): EcgAnalysis {
     const quality = assessQuality(this.t, this.raw, this.ana, this.peaks);
     const rrs: number[] = [];
@@ -778,7 +853,9 @@ export class EcgProcessor {
     const rrMs = rrs.length >= 2 ? median(rrs) : null;
     const lastPeak = this.peaks[this.peaks.length - 1];
     const stale = !lastPeak || this.t.length === 0 || this.t[this.t.length - 1] - lastPeak.t > 3000;
-    const template = quality.level === 'NO_SIGNAL' ? null : buildTemplate(this.t, this.ana, this.peaks, 10);
+    const clean = quality.level === 'NO_SIGNAL' ? [] : this.undistorted();
+    const beats = this.peaks.map(p => ({ ...p, t: p.trueT ?? p.t }));
+    const template = clean.length > 0 ? buildTemplate(this.t, clean, beats) : null;
 
     let qrsMs: number | null = null;
     let prMs: number | null = null;
@@ -798,11 +875,11 @@ export class EcgProcessor {
           qtcB = qtMs / Math.sqrt(rrS);
           qtcF = qtMs / Math.cbrt(rrS);
         }
-        qtvi = estimateQtvi(this.t, this.ana, this.peaks, template, this.qtHistory);
+        qtvi = estimateQtvi(this.t, clean, beats, template, this.qtHistory);
       }
     }
 
-    const edr = computeEdrState(this.edr, this.peaks);
+    const edr = computeEdrState(this.edr, this.peaks, this.breathBeats);
     const phasePrediction = stale ? null : this.getPhasePrediction();
 
     return {
@@ -825,10 +902,10 @@ export class EcgProcessor {
 }
 
 // ---------------------------------------------------------------------------
-// Single-Lead Slope-Range EDR Estimator
+// ECG-derived breathing: fused rate, slope-range phase
 // ---------------------------------------------------------------------------
 
-function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[] = []): EdrState {
+function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[], breathBeats: readonly BreathBeat[]): EdrState {
   const empty: EdrState = {
     breathingRateBpm: null,
     breathingHz: null,
@@ -920,78 +997,24 @@ function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[] = []): EdrSta
   }
   if (energy <= 1e-9) return empty;
 
-  // Autocorrelation over respiratory periods 2.0 s (30 BPM) to 16.5 s (3.6 BPM).
-  const minLag = Math.round(2.0 * fs);
-  const maxLag = Math.min(Math.floor(m * 0.65), Math.round(16.5 * fs));
-  if (maxLag <= minLag + 2) return empty;
-
-  const acf: number[] = new Array(maxLag + 1).fill(0);
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    let e1 = 0;
-    let e2 = 0;
-    const len = m - lag;
-    for (let i = 0; i < len; i++) {
-      const a = seg[i];
-      const b = seg[i + lag];
-      sum += a * b;
-      e1 += a * a;
-      e2 += b * b;
-    }
-    const denom = Math.sqrt(e1 * e2);
-    acf[lag] = denom > 1e-9 ? sum / denom : 0;
-  }
-
-  // Locate local autocorrelation peaks; pick the fundamental (shortest lag)
-  // within 90% of the global max to avoid 2x period (octave-halving) errors.
-  const acfPeaks: { lag: number; corr: number }[] = [];
-  let maxCorr = 0.2;
-  for (let lag = minLag + 1; lag < maxLag; lag++) {
-    if (acf[lag] > acf[lag - 1] && acf[lag] >= acf[lag + 1] && acf[lag] > 0.2) {
-      acfPeaks.push({ lag, corr: acf[lag] });
-      if (acf[lag] > maxCorr) maxCorr = acf[lag];
-    }
-  }
-  let bestLag = -1;
-  let bestCorr = 0;
-  if (acfPeaks.length > 0) {
-    const chosen = acfPeaks.find(p => p.corr >= maxCorr * 0.9) ?? acfPeaks[0];
-    bestLag = chosen.lag;
-    bestCorr = chosen.corr;
-  }
-
-  let breathingHz: number | null = null;
-  let breathingRateBpm: number | null = null;
+  const breath = estimateBreathing(breathBeats);
   let phaseRad: number | null = null;
   let isExhaling: boolean | null = null;
-
-  if (bestLag > 0) {
-    // Sub-sample parabolic refinement on autocorrelation peak.
-    const ym = acf[bestLag - 1];
-    const y0 = acf[bestLag];
-    const yp = acf[bestLag + 1];
-    const den = ym - 2 * y0 + yp;
-    const frac = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den)) : 0;
-    const periodSec = (bestLag + frac) / fs;
-    if (periodSec >= 2.0 && periodSec <= 16.5) {
-      breathingHz = 1 / periodSec;
-      breathingRateBpm = 60 / periodSec;
-
-      // Instantaneous forward-advancing phase from filtered value and negative derivative.
-      const xNow = seg[m - 1];
-      const dxNow = (seg[m - 1] - seg[m - 2]) * fs;
-      const omega = 2 * Math.PI * breathingHz;
-      phaseRad = Math.atan2(-dxNow / Math.max(1e-3, omega), xNow);
-      isExhaling = dxNow < 0;
-    }
+  // The 4 Hz series above is low-passed at 0.5 Hz, so its phase is only valid up to 30 breaths/min.
+  if (breath && breath.hz <= 0.5) {
+    // Instantaneous forward-advancing phase from filtered value and negative derivative.
+    const xNow = seg[m - 1];
+    const dxNow = (seg[m - 1] - seg[m - 2]) * fs;
+    phaseRad = Math.atan2(-dxNow / (2 * Math.PI * breath.hz), xNow);
+    isExhaling = dxNow < 0;
   }
 
   return {
-    breathingRateBpm,
-    breathingHz,
+    breathingRateBpm: breath ? breath.hz * 60 : null,
+    breathingHz: breath?.hz ?? null,
     phaseRad,
     isExhaling,
-    confidence: bestLag > 0 ? Math.max(0, Math.min(1, bestCorr)) : 0,
+    confidence: breath?.confidence ?? 0,
     samples: edr.slice(-60)
   };
 }
@@ -1140,11 +1163,13 @@ const PRE_MS = 320;
 const POST_MS = 600;
 const STEP_MS = 2;
 
-export function buildTemplate(t: number[], v: number[], peaks: RPeak[], n: number): BeatTemplate | null {
+export function buildTemplate(t: number[], v: number[], peaks: RPeak[]): BeatTemplate | null {
   if (t.length < 10 || peaks.length < 4) return null;
-  const firstT = t[0];
+  const firstT = Math.max(t[0], t[t.length - 1] - TEMPLATE_WINDOW_MS);
   const lastT = t[t.length - 1];
-  const usable = peaks.filter(p => p.t - PRE_MS >= firstT && p.t + POST_MS <= lastT).slice(-n);
+  const usable = peaks
+    .filter(p => p.t - PRE_MS >= firstT && p.t + POST_MS <= lastT)
+    .slice(-TEMPLATE_MAX_BEATS);
   if (usable.length < 3) return null;
 
   // Polarity: align to the dominant R direction.
@@ -1154,11 +1179,15 @@ export function buildTemplate(t: number[], v: number[], peaks: RPeak[], n: numbe
   for (let o = -PRE_MS; o <= POST_MS; o += STEP_MS) offsets.push(o);
   const values: number[] = new Array(offsets.length);
   const col: number[] = new Array(usable.length);
+  // Each beat is measured from its own baseline, so drift between beats cannot smear the average.
+  const levels = usable.map(p =>
+    median(v.slice(lowerBound(t, p.t + PR_LEVEL_MS[0]), lowerBound(t, p.t + PR_LEVEL_MS[1]) + 1))
+  );
   for (let k = 0; k < offsets.length; k++) {
     let m = 0;
     for (let b = 0; b < usable.length; b++) {
-      const val = interpAt(t, v, usable[b].t + offsets[k]);
-      if (val !== null) col[m++] = val * sign;
+      const val = cubicAt(t, v, usable[b].t + offsets[k]);
+      if (val !== null) col[m++] = (val - levels[b]) * sign;
     }
     values[k] = m ? median(col.slice(0, m)) : 0;
   }
@@ -1179,23 +1208,25 @@ const valueAt = (offsets: number[], values: number[], ms: number) => values[idxO
 
 function findFiducials(offsets: number[], values: number[], rrMs: number) {
   const iR = idxOf(offsets, 0);
-  const slope = (i: number) => (values[Math.min(values.length - 1, i + 1)] - values[Math.max(0, i - 1)]) / (2 * STEP_MS);
+  const slope = (i: number, reach = 1) =>
+    (values[Math.min(values.length - 1, i + reach)] - values[Math.max(0, i - reach)]) / (2 * reach * STEP_MS);
 
   // Max absolute slope inside the QRS (±60 ms)
   let maxSlope = 0;
   for (let i = idxOf(offsets, -60); i <= idxOf(offsets, 60); i++) maxSlope = Math.max(maxSlope, Math.abs(slope(i)));
-  const flat = maxSlope * 0.12;
+  const flat = maxSlope * 0.08;
   const sustain = 4; // 8 ms of flatness
 
   // Provisional PR-segment baseline so a flat Q/S trough is never mistaken for onset/offset.
   const prSeg: number[] = [];
-  for (let i = idxOf(offsets, -110); i <= idxOf(offsets, -50); i++) prSeg.push(values[i]);
+  for (let i = idxOf(offsets, PR_LEVEL_MS[0]); i <= idxOf(offsets, PR_LEVEL_MS[1]); i++) prSeg.push(values[i]);
   const base = median(prSeg);
   const rAmp0 = Math.max(1e-6, Math.abs(values[iR] - base));
 
   let qrsOnset: number | null = null;
   for (let i = iR, run = 0; i >= idxOf(offsets, -160); i--) {
-    const ok = Math.abs(slope(i)) < flat && Math.abs(values[i] - base) < rAmp0 * 0.1;
+    // Tight enough that the bottom of a small Q wave does not pass for the baseline.
+    const ok = Math.abs(slope(i)) < flat && Math.abs(values[i] - base) < rAmp0 * 0.05;
     run = ok ? run + 1 : 0;
     if (run >= sustain) {
       qrsOnset = offsets[i + sustain - 1];
@@ -1204,7 +1235,7 @@ function findFiducials(offsets: number[], values: number[], rrMs: number) {
   }
   let qrsOffset: number | null = null;
   for (let i = iR, run = 0; i <= idxOf(offsets, 180); i++) {
-    const ok = Math.abs(slope(i)) < flat && Math.abs(values[i] - base) < rAmp0 * 0.18;
+    const ok = Math.abs(slope(i)) < flat && Math.abs(values[i] - base) < rAmp0 * 0.08;
     run = ok ? run + 1 : 0;
     if (run >= sustain) {
       qrsOffset = offsets[i - sustain + 1];
@@ -1215,46 +1246,45 @@ function findFiducials(offsets: number[], values: number[], rrMs: number) {
     return { pOnset: null, pPeak: null, qrsOnset, qrsOffset, tPeak: null, tEnd: null };
   }
 
-  const iso = valueAt(offsets, values, qrsOnset);
-  const rAmp = Math.abs(values[iR] - iso);
-
-  // T wave: largest deflection from iso between J+60 ms and ~0.6·RR
-  const tFrom = qrsOffset + 60;
+  // T wave: largest deflection from the baseline between J+50 ms and ~0.6 RR
+  const tFrom = qrsOffset + 50;
   const tTo = Math.min(POST_MS - 20, Math.max(tFrom + 80, rrMs * 0.62));
   let tPeak: number | null = null;
   let tAmp = 0;
   for (let i = idxOf(offsets, tFrom); i <= idxOf(offsets, tTo); i++) {
-    const a = Math.abs(values[i] - iso);
+    const a = Math.abs(values[i] - base);
     if (a > tAmp) {
       tAmp = a;
       tPeak = offsets[i];
     }
   }
   let tEnd: number | null = null;
-  if (tPeak !== null && tAmp > Math.max(0.03, rAmp * 0.05)) {
-    // Tangent method: steepest descending-limb slope back toward the isoelectric line.
-    const sgn = Math.sign(valueAt(offsets, values, tPeak) - iso) || 1;
+  if (tPeak !== null && tAmp > Math.max(0.03, rAmp0 * 0.04)) {
+    // Tangent method: the steepest part of the falling limb, extended to the baseline. The search
+    // stops short of the next beat, whose far steeper QRS would otherwise win at a fast heart rate.
+    const sgn = Math.sign(valueAt(offsets, values, tPeak) - base) || 1;
+    const nextBeat = rrMs + qrsOnset;
     let best = 0;
     let bestI = -1;
-    for (let i = idxOf(offsets, tPeak); i <= idxOf(offsets, Math.min(POST_MS - 4, tPeak + 220)); i++) {
-      const s = -slope(i) * sgn;
+    for (let i = idxOf(offsets, tPeak); i <= idxOf(offsets, Math.min(POST_MS - 4, tPeak + 140, nextBeat - 40)); i++) {
+      const s = -slope(i, 5) * sgn;
       if (s > best) {
         best = s;
         bestI = i;
       }
     }
-    if (bestI >= 0 && best > 0) {
-      const y0 = values[bestI] - iso;
-      const end = offsets[bestI] + Math.abs(y0) / best;
-      if (end > tPeak && end < POST_MS) tEnd = end;
+    if (bestI >= 0) {
+      const end = offsets[bestI] + Math.max(0, (values[bestI] - base) * sgn) / best;
+      if (end > tPeak && end < Math.min(POST_MS, nextBeat)) tEnd = end;
     }
   }
 
-  // P wave: largest deflection 60–280 ms before QRS onset
+  // P wave: largest deflection 50-280 ms before QRS onset, but after the previous beat's T wave
+  const pFrom = Math.max(qrsOnset - 280, tEnd !== null ? tEnd - rrMs + 20 : -PRE_MS);
   let pPeak: number | null = null;
   let pAmp = 0;
-  for (let i = idxOf(offsets, qrsOnset - 280); i <= idxOf(offsets, qrsOnset - 50); i++) {
-    const a = Math.abs(values[i] - iso);
+  for (let i = idxOf(offsets, pFrom); i <= idxOf(offsets, qrsOnset - 50); i++) {
+    const a = Math.abs(values[i] - base);
     if (a > pAmp) {
       pAmp = a;
       pPeak = offsets[i];
@@ -1267,7 +1297,7 @@ function findFiducials(offsets: number[], values: number[], rrMs: number) {
     for (let i = idxOf(offsets, Math.max(-PRE_MS, pPeak - 200)); i <= idxOf(offsets, Math.max(-PRE_MS, pPeak - 110)); i++) floorVals.push(values[i]);
     const floor = median(floorVals);
     const pRel = Math.abs(valueAt(offsets, values, pPeak) - floor);
-    if (pRel > Math.max(0.03, rAmp * 0.04)) {
+    if (pRel > Math.max(0.03, rAmp0 * 0.04)) {
       for (let i = idxOf(offsets, pPeak); i >= idxOf(offsets, -PRE_MS); i--) {
         if (Math.abs(values[i] - floor) < pRel * 0.2) {
           pOnset = offsets[i];

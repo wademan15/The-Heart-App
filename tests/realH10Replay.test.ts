@@ -1,9 +1,6 @@
 /**
  * Real Polar H10 recordings replayed through the app's strap path and shipped worker.
  * Sources and reference method: tests/fixtures/polar-h10/README.md
- *
- * Tests marked `todo` describe failures these recordings exposed. They report
- * without failing the suite; remove the marker together with the fix.
  */
 import { before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,7 +62,7 @@ function compareBeats(found: number[], ref: number[]) {
 }
 
 /** Beats the app's detector finds in the decoded samples, in ms from the first sample. */
-function detectBeats(result: ReplayResult): number[] {
+function detectBeats(result: ReplayResult, onPacket?: (proc: EcgProcessor, packet: number) => void): number[] {
   resetSharedHwTime();
   const proc = new EcgProcessor(130);
   const t0 = result.ecg[0].t;
@@ -76,8 +73,18 @@ function detectBeats(result: ReplayResult): number[] {
     for (const s of result.ecg.slice(i, i + SAMPLES_PER_PACKET)) ring.push({ i: s.t, v: s.v, hwT: s.hwT });
     if (ring.length > 1300) ring = ring.slice(-1000);
     proc.ingest(ring);
+    onPacket?.(proc, i / SAMPLES_PER_PACKET);
   }
   return beats;
+}
+
+/** QTc on the ECG tab about every 10 s, once the first half minute is in. */
+function ecgTabQtc(result: ReplayResult): (number | null)[] {
+  const out: (number | null)[] = [];
+  detectBeats(result, (proc, packet) => {
+    if (packet > 54 && packet % 18 === 0) out.push(proc.analyze().qtcBazett);
+  });
+  return out;
 }
 
 describe('real Polar H10 recordings', () => {
@@ -163,22 +170,22 @@ describe('real Polar H10 recordings', () => {
     assert.ok(next !== undefined && next - resume < 6000, `next beat at ${next}, stream back at ${resume}`);
   });
 
-  test('exact heartbeats reach the screen when heart rate starts before ECG', { todo: 'runBeatPipeline drops the beat callback' }, () => {
+  test('exact heartbeats reach the screen when heart rate starts before ECG', () => {
     assert.ok(runs.rest.rPeaks.length > 0.99 * (reference.rest.length - 3), `${runs.rest.rPeaks.length} beats reported`);
   });
 
-  test('beat detection recovers after contact spikes', { todo: 'EcgProcessor noise level never decays' }, () => {
+  test('beat detection recovers after contact spikes', () => {
     const c = compareBeats(detectBeats(runs['run-poor-contact']), reference['run-poor-contact']);
     assert.ok(c.recall >= 0.8, `found ${(c.recall * 100).toFixed(1)}% of beats`);
   });
 
-  test('a run with good contact is not called electrode noise', { todo: 'screenPreSanitizedRhythm threshold is too low' }, () => {
+  test('a run with good contact is not called electrode noise', () => {
     const all = settled('run');
     const flagged = all.filter(d => d.sanitizerReport.rhythmPattern === 'ELECTRODE_NOISE').length;
     assert.ok(flagged <= 0.1 * all.length, `${flagged} of ${all.length} updates say electrode noise`);
   });
 
-  test('breathing rate from heartbeats is not stuck at the search floor', { todo: 'SpectralAnalyzer picks the band edge' }, () => {
+  test('breathing rate from heartbeats is not stuck at the search floor', () => {
     for (const n of ['rest', 'run'] as const) {
       const all = settled(n).map(d => d.respRate);
       const floored = all.filter(v => v < 4.3).length;
@@ -186,7 +193,14 @@ describe('real Polar H10 recordings', () => {
     }
   });
 
-  test('QRS width is measured, not pinned to its lower limit', { todo: 'CarrierWaveAnalyzer clamps at 60 ms' }, () => {
+  test('breathing rate stays steady through sleep', () => {
+    // No breathing was recorded. R-wave height, QRS area and baseline all agree on 15-17 a minute.
+    const all = settled('sleep-dropout').map(d => d.respRate);
+    const steady = all.filter(v => v >= 14 && v <= 19).length;
+    assert.ok(steady >= 0.85 * all.length, `${steady} of ${all.length} updates between 14 and 19 breaths/min`);
+  });
+
+  test('QRS width is measured, not pinned to its lower limit', () => {
     for (const n of ['rest', 'run'] as const) {
       const all = settled(n).map(d => d.qrsDuration);
       const pinned = all.filter(v => v === 60).length;
@@ -194,9 +208,17 @@ describe('real Polar H10 recordings', () => {
     }
   });
 
-  test('QTc stays steady during a run', { todo: 'CarrierWaveAnalyzer T-wave window reaches the next P wave' }, () => {
+  test('QTc stays steady during a run', () => {
     const all = settled('run').map(d => d.qtc);
     const steady = all.filter(v => Math.abs(v - 388) < 60).length;
     assert.ok(steady >= 0.9 * all.length, `${steady} of ${all.length} updates within 60 ms of the reference 388`);
+  });
+
+  test('the ECG tab reads the same QTc as the rest of the app', () => {
+    for (const [n, reference, tolerance] of [['rest', 378, 25], ['run', 388, 60]] as const) {
+      const all = ecgTabQtc(runs[n]);
+      const right = all.filter(v => v !== null && Math.abs(v - reference) < tolerance).length;
+      assert.ok(right >= 0.9 * all.length, `${n}: ${right} of ${all.length} readings within ${tolerance} ms of ${reference}`);
+    }
   });
 });
