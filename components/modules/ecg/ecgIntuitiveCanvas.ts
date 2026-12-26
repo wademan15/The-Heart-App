@@ -77,7 +77,7 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
   const statusLabel = isFrozen
     ? 'Paused'
     : isRrOnlyStrap
-      ? 'Beat-Timing Strap'
+      ? 'Beat-Timing Sensor'
       : !hasFreshEcg || isStale
         ? 'Waiting'
         : isWarmingUp
@@ -130,7 +130,7 @@ export function buildEcgIntuitiveCoachingLine(input: {
   if (input.isRrOnlyStrap) {
     return {
       tone: 'amber',
-      text: 'Your connected strap sends beat timing rather than the electrical wave. Switch to Pulse & Rhythm for live pacing.'
+      text: 'Your connected sensor sends beat timing rather than the electrical wave. Switch to Pulse & Rhythm for live pacing.'
     };
   }
   if (!input.hasFreshEcg || input.isStale) {

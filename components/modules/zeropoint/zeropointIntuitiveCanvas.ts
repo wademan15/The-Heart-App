@@ -124,7 +124,7 @@ export function buildZeroPointIntuitiveCoaching(args: {
   if (summary.sensorUnsupported) {
     return {
       tone: 'amber',
-      text: 'Your strap sends beat timing only — connect a Polar H10 chest strap to measure the quiet pause between beats.'
+      text: 'This sensor sends beat timing only — connect a Polar H10 chest strap to measure the quiet pause between beats.'
     };
   }
   if (isFrozen) {

@@ -169,7 +169,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
       ? isDarkMode
         ? 'border-teal-500/40 bg-teal-950/30 text-teal-300'
         : 'border-teal-300 bg-teal-50 text-teal-800'
-      : summary.statusLabel === 'Adjust Strap' || summary.statusLabel === 'Beat-Timing Strap'
+      : summary.statusLabel === 'Adjust Strap' || summary.statusLabel === 'Beat-Timing Sensor'
         ? isDarkMode
           ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
           : 'border-amber-300 bg-amber-50 text-amber-800'

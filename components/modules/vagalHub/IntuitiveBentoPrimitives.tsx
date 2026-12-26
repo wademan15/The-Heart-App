@@ -195,13 +195,13 @@ export const IntuitiveRrOnlyFallbackCard: React.FC<{
             : 'border-amber-400 bg-amber-50 text-amber-900'
         }`}
       >
-        Beat-Timing Strap Connected
+        Beat-Timing Sensor Connected
       </span>
       <h4 className={`text-sm font-semibold leading-snug ${headingText}`}>
         {featureTitle} needs a Polar H10 electrical wave
       </h4>
       <p className={`text-xs leading-relaxed max-w-md ${subtleText}`}>
-        {deviceName ? `${deviceName} sends` : 'Your connected strap sends'} beat-to-beat timing rather than the full
+        {deviceName ? `${deviceName} sends` : 'Your connected sensor sends'} beat-to-beat timing rather than the full
         electrical heartbeat wave, so this view stays paused instead of guessing. Your live heart rate and breathing
         swing work right now in Pulse &amp; Rhythm.
       </p>
@@ -238,7 +238,7 @@ export const IntuitiveDerivedRrNoticeCard: React.FC<{
             : 'border-amber-400 bg-amber-50 text-amber-900'
         }`}
       >
-        True Beat-Timing Strap Needed
+        True Beat-Timing Sensor Needed
       </span>
       <h4 className={`text-sm font-semibold leading-snug ${headingText}`}>
         {featureTitle} needs beat-to-beat timing

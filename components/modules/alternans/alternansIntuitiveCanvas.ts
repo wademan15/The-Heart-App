@@ -4,7 +4,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 
 export interface AlternansSteadinessSummary {
   steadinessPct: number | null;
-  tierLabel: 'Rock Steady' | 'Mostly Steady' | 'Uneven Recovery' | 'Beat-Timing Strap' | 'Collecting Beats' | 'Adjust Strap' | 'Standby';
+  tierLabel: 'Rock Steady' | 'Mostly Steady' | 'Uneven Recovery' | 'Beat-Timing Sensor' | 'Collecting Beats' | 'Adjust Strap' | 'Standby';
   tierTone: 'teal' | 'sky' | 'amber';
   statusLine: string;
 }
@@ -37,9 +37,9 @@ export function computeAlternansSteadinessSummary(
     if (input.sourceMode === 'BLE_HRM_RR_ONLY') {
       return {
         steadinessPct: null,
-        tierLabel: 'Beat-Timing Strap',
+        tierLabel: 'Beat-Timing Sensor',
         tierTone: 'amber',
-        statusLine: 'Your strap sends beat timing only — connect a Polar H10 chest strap to compare beat recovery shapes.'
+        statusLine: 'This sensor sends beat timing only — connect a Polar H10 chest strap to compare beat recovery shapes.'
       };
     }
     return {

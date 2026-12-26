@@ -8,6 +8,9 @@ export type PracticeContextTag = 'Work Reset' | 'Morning' | 'Caffeine' | 'Pre-Sl
 export type SessionDurationSec = 0 | 120 | 180 | 300 | 600; // 0 = Open-ended
 export type PracticeSource = 'hardware' | 'camera' | 'pulse_tap' | 'demo';
 
+/** Sessions measured by a real sensor, as opposed to the demo or a hand tap. */
+export const isMeasuredSource = (s: PracticeSource): boolean => s === 'hardware' || s === 'camera';
+
 export interface CalmPracticeEntry {
   id: string;
   timestamp: number;
@@ -193,8 +196,8 @@ export function appendCalmEntry(
     afterHrvMs: Math.round(Number.isFinite(input.afterHrvMs) ? input.afterHrvMs : 0)
   };
 
-  // STRICT HARDWARE ISOLATION: only mirror real Bluetooth strap sessions into Coherence Memory
-  if (entry.source === 'hardware' && entry.kind !== 'retention') {
+  // STRICT HARDWARE ISOLATION: only mirror sessions from a real sensor (strap or camera) into Coherence Memory
+  if (isMeasuredSource(entry.source) && entry.kind !== 'retention') {
     try {
       appendCoherenceSession({
         bpm: entry.afterBpm,
@@ -205,7 +208,7 @@ export function appendCalmEntry(
         sourceMetricType: 'SPECTRAL',
         tag: 'Breathwork',
         captureMode: 'settled',
-        note: entry.protocolLabel
+        note: entry.source === 'camera' ? `${entry.protocolLabel} (fingertip camera)` : entry.protocolLabel
       });
     } catch {
       // Ignore coherenceMemory storage failures
