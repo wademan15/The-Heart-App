@@ -201,6 +201,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
+  const activeTheme = getHeartThemeById(activeThemeId);
 
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const pacerPopoverRef = useRef<HTMLDivElement>(null);
@@ -288,7 +289,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         const snap = breathSessionBridge.getSnapshot();
         if (snap) {
           const fill = Math.max(0.03, Math.min(1, (snap.orbScale - 0.28) / 0.72));
-          applyVisual(fill, snap.accentHex || '#22d3ee', `${snap.phaseLabel} ${snap.timeText}`);
+          applyVisual(fill, snap.accentHex || activeTheme.accents.primary, `${snap.phaseLabel} ${snap.timeText}`);
         }
         return;
       }
@@ -301,7 +302,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       let phase: BreathPhase = 'Inhale';
       let timeLeft = 0;
       let fill = 0;
-      let color = '#22d3ee';
+      let color = activeTheme.accents.primary;
 
       if (elapsed < inhale * 1000) {
         phase = 'Inhale';
@@ -309,26 +310,26 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         const p = phaseDur > 0 ? elapsed / phaseDur : 0;
         timeLeft = (phaseDur - elapsed) / 1000;
         fill = 0.02 + 0.98 * (0.5 - 0.5 * Math.cos(Math.PI * p));
-        color = '#22d3ee';
+        color = activeTheme.accents.primary;
       } else if (elapsed < (inhale + holdIn) * 1000) {
         phase = 'Hold (Full)';
         const phaseDur = holdIn * 1000;
         timeLeft = (phaseDur - (elapsed - inhale * 1000)) / 1000;
         fill = 1;
-        color = '#f59e0b';
+        color = activeTheme.accents.warmth;
       } else if (elapsed < (inhale + holdIn + exhale) * 1000) {
         phase = 'Exhale';
         const phaseDur = exhale * 1000;
         const p = phaseDur > 0 ? (elapsed - (inhale + holdIn) * 1000) / phaseDur : 0;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn) * 1000)) / 1000;
         fill = 0.02 + 0.98 * (0.5 + 0.5 * Math.cos(Math.PI * p));
-        color = '#10b981';
+        color = activeTheme.accents.harmony;
       } else {
         phase = 'Hold (Empty)';
         const phaseDur = holdOut * 1000;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
         fill = 0.02;
-        color = '#a855f7';
+        color = activeTheme.accents.breath;
       }
 
       const shortPhase =
@@ -338,7 +339,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive, isDarkMode, primaryColor]);
+  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive, isDarkMode, primaryColor, activeTheme.accents]);
 
   useEffect(() => {
     const el = shellHeaderRef.current;
@@ -482,8 +483,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         : ''
     : '';
 
-  const activeTheme = getHeartThemeById(activeThemeId);
-
   const surfaceBg = isDarkMode
     ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.84)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.65)]'
     : 'bg-[rgb(var(--ht-card-rgb)/0.88)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.72)]';
@@ -564,15 +563,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
   const pacerPillStyle: React.CSSProperties = effectivePacerRunning
     ? {
-        borderColor: isDarkMode ? 'rgba(34,211,238,0.65)' : 'rgba(8,145,178,0.65)',
-        backgroundColor: isDarkMode ? 'rgba(8,47,73,0.45)' : 'rgba(207,250,254,0.65)',
+        borderColor: 'rgb(var(--ht-primary-rgb) / 0.65)',
+        backgroundColor: isDarkMode
+          ? 'rgb(var(--ht-primary-rgb) / 0.16)'
+          : 'rgb(var(--ht-primary-rgb) / 0.12)',
         boxShadow: isDarkMode
-          ? '0 0 18px rgba(34,211,238,0.22)'
-          : '0 0 12px rgba(8,145,178,0.16)'
+          ? '0 0 18px rgb(var(--ht-primary-rgb) / 0.24)'
+          : '0 0 12px rgb(var(--ht-primary-rgb) / 0.16)'
       }
     : {
-        borderColor: isDarkMode ? 'rgba(148,163,184,0.28)' : 'rgba(15,23,42,0.16)',
-        backgroundColor: isDarkMode ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.92)'
+        borderColor: 'rgb(var(--ht-border-rgb) / 0.85)',
+        backgroundColor: isDarkMode
+          ? 'rgb(var(--ht-card-rgb) / 0.85)'
+          : 'rgb(var(--ht-card-rgb) / 0.96)',
+        boxShadow: 'inset 0 0 0 1px rgb(var(--ht-primary-rgb) / 0.14)'
       };
 
   const bpmValue = blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--';
@@ -673,7 +677,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     ref={headerDotRef}
                     aria-hidden="true"
                     className="h-2.5 w-2.5 rounded-full shrink-0 transition-transform duration-100"
-                    style={{ backgroundColor: '#22d3ee' }}
+                    style={{ backgroundColor: 'var(--ht-primary)' }}
                   />
                 ) : (
                   <Play size={11} fill="currentColor" style={{ color: primaryColor }} className="shrink-0" />
@@ -694,7 +698,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   ref={pillFillRef}
                   aria-hidden="true"
                   className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
-                  style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
+                  style={{ transform: 'scaleX(0)', backgroundColor: 'var(--ht-primary)' }}
                 />
               </button>
 
@@ -715,10 +719,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 aria-expanded={pacerPopoverOpen}
                 aria-label="Open Breath Pacer Studio"
                 title="Breath Pacer Studio (Patterns, Timing, Timer, Haptics & Breath Audio)"
-                className={`h-9 w-8 inline-flex items-center justify-center border-l transition-colors shrink-0 ${
+                className={`h-9 w-8 inline-flex items-center justify-center border-l transition-colors shrink-0 border-[rgb(var(--ht-border-rgb)/0.72)] ${
                   isDarkMode
-                    ? 'border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-                    : 'border-slate-200 text-slate-600 hover:text-slate-950 hover:bg-slate-100'
+                    ? 'text-slate-300 hover:text-white hover:bg-white/10'
+                    : 'text-slate-600 hover:text-slate-950 hover:bg-black/5'
                 }`}
               >
                 <ChevronDown
@@ -961,7 +965,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       ref={mobileDotRef}
                       aria-hidden="true"
                       className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: '#22d3ee' }}
+                      style={{ backgroundColor: 'var(--ht-primary)' }}
                     />
                   ) : (
                     <Play size={10} fill="currentColor" style={{ color: primaryColor }} className="shrink-0" />
@@ -976,7 +980,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     ref={mobilePillFillRef}
                     aria-hidden="true"
                     className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
-                    style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
+                    style={{ transform: 'scaleX(0)', backgroundColor: 'var(--ht-primary)' }}
                   />
                 </button>
 
@@ -996,8 +1000,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   }}
                   aria-expanded={pacerPopoverOpen}
                   aria-label="Open Breath Pacer Studio"
-                  className={`h-9 w-8 inline-flex items-center justify-center border-l shrink-0 ${
-                    isDarkMode ? 'border-white/10 text-slate-300' : 'border-slate-200 text-slate-600'
+                  className={`h-9 w-8 inline-flex items-center justify-center border-l shrink-0 border-[rgb(var(--ht-border-rgb)/0.72)] ${
+                    isDarkMode ? 'text-slate-300' : 'text-slate-600'
                   }`}
                 >
                   <ChevronDown size={13} className={`transition-transform ${pacerPopoverOpen ? 'rotate-180' : ''}`} />
@@ -1065,7 +1069,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           <div
             ref={progressFillRef}
             className="h-full w-full origin-left will-change-transform"
-            style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
+            style={{ transform: 'scaleX(0)', backgroundColor: 'var(--ht-primary)' }}
           />
         </div>
       )}
@@ -1089,8 +1093,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           aria-label="Quick Theme Switcher"
           className={`fixed z-[65] w-[min(280px,calc(100vw-16px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl space-y-3 backdrop-blur-xl ${
             isDarkMode
-              ? 'bg-[#0b101b]/[0.97] border-slate-700/80 text-slate-100'
-              : 'bg-white/[0.98] border-slate-200 text-slate-900'
+              ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.97)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-100'
+              : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-900'
           }`}
           style={{ left: themePopoverPos.left, top: themePopoverPos.top }}
         >

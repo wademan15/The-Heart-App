@@ -270,8 +270,8 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                   aria-label={`Audio controls for ${props.moduleTitle}`}
                   className={`w-[min(340px,calc(100vw-20px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl space-y-3 backdrop-blur-xl ${
                     isDarkMode
-                      ? 'bg-[#0b101b]/[0.97] border-slate-700/80 text-slate-100'
-                      : 'bg-white/[0.98] border-slate-200 text-slate-900'
+                      ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.97)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-100'
+                      : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-900'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">

@@ -194,13 +194,13 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
     const applyIdle = () => {
       if (orbRef.current) {
         orbRef.current.style.transform = 'scale(0.58)';
-        orbRef.current.style.backgroundColor = 'rgba(6, 182, 212, 0.25)';
-        orbRef.current.style.borderColor = '#06b6d4';
-        orbRef.current.style.boxShadow = '0 0 14px rgba(6, 182, 212, 0.22)';
+        orbRef.current.style.backgroundColor = 'rgb(var(--ht-primary-rgb) / 0.25)';
+        orbRef.current.style.borderColor = 'var(--ht-primary)';
+        orbRef.current.style.boxShadow = '0 0 14px rgb(var(--ht-primary-rgb) / 0.22)';
       }
       if (ringCircleRef.current) {
         ringCircleRef.current.style.strokeDashoffset = String(RING_CIRC);
-        ringCircleRef.current.style.stroke = '#06b6d4';
+        ringCircleRef.current.style.stroke = 'var(--ht-primary)';
       }
       if (phaseLabelRef.current) {
         phaseLabelRef.current.textContent = 'Ready';
@@ -328,8 +328,8 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
   }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isDarkMode, cycleSec]);
 
   const shellCls = isDarkMode
-    ? 'bg-[#0b0f17] border-slate-800 text-slate-100'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.97)] border-[rgb(var(--ht-border-rgb)/0.85)] backdrop-blur-xl text-slate-100'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-[rgb(var(--ht-border-rgb)/0.85)] backdrop-blur-xl text-slate-900';
   const subCardCls = isDarkMode
     ? 'bg-slate-900/65 border-slate-800/90'
     : 'bg-slate-50 border-slate-200';
@@ -416,7 +416,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
               cy="32"
               r={RING_R}
               fill="none"
-              stroke="#06b6d4"
+              stroke="var(--ht-primary)"
               strokeWidth="3"
               strokeLinecap="round"
               strokeDasharray={RING_CIRC}
@@ -428,8 +428,8 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
             className="h-10 w-10 rounded-full border-2 will-change-transform"
             style={{
               transform: 'scale(0.58)',
-              borderColor: '#06b6d4',
-              backgroundColor: 'rgba(6, 182, 212, 0.25)'
+              borderColor: 'var(--ht-primary)',
+              backgroundColor: 'rgb(var(--ht-primary-rgb) / 0.25)'
             }}
           />
         </div>
