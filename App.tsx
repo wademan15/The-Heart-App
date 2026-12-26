@@ -53,6 +53,7 @@ import {
   type PracticeContextTag,
   type SessionDurationSec
 } from './services/calmSessionJournal';
+import { captureCosmicContext, keepSpaceWeatherFresh } from './services/cosmicContext';
 import { SweetSpotWizardModal } from './components/modules/CalmRetentionWidgets';
 import { palmHaptics } from './services/palmHaptics';
 import {
@@ -518,6 +519,10 @@ export const App: React.FC = () => {
     liveSessionGate.set('sources', isOpticalGateActive || isReplaying || (btState !== 'idle' && btState !== 'failed'));
   }, [isOpticalGateActive, isReplaying, btState]);
 
+  // Real sensors only: keep live NOAA values at hand for the stamp on each finished session
+  const wantsSkyStamp = isConnected || isOpticalGateActive || isPulseTapMode;
+  useEffect(() => (wantsSkyStamp ? keepSpaceWeatherFresh() : undefined), [wantsSkyStamp]);
+
   const finishCurrentSession = useCallback(() => {
     const snap = beforeSnapshotRef.current;
     const startedAt = sessionStartMsRef.current;
@@ -546,7 +551,8 @@ export const App: React.FC = () => {
       beforeBalance: snap?.balance || curBal,
       afterBalance: curBal,
       beforeHrvMs: snap?.rmssd || curRmssd,
-      afterHrvMs: curRmssd
+      afterHrvMs: curRmssd,
+      context: source === 'demo' ? undefined : captureCosmicContext() // sky and Earth stamp, real sessions only
     });
     setCompletedEntry(entry);
     beforeSnapshotRef.current = null;
