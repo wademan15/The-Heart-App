@@ -65,6 +65,7 @@ import {
   type QuickBreathProtocolId
 } from './services/workspacePrefs';
 import { liveSessionGate } from './services/liveSessionGate';
+import { CircleBridge } from './components/modules/dyadicSync/CircleBridge';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -3720,6 +3721,8 @@ export const App: React.FC = () => {
                 isDarkMode={isDarkMode}
               />
             )}
+            {/* Heart circle: shares this device's beats once a circle is joined, and answers invite links */}
+            <CircleBridge hrmData={hrmData} coherenceScore={spectralMetrics.coherenceScore} isDemo={isSimulating || isReplaying} isConnected={isConnected} isDarkMode={isDarkMode} onOpenTwoHeartSync={() => handleOpenSuite('dyadic_memory_suite', 'dyadic_sync')} />
           </div>
         </ModuleFocusContext.Provider>
       </GlobalLensContext.Provider>

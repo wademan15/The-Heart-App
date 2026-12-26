@@ -9,6 +9,7 @@ import {
   Save,
   Square,
   Unplug,
+  Users,
   Volume2,
   VolumeX,
   Wind
@@ -55,6 +56,9 @@ export interface DyadicSyncEmpiricalBentoProps {
   isLiveReady: boolean;
   readiness: DyadicReadinessReport;
   partnerSource: DyadicPartnerSource;
+  circlePanel: React.ReactNode;
+  onToggleCirclePanel: () => void;
+  delayKnown: boolean;
   partnerDeviceName: string;
   bleStatus: string;
   bleBanner: React.ReactNode;
@@ -134,6 +138,9 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
   isLiveReady,
   readiness,
   partnerSource,
+  circlePanel,
+  onToggleCirclePanel,
+  delayKnown,
   partnerDeviceName,
   bleStatus,
   bleBanner,
@@ -278,7 +285,7 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
                   accent="rose"
                   isDarkMode={isDarkMode}
                 />
-              ) : (
+              ) : partnerSource === 'REMOTE_PEER' ? null : (
                 <ActionToggleButton
                   onClick={connectPartnerBle}
                   icon={<Bluetooth size={13} />}
@@ -296,6 +303,14 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
                   disabled={bleStatus === 'CONNECTING'}
                 />
               )}
+              <ActionToggleButton
+                active={Boolean(circlePanel)}
+                onClick={onToggleCirclePanel}
+                icon={<Users size={13} />}
+                label={partnerSource === 'REMOTE_PEER' ? 'Your Circle' : 'Invite Remote Partner'}
+                accent="emerald"
+                isDarkMode={isDarkMode}
+              />
               <ActionToggleButton
                 active={isUnifiedPacerRunning}
                 onClick={handleToggleSharedPace}
@@ -327,6 +342,8 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
             />
           }
         />
+
+        {circlePanel}
 
         {/* Inline Cue / Audio Status Notice */}
         {cueNotice && (
@@ -697,8 +714,8 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
           />
           <MetricReadout
             label={labels.lag}
-            value={isLiveReady ? `${lagShown > 0 ? '+' : ''}${lagShown.toFixed(1)}` : '--'}
-            unit={isLiveReady ? 's' : undefined}
+            value={isLiveReady && delayKnown ? `${lagShown > 0 ? '+' : ''}${lagShown.toFixed(1)}` : '--'}
+            unit={isLiveReady && delayKnown ? 's' : undefined}
             provenance={metricProvenance}
             sublabel={leadLabel}
             tooltip={
@@ -762,7 +779,7 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
             </span>
             {records.bestDeepStreakSec > 0 && (
               <span className={`text-[10px] font-mono tabular-nums ${subtle}`}>
-                {isIntuitive ? 'Live dual-strap bests' : 'Real Dual-BLE Records'}: streak{' '}
+                {isIntuitive ? 'Live two-heart bests' : 'Real Two-Sensor Records'}: streak{' '}
                 {fmtMmSs(records.bestDeepStreakSec)} · mean PLV {records.bestMeanPlv.toFixed(2)} · total{' '}
                 {fmtMmSs(records.totalDeepSyncSec)}
               </span>
@@ -779,8 +796,8 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
                     : 'Saved to Memory'
                   : !realHardwareDyad
                     ? isIntuitive
-                      ? 'Two Live Straps Only'
-                      : 'Dual Live BLE Only'
+                      ? 'Two Live Hearts Only'
+                      : 'Two Live Sensors Only'
                     : isIntuitive
                       ? 'Save this session'
                       : 'Save to Coherence Memory'
@@ -791,14 +808,14 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
               isDarkMode={isDarkMode}
               title={
                 !realHardwareDyad
-                  ? 'Persistence is strictly blocked for simulated partners, simulator runs, or disconnected straps. Connect two live BLE heart straps to log.'
+                  ? 'Sessions are logged when both hearts are on live sensors, in the same room or in a circle.'
                   : signalNoisy
                     ? 'Wait for beat artifacts to settle below 20% before logging.'
                     : canSave
                       ? isIntuitive
-                        ? 'Save this dual-strap session to your local log'
-                        : 'Log this verified dual-BLE dyad session (tagged Dyadic)'
-                      : 'Available after 1 minute of clean dual-strap readings'
+                        ? 'Save this two-heart session to your local log'
+                        : 'Log this measured dyad session (tagged Dyadic)'
+                      : 'Available after 1 minute of clean readings from both hearts'
               }
             />
             <ActionToggleButton

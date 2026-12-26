@@ -470,9 +470,10 @@ export function evaluateFocusFromDiagnostics(
       break;
     }
     case 'dyadic_sync': {
-      dyadicPlv = clamp(baseCoh * 0.9, 0, 1);
-      coherence = dyadicPlv;
-      summaryText = `Dyadic Sync ${Math.round(dyadicPlv * 100)}%`;
+      // Two hearts are measured on the Two-Heart Sync screen, which pushes the real values.
+      dyadicPlv = 0;
+      coherence = baseCoh;
+      summaryText = 'Waiting for a second heart';
       break;
     }
     case 'bioinfo_carrier': {

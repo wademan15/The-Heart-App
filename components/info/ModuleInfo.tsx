@@ -438,11 +438,11 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
   },
   dyadic_sync: {
     title: "Dyadic Two-Heart Synchronization Lab",
-    subtitle: "Dual Web Bluetooth / Simulated Partner · PLV · Cross-Spectral Coherence · 3D Dual-Torus",
+    subtitle: "Dual Web Bluetooth / Remote Circle / Simulated Partner · PLV · Cross-Spectral Coherence · 3D Dual-Torus",
     icon: Users,
     color: "#10b981",
     concept: {
-      description: "Measures interpersonal heart-to-heart synchronization between two live Bluetooth HRM straps (or Subject A plus a phase-coupled simulated partner) with a 3D Dual-Torus interference field and eyes-closed stereo Left/Right heartbeat chimes.",
+      description: "Measures interpersonal heart-to-heart synchronization between two live Bluetooth HRM straps, between people far apart whose devices exchange beats directly, or with a phase-coupled simulated partner, with a 3D Dual-Torus interference field and eyes-closed stereo Left/Right heartbeat chimes.",
       bullet: "Hear Subject A in the left ear and Partner B in the right ear as both rhythms converge into phase lock."
     },
     system: {
@@ -455,6 +455,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       variables: [
         { label: "PLV", value: "Phase-Locking Value (0.00 independent → 1.00 locked)" },
         { label: "Lag (s)", value: "Positive = A leads B · Negative = B leads A" },
+        { label: "Clock ±", value: "Largest possible error of the matched device clocks (half the fastest round trip)" },
+        { label: "R", value: "Circle sync: mean Kuramoto order of all live hearts (1 = together, about 1/√N = unrelated)" },
         { label: "Stereo", value: "Left-Ear Subject A · Right-Ear Partner B Audio Cues" }
       ]
     },

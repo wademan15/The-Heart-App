@@ -30,7 +30,9 @@ export interface TwoHeartSyncSummaryInput {
   curDeepStreakSec: number;
   bestDeepStreakSec: number;
   isRealHardwareDyad: boolean;
-  partnerSource: 'SIM_COUPLED' | 'BLE_HRM_B';
+  /** False while two far-apart devices have not matched their clocks yet. */
+  delayKnown?: boolean;
+  partnerSource: 'SIM_COUPLED' | 'BLE_HRM_B' | 'REMOTE_PEER';
 }
 
 export interface TwoHeartSyncIntuitiveSummary {
@@ -53,7 +55,7 @@ export interface TwoHeartCoachingInput {
   state: 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT' | 'ANTI_PHASE';
   antiPhase: boolean;
   bleStatus: 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'LOST';
-  partnerSource: 'SIM_COUPLED' | 'BLE_HRM_B';
+  partnerSource: 'SIM_COUPLED' | 'BLE_HRM_B' | 'REMOTE_PEER';
   dyadicContext: 'CO_BREATHING' | 'CONVERSATION' | 'NOVEL_TASK' | 'HIGH_SOCIAL_LOAD';
 }
 
@@ -121,6 +123,9 @@ export function computeTwoHeartSyncIntuitiveSummary(
     if (input.antiPhase) {
       leadDisplay = 'Opposite Turns';
       leadSub = 'Rising while the other eases down';
+    } else if (input.delayKnown === false) {
+      leadDisplay = 'Measuring';
+      leadSub = 'Measuring the delay between your two devices';
     } else if (Math.abs(input.leadLagSec) < 0.45) {
       leadDisplay = 'Right Together';
       leadSub = `Within ${Math.abs(input.leadLagSec).toFixed(1)}s · Moving in step`;
@@ -140,7 +145,9 @@ export function computeTwoHeartSyncIntuitiveSummary(
     ? `In-step streak ${fmtMmSs(input.curDeepStreakSec)} · Best ${fmtMmSs(input.bestDeepStreakSec)}`
     : input.partnerSource === 'SIM_COUPLED'
       ? `Demo partner · Streak ${fmtMmSs(input.curDeepStreakSec)}`
-      : 'Connect second strap to save bests';
+      : input.partnerSource === 'REMOTE_PEER'
+        ? 'Two real sensors are needed to save bests'
+        : 'Connect second strap to save bests';
 
   return {
     togetherSyncPct,
@@ -183,6 +190,12 @@ export function buildTwoHeartSyncIntuitiveCoaching(
       tone: 'neutral'
     };
   }
+  if (input.readinessStatus === 'WAITING_B' && input.partnerSource === 'REMOTE_PEER') {
+    return {
+      text: 'Your circle is open. Send the link, and their heartbeat appears here once they join.',
+      tone: 'slate'
+    };
+  }
   if (input.readinessStatus === 'WAITING_B') {
     return {
       text: 'Waiting for your partner heartbeat signal. Connect a second strap or use Demo Partner.',
@@ -191,7 +204,7 @@ export function buildTwoHeartSyncIntuitiveCoaching(
   }
   if (input.readinessStatus === 'STALE_A' || input.readinessStatus === 'STALE_B' || input.readinessStatus === 'SKEW_EXCEEDED') {
     return {
-      text: 'One heartbeat stream paused briefly. Readings resume as soon as both straps send fresh beats.',
+      text: 'One heartbeat stream paused briefly. Readings resume as soon as both hearts send fresh beats.',
       tone: 'amber'
     };
   }

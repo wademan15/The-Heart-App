@@ -139,9 +139,11 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     howTo: {
       summary: 'Shows how closely two people’s heart rhythms move together.',
       target: 'Both hearts moving in step',
-      sensorNote: 'Two heart straps, or demo partner',
+      sensorNote: 'Two heart straps, someone far away, or demo partner',
       steps: [
         'Tap Connect Partner Strap for a second strap, or practice with Partner Demo.',
+        'Tap Invite Someone Far Away and send the link. Your heartbeats go directly between your devices, and stop when you leave.',
+        'With three or more people, Circle Sync shows how closely all the hearts rise and fall together.',
         'Tap Breathe Together in the top bar and breathe slowly at the same pace.',
         'Switch between Heart Waves, 3D Twin Field, and Sync Compass to watch your link build.'
       ]

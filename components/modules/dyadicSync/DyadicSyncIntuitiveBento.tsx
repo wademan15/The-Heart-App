@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
   Square,
   Unplug,
+  Users,
   Volume2,
   VolumeX,
   Wind
@@ -36,6 +37,8 @@ export interface DyadicSyncIntuitiveBentoProps {
   isHidden: boolean;
   isPowered: boolean;
   partnerSource: DyadicPartnerSource;
+  circlePanel: React.ReactNode;
+  onToggleCirclePanel: () => void;
   partnerDeviceName: string;
   bleStatus: DyadicBleStatus;
   bleError: string | null;
@@ -114,6 +117,8 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
   isHidden,
   isPowered,
   partnerSource,
+  circlePanel,
+  onToggleCirclePanel,
   partnerDeviceName,
   bleStatus,
   bleError,
@@ -202,7 +207,7 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
 
   const stageCaption =
     stageView === 'waves'
-      ? 'Cyan shows your heart rhythm; emerald shows your partner rising and falling alongside you.'
+      ? 'Cyan shows your heart rhythm; amber shows your partner rising and falling alongside you.'
       : stageView === 'field3d'
         ? 'Visual twin torus merges closer as both hearts move in step.'
         : 'Top means rising and falling in step; bottom means moving in opposite turns.';
@@ -246,7 +251,7 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
                 <Unplug size={12} />
                 <span>Disconnect {partnerDeviceName || 'Partner'}</span>
               </button>
-            ) : (
+            ) : partnerSource === 'REMOTE_PEER' ? null : (
               <button
                 type="button"
                 disabled={bleStatus === 'CONNECTING'}
@@ -261,6 +266,20 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
                 <span>{bleStatus === 'CONNECTING' ? 'Connecting...' : 'Connect Partner Strap'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={onToggleCirclePanel}
+              aria-expanded={Boolean(circlePanel)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                isDarkMode
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+              }`}
+            >
+              <Users size={12} />
+              <span>{partnerSource === 'REMOTE_PEER' ? 'Your Circle' : 'Invite Someone Far Away'}</span>
+            </button>
 
             <div role="group" aria-label="Two-heart sync view" className={pillGroupClass}>
               {(
@@ -362,6 +381,8 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
           </>
         }
       />
+
+      {circlePanel}
 
       {showDemoDrawer && partnerSource === 'SIM_COUPLED' && (
         <div
@@ -621,7 +642,7 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
         </div>
       </div>
 
-      {/* Collapsible Session Summary & Dual-Strap Bests */}
+      {/* Collapsible Session Summary & Two-Heart Bests */}
       <div
         className={`rounded-2xl border min-w-0 ${
           isDarkMode ? 'bg-[#0b1220]/95 border-slate-800/85' : 'bg-white border-slate-200/95 shadow-xs'
@@ -634,7 +655,7 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
           className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left"
         >
           <span className={`text-[11px] font-semibold uppercase tracking-wider ${subtleText}`}>
-            Session Summary &amp; Dual-Strap Bests
+            Session Summary &amp; Two-Heart Bests
           </span>
           {showSessionCard ? <ChevronUp size={15} className={subtleText} /> : <ChevronDown size={15} className={subtleText} />}
         </button>
