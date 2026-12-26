@@ -40,9 +40,8 @@ function formatMmSs(ms: number): string {
 }
 
 interface WorkspaceHeaderProps {
-  onSelectLayout: (id: string) => void;
   activeTab?: FooterTabId;
-  onSelectTab?: (tab: FooterTabId) => void;
+  onSelectTab: (tab: FooterTabId) => void;
   // Signal menu: the one place that chooses where the heartbeat comes from
   isConnected: boolean;
   isConnecting: boolean;
@@ -108,7 +107,6 @@ interface WorkspaceHeaderProps {
  * - Under-header 3px glowing Breath Tide hairline synchronized to live breathing phase.
  */
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
-  onSelectLayout,
   onSelectTab,
   isConnected,
   isConnecting,
@@ -179,6 +177,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       ? Math.round(bridgeSnap.rateBpm * 10) / 10
       : baseRateBpm;
 
+  // A non-periodic mode (a breath hold, for example) has no pace to show.
+  const showCadence = !useBridgePacer || Boolean(bridgeSnap?.rateBpm && bridgeSnap.rateBpm > 2);
+  const bridgeAction = useBridgePacer ? bridgeSnap?.secondaryAction ?? null : null;
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
@@ -612,8 +613,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               onClick={() => {
                 closeAllPopovers();
                 onCloseStyleEditor?.();
-                if (onSelectTab) onSelectTab('home');
-                else onSelectLayout('holistic_biofeedback');
+                onSelectTab('home');
               }}
               aria-label="The HeART App"
               className={`inline-flex items-center h-9 leading-none text-base lg:text-lg tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
@@ -668,10 +668,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 <span ref={desktopPhaseRef} className="tabular-nums font-semibold font-sans tracking-tight">
                   Breathe
                 </span>
-                <span className={isDarkMode ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">
-                  ·
-                </span>
-                <span className="tabular-nums opacity-90">{`${activeCadenceBpm.toFixed(1)}/m`}</span>
+                {showCadence && (
+                  <>
+                    <span className={isDarkMode ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="tabular-nums opacity-90">{`${activeCadenceBpm.toFixed(1)}/m`}</span>
+                  </>
+                )}
                 {pacerTimerLabel && (
                   <span className="hidden lg:inline tabular-nums opacity-75">
                     {pacerTimerLabel}
@@ -684,6 +688,18 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   style={{ transform: 'scaleX(0)', backgroundColor: 'var(--ht-primary)' }}
                 />
               </button>
+
+              {bridgeAction && (
+                <button
+                  type="button"
+                  onClick={bridgeAction.onClick}
+                  className={`h-9 px-3 inline-flex items-center border-l text-xs font-semibold whitespace-nowrap shrink-0 border-[rgb(var(--ht-border-rgb)/0.72)] ${
+                    isDarkMode ? 'text-slate-100 hover:bg-white/10' : 'text-slate-900 hover:bg-black/5'
+                  }`}
+                >
+                  {bridgeAction.label}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -850,8 +866,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 onClick={() => {
                   closeAllPopovers();
                   onCloseStyleEditor?.();
-                  if (onSelectTab) onSelectTab('home');
-                  else onSelectLayout('holistic_biofeedback');
+                  onSelectTab('home');
                 }}
                 aria-label="The HeART App"
                 className={`inline-flex items-center h-8 leading-none text-[15px] tracking-tight whitespace-nowrap shrink-0 ${
@@ -918,9 +933,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   <span ref={mobilePhaseRef} className="font-semibold font-sans truncate">
                     Breathe
                   </span>
-                  <span className="tabular-nums opacity-85 ml-auto text-[11px]">
-                    {`${activeCadenceBpm.toFixed(1)}/m`}
-                  </span>
+                  {showCadence && (
+                    <span className="tabular-nums opacity-85 ml-auto text-[11px]">
+                      {`${activeCadenceBpm.toFixed(1)}/m`}
+                    </span>
+                  )}
                   <span
                     ref={mobilePillFillRef}
                     aria-hidden="true"
@@ -928,6 +945,18 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     style={{ transform: 'scaleX(0)', backgroundColor: 'var(--ht-primary)' }}
                   />
                 </button>
+
+                {bridgeAction && (
+                  <button
+                    type="button"
+                    onClick={bridgeAction.onClick}
+                    className={`h-9 px-2.5 inline-flex items-center border-l text-xs font-semibold whitespace-nowrap shrink-0 border-[rgb(var(--ht-border-rgb)/0.72)] ${
+                      isDarkMode ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    {bridgeAction.label}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1066,7 +1095,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               const turningOn = !isPulseTapMode;
               onTogglePulseTap();
               // The tap pad lives on Home, so turning it on takes you there.
-              if (turningOn && onSelectTab) {
+              if (turningOn) {
                 onCloseStyleEditor?.();
                 onSelectTab('home');
               }

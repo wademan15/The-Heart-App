@@ -1,18 +1,19 @@
 import React from 'react';
-import {
-  ArrowLeft,
-  Expand,
-  Headphones,
-  Search,
-  VolumeX
-} from 'lucide-react';
-import { CHAPTER_META, MODULE_MAP, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
-import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
-import { CONSOLIDATED_SUITE_SPECS, type ConsolidatedSuiteId } from '../../services/engineCapabilities';
+import { ArrowLeft, Headphones, Info, LayoutGrid, Rows3, Search, VolumeX } from 'lucide-react';
+import { CHAPTER_META, MODULE_MAP } from '../../config/moduleCatalog';
+import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../../config/instrumentMap';
+import { type ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import { moduleAudioEngine, type ModuleAudioState } from '../../services/moduleAudioEngine';
+import { SuitePageContext } from '../ModuleWrapper';
 import type { ScienceLens } from '../shared/DualLensCard';
 
-export type LabSubView = 'suites' | 'clinical' | 'art_sound' | 'frontier' | 'all44';
+/**
+ * Lab answers one question: which instrument do I want?
+ *  - Suites: the ten suites, each opening as one page with its instruments as tabs.
+ *  - All instruments: every instrument on one long page, grouped by chapter.
+ * An open suite has one header: Back, the suite name, and its guide.
+ */
+export type LabSubView = 'suites' | 'all44';
 
 export interface LabHubViewProps {
   selectedSuiteId: ConsolidatedSuiteId | null;
@@ -23,21 +24,15 @@ export interface LabHubViewProps {
   isDarkMode: boolean;
   primaryColor: string;
   onOpenSearch: () => void;
-  onFocusModule: (id: string) => void;
+  onOpenSuiteInfo: (id: ConsolidatedSuiteId) => void;
+  gridMode: 'bento' | 'stack';
+  onToggleGridMode: () => void;
   activeModuleIds: string[];
   suiteMetrics?: Partial<Record<ConsolidatedSuiteId, string>>;
   renderSuite: (id: ConsolidatedSuiteId) => React.ReactNode;
   renderAll44: () => React.ReactNode;
   onJumpToChapterModule: (moduleId: string) => void;
 }
-
-const SUB_VIEW_OPTIONS: { id: LabSubView; label: string; presetId?: string }[] = [
-  { id: 'suites', label: 'Suites' },
-  { id: 'clinical', label: 'Clinical', presetId: 'clinical_hrv' },
-  { id: 'art_sound', label: '3D & Sound', presetId: 'art_sound_3d' },
-  { id: 'frontier', label: 'Frontier', presetId: 'frontier_lab' },
-  { id: 'all44', label: 'All 44' }
-];
 
 export const LabHubView: React.FC<LabHubViewProps> = ({
   selectedSuiteId,
@@ -48,7 +43,9 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   isDarkMode,
   primaryColor,
   onOpenSearch,
-  onFocusModule,
+  onOpenSuiteInfo,
+  gridMode,
+  onToggleGridMode,
   activeModuleIds,
   suiteMetrics = {},
   renderSuite,
@@ -64,110 +61,117 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
     ? 'bg-[rgb(var(--ht-card-rgb)/0.82)] border-[rgb(var(--ht-border-rgb)/0.72)]'
     : 'bg-[rgb(var(--ht-card-rgb)/0.94)] border-[rgb(var(--ht-border-rgb)/0.80)]';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const titleCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const btnCls = isDarkMode
     ? 'border-slate-800 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
     : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300';
 
   if (selectedSuiteId) {
-    const suiteMeta = MODULE_MAP[selectedSuiteId];
-    const intuitiveTitle = getModuleIntuitiveCopy(selectedSuiteId)?.title;
-    const displayTitle = isIntuitive
-      ? intuitiveTitle || suiteMeta?.shortTitle || selectedSuiteId
-      : suiteMeta?.shortTitle || selectedSuiteId;
+    const suite = INSTRUMENT_MAP.find(s => s.id === selectedSuiteId);
+    const displayTitle = suite ? (isIntuitive ? suite.intuitiveTitle : suite.title) : selectedSuiteId;
+    const displaySubtitle = suite ? (isIntuitive ? suite.intuitiveSubtitle : suite.subtitle) : '';
 
     return (
-      <div className="max-w-[1320px] w-full mx-auto space-y-3 min-w-0">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="max-w-[1320px] w-full mx-auto space-y-2.5 min-w-0">
+        {/* The one suite header: Back, name, guide */}
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => onSelectSuite(null)}
-            className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${btnCls}`}
+            className={`h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors ${btnCls}`}
           >
             <ArrowLeft size={14} />
             <span>Lab</span>
           </button>
 
-          <div className={`text-sm font-semibold truncate flex-1 text-center ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-            {displayTitle}
+          <div className="min-w-0 flex-1">
+            <h1 className={`text-[13px] sm:text-base font-semibold leading-tight line-clamp-2 break-words ${titleCls}`}>{displayTitle}</h1>
+            {displaySubtitle && (
+              <p className={`hidden md:block text-xs leading-snug truncate ${mutedCls}`}>{displaySubtitle}</p>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => onFocusModule(selectedSuiteId)}
-            className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors shrink-0 ${btnCls}`}
-            title="Open in Focus Theater"
+            onClick={() => onOpenSuiteInfo(selectedSuiteId)}
+            aria-label={`About ${displayTitle}`}
+            title={`About ${displayTitle}`}
+            className={`h-10 w-10 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors ${btnCls}`}
           >
-            <Expand size={13} />
-            <span className="hidden sm:inline">Focus</span>
+            <Info size={15} />
           </button>
         </div>
 
-        <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
+        <SuitePageContext.Provider value={true}>
+          <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
+        </SuitePageContext.Provider>
       </div>
     );
   }
 
-  const allSpecializedSuites = SUITE_CATALOG.filter(s => s.id !== 'holistic_dashboard');
-  const activeOption = SUB_VIEW_OPTIONS.find(o => o.id === labSubView);
-  const presetFilterIds = activeOption?.presetId
-    ? new Set(
-        (WORKSPACE_PRESETS.find(p => p.id === activeOption.presetId)?.modules || []).filter(
-          id => id !== 'holistic_dashboard'
-        )
-      )
-    : null;
-
-  const visibleSuites = presetFilterIds
-    ? allSpecializedSuites.filter(s => presetFilterIds.has(s.id))
-    : allSpecializedSuites;
+  const viewOptions: { id: LabSubView; label: string }[] = [
+    { id: 'suites', label: `${LAB_SUITE_COUNT} Suites` },
+    { id: 'all44', label: `All ${LAB_INSTRUMENT_COUNT} instruments` }
+  ];
 
   return (
     <div className="max-w-[1200px] w-full mx-auto space-y-4 min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-            Lab
-          </h1>
+          <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${titleCls}`}>Lab</h1>
           <p className={`text-xs mt-0.5 ${mutedCls}`}>
-            11 Consolidated Suites · 44 Live Instruments
+            {`${LAB_INSTRUMENT_COUNT} instruments in ${LAB_SUITE_COUNT} suites, all reading the same live heart.`}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${btnCls}`}
-          >
-            <Search size={13} />
-            <span>Search 44</span>
-          </button>
-
-        </div>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className={`h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${btnCls}`}
+        >
+          <Search size={13} />
+          <span>Search</span>
+        </button>
       </div>
 
-      {/* Sub-view Filter Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {SUB_VIEW_OPTIONS.map(opt => {
-          const active = labSubView === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChangeLabSubView(opt.id)}
-              className={`h-8 px-2 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                active
-                  ? isDarkMode
-                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                    : 'border-cyan-500 bg-cyan-50 text-cyan-800'
-                  : btnCls
-              }`}
-              style={active ? { borderColor: `${primaryColor}80`, color: isDarkMode ? primaryColor : undefined } : undefined}
-            >
-              {opt.id === 'suites' ? `${allSpecializedSuites.length + 1} Suites` : opt.label}
-            </button>
-          );
-        })}
+      {/* Two ways to see the Lab */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5" role="group" aria-label="Lab view">
+          {viewOptions.map(opt => {
+            const active = labSubView === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChangeLabSubView(opt.id)}
+                className={`h-10 px-3.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? isDarkMode
+                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : btnCls
+                }`}
+                style={active ? { borderColor: `${primaryColor}80`, color: isDarkMode ? primaryColor : undefined } : undefined}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {labSubView === 'all44' && (
+          <button
+            type="button"
+            onClick={onToggleGridMode}
+            aria-pressed={gridMode === 'bento'}
+            title={gridMode === 'bento' ? 'Show one instrument per row' : 'Show instruments side by side'}
+            className={`hidden xl:inline-flex h-10 px-3 rounded-lg border text-xs font-medium items-center gap-1.5 ${btnCls}`}
+          >
+            {gridMode === 'bento' ? <Rows3 size={13} /> : <LayoutGrid size={13} />}
+            <span>{gridMode === 'bento' ? 'One per row' : 'Side by side'}</span>
+          </button>
+        )}
       </div>
 
       {labSubView === 'all44' ? (
@@ -178,7 +182,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
             className={`px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 sticky top-[var(--shell-header-h,58px)] z-20 backdrop-blur-md ${surfaceCls}`}
           >
             <span className={`text-[10.5px] font-semibold uppercase tracking-wider px-1 ${mutedCls}`}>
-              Chapters:
+              Jump to:
             </span>
             {CHAPTER_META.map(ch => {
               const firstId = activeModuleIds.find(mId => MODULE_MAP[mId]?.chapter === ch.id);
@@ -188,7 +192,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => onJumpToChapterModule(firstId)}
-                  className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${btnCls}`}
+                  className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${btnCls}`}
                 >
                   {isIntuitive ? ch.intuitiveLabel : ch.label}
                 </button>
@@ -199,17 +203,11 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {visibleSuites.map(suite => {
-            const spec = CONSOLIDATED_SUITE_SPECS.find(sp => sp.id === suite.id);
-            const copy = getModuleIntuitiveCopy(suite.id);
-            const title = isIntuitive ? copy?.title || suite.shortTitle : suite.shortTitle;
-            const subtitle = isIntuitive
-              ? copy?.howTo.summary || spec?.subtitle || ''
-              : spec?.subtitle || '';
-            const labCount = (spec?.memberModuleIds.length || 0) + (spec?.extraTabIds?.length || 0);
-            const suiteId = suite.id as ConsolidatedSuiteId;
+          {INSTRUMENT_MAP.map(suite => {
+            const title = isIntuitive ? suite.intuitiveTitle : suite.title;
+            const subtitle = isIntuitive ? suite.intuitiveSubtitle : suite.subtitle;
             const isAudioOn = audioState.activeModuleId === suite.id;
-            const metric = suiteMetrics[suiteId];
+            const metric = suiteMetrics[suite.id];
 
             return (
               <div
@@ -220,7 +218,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() => onSelectSuite(suiteId)}
+                  onClick={() => onSelectSuite(suite.id)}
                   className="text-left flex-1 min-w-0 space-y-1.5 focus:outline-none"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -237,17 +235,17 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                 </button>
 
                 <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'}`}>
-                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-mono ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
-                    {`${labCount} labs`}
+                  <span className={`px-2 py-0.5 rounded-full border text-[10.5px] font-mono ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                    {`${suite.instruments.length} instruments`}
                   </span>
 
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => moduleAudioEngine.toggle(suite.id)}
-                      aria-label={isAudioOn ? `Stop audio for ${title}` : `Start audio for ${title}`}
-                      title={isAudioOn ? 'Stop suite audio' : 'Start suite audio'}
-                      className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors ${
+                      aria-label={isAudioOn ? `Stop sound for ${title}` : `Start sound for ${title}`}
+                      title={isAudioOn ? 'Stop this suite sounding' : 'Hear this suite'}
+                      className={`h-9 w-9 rounded-lg border inline-flex items-center justify-center transition-colors ${
                         isAudioOn
                           ? isDarkMode
                             ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -255,13 +253,13 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                           : btnCls
                       }`}
                     >
-                      {isAudioOn ? <Headphones size={12} /> : <VolumeX size={12} />}
+                      {isAudioOn ? <Headphones size={13} /> : <VolumeX size={13} />}
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => onSelectSuite(suiteId)}
-                      className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${btnCls}`}
+                      onClick={() => onSelectSuite(suite.id)}
+                      className={`h-9 px-3 rounded-lg border text-[11px] font-medium transition-colors ${btnCls}`}
                     >
                       Open
                     </button>
