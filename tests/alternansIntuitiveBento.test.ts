@@ -6,64 +6,47 @@ import { fileURLToPath } from 'node:url';
 import {
   buildAlternansIntuitiveCoachingLine,
   computeAlternansSteadinessSummary,
-  computeTrendPointSteadinessPct
+  evenOddMatchPct
 } from '../components/modules/alternans/alternansIntuitiveCanvas.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BENTO_PATH = path.resolve(__dirname, '../components/modules/alternans/AlternansIntuitiveBento.tsx');
 
-test('computeAlternansSteadinessSummary classifies Rock Steady, Mostly Steady, and Uneven Recovery', () => {
-  const rock = computeAlternansSteadinessSummary({
-    gateOpen: true,
-    sourceMode: 'POLAR_PMD_130HZ',
-    phase: 'TRACKING',
-    sqiGated: false,
-    isStale: false,
-    cleanTracking: true,
-    deltaUv: 4,
-    noiseUv: 4,
-    kScore: 0.9,
-    progress: 1,
-    validBeats: 48,
-    respAliasingAtRisk: false
-  });
+const tracking = {
+  gateOpen: true,
+  sourceMode: 'POLAR_PMD_130HZ',
+  phase: 'TRACKING',
+  sqiGated: false,
+  isStale: false,
+  cleanTracking: true,
+  deltaUv: 4,
+  noiseUv: 4,
+  tAmpUv: 400,
+  verdict: 'BELOW_NOISE' as const,
+  heldBeats: 0,
+  progress: 1,
+  validBeats: 48,
+  respAliasingAtRisk: false
+};
+
+test('the words follow the verdict and the percent is the measured even-odd match', () => {
+  const rock = computeAlternansSteadinessSummary(tracking);
   assert.equal(rock.steadinessPct, 100);
   assert.equal(rock.tierLabel, 'Rock Steady');
   assert.equal(rock.tierTone, 'teal');
 
-  const mostly = computeAlternansSteadinessSummary({
-    gateOpen: true,
-    sourceMode: 'POLAR_PMD_130HZ',
-    phase: 'TRACKING',
-    sqiGated: false,
-    isStale: false,
-    cleanTracking: true,
-    deltaUv: 14,
-    noiseUv: 4,
-    kScore: 2.1,
-    progress: 1,
-    validBeats: 48,
-    respAliasingAtRisk: false
-  });
-  assert.ok(mostly.steadinessPct !== null && mostly.steadinessPct >= 65 && mostly.steadinessPct <= 87);
+  const mostly = computeAlternansSteadinessSummary({ ...tracking, deltaUv: 14, verdict: 'BORDERLINE', heldBeats: 6 });
+  assert.equal(mostly.steadinessPct, 97);
   assert.equal(mostly.tierLabel, 'Mostly Steady');
 
-  const uneven = computeAlternansSteadinessSummary({
-    gateOpen: true,
-    sourceMode: 'POLAR_PMD_130HZ',
-    phase: 'TRACKING',
-    sqiGated: false,
-    isStale: false,
-    cleanTracking: true,
-    deltaUv: 28,
-    noiseUv: 4,
-    kScore: 4.5,
-    progress: 1,
-    validBeats: 48,
-    respAliasingAtRisk: false
-  });
-  assert.ok(uneven.steadinessPct !== null && uneven.steadinessPct < 65 && uneven.steadinessPct >= 0);
+  const uneven = computeAlternansSteadinessSummary({ ...tracking, deltaUv: 28, verdict: 'DETECTED', heldBeats: 20 });
+  assert.equal(uneven.steadinessPct, 93);
   assert.equal(uneven.tierLabel, 'Uneven Recovery');
+  assert.match(uneven.statusLine, /20 beats/);
+
+  const moving = computeAlternansSteadinessSummary({ ...tracking, deltaUv: 28, verdict: 'WHOLE_BEAT' });
+  assert.equal(moving.tierLabel, 'Chest Moving');
+  assert.match(moving.statusLine, /slow your breathing/i);
 });
 
 test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and SQI-gated states', () => {
@@ -76,7 +59,8 @@ test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and
     cleanTracking: false,
     deltaUv: 0,
     noiseUv: 0,
-    kScore: 0,
+    tAmpUv: 0,
+    verdict: 'BELOW_NOISE',
     progress: 0.4,
     validBeats: 10,
     respAliasingAtRisk: false
@@ -93,7 +77,8 @@ test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and
     cleanTracking: false,
     deltaUv: 0,
     noiseUv: 0,
-    kScore: 0,
+    tAmpUv: 0,
+    verdict: 'BELOW_NOISE',
     progress: 0,
     validBeats: 0,
     respAliasingAtRisk: false
@@ -110,7 +95,8 @@ test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and
     cleanTracking: false,
     deltaUv: 12,
     noiseUv: 4,
-    kScore: 2,
+    tAmpUv: 400,
+    verdict: 'BELOW_NOISE',
     progress: 1,
     validBeats: 30,
     respAliasingAtRisk: false
@@ -119,9 +105,12 @@ test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and
   assert.equal(gated.tierLabel, 'Adjust Strap');
 });
 
-test('computeTrendPointSteadinessPct clamps and intuitive copy excludes delta-V and QTVI leaks', () => {
-  assert.equal(computeTrendPointSteadinessPct(3, 5), 100);
-  assert.equal(computeTrendPointSteadinessPct(500, 2), 0);
+test('a gap inside the noise is a full match, a gap as big as the wave is none', () => {
+  assert.equal(evenOddMatchPct(3, 5, 400), 100);
+  assert.equal(evenOddMatchPct(500, 2, 400), 0);
+});
+
+test('intuitive copy excludes delta-V and QTVI leaks', () => {
 
   const line = buildAlternansIntuitiveCoachingLine({
     gateOpen: true,
@@ -132,7 +121,8 @@ test('computeTrendPointSteadinessPct clamps and intuitive copy excludes delta-V 
     cleanTracking: true,
     deltaUv: 5,
     noiseUv: 5,
-    kScore: 1,
+    tAmpUv: 400,
+    verdict: 'BELOW_NOISE',
     progress: 1,
     validBeats: 48,
     respAliasingAtRisk: true,

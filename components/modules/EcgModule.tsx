@@ -31,6 +31,7 @@ import {
 } from '../shared/ModuleTemplatePrimitives';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { ecgBeatAudio } from '../../services/ecgAudio';
+import { describeQtSteadiness } from '../../services/qtSteadiness';
 import {
   EcgAnalysis,
   EcgFilterMode,
@@ -62,6 +63,7 @@ import {
   GainMmPerMv,
   drawFluidBeatTemplate,
   drawFluidEcgStrip,
+  gainThatFits,
   drawFluidOverview,
   drawRhythmEdrStrip
 } from './ecg/ecgFluidRender';
@@ -161,7 +163,7 @@ const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
     cue: 'Sit still and breathe easy. Your averaged beat sharpens as beats arrive; pause anytime to measure between two points.',
     templateTitle: 'Your Typical Beat',
     tpl: { pr: 'Delay', qrs: 'Spark', qt: 'Recharge' },
-    qtviTitle: 'Recharge Steadiness (Exploratory QTVI)',
+    qtviTitle: 'Recharge Steadiness',
     edrTitle: 'Breathing Wave from Heart Signal (EDR)',
     tachogramTitle: 'Beat-to-Beat Heart Rate',
     phaseTitle: 'Next Beat Timing Window',
@@ -211,7 +213,7 @@ const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
     cue: 'Each QRS is the strongest rhythmic electric dipole in the body. Observe how the averaged dipole signature stays invariant as respiration modulates its amplitude.',
     templateTitle: 'Averaged Dipole Signature',
     tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' },
-    qtviTitle: 'Repolarization Lability Index (Exploratory QTVI)',
+    qtviTitle: 'Repolarization Lability Index (QTVI)',
     edrTitle: 'Thoracic Dipole-Axis Respiratory Envelope (EDR)',
     tachogramTitle: 'Dipole Inter-Beat Cadence (30 s)',
     phaseTitle: 'Predictive Baroreceptor Systolic / Diastolic Gate',
@@ -219,6 +221,11 @@ const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
     staleBanner: 'Dipole telemetry idle (> 4 s without packets) — reconnect sensor or start simulator.',
     warmupLabel: 'Synchronizing dipole phase & averaged beat signature...'
   }
+};
+
+const QT_TONE = {
+  dark: { teal: 'text-emerald-400', amber: 'text-amber-400', rose: 'text-rose-400' },
+  light: { teal: 'text-emerald-700', amber: 'text-amber-700', rose: 'text-rose-700' }
 };
 
 const QUALITY_META: Record<
@@ -285,7 +292,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const plain = globalLens === 'INTUITIVE';
 
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
-  const [gain, setGain] = useState<GainMmPerMv>(10);
+  /** The gain picked by hand, or null to let the strip fit the beat. */
+  const [chosenGain, setGain] = useState<GainMmPerMv | null>(null);
+  const [fittedGain, setFittedGain] = useState<GainMmPerMv>(10);
+  const gain = chosenGain ?? fittedGain;
+  const stripSizeRef = useRef({ w: 0, h: 0 });
   const [filterMode, setFilterMode] = useState<EcgFilterMode>('MONITOR');
   const [notch, setNotch] = useState<NotchHz>(() => defaultNotchForLocale());
   const [sweepMode, setSweepMode] = useState<SweepMode>('ERASE');
@@ -405,6 +416,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 
   const stateRef = useRef({
     gain,
+    templateGain: chosenGain ?? 10,
     sweepMode,
     frozen,
     viewEndT,
@@ -415,6 +427,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   });
   stateRef.current = {
     gain,
+    templateGain: chosenGain ?? 10,
     sweepMode,
     frozen,
     viewEndT,
@@ -600,6 +613,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         proc.t.length >= 2 ? Math.max(0, (proc.t[proc.t.length - 1] - proc.t[0]) / 1000) : 0;
 
       setAnalysis(nextAnalysis);
+      const { w, h } = stripSizeRef.current;
+      const beat = nextAnalysis.template;
+      if (w > 0 && beat) {
+        setFittedGain(current => gainThatFits(w, h, WINDOW_MS, beat.values.map(v => v - beat.iso), current));
+      }
       setTachogram(extractRrTachogram(proc.peaks, 40));
       setEdrCurve(extractEdrCurve(nextAnalysis.edr?.samples, 48));
       setTplStats(computeBeatTemplateStats(nextAnalysis.template));
@@ -737,6 +755,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       const s = stateRef.current;
       const proc = procRef.current;
+      stripSizeRef.current = { w: width, h: height };
 
       if (s.frozen) {
         drawFluidEcgStrip(ctx, width, height, {
@@ -841,7 +860,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         width,
         height,
         st.isStale ? null : (analysis?.template ?? null),
-        stateRef.current.gain,
+        stateRef.current.templateGain,
         stateRef.current.isDarkMode,
         L.tpl,
         { emptyMessage, gatedLabel }
@@ -866,17 +885,10 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     );
   }, []);
 
-  const edrBpm =
-    status.isFresh && !status.sqiGated
-      ? (analysis?.edr?.breathingRateBpm ??
-          (diagnostics?.porgesBohrerRsa?.slopeRangeEdrBpm &&
-          diagnostics.porgesBohrerRsa.slopeRangeEdrBpm > 0
-            ? diagnostics.porgesBohrerRsa.slopeRangeEdrBpm
-            : null))
-      : null;
+  const edrBpm = status.isFresh && !status.sqiGated ? (diagnostics?.ecgBreathBpm ?? null) : null;
 
   const edrPhaseLabel =
-    status.isFresh && analysis?.edr?.isExhaling !== null && analysis?.edr?.isExhaling !== undefined
+    edrBpm !== null && analysis?.edr && analysis.edr.isExhaling !== null
       ? analysis.edr.isExhaling
         ? 'Exhale'
         : 'Inhale'
@@ -888,7 +900,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         edrBpm !== null && edrBpm > 0
           ? `${edrBpm.toFixed(1)} /min${edrPhaseLabel ? ` · ${edrPhaseLabel}` : ''}`
           : statusRef.current.isFresh
-            ? 'Buffering >= 8 s...'
+            ? plain
+              ? 'Listening for your breath'
+              : 'No clear rate yet'
             : '--';
 
       drawRhythmEdrStrip(
@@ -932,9 +946,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     filterMode === 'MONITOR'
       ? 'Monitor 0.5-40 Hz'
       : filterMode === 'DIAGNOSTIC'
-        ? status.isPolarPmd
-          ? 'Diagnostic 0.05-40 Hz (H10 hw ~0.7 Hz HPF)'
-          : 'Diagnostic 0.05-40 Hz'
+        ? 'Diagnostic 0.05-40 Hz (strap high-pass undone)'
         : 'Raw (unfiltered)';
   const notchLabel = notch ? `${notch} Hz notch` : 'no notch';
 
@@ -1040,21 +1052,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const qMeta = QUALITY_META[status.effectiveQualityLevel];
   const qColor = isDarkMode ? qMeta.darkColor : qMeta.lightColor;
 
-  const ecgQtvi =
-    !status.suppressMorphology &&
-    typeof analysis?.qtvi === 'number' &&
-    Number.isFinite(analysis.qtvi)
-      ? analysis.qtvi
-      : null;
-
-  const ecgQtviBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' =
-    ecgQtvi === null
-      ? 'NORMAL'
-      : ecgQtvi <= -0.4
-        ? 'NORMAL'
-        : ecgQtvi <= 0
-          ? 'BORDERLINE'
-          : 'ELEVATED';
+  const qtvi = status.suppressMorphology ? null : (diagnostics?.qtvi ?? null);
+  const qtSteady = describeQtSteadiness(qtvi, plain);
 
   const phasePred =
     status.isFresh && !status.sqiGated ? (analysis?.phasePrediction ?? null) : null;
@@ -1207,8 +1206,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 'Press Freeze & Calipers to scroll back up to 30 s, then tap or drag M1/M2 calipers with Snap-R and March-Out.'
               ],
               tips: [
-                'Monitor filter (0.5-40 Hz) stabilizes breathing wander; Diagnostic (0.05-40 Hz) preserves low-frequency shape (Polar H10 hardware still applies ~0.7 Hz analog HPF).',
-                'Single-lead chest straps are for rhythm and HRV research, not clinical 12-lead diagnosis.'
+                'Monitor filter (0.5-40 Hz) holds the baseline still while you breathe; Diagnostic (0.05-40 Hz) also undoes the high-pass inside the strap, so the T wave stands at its full height.'
               ],
               sensorNote: 'Polar H10 PMD (130 Hz) or built-in 130 Hz Demo Simulator'
             }
@@ -1450,16 +1448,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           </div>
         )}
 
-        {/* Polar H10 Hardware Analog HPF Notice (ONLY on live Polar H10 hardware, never on Simulator) */}
-        {filterMode === 'DIAGNOSTIC' && status.isHardwareLive && isPolar && (
-          <div
-            className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono leading-snug break-words ${
-              isDarkMode
-                ? 'bg-amber-950/25 border-amber-500/35 text-amber-200'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            Hardware note: Polar H10 applies an internal ~0.7 Hz analog high-pass filter upstream, so Diagnostic 0.05-40 Hz software mode cannot recover true DC or clinical ST-segment elevation.
+        {filterMode === 'DIAGNOSTIC' && (
+          <div className={`px-0.5 text-[11px] leading-snug break-words ${subtleCls}`}>
+            {plain
+              ? 'The strap flattens the slow part of each beat. This view gives it back, so the recovery wave shows its full height.'
+              : "The strap's own 0.5 Hz high-pass is undone here, down to 0.05 Hz: T waves stand about a third taller and end about 20 ms later than in the raw stream."}
           </div>
         )}
 
@@ -1912,22 +1905,13 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               </div>
             </div>
 
-            {/* Lab Research Telemetry Cards: Exploratory QTVI + Cardiac Phase Gating */}
+            {/* Lab Research Telemetry Cards: QT Variability + Cardiac Phase Gating */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {/* Exploratory QTVI */}
+              {/* QT Variability */}
               <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 font-mono tabular-nums text-xs ${cardCls}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${subtleCls}`}>
                     {L.qtviTitle}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider shrink-0 ${
-                      isDarkMode ? 'text-amber-400/90' : 'text-amber-700'
-                    }`}
-                    title="Theoretical / exploratory repolarization variability index with no single-lead clinical diagnostic standard."
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                    Exploratory
                   </span>
                 </div>
 
@@ -1940,50 +1924,34 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                     <span className={subtleCls}>Paused — Awaiting Fresh ECG</span>
                   ) : !status.isPolarPmd && !isSimulating ? (
                     <span className={subtleCls}>Requires 130 Hz raw ECG stream</span>
-                  ) : ecgQtvi !== null ? (
-                    <span className="flex flex-wrap items-baseline gap-x-2">
-                      <span>QTVI {ecgQtvi.toFixed(2)}</span>
-                      <span
-                        className={`text-xs ${
-                          ecgQtviBand === 'NORMAL'
-                            ? isDarkMode
-                              ? 'text-emerald-400'
-                              : 'text-emerald-700'
-                            : ecgQtviBand === 'BORDERLINE'
-                              ? isDarkMode
-                                ? 'text-amber-400'
-                                : 'text-amber-700'
-                              : isDarkMode
-                                ? 'text-rose-400'
-                                : 'text-rose-700'
-                        }`}
-                      >
-                        {ecgQtviBand === 'NORMAL'
-                          ? 'NORMAL'
-                          : ecgQtviBand === 'BORDERLINE'
-                            ? 'BORDERLINE'
-                            : 'ELEVATED LABILITY'}
-                      </span>
-                    </span>
                   ) : (
-                    <span className={subtleCls}>
-                      Acquiring paired raw-ECG QT-RR beats ({streamMeta.peakCount}/8)...
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      {qtvi?.ready && (
+                        <span>{plain ? `Spread ${Math.sqrt(qtvi.qtVarMs2).toFixed(1)} ms` : `QTVI ${qtvi.qtvi.toFixed(2)}`}</span>
+                      )}
+                      <span className={qtSteady.tone === 'none' ? subtleCls : `text-xs ${QT_TONE[isDarkMode ? 'dark' : 'light'][qtSteady.tone]}`}>
+                        {qtSteady.text}
+                      </span>
                     </span>
                   )}
                 </div>
 
                 <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
                   <span>
-                    {ecgQtvi !== null
-                      ? `QT ${fmt(analysis?.qtMs)} ms · RR ${fmt(analysis?.rrMs)} ms`
-                      : 'Needs >= 8 clean paired beats'}
+                    {qtvi && qtvi.qtMeanMs > 0
+                      ? `QT ${fmt(qtvi.qtMeanMs)} ms · RR ${fmt(qtvi.rrMeanMs)} ms`
+                      : plain
+                        ? 'Needs about a minute of clean beats'
+                        : 'Needs 60 clean paired beats'}
                   </span>
                   <span className="leading-snug break-words">
                     {isSimulating
-                      ? 'Simulated Lead-I synthesis (no hw HPF)'
-                      : status.isPolarPmd
-                        ? 'Polar H10 ~0.7 Hz hw HPF affects T-wave tails'
-                        : 'Single-lead exploratory metric'}
+                      ? plain
+                        ? 'Demo heart'
+                        : 'Simulated Lead-I'
+                      : plain
+                        ? 'Sensor noise is taken off'
+                        : `Noise per QT reading ${(qtvi?.qtNoiseMs ?? 0).toFixed(1)} ms, taken off`}
                   </span>
                 </div>
               </div>
@@ -2043,7 +2011,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           laymanBody="Every heartbeat starts with a tiny electrical wave. This strip draws that signal on standard graph paper so timing and heights stay honest. Your last ten beats are also averaged into one typical beat shape. A chest strap reads one angle only, so treat it as a personal rhythm and biofeedback view, not a medical diagnosis."
           laymanTakeaway="Green badge = clean signal. Your typical beat shape should look steady from minute to minute."
           classicalTitle="Calibrated Single-Lead Surface ECG"
-          classicalBody="Square 1 mm boxes at 25 mm/s (40 ms) and 5/10/20 mm/mV, baseline on a major line, with a 1 mV x 200 ms calibration pulse. Monitor mode applies a 0.5-40 Hz biquad filter plus optional 50/60 Hz mains notch; Diagnostic mode sets the software passband to 0.05-40 Hz (note: Polar H10 hardware applies an internal ~0.7 Hz analog high-pass filter upstream). R peaks use a Pan-Tompkins detector with 3-point parabolic sub-sample refinement and analytical filter group-delay compensation; PR, QRS, QT, and exploratory QTVI derive from the 10-beat median template and are automatically gated during poor SQI or high artifact burden."
+          classicalBody="Square 1 mm boxes at 25 mm/s (40 ms) and 5/10/20 mm/mV, baseline on a major line, with a 1 mV x 200 ms calibration pulse. Monitor mode applies a 0.5-40 Hz biquad filter plus optional 50/60 Hz mains notch; Diagnostic mode widens it to 0.05-40 Hz and undoes the strap's own 0.5 Hz high-pass (its corner was read off real recordings: the T-to-P line is flat once it is undone). R peaks use a Pan-Tompkins detector with 3-point parabolic sub-sample refinement and analytical filter group-delay compensation; PR, QRS and QT derive from the 10-beat median template, QTVI from each beat's ST-T stretched onto one reference wave with the noise variance taken off; all are gated during poor SQI or high artifact burden."
           classicalFormula="QTcB = QT / sqrt(RR)  |  QTcF = QT / cbrt(RR)  |  1 small box = 40 ms x (1/gain) mV"
           frontierTitle="Cardiac Electric Dipole & Tissue Matrix"
           frontierBody="Each ventricular depolarization generates the body's strongest rhythmic electric dipole (~1-2 mV at the chest surface), conducted through hydrated collagen networks. The averaged beat is a stable fingerprint of that dipole; respiratory modulation of its QRS slope envelope reveals thoracic field coupling while shifts in the repolarization window track slower autonomic tone."

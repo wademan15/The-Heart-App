@@ -17,6 +17,7 @@ import {
   SignalConditioner,
   ZeroPointAnalyzer
 } from './signalProcessing.ts';
+import { BreathTracker } from './breathRate.ts';
 import { EcgProcessor } from './ecgDsp.ts';
 import { VibeCodeEngine } from './machineLearning.ts';
 import { computeResilienceMSE, resetResilienceMSE } from './complexity.ts';
@@ -96,7 +97,8 @@ export interface BeatPipelineState {
   lastEcgSampleWallMs: number;
   lastPmdRPeakMs: number;
   /** Recent readings from the averaged beat. The median is shown, so one odd reading cannot jump on screen. */
-  ecgReadings: { t: number; qrsMs: number | null; qtcMs: number | null; breathBpm: number | null }[];
+  ecgReadings: { t: number; qrsMs: number | null; qtcMs: number | null }[];
+  breath: BreathTracker;
   oracle: MicroLSTM;
   tvAr: RecursiveTvArTracker;
   cimva: CimvaCsdEngine;
@@ -157,6 +159,7 @@ export function createBeatPipelineState(
     lastEcgSampleWallMs: 0,
     lastPmdRPeakMs: 0,
     ecgReadings: [],
+    breath: new BreathTracker(),
     oracle: new MicroLSTM(),
     tvAr: new RecursiveTvArTracker(8, 0.96),
     cimva: new CimvaCsdEngine(),
@@ -209,6 +212,7 @@ export function resetBeatPipelineState(
   state.lastEcgSampleWallMs = 0;
   state.lastPmdRPeakMs = 0;
   state.ecgReadings = [];
+  state.breath.reset();
   state.oracle.reset();
   state.tvAr.reset();
   state.cimva.reset();
@@ -291,6 +295,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
       state.lastEcgSampleWallMs = 0;
       state.lastPmdRPeakMs = 0;
       state.ecgReadings = [];
+      state.breath.reset();
       state.carrier = new CarrierWaveAnalyzer();
       state.twa = new TwaAnalyzer();
       state.zeroPoint = new ZeroPointAnalyzer();
@@ -381,31 +386,29 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   results.diagnostics.pmdEcgActive = pmdEcgActive;
   results.diagnostics.pmdEcgRPeakMs = state.lastPmdRPeakMs;
 
+  const cadence = results.diagnostics.gait?.cadence ?? 0;
+  const bodyMoving = cadence > 0;
+
   // One averaged beat supplies QRS width, QTc and ECG-derived breathing to the whole app
   const ecgA = ecgFresh && state.ecgProc.peaks.length >= 6 ? state.ecgProc.analyze() : null;
+  let ecgBreathBpm: number | null = null;
   if (ecgA) {
     const now = state.lastPmdRPeakMs;
-    state.ecgReadings.push({
-      t: now,
-      qrsMs: ecgA.qrsMs,
-      qtcMs: ecgA.qtcBazett,
-      breathBpm: ecgA.edr?.breathingRateBpm ?? null
-    });
+    state.ecgReadings.push({ t: now, qrsMs: ecgA.qrsMs, qtcMs: ecgA.qtcBazett });
     state.ecgReadings = state.ecgReadings.filter(r => now - r.t <= ECG_READING_WINDOW_MS);
+    ecgBreathBpm = state.breath.update(now, ecgA.edr?.reading ?? null, bpm, cadence);
   } else {
     state.ecgReadings = [];
   }
   const qtc = medianReading(state.ecgReadings.map(r => r.qtcMs));
   const qrsDuration = medianReading(state.ecgReadings.map(r => r.qrsMs));
-  const edrResp = medianReading(state.ecgReadings.map(r => r.breathBpm));
+  results.diagnostics.ecgBreathBpm = ecgBreathBpm;
 
   // Breathing rate, best sensor first: chest motion (unless the body is moving), then ECG, then
   // beat timing alone, where a 0.1 Hz blood-pressure wave can pass for slow breathing.
   const mechResp = results.diagnostics.mechRespRate || 0;
   const hasAccTelemetry =
     (telemetryMeta?.accSampleRate ?? 0) > 0 && state.kinematic.accResp4Hz.length >= 32;
-  const cadence = results.diagnostics.gait?.cadence ?? 0;
-  const bodyMoving = cadence > 0;
   // Effort is heart rate over the last 20 beats as a share of its maximum (208 - 0.7 x age, Tanaka 2001)
   const recentNn = cleanNn.slice(-20);
   const recentHr = recentNn.length >= 10 ? 60000 / (recentNn.reduce((a, b) => a + b, 0) / recentNn.length) : bpm;
@@ -413,10 +416,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const isExercising = effort > 0.6 || (cadence >= 60 && effort > 0.5);
   results.diagnostics.isExercising = isExercising;
   results.diagnostics.effortPct = Math.min(100, effort * 100);
-  const respBpmNow =
-    hasAccTelemetry && mechResp >= 3.5 && !(bodyMoving && edrResp > 0)
-      ? mechResp
-      : edrResp || results.diagnostics.respRate || 0;
+  const measuredResp = (hasAccTelemetry && mechResp >= 3.5 && !bodyMoving ? mechResp : 0) || ecgBreathBpm || 0;
+  const respBpmNow = measuredResp || results.diagnostics.respRate || 0;
   results.diagnostics.respRate = respBpmNow;
   if (results.spectral) results.spectral.respRate = respBpmNow;
 
@@ -658,18 +659,9 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.sdnn,
     results.diagnostics.meanRr
   );
-  results.diagnostics.porgesBohrerRsa = computePorgesBohrerRsa(
-    cleanNn,
-    rawEcgBuffer,
-    ecgFs > 20 ? ecgFs : 130,
-    respBpmNow
-  );
-  const hasLiveEdr = pmdEcgActive && (ecgA?.edr?.confidence ?? 0) >= 0.25;
-  const hasIndependentResp = Boolean(
-    state.kinematic.accResp4Hz.length >= 16 ||
-      hasLiveEdr ||
-      contextTags?.speechActive
-  );
+  results.diagnostics.porgesBohrerRsa = computePorgesBohrerRsa(cleanNn, respBpmNow);
+  // Breathing read off the beat timing itself would always look locked to it
+  const hasIndependentResp = Boolean(measuredResp > 0 || contextTags?.speechActive);
   results.diagnostics.cardioPulmonary = computeCardioPulmonaryCoupling(
     cleanNn,
     respBpmNow,
@@ -698,7 +690,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.readinessContract.respirationIndependent = hasIndependentResp;
   }
   const qtHist = state.ecgProc.getQtHistory();
-  results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
+  results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr, qtHist.err);
 
   if (caps.ddfa) {
     results.diagnostics.ddfa = computeDdfa(rhythmForHrfAndDdfa, {

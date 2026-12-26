@@ -9,6 +9,9 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import type { AlternansEffectiveVerdict } from '../../../services/alternansDsp';
+import { describeQtSteadiness } from '../../../services/qtSteadiness';
+import type { QtviMetrics } from '../../../types';
 import {
   computeAlternansSteadinessSummary,
   drawBeatSteadinessDialCanvas,
@@ -27,7 +30,9 @@ interface AlternansIntuitiveBentoProps {
   cleanTracking: boolean;
   deltaUv: number;
   noiseUv: number;
-  kScore: number;
+  tAmpUv: number;
+  verdict: AlternansEffectiveVerdict;
+  heldBeats: number;
   progress: number;
   validBeats: number;
   respAliasingAtRisk: boolean;
@@ -38,10 +43,9 @@ interface AlternansIntuitiveBentoProps {
   evenVals: ArrayLike<number>;
   oddVals: ArrayLike<number>;
   winIndices: ReadonlyArray<number>;
-  trendPoints: ReadonlyArray<{ ageSec: number; deltaUv: number; noiseUv: number }>;
-  qtviReady: boolean;
-  qtMeanMs?: number;
-  qtviBand?: 'CALIBRATING' | 'NORMAL' | 'BORDERLINE' | 'ELEVATED';
+  trendPoints: ReadonlyArray<{ ageSec: number; deltaUv: number; noiseUv: number; tAmpUv: number }>;
+  /** QT from beat to beat, or null while the trace is paused or noisy. */
+  qtSteadiness: QtviMetrics | null;
   hasActiveBaseline: boolean;
   baselineDeltaUv: number | null;
   linkedPacerRunning: boolean;
@@ -72,7 +76,9 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
   cleanTracking,
   deltaUv,
   noiseUv,
-  kScore,
+  tAmpUv,
+  verdict,
+  heldBeats,
   progress,
   validBeats,
   respAliasingAtRisk,
@@ -84,9 +90,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
   oddVals,
   winIndices,
   trendPoints,
-  qtviReady,
-  qtMeanMs,
-  qtviBand,
+  qtSteadiness,
   hasActiveBaseline,
   baselineDeltaUv,
   linkedPacerRunning,
@@ -120,7 +124,9 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
     cleanTracking,
     deltaUv,
     noiseUv,
-    kScore,
+    tAmpUv,
+    verdict,
+    heldBeats,
     progress,
     validBeats,
     respAliasingAtRisk,
@@ -130,6 +136,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
 
   const drawRef = useRef({
     steadinessPct: summary.steadinessPct,
+    tone: summary.tierTone,
     progress,
     validBeats,
     hasTemplates,
@@ -143,6 +150,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
   });
   drawRef.current = {
     steadinessPct: summary.steadinessPct,
+    tone: summary.tierTone,
     progress,
     validBeats,
     hasTemplates,
@@ -163,6 +171,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
       height,
       elapsed,
       steadinessPct: d.steadinessPct,
+      tone: d.tone,
       progress: d.progress,
       isDarkMode: d.isDarkMode,
       isFrozen: d.isFrozen
@@ -185,7 +194,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
           hasTemplates: d.hasTemplates,
           progress: d.progress,
           validBeats: d.validBeats,
-          steadinessPct: d.steadinessPct,
+          tone: d.tone,
           isDarkMode: d.isDarkMode,
           isFrozen: d.isFrozen
         });
@@ -440,20 +449,12 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className={`text-2xl font-mono font-bold tabular-nums ${headingText}`}>
-                  {cleanTracking && qtviReady && typeof qtMeanMs === 'number' && Number.isFinite(qtMeanMs)
-                    ? Math.round(qtMeanMs)
-                    : '--'}
+                  {cleanTracking && qtSteadiness && qtSteadiness.qtMeanMs > 0 ? Math.round(qtSteadiness.qtMeanMs) : '--'}
                 </span>
                 <span className={`text-xs ${subtleText}`}>ms</span>
               </div>
               <span className={`text-[11px] ${subtleText}`}>
-                {cleanTracking && qtviReady
-                  ? qtviBand === 'NORMAL'
-                    ? 'Steady beat-to-beat recharge'
-                    : qtviBand === 'BORDERLINE'
-                      ? 'Mildly variable recharge'
-                      : 'Slightly variable recharge'
-                  : 'Gathering paired beats'}
+                {describeQtSteadiness(cleanTracking ? qtSteadiness : null, true).text}
               </span>
             </IntuitiveBentoCard>
           </div>

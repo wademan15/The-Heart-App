@@ -26,6 +26,7 @@ import {
   generateSynthetic24hDataset,
   loadChronobiologyEpochs,
   loadContextTags,
+  epochFromMetrics,
   saveChronobiologyEpoch,
   saveContextTags
 } from '../../../services/chronobiologyStore';
@@ -161,26 +162,11 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
   const canLogCheckIn = Boolean(isConnected) && !isSimulating && liveBpm > 0 && liveRmssd > 0;
 
   const handleLogCheckIn = useCallback(() => {
-    if (!canLogCheckIn) return;
-    const now = new Date();
-    const hourOfDay = now.getHours() + now.getMinutes() / 60;
-    const saved = saveChronobiologyEpoch({
-      timestampMs: Date.now(),
-      hourOfDay: Number(hourOfDay.toFixed(2)),
-      meanHrBpm: Number(liveBpm.toFixed(1)),
-      rmssdMs: Number(liveRmssd.toFixed(1)),
-      lfPower: Math.round(diagnostics?.lf || 0),
-      hfPower: Math.round(diagnostics?.hf || 0),
-      vlfPower: Math.round(diagnostics?.vlf || 0),
-      dcMs: Number((diagnostics?.shortTermPrsa?.ready ? diagnostics.shortTermPrsa.dcMs : diagnostics?.decelerationCapacity || 0).toFixed(2)),
-      qtvi: Number((diagnostics?.qtvi?.ready ? diagnostics.qtvi.qtvi : 0).toFixed(2)),
-      saaRatio: Number((diagnostics?.maestriNonlinear?.ready ? diagnostics.maestriNonlinear.saaRatio : 0).toFixed(2)),
-      fractalPct: Number((diagnostics?.cgsa?.ready ? diagnostics.cgsa.fractalPowerPct : 0).toFixed(1)),
-      thermalTag
-    });
+    if (!canLogCheckIn || !diagnostics) return;
+    const saved = saveChronobiologyEpoch(epochFromMetrics(diagnostics, thermalTag));
     setLocalEpochs(saved);
     setClockSource('LOCAL');
-  }, [canLogCheckIn, diagnostics, liveBpm, liveRmssd, thermalTag]);
+  }, [canLogCheckIn, diagnostics, thermalTag]);
 
   const handleThermalChange = (next: ThermalContextTag) => {
     setThermalTag(next);

@@ -23,8 +23,10 @@ import {
   fitMultiHarmonicCosinor,
   computeMathiasCusum,
   buildCsaWaterfall,
-  computeMorletCwtVlf
+  computeMorletCwtVlf,
+  epochFromMetrics
 } from '../services/chronobiologyStore.ts';
+import { INITIAL_DIAGNOSTICS } from '../services/initialState.ts';
 
 /** Deterministic PRNG for reproducible signal-processing benchmarks */
 function makeRng(seed = 1337) {
@@ -273,4 +275,12 @@ test('Track 9: Berger QTVI and Maestri Non-Redundant Nonlinear Suite (IMAI2, 1VP
   assert.ok(maestri.symbolic1VP >= 0 && maestri.symbolic1VP <= 100);
   assert.ok(maestri.zipfTauMax >= 1);
   assert.equal(maestri.surrogateValidated, true, `Expected structured RR to pass shuffled-surrogate Hurst test (z=${maestri.hurstSurrogateZ})`);
+});
+
+test('a check-in leaves out what is not measured yet instead of saving zero', () => {
+  const metrics = { ...INITIAL_DIAGNOSTICS, meanHr: 61.24, rmssd: 42.31 };
+  const early = epochFromMetrics(metrics, 'NEUTRAL');
+  assert.equal(early.meanHrBpm, 61.2);
+  assert.equal(early.rmssdMs, 42.3);
+  assert.deepEqual([early.dcMs, early.qtvi, early.saaRatio, early.fractalPct], [null, null, null, null]);
 });

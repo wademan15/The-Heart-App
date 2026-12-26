@@ -4,19 +4,22 @@
  * - Crystal-aware, clock-locked ingestion of the shared ecgBuffer (handles both
  *   H10 hardware-timestamped packets and legacy host-jittered buffers without
  *   smearing RR intervals across single-packet BLE dropouts).
- * - Display filter chain (Monitor 0.5–40 Hz, Diagnostic 0.05–40 Hz, Raw) + optional mains notch.
+ * - Display filter chain (the strap's high-pass undone, then Monitor 0.5–40 Hz or Diagnostic
+ *   0.05–40 Hz; Raw is as sent) + optional mains notch.
  * - Pan-Tompkins-style R-peak detector (5–15 Hz band, derivative², 150 ms integration,
  *   adaptive threshold, 250 ms refractory) with signed 3-point parabolic sub-sample
  *   interpolation and analytical filter group-delay compensation (`trueT`).
  * - ECG-Derived Respiration (EDR): breathing rate from `breathRate.ts`, phase from the QRS slope range.
- * - Median-beat template with P / QRS / T fiducials, QT/QTc, and exploratory beat-to-beat QTVI.
- *   Built from the raw samples filtered forward and backward, so no wave is moved or bent.
+ * - Median-beat template with P / QRS / T fiducials, QT/QTc, and beat-to-beat QT (`qtTracker.ts`).
+ *   Built from the raw samples filtered forward and backward, with the strap's own high-pass undone
+ *   (`strapFilter.ts`), so no wave is moved, bent or shrunk.
  * - Predictive next-beat ec-Systole / ec-Diastole cardiac-phase gating windows.
  * - Signal-quality assessment (flat / lead-off, saturation, HF noise, dropouts, true rate).
  */
 
-import { computeQtvi } from './advancedNeurocardiologyDsp.ts';
-import { estimateBreathing, type BreathBeat } from './breathRate.ts';
+import { estimateBreathing, type BreathBeat, type BreathEstimate } from './breathRate.ts';
+import { QtTracker } from './qtTracker.ts';
+import { StrapFilterUndo } from './strapFilter.ts';
 import { alignSharedHwTime } from './polarPmd.ts';
 
 export type EcgFilterMode = 'MONITOR' | 'DIAGNOSTIC' | 'RAW';
@@ -110,11 +113,13 @@ class Biquad {
 
 class FilterChain {
   private stages: Biquad[];
-  constructor(stages: Biquad[]) {
+  private readonly undo: StrapFilterUndo | null;
+  constructor(stages: Biquad[], undo: StrapFilterUndo | null = null) {
     this.stages = stages;
+    this.undo = undo;
   }
   process(x: number): number {
-    let y = x;
+    let y = this.undo ? this.undo.process(x) : x;
     for (let i = 0; i < this.stages.length; i++) y = this.stages[i].process(y);
     return y;
   }
@@ -134,7 +139,8 @@ const buildDisplayChain = (mode: EcgFilterMode, notch: NotchHz, fs: number): Fil
     if (40 < fs * 0.45) stages.push(Biquad.lowpass(40, fs));
   }
   if (notch > 0 && notch < fs * 0.49) stages.push(Biquad.notch(notch, fs));
-  return new FilterChain(stages);
+  // Two high-passes in a row would pull the trace below the line after every S and T wave.
+  return new FilterChain(stages, mode === 'RAW' ? null : new StrapFilterUndo(fs));
 };
 
 const buildAnalysisChain = (notch: NotchHz, fs: number): FilterChain => {
@@ -179,8 +185,8 @@ export interface EdrState {
   phaseRad: number | null;
   /** True during the expiratory half-cycle (optimal baroreflex vagal gating window). */
   isExhaling: boolean | null;
-  /** 0..1. Noise alone stays below 0.5 about 19 times in 20. */
-  confidence: number;
+  /** This reading's rate and how sure it is; `BreathTracker` turns a run of them into the rate to show. */
+  reading: BreathEstimate | null;
   samples: EdrSample[];
 }
 
@@ -244,8 +250,6 @@ export interface EcgAnalysis {
   qtMs: number | null;
   qtcBazett: number | null;
   qtcFridericia: number | null;
-  /** Exploratory beat-to-beat QT Variability Index (note: H10 0.7 Hz hardware HP affects T-wave tails). */
-  qtvi?: number | null;
   /** ECG-Derived Respiration estimate. */
   edr?: EdrState;
   /** Predictive next-beat ec-Systole / ec-Diastole gating window. */
@@ -362,7 +366,7 @@ export class EcgProcessor {
   private polVotes = 0;
   private polCount = 0;
   private oppPolStreak = 0;
-  private qtHistory: { peakT: number; qt: number; rr: number }[] = [];
+  private readonly qt = new QtTracker();
   private breathBeats: BreathBeat[] = [];
 
   /** Called for every newly accepted R peak (live only). */
@@ -383,7 +387,7 @@ export class EcgProcessor {
     this.ana.length = 0;
     this.peaks.length = 0;
     this.edr.length = 0;
-    this.qtHistory.length = 0;
+    this.qt.reset();
     this.breathBeats.length = 0;
     if (fsHint) this.fs = fsHint;
     this.estDtMs = 1000 / Math.max(1, this.fs);
@@ -753,11 +757,9 @@ export class EcgProcessor {
     return out;
   }
 
-  getQtHistory(): { qt: number[]; rr: number[] } {
-    return {
-      qt: this.qtHistory.map(h => h.qt),
-      rr: this.qtHistory.map(h => h.rr)
-    };
+  /** QT of recent beats, the interval before each, and how far noise alone could move each reading. */
+  getQtHistory(): { qt: number[]; rr: number[]; err: number[] } {
+    return this.qt.history();
   }
 
   /**
@@ -839,6 +841,9 @@ export class EcgProcessor {
       for (let i = 0; i < out.length; i++) out[i] = chain.process(out[i] - start) + start;
       out.reverse();
     }
+    const restore = new StrapFilterUndo(this.fs);
+    const level = median(out);
+    for (let i = 0; i < out.length; i++) out[i] = restore.process(out[i] - level);
     return out;
   }
 
@@ -862,8 +867,6 @@ export class EcgProcessor {
     let qtMs: number | null = null;
     let qtcB: number | null = null;
     let qtcF: number | null = null;
-    let qtvi: number | null = null;
-
     if (template) {
       const f = template.fid;
       if (f.qrsOnset !== null && f.qrsOffset !== null) qrsMs = f.qrsOffset - f.qrsOnset;
@@ -875,7 +878,7 @@ export class EcgProcessor {
           qtcB = qtMs / Math.sqrt(rrS);
           qtcF = qtMs / Math.cbrt(rrS);
         }
-        qtvi = estimateQtvi(this.t, clean, beats, template, this.qtHistory);
+        this.qt.update(x => interpAt(this.t, clean, x), this.t[this.t.length - 1], beats, template);
       }
     }
 
@@ -890,7 +893,6 @@ export class EcgProcessor {
       qtMs,
       qtcBazett: qtcB,
       qtcFridericia: qtcF,
-      qtvi,
       edr,
       phasePrediction,
       filterGroupDelayMs: this.anaGroupDelayMs,
@@ -911,7 +913,7 @@ function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[], breathBeats:
     breathingHz: null,
     phaseRad: null,
     isExhaling: null,
-    confidence: 0,
+    reading: null,
     samples: edr.slice(-60)
   };
   if (edr.length < 8) return empty;
@@ -1014,145 +1016,9 @@ function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[], breathBeats:
     breathingHz: breath?.hz ?? null,
     phaseRad,
     isExhaling,
-    confidence: breath?.confidence ?? 0,
+    reading: breath,
     samples: edr.slice(-60)
   };
-}
-
-// ---------------------------------------------------------------------------
-// Exploratory Beat-to-Beat QT Variability Index (QTVI)
-// ---------------------------------------------------------------------------
-
-function estimateQtvi(
-  t: number[],
-  v: number[],
-  peaks: RPeak[],
-  template: BeatTemplate,
-  qtHistory: { peakT: number; qt: number; rr: number }[]
-): number | null {
-  const { qrsOnset, qrsOffset, tPeak, tEnd } = template.fid;
-  if (qrsOnset === null || tPeak === null || tEnd === null) return null;
-  if (peaks.length < 4 || t.length < 20) return null;
-  const tplQt = tEnd - qrsOnset;
-  if (tplQt < 180 || tplQt > 640) return null;
-
-  const firstT = t[0];
-  const lastT = t[t.length - 1];
-  const usable = peaks.filter(p => p.t - 120 >= firstT && p.t + 600 <= lastT).slice(-20);
-  if (usable.length < 2) return null;
-
-  // Berger (1997) / Baumert (2016) ST-T template time-stretching: normalize template ST-T segment
-  const stStart = Math.max(40, (qrsOffset ?? 40) + 16);
-  const stEnd = Math.min(POST_MS - 20, tEnd + 24);
-  if (stEnd - stStart < 60) return null;
-
-  const tauGrid: number[] = [];
-  for (let tau = stStart; tau <= stEnd; tau += 8) tauGrid.push(tau);
-  if (tauGrid.length < 6) return null;
-
-  const sign = median(usable.map(p => p.amp)) >= 0 ? 1 : -1;
-  const tplVec = new Float64Array(tauGrid.length);
-  let tplMean = 0;
-  for (let k = 0; k < tauGrid.length; k++) {
-    const tv = valueAt(template.offsets, template.values, tauGrid[k]);
-    tplVec[k] = tv;
-    tplMean += tv;
-  }
-  tplMean /= tauGrid.length;
-  let tplVar = 0;
-  for (let k = 0; k < tauGrid.length; k++) {
-    tplVec[k] -= tplMean;
-    tplVar += tplVec[k] * tplVec[k];
-  }
-  const tplNorm = Math.sqrt(tplVar);
-  if (!(tplNorm > 1e-4)) return null;
-  for (let k = 0; k < tauGrid.length; k++) tplVec[k] /= tplNorm;
-
-  const alphaLo = 0.78;
-  const alphaHi = 1.24;
-  const alphaStep = 0.02;
-  const nAlphas = Math.round((alphaHi - alphaLo) / alphaStep) + 1;
-  const sses = new Float64Array(nAlphas);
-  const beatVec = new Float64Array(tauGrid.length);
-  const lastRecordedT = qtHistory.length > 0 ? qtHistory[qtHistory.length - 1].peakT : -Infinity;
-
-  for (let b = 1; b < usable.length; b++) {
-    const pT = usable[b].t;
-    if (pT <= lastRecordedT + 50) continue;
-    const rr = pT - usable[b - 1].t;
-    if (rr < 250 || rr > 2200) continue;
-
-    let bestAi = -1;
-    let bestSse = Infinity;
-    for (let ai = 0; ai < nAlphas; ai++) {
-      const alpha = alphaLo + ai * alphaStep;
-      let bm = 0;
-      let valid = true;
-      for (let k = 0; k < tauGrid.length; k++) {
-        const offset = qrsOnset + alpha * (tauGrid[k] - qrsOnset);
-        const rawVal = interpAt(t, v, pT + offset);
-        if (rawVal === null) {
-          valid = false;
-          break;
-        }
-        const sv = rawVal * sign;
-        beatVec[k] = sv;
-        bm += sv;
-      }
-      if (!valid) {
-        sses[ai] = Infinity;
-        continue;
-      }
-      bm /= tauGrid.length;
-      let bVar = 0;
-      for (let k = 0; k < tauGrid.length; k++) {
-        beatVec[k] -= bm;
-        bVar += beatVec[k] * beatVec[k];
-      }
-      const bNorm = Math.sqrt(bVar);
-      if (!(bNorm > 1e-4)) {
-        sses[ai] = Infinity;
-        continue;
-      }
-      let sse = 0;
-      for (let k = 0; k < tauGrid.length; k++) {
-        const d = beatVec[k] / bNorm - tplVec[k];
-        sse += d * d;
-      }
-      sses[ai] = sse;
-      if (sse < bestSse) {
-        bestSse = sse;
-        bestAi = ai;
-      }
-    }
-
-    if (bestAi < 0 || !Number.isFinite(bestSse) || bestSse > 0.85) continue;
-    let alphaBest = alphaLo + bestAi * alphaStep;
-    if (bestAi > 0 && bestAi < nAlphas - 1) {
-      const ym = sses[bestAi - 1];
-      const y0 = sses[bestAi];
-      const yp = sses[bestAi + 1];
-      if (Number.isFinite(ym) && Number.isFinite(yp)) {
-        const den = ym - 2 * y0 + yp;
-        if (den > 1e-9) {
-          const frac = Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den));
-          alphaBest += frac * alphaStep;
-        }
-      }
-    }
-    const qt = alphaBest * tplQt;
-    if (qt >= 200 && qt <= 640) {
-      qtHistory.push({ peakT: pT, qt, rr });
-      if (qtHistory.length > 128) qtHistory.shift();
-    }
-  }
-
-  // Delegate strictly to the unified 60-beat Berger QTVI estimator
-  const res = computeQtvi(
-    qtHistory.map(h => h.qt),
-    qtHistory.map(h => h.rr)
-  );
-  return res.ready ? res.qtvi : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -79,6 +79,9 @@ const makePalette = (dark: boolean) => ({
   divider: dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)'
 });
 
+/** Where the baseline sits, from the top; it snaps to the nearest major line. */
+const BASELINE_FRAC = 0.6;
+
 /** Draw calibrated 1 mm / 5 mm clinical ECG paper grid. Returns baseline Y snapped to major line. */
 export function drawCalibratedPaper(
   ctx: CanvasRenderingContext2D,
@@ -88,7 +91,7 @@ export function drawCalibratedPaper(
   h: number,
   pxPerMm: number,
   dark: boolean,
-  baselineFrac = 0.6
+  baselineFrac = BASELINE_FRAC
 ): number {
   const c = makePalette(dark);
   ctx.fillStyle = c.bg;
@@ -139,6 +142,31 @@ export function drawCalibratedPaper(
   }
   ctx.stroke();
   return centerY;
+}
+
+const GAINS: readonly GainMmPerMv[] = [20, 10, 5];
+
+/**
+ * The largest standard gain that keeps a whole beat on the strip. It steps back up only with a
+ * fifth of the room to spare, so a wave near the limit does not make the picture jump.
+ */
+export function gainThatFits(
+  w: number,
+  h: number,
+  windowMs: number,
+  beatMv: readonly number[],
+  current: GainMmPerMv
+): GainMmPerMv {
+  const pxPerMm = w / ((windowMs / 1000) * PAPER_SPEED_MM_S);
+  const majorPx = pxPerMm * 5;
+  const baseline = Math.max(1, Math.round((h * BASELINE_FRAC) / majorPx)) * majorPx;
+  const up = Math.max(0, ...beatMv);
+  const down = Math.max(0, ...beatMv.map(v => -v));
+  const fits = (gain: GainMmPerMv) => {
+    const spare = gain > current ? 1.25 : 1.05;
+    return up * gain * pxPerMm * spare <= baseline - 14 && down * gain * pxPerMm * spare <= h - baseline;
+  };
+  return GAINS.find(fits) ?? 5;
 }
 
 export function drawFluidEcgStrip(

@@ -184,7 +184,7 @@ test('EcgProcessor computes group-delay trueT, preserves strip across 560ms BLE 
     Math.abs(analysis.edr.breathingRateBpm! - 12) < 2.0,
     `expected EDR near 12 BPM, got ${analysis.edr.breathingRateBpm}`
   );
-  assert.ok(analysis.edr.confidence > 0.4);
+  assert.ok(analysis.edr.reading && analysis.edr.reading.evidence > 2);
 
   // Phase prediction should return valid systolic and diastolic windows
   assert.ok(analysis.phasePrediction);

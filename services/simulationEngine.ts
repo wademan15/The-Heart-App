@@ -1,8 +1,10 @@
 // McSharry-Clifford Dynamical ECG + Multi-Sensor Physiological Simulator
-// Supports selectable autonomic regimes with realistic PEP latency,
-// rate-adapted QT intervals, 3-axis thoracic SCG/respiration/sway, and optical PPG.
+// Supports selectable autonomic regimes with 3-axis thoracic SCG/respiration/sway and optical PPG.
+// Every wave of a beat sits at its own time from the R peak, as in a body: when the heart speeds up
+// the gap after T shrinks, while PR, QRS and the push of the chest keep their pace.
 
 import type { SimPreset } from '../types';
+import { StrapFilter } from './strapFilter.ts';
 
 export interface SimulationState {
   voltage: number;
@@ -13,11 +15,13 @@ export interface SimulationState {
   ppg: { val: number; redness: number };
 }
 
-interface WaveParameter {
-  name: string;
-  a: number;     // Amplitude (mV)
-  b: number;     // Width (Radians)
-  theta: number; // Center Angle (Radians)
+interface Wave {
+  mv: number;
+  /** Centre from the R peak, ms. */
+  at: number;
+  /** Width (one standard deviation) before and after the centre, ms. */
+  rise: number;
+  fall: number;
 }
 
 interface PresetProfile {
@@ -26,8 +30,8 @@ interface PresetProfile {
   rsaGain: number;     // BPM swing from respiration
   mayerGain: number;   // BPM swing from 0.10 Hz Mayer baroreflex wave
   phiHarmonic: number; // Secondary golden-ratio modulation (0.1618 Hz)
-  pepMs: number;       // Pre-Ejection Period delay (ms)
-  scgGain: number;     // Aortic valve opening SCG amplitude (G)
+  pepMs: number;       // Pre-Ejection Period: start of the QRS to the aortic valve opening (ms)
+  scgGain: number;     // Push of the opening aortic valve on the chest (G)
   emgNoise: number;    // Baseline neuromuscular noise (mV)
   tremorGain: number;  // Micro-tremor amplitude on ACC (G)
   swayGain: number;    // Postural lateral sway amplitude (G)
@@ -43,7 +47,7 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 5.5,
     phiHarmonic: 1.2,
     pepMs: 92,
-    scgGain: 0.55,
+    scgGain: 0.024,
     emgNoise: 0.01,
     tremorGain: 0.006,
     swayGain: 0.035
@@ -55,7 +59,7 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 1.5,
     phiHarmonic: 0.2,
     pepMs: 68, // Faster sympathetic contractility shortens PEP
-    scgGain: 0.85,
+    scgGain: 0.036,
     emgNoise: 0.032,
     tremorGain: 0.028,
     swayGain: 0.065
@@ -67,7 +71,7 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 3.0,
     phiHarmonic: 0.6,
     pepMs: 104,
-    scgGain: 0.45,
+    scgGain: 0.02,
     emgNoise: 0.008,
     tremorGain: 0.004,
     swayGain: 0.02
@@ -79,7 +83,7 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 6.0,
     phiHarmonic: 3.8, // 0.1618 Hz & 0.2618 Hz coherent golden cascade
     pepMs: 96,
-    scgGain: 0.62,
+    scgGain: 0.026,
     emgNoise: 0.005,
     tremorGain: 0.003,
     swayGain: 0.018
@@ -91,7 +95,7 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 7.4, // Modulated dynamically: f_lf(t) = 0.09 + 0.02*sin(0.008*pi*t)
     phiHarmonic: 0.0,
     pepMs: 88,
-    scgGain: 0.55,
+    scgGain: 0.024,
     emgNoise: 0.008,
     tremorGain: 0.005,
     swayGain: 0.025
@@ -103,25 +107,47 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     mayerGain: 3.2,
     phiHarmonic: 0.2,
     pepMs: 74, // Sympathetic contractility shortening PEP
-    scgGain: 0.78,
+    scgGain: 0.033,
     emgNoise: 0.022,
     tremorGain: 0.018,
     swayGain: 0.045
   }
 };
 
-// Standard Lead II Morphology Approximation
-const ATTRACTORS: WaveParameter[] = [
-  { name: 'P', a: 0.15, b: 0.25, theta: -Math.PI / 3 },
-  { name: 'Q', a: -0.15, b: 0.09, theta: -Math.PI / 13 },
-  { name: 'R', a: 1.25, b: 0.085, theta: 0 },
-  { name: 'S', a: -0.25, b: 0.095, theta: Math.PI / 13 },
-  { name: 'T', a: 0.32, b: 0.22, theta: Math.PI / 2 }
+const WAVES: Wave[] = [
+  { mv: 0.13, at: -152, rise: 19, fall: 19 }, // P
+  { mv: -0.12, at: -24, rise: 6.5, fall: 6.5 }, // Q
+  { mv: 1.25, at: 0, rise: 9.5, fall: 9.5 }, // R
+  { mv: -0.3, at: 24, rise: 7.5, fall: 7.5 } // S
 ];
+/** The QRS starts this long before the R peak. */
+const QRS_LEAD_MS = 40;
+/** QT at one beat a second; it follows the heart rate of the last half minute, not each breath. */
+const QTC_MS = 398;
+const QT_LAG_SEC = 30;
+/** Bend of a wave: the tangent of its falling side meets the line two widths after the top. */
+const T_WAVE = { mv: 0.34, rise: 48, fall: 32 };
+
+const wave = (w: Wave, ms: number): number => {
+  const d = ms - w.at;
+  const width = d < 0 ? w.rise : w.fall;
+  return Math.abs(d) > 5 * width ? 0 : w.mv * Math.exp(-(d * d) / (2 * width * width));
+};
+
+/** A valve tap: a short ring of `hz` under a bell `widthMs` wide. */
+const tap = (ms: number, hz: number, widthMs: number): number =>
+  Math.abs(ms) > 4 * widthMs
+    ? 0
+    : Math.sin((2 * Math.PI * hz * ms) / 1000) * Math.exp(-(ms * ms) / (2 * widthMs * widthMs));
 
 export class BioSimEngine {
   private theta = 0;
   private z = 0;
+  /** Time since the last R peak, and the beat length and QT the heart is running on. */
+  private sinceR = 0;
+  private slowRr: number;
+  private qtMs = QTC_MS;
+  private readonly strap: StrapFilter;
 
   // Autonomic phase accumulators
   private breathPhase = 0;
@@ -177,6 +203,8 @@ export class BioSimEngine {
     this.emgNoise = p.emgNoise;
     this.tremorGain = p.tremorGain;
     this.swayGain = p.swayGain;
+    this.slowRr = 60 / p.baseHr;
+    this.strap = new StrapFilter(sampleRate);
   }
 
   public setPreset(preset: SimPreset) {
@@ -305,8 +333,12 @@ export class BioSimEngine {
     this.prevTheta = this.theta;
     this.theta += angularVelocity * dt;
     if (this.theta > Math.PI) this.theta -= 2 * Math.PI;
-    // Detect R-peak crossing (theta crosses 0 upward) to advance PVC cycle counter
+    this.sinceR += dt;
+    this.slowRr += (60 / instHr - this.slowRr) * Math.min(1, dt / QT_LAG_SEC);
+    // Detect R-peak crossing (theta crosses 0 upward) to start the next beat
     if (this.prevTheta < 0 && this.theta >= 0) {
+      this.sinceR = this.theta / angularVelocity;
+      this.qtMs = QTC_MS * Math.cbrt(this.slowRr) + (Math.random() - 0.5) * 6;
       if (isPvcStress) {
         this.pvcCycleBeat = (this.pvcCycleBeat + 1) % 24;
         if (this.pvcCycleBeat === 0) this.pvcPostReboundBeats = 15;
@@ -317,20 +349,14 @@ export class BioSimEngine {
       }
     }
 
-    // Rate-adapted T-wave angular position (models physiological QT shortening at higher HR)
-    const hrRatio = Math.sqrt(60 / instHr);
-    const tCenterTheta = Math.min(Math.PI * 0.72, Math.max(Math.PI * 0.36, (Math.PI / 2) * hrRatio));
-
-    // 4. McSharry-Clifford Analytic ECG Projection
-    let z0 = 0;
-    for (let i = 0; i < ATTRACTORS.length; i++) {
-      const w = ATTRACTORS[i];
-      const center = w.name === 'T' ? tCenterTheta : w.theta;
-      let dTheta = this.theta - center;
-      if (dTheta > Math.PI) dTheta -= 2 * Math.PI;
-      if (dTheta < -Math.PI) dTheta += 2 * Math.PI;
-      z0 += w.a * Math.exp(-(dTheta * dTheta) / (2 * w.b * w.b));
-    }
+    // 4. ECG: the waves of this beat, and the P and Q that lead into the next one
+    const afterR = this.sinceR * 1000;
+    const toNextR = ((this.theta < 0 ? this.theta : this.theta - 2 * Math.PI) / angularVelocity) * 1000;
+    const tTop = this.qtMs - QRS_LEAD_MS - 2 * T_WAVE.fall;
+    let z0 = wave({ ...T_WAVE, at: tTop }, afterR);
+    for (const w of WAVES) z0 += wave(w, afterR) + wave(w, toNextR);
+    // Each breath lifts and turns the heart a little under the electrodes
+    z0 *= 1 + 0.04 * Math.sin(this.breathPhase) * respDamp;
 
     const respWander = Math.sin(this.breathPhase) * 0.045 * respDamp;
     const mainsHum = Math.sin(this.mainsPhase) * 0.004;
@@ -340,26 +366,11 @@ export class BioSimEngine {
     const x = Math.cos(this.theta);
     const y = Math.sin(this.theta);
 
-    // 5. Realistic Seismocardiogram (SCG) delayed by true PEP (ms -> radians)
-    const pepDelayRad = (this.pepMs / 1000) * angularVelocity;
-    let dMech = this.theta - pepDelayRad;
-    if (dMech > Math.PI) dMech -= 2 * Math.PI;
-    if (dMech < -Math.PI) dMech += 2 * Math.PI;
-
-    let accZ = 0;
-    if (Math.abs(dMech) < 0.24) {
-      // Damped aortic valve opening (AO) mechanical impulse
-      const env = Math.exp(-(dMech * dMech) / (2 * 0.075 * 0.075));
-      accZ = Math.sin(dMech * 28) * this.scgGain * env;
-    }
-    // Secondary aortic closure (AC) near T-wave end
-    let dClosure = this.theta - (tCenterTheta + 0.12);
-    if (dClosure > Math.PI) dClosure -= 2 * Math.PI;
-    if (dClosure < -Math.PI) dClosure += 2 * Math.PI;
-    if (Math.abs(dClosure) < 0.14) {
-      const env2 = Math.exp(-(dClosure * dClosure) / (2 * 0.05 * 0.05));
-      accZ += Math.sin(dClosure * 34) * (this.scgGain * 0.35) * env2;
-    }
+    // 5. Seismocardiogram: the aortic valve opens one PEP after the QRS starts and closes after the
+    // ejection time that goes with this heart rate (Weissler)
+    const opensAt = this.pepMs - QRS_LEAD_MS;
+    const closesAt = opensAt + 413 - 1.7 * (60 / this.slowRr);
+    let accZ = this.scgGain * (tap(afterR - opensAt, 28, 11) + 0.4 * tap(afterR - closesAt, 34, 8));
 
     // Bentov ~7 Hz aortic half-wavelength standing wave (smooth Q-factor buildup up to ~2.75x during exhale-pause)
     const pauseBoost = 1.0 + this.pauseEnvelope * 1.75;
@@ -375,7 +386,7 @@ export class BioSimEngine {
 
     accZ +=
       Math.sin(this.breathPhase) * 0.04 * respDamp +
-      aorticSignal * 0.65 +
+      aorticSignal * 0.15 +
       (Math.random() - 0.5) * this.tremorGain;
 
     // Thoracic respiration (X) & postural sway + aortic vertical recoil + gravity (Y)
@@ -387,7 +398,7 @@ export class BioSimEngine {
       aorticSignal +
       (Math.random() - 0.5) * this.tremorGain * 0.5;
 
-    // 6. Optical PPG waveform delayed by PTT + PEP (~240ms after R-peak)
+    // 6. Optical PPG waveform, its peak about 240 ms after the R peak
     const pttDelayRad = ((this.pepMs + 145) / 1000) * angularVelocity;
     let ppgPhase = this.theta - pttDelayRad;
     if (ppgPhase > Math.PI) ppgPhase -= 2 * Math.PI;
@@ -402,7 +413,7 @@ export class BioSimEngine {
     ppgVal += Math.random() * 1.5;
 
     return {
-      voltage: this.z,
+      voltage: this.strap.process(this.z),
       trajectory: { x, y, z: this.z },
       bpm: instHr,
       phase: this.theta,

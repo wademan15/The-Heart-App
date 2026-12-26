@@ -28,7 +28,8 @@ class AlternansHarmonicAudio {
 
   public update(telemetry: AlternansAudioTelemetry): void {
     const clean = telemetry.tracking && !telemetry.sqiGated && !telemetry.stale;
-    const kNorm = clean ? Math.max(0, Math.min(1, telemetry.kScore / 4.0)) : 0;
+    // Noise alone reads up to about K 2.5, so the tone only moves once a pattern climbs past that
+    const kNorm = clean ? Math.max(0, Math.min(1, (telemetry.kScore - 2.5) / 3.5)) : 0;
     const steady = clean ? Math.max(0.2, 1 - kNorm * 0.75) : 0.45;
     this.adapter.push({
       coherence: steady,

@@ -11,6 +11,7 @@ import {
   generateSynthetic24hDataset,
   loadChronobiologyEpochs,
   loadContextTags,
+  epochFromMetrics,
   saveChronobiologyEpoch,
   saveContextTags,
   SyntheticDemoPreset
@@ -58,22 +59,7 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
   const logCurrentSessionEpoch = () => {
     // Strictly block logging when offline (rmssd <= 0 or bpm <= 0) or in Simulator mode — never save fake defaults
     if (!canLogEpoch) return;
-    const now = new Date();
-    const hourOfDay = now.getHours() + now.getMinutes() / 60;
-    const saved = saveChronobiologyEpoch({
-      timestampMs: Date.now(),
-      hourOfDay: Number(hourOfDay.toFixed(2)),
-      meanHrBpm: Number(liveBpm.toFixed(1)),
-      rmssdMs: Number(liveRmssd.toFixed(1)),
-      lfPower: Math.round(metrics.lf || 0),
-      hfPower: Math.round(metrics.hf || 0),
-      vlfPower: Math.round(metrics.vlf || 0),
-      dcMs: Number((metrics.shortTermPrsa?.ready ? metrics.shortTermPrsa.dcMs : metrics.decelerationCapacity || 0).toFixed(2)),
-      qtvi: Number((metrics.qtvi?.ready ? metrics.qtvi.qtvi : 0).toFixed(2)),
-      saaRatio: Number((metrics.maestriNonlinear?.ready ? metrics.maestriNonlinear.saaRatio : 0).toFixed(2)),
-      fractalPct: Number((metrics.cgsa?.ready ? metrics.cgsa.fractalPowerPct : 0).toFixed(1)),
-      thermalTag
-    });
+    const saved = saveChronobiologyEpoch(epochFromMetrics(metrics, thermalTag));
     setLocalEpochs(saved);
     setSourceMode('LOCAL');
   };
@@ -268,7 +254,7 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {probedEpoch
-                    ? `${Math.round(probedEpoch.hourOfDay)}:00 · RMSSD ${probedEpoch.rmssdMs} ms · Fractal ${probedEpoch.fractalPct}%`
+                    ? `${Math.round(probedEpoch.hourOfDay)}:00 · RMSSD ${probedEpoch.rmssdMs} ms · Fractal ${probedEpoch.fractalPct === null ? '--' : `${probedEpoch.fractalPct}%`}`
                     : 'Hover hour to probe'}
                 </span>
               </div>
@@ -448,33 +434,37 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
               {(() => {
-                const meanDc = activeEpochs.reduce((s, e) => s + e.dcMs, 0) / activeEpochs.length;
-                const meanQtvi = activeEpochs.reduce((s, e) => s + e.qtvi, 0) / activeEpochs.length;
-                const meanSaa = activeEpochs.reduce((s, e) => s + e.saaRatio, 0) / activeEpochs.length;
-                const minFrac = Math.min(...activeEpochs.map(e => e.fractalPct));
-                const maxFrac = Math.max(...activeEpochs.map(e => e.fractalPct));
+                const measured = (key: 'dcMs' | 'qtvi' | 'saaRatio' | 'fractalPct') =>
+                  activeEpochs.map(e => e[key]).filter((v): v is number => v !== null);
+                const mean = (v: number[]) => (v.length > 0 ? v.reduce((a, b) => a + b, 0) / v.length : null);
+                const meanDc = mean(measured('dcMs'));
+                const meanQtvi = mean(measured('qtvi'));
+                const meanSaa = mean(measured('saaRatio'));
+                const fractals = measured('fractalPct');
                 return (
                   <>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean PRSA DC</div>
-                      <div className={meanDc <= 4.5 ? 'text-rose-500 font-semibold' : 'text-emerald-500 font-semibold'}>
-                        {meanDc.toFixed(2)} ms
+                      <div className={meanDc !== null && meanDc <= 4.5 ? 'text-rose-500 font-semibold' : 'text-emerald-500 font-semibold'}>
+                        {meanDc === null ? '--' : `${meanDc.toFixed(2)} ms`}
                       </div>
                     </div>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean QTVI</div>
-                      <div className={meanQtvi >= -0.47 ? 'text-rose-500 font-semibold' : 'text-cyan-500 font-semibold'}>
-                        {meanQtvi.toFixed(2)}
+                      <div className={meanQtvi !== null && meanQtvi >= -0.47 ? 'text-rose-500 font-semibold' : 'text-cyan-500 font-semibold'}>
+                        {meanQtvi === null ? '--' : meanQtvi.toFixed(2)}
                       </div>
                     </div>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean SAA (R2/R1)</div>
-                      <div className="text-slate-900 dark:text-slate-100 font-semibold">{meanSaa.toFixed(2)}</div>
+                      <div className="text-slate-900 dark:text-slate-100 font-semibold">{meanSaa === null ? '--' : meanSaa.toFixed(2)}</div>
                     </div>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">CGSA Fractal Span</div>
                       <div className="text-slate-900 dark:text-slate-100 font-semibold">
-                        {minFrac.toFixed(0)}%–{maxFrac.toFixed(0)}%
+                        {fractals.length === 0
+                          ? '--'
+                          : `${Math.min(...fractals).toFixed(0)}%–${Math.max(...fractals).toFixed(0)}%`}
                       </div>
                     </div>
                   </>

@@ -14,7 +14,7 @@
  *  - Thermal vasomotor entrainment (< 0.1 Hz sauna/cold contrast) quantification
  */
 
-import type { DyadicContextTag, ThermalContextTag } from '../types';
+import type { DiagnosticsMetrics, DyadicContextTag, ThermalContextTag } from '../types';
 
 export interface ChronobiologyEpoch {
   id: string;
@@ -25,10 +25,11 @@ export interface ChronobiologyEpoch {
   lfPower: number;
   hfPower: number;
   vlfPower: number;
-  dcMs: number;
-  qtvi: number;
-  saaRatio: number;
-  fractalPct: number;
+  /** These four need minutes of beats, so a check-in can come before they are ready: null then. */
+  dcMs: number | null;
+  qtvi: number | null;
+  saaRatio: number | null;
+  fractalPct: number | null;
   thermalTag: ThermalContextTag;
   exerciseLoadNote?: string;
 }
@@ -146,10 +147,38 @@ export function loadChronobiologyEpochs(): ChronobiologyEpoch[] {
         Number.isFinite((e as ChronobiologyEpoch).meanHrBpm) &&
         typeof (e as ChronobiologyEpoch).rmssdMs === 'number' &&
         Number.isFinite((e as ChronobiologyEpoch).rmssdMs)
-    );
+    ).map(e => ({
+      ...e,
+      // Earlier versions saved "not ready yet" as 0
+      dcMs: e.dcMs || null,
+      qtvi: e.qtvi || null,
+      saaRatio: e.saaRatio || null,
+      fractalPct: e.fractalPct || null
+    }));
   } catch {
     return [];
   }
+}
+
+/** A check-in made of what is measured right now. */
+export function epochFromMetrics(m: DiagnosticsMetrics, thermalTag: ThermalContextTag): Omit<ChronobiologyEpoch, 'id'> {
+  const now = new Date();
+  const rounded = (v: number | undefined, digits: number) =>
+    v !== undefined && Number.isFinite(v) ? Number(v.toFixed(digits)) : null;
+  return {
+    timestampMs: now.getTime(),
+    hourOfDay: Number((now.getHours() + now.getMinutes() / 60).toFixed(2)),
+    meanHrBpm: Number(m.meanHr.toFixed(1)),
+    rmssdMs: Number(m.rmssd.toFixed(1)),
+    lfPower: Math.round(m.lf || 0),
+    hfPower: Math.round(m.hf || 0),
+    vlfPower: Math.round(m.vlf || 0),
+    dcMs: rounded(m.shortTermPrsa?.ready ? m.shortTermPrsa.dcMs : m.decelerationCapacity || undefined, 2),
+    qtvi: m.qtvi?.ready ? rounded(m.qtvi.qtvi, 2) : null,
+    saaRatio: m.maestriNonlinear?.ready ? rounded(m.maestriNonlinear.saaRatio, 2) : null,
+    fractalPct: m.cgsa?.ready ? rounded(m.cgsa.fractalPowerPct, 1) : null,
+    thermalTag
+  };
 }
 
 export function saveChronobiologyEpoch(epoch: Omit<ChronobiologyEpoch, 'id'>): ChronobiologyEpoch[] {
@@ -590,9 +619,11 @@ export function computeMorletCwtVlf(
   const dominantVlfHz = scalesHz[dominantIdx];
 
   const nocturnal = sorted.filter(e => e.hourOfDay <= 5);
-  const minNoctFractal = nocturnal.length ? Math.min(...nocturnal.map(e => e.fractalPct)) : 80;
+  const nightFractals = nocturnal.map(e => e.fractalPct).filter((v): v is number => v !== null);
   const sleepStageHint =
-    minNoctFractal < 52
+    nightFractals.length === 0
+      ? 'No night readings yet. Check in between midnight and 5 AM to see your sleep floor.'
+      : Math.min(...nightFractals) < 52
       ? 'Deep NREM harmonic drop detected (~40% fractal floor); cold ambient stress remains absent.'
       : 'Elevated nocturnal VLF/fractal floor — inspect REM bursts, sleep fragmentation, or cold ambient vasomotor load.';
 
