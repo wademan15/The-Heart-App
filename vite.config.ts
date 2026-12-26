@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { heartPwa } from './build/heartPwaPlugin';
 
 // Subtle UTC timestamp + short git SHA so any device can verify which build is live
 const sha = (() => {
@@ -25,7 +26,7 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       allowedHosts: true as const,
     },
-    plugins: [react()],
+    plugins: [react(), heartPwa({ sha })],
     worker: {
       format: 'es',
     },

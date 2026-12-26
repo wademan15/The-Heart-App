@@ -5,6 +5,7 @@ import './index.css';
 import { App } from './App';
 import { installChunkSkewHandler } from './utils/lazyWithReload';
 import { getHeartThemeById } from './config/themes';
+import { registerServiceWorker } from './services/pwa/registerServiceWorker';
 import { applyHeartThemeToDocument, loadSavedThemeId } from './services/themeRuntime';
 
 // Apply saved theme tokens synchronously before first React paint (zero flash of wrong theme)
@@ -15,6 +16,7 @@ if (typeof document !== 'undefined') {
 // Suppress benign Chromium ResizeObserver loop notifications emitted by Recharts ResponsiveContainer during grid/drawer transitions
 if (typeof window !== 'undefined') {
   installChunkSkewHandler();
+  registerServiceWorker();
   window.addEventListener(
     'error',
     (e: ErrorEvent) => {
