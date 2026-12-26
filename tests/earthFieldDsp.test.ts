@@ -111,3 +111,11 @@ test('beats are read at whole seconds, a stray beat is skipped and a dropout sta
   assert.equal(x[35], null);
   assert.equal(x[60], 1000);
 });
+
+test('sensor noise in a still field is not called a ripple', () => {
+  const { normal } = seeded(9);
+  const nT = Array.from({ length: 1800 }, () => 20000 + Math.round(normal()) * 0.01);
+  const { strongest, bands } = findPulsations(nT, 1);
+  assert.equal(strongest, null);
+  assert.equal(bands.length, 3);
+});

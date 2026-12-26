@@ -28,17 +28,19 @@ export interface Pulsation {
   mHz: number;
   /** Size of the ripple, zero to peak. */
   nT: number;
-  /** Peak power over the band's median power, after flattening the field's natural slope. */
+  /** Peak power over the median power around it, relative to the tallest peak chance alone gives. */
   prominence: number;
 }
 
 export interface EarthPulsations {
   bands: Pulsation[];
-  /** The ripple that stands out most. */
+  /** The ripple that stands out most, or null in a still field. */
   strongest: Pulsation | null;
 }
 
 const MAX_FILL_SEC = 5;
+/** Two steps of the stations' 0.01 nT readout. Anything smaller is the sensor, not the field. */
+const MIN_RIPPLE_NT = 0.02;
 
 /** Fills gaps up to `maxGap` samples with a straight line and leaves longer ones null. */
 export function fillShortGaps(x: readonly (number | null)[], maxGap: number): (number | null)[] {
@@ -103,34 +105,44 @@ export function findPulsations(nT: readonly (number | null)[], periodSec: number
       gain += w;
     }
     fftRadix2(re, im);
-    // The field's quiet spectrum falls steeply with frequency, so amplitude x frequency is what
-    // makes a real ripple stand out instead of the slowest bin always winning.
     const df = 1 / (nfft * periodSec);
-    const flat: number[] = [];
-    let best = -1;
-    let bestAmp = 0;
+    const power = (k: number) => re[k] * re[k] + im[k] * im[k];
+    // Judged against its own neighbourhood (half an octave each way), because the quiet spectrum
+    // falls steeply and then flattens into sensor noise.
+    const around = (k: number) => {
+      const xs: number[] = [];
+      const to = Math.min(nfft / 2 - 1, Math.round(k * Math.SQRT2));
+      const step = Math.max(1, Math.floor((to - k / Math.SQRT2) / 64));
+      for (let j = Math.max(1, Math.round(k / Math.SQRT2)); j <= to; j += step) xs.push(power(j));
+      return median(xs);
+    };
     const kLo = Math.ceil(band.lo / df);
     const kHi = Math.floor(band.hi / df);
+    let best = -1;
+    let prominence = 0;
     for (let k = kLo; k <= kHi; k++) {
-      const amp = (2 * Math.hypot(re[k], im[k])) / gain;
-      const f = amp * k * df;
-      if (flat.length === 0 || f > flat[best - kLo]) {
+      if (power(k) < power(k - 1) || power(k) < power(k + 1)) continue;
+      const floor = around(k);
+      const ratio = floor > 0 ? power(k) / floor : 0;
+      if (ratio > prominence) {
         best = k;
-        bestAmp = amp;
+        prominence = ratio;
       }
-      flat.push(f);
     }
-    if (best < 0 || bestAmp <= 0) continue;
-    const floor = median(flat);
+    if (best < 0) continue;
+    // A wide band holds more bins, so its tallest one stands higher by chance alone.
+    const independent = Math.max(2, ((band.hi - band.lo) * band.windowSec) / 1.5);
     bands.push({
       band: band.id,
       mHz: best * df * 1000,
-      nT: bestAmp,
-      prominence: floor > 0 ? (flat[best - kLo] / floor) ** 2 : 0
+      nT: (2 * Math.sqrt(power(best))) / gain,
+      prominence: prominence / Math.log2(independent)
     });
   }
   let strongest: Pulsation | null = null;
-  for (const b of bands) if (!strongest || b.prominence > strongest.prominence) strongest = b;
+  for (const b of bands) {
+    if (b.nT >= MIN_RIPPLE_NT && (!strongest || b.prominence > strongest.prominence)) strongest = b;
+  }
   return { bands, strongest };
 }
 

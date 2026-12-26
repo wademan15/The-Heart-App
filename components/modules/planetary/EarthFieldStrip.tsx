@@ -92,6 +92,9 @@ interface Tile {
 function rippleTile(field: EarthFieldSnapshot, intuitive: boolean): Tile {
   const p = field.pulsations.strongest;
   const title = intuitive ? 'Strongest ripple' : 'Strongest pulsation';
+  if (!p && field.pulsations.bands.length > 0) {
+    return { title, value: 'Still', sub: intuitive ? 'The field is almost flat right now.' : 'No pulsation above 0.02 nT.' };
+  }
   if (!p) return { title, value: '--', sub: intuitive ? 'Needs a longer unbroken stretch of field.' : 'Gap inside the analysis window.' };
   const every = 1000 / p.mHz;
   return intuitive
@@ -103,7 +106,7 @@ function rippleTile(field: EarthFieldSnapshot, intuitive: boolean): Tile {
     : {
         title,
         value: `${p.mHz.toFixed(1)} mHz`,
-        sub: `${size(p.nT)} nT amplitude, ${p.band === 'PC5' ? 'Pc5' : p.band === 'PC4' ? 'Pc4' : 'Pc3'} band, ${p.prominence.toFixed(0)}x band median power.`
+        sub: `${size(p.nT)} nT amplitude, ${p.band === 'PC5' ? 'Pc5' : p.band === 'PC4' ? 'Pc4' : 'Pc3'} band.`
       };
 }
 
