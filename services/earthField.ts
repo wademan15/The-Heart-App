@@ -1,6 +1,6 @@
 /**
  * Live Earth field: the ground magnetometer nearest the person (USGS, one reading a second), or
- * the GOES satellite magnetometer (NOAA, one reading a minute) when the ground station is out of
+ * the GOES satellite magnetometer (NOAA, one reading a minute) when no ground station is within
  * reach. Nothing is ever filled in: with no fresh reading the snapshot is `UNAVAILABLE`.
  */
 import { getBeatTimes, startBeatClock } from './beatClock.ts';
@@ -56,6 +56,7 @@ export const OBSERVATORIES: readonly Observatory[] = [
   { code: 'SIT', place: 'Sitka, Alaska', lat: 57.1, lon: -135.3 },
   { code: 'SHU', place: 'Shumagin, Alaska', lat: 55.3, lon: -160.5 },
   { code: 'CMO', place: 'College, Alaska', lat: 64.9, lon: -147.9 },
+  { code: 'DED', place: 'Deadhorse, Alaska', lat: 70.4, lon: -148.8 },
   { code: 'BRW', place: 'Utqiagvik, Alaska', lat: 71.3, lon: -156.6 }
 ];
 
