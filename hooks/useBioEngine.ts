@@ -467,12 +467,12 @@ export const useBioEngine = ({
 
       worker.onmessage = e => {
         const { type, payload, epoch } = e.data;
-        if (type === 'RESULTS_READY') {
+        if (type === 'RESULTS_READY' || type === 'BEAT_FAILED') {
           if (typeof epoch === 'number' && epoch !== engineEpochRef.current) {
             return;
           }
           isWorkerBusyRef.current = false;
-          applyResults(payload);
+          if (type === 'RESULTS_READY') applyResults(payload);
           if (pendingPayloadRef.current && workerRef.current) {
             const next = pendingPayloadRef.current;
             pendingPayloadRef.current = null;

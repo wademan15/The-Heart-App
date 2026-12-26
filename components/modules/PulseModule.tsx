@@ -581,7 +581,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
     const sourceLabel = isRealNativeHardware
       ? 'Polar H10 / BLE Native RR'
       : isDerivedRr
-      ? 'BLE BPM-Derived RR'
+      ? 'BLE heart rate only'
       : isSimulating
       ? 'ODE Simulator'
       : 'Standby';
@@ -1146,7 +1146,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
     }
     if (isDerivedRr) {
       return {
-        label: plain ? 'Estimated Beat Gaps' : 'BPM-Derived RR',
+        label: plain ? 'Heart Rate Only' : 'No RR intervals',
         cls: isDarkMode
           ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
           : 'border-amber-500/50 bg-amber-50 text-amber-800'
@@ -1211,8 +1211,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         : 'Demo active · 30 d hardware log paused'
       : isDerivedRr
       ? plain
-        ? 'Needs native beat-gap strap'
-        : 'Paused on BPM-derived RR'
+        ? 'Needs a strap that times each beat'
+        : 'Off: no RR intervals'
       : signalNoisy
       ? plain
         ? 'Paused until signal settles'
@@ -1362,7 +1362,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           </div>
         )}
 
-        {/* BPM-Derived RR Notice */}
+        {/* Heart-rate-only notice */}
         {isDerivedRr && (
           <div
             role="status"
@@ -1372,7 +1372,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 : 'bg-amber-50 border-amber-300 text-amber-900'
             }`}
           >
-            BPM-Derived RR (strap lacks native RR) — RMSSD, RSA resolution, and 30-day resting HR logging are gated.
+            {plain
+              ? 'This sensor sends your heart rate but not the time between beats, so heart flexibility and the 30-day log stay off.'
+              : 'Heart rate only: the sensor sends no RR intervals, so RMSSD, RSA and the 30-day resting HR log are off.'}
           </div>
         )}
 
@@ -1777,7 +1779,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 value={stats.lastRr > 0 ? Math.round(stats.lastRr) : '--'}
                 unit="ms"
                 provenance={directProvenance}
-                sublabel={isDerivedRr ? 'BPM-Derived RR (no native RR)' : copy.lastRr[1]}
+                sublabel={isDerivedRr ? 'No RR intervals from this sensor' : copy.lastRr[1]}
                 accentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
                 isDarkMode={isDarkMode}
               />

@@ -77,6 +77,7 @@ export interface PrimaryBiofeedbackDashboardProps {
   id: string;
   index: number;
   bpm: number;
+  heartRateOnly?: boolean;
   waveform: { i: number; v: number }[];
   spectrum: { f: number; p: number }[];
   diagnostics: DiagnosticsMetrics;
@@ -163,6 +164,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   id,
   index,
   bpm,
+  heartRateOnly = false,
   waveform,
   spectrum,
   diagnostics,
@@ -353,7 +355,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         pacerActive,
         epochRejected,
         artifactRate,
-        hasLiveSignal
+        hasLiveSignal,
+        heartRateOnly
       }),
     [
       bpm,
@@ -366,7 +369,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       pacerActive,
       epochRejected,
       artifactRate,
-      hasLiveSignal
+      hasLiveSignal,
+      heartRateOnly
     ]
   );
 

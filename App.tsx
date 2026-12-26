@@ -1396,74 +1396,84 @@ export const App: React.FC = () => {
   const isSimulatingRef = useRef(isSimulating);
   isSimulatingRef.current = isSimulating;
 
-  const handleHrUpdate = useCallback((event: any) => {
-      const value = event.target.value;
-      const now = Date.now();
-      const cleanData = sanitizeHeartRate(value, now);
-      if (cleanData) {
-          if (cleanData.rrFlagPresent) {
-              hasNativeRrRef.current = true;
-              zeroRrWarmupCountRef.current = 0;
-          } else {
-              zeroRrWarmupCountRef.current += 1;
+  /** One heart-rate update, from the strap or a recording: the pulse, its sound and the beat history. */
+  const applyHeartRate = useCallback((update: {
+      bpm: number;
+      rrMs: number[];
+      timestampMs: number;
+      rrFlagPresent: boolean;
+      heartRateOnly: boolean;
+      startOver?: boolean;
+  }) => {
+      const { bpm, rrMs, timestampMs, rrFlagPresent, heartRateOnly, startOver } = update;
+      // Some sensors send heart rate without the time between beats. The pulse keeps that pace, but no
+      // interval is made up, so nothing is measured from it.
+      const beats = rrMs.length > 0 ? rrMs : heartRateOnly && bpm > 0 ? [60000 / bpm] : [];
+      if (beats.length > 0) {
+          // Back-step per-beat timestamps when a single BLE notification bursts multiple RRs
+          let cursorT = timestampMs;
+          for (let r = 1; r < beats.length; r++) cursorT -= beats[r];
+          for (let r = 0; r < beats.length; r++) {
+              if (r > 0) cursorT += beats[r];
+              notifyBeat(cursorT, 1.0, 'BLE_HRS');
           }
-          const addedRRs =
-              cleanData.rrIntervals.length > 0
-                  ? cleanData.rrIntervals
-                  : !hasNativeRrRef.current && zeroRrWarmupCountRef.current >= 8 && cleanData.bpm > 0
-                    ? [Math.round(60000 / cleanData.bpm)]
-                    : [];
-          const prevRrAt = lastBleRrArrivalMsRef.current;
-          const isReconnectGap = addedRRs.length > 0 && prevRrAt > 0 && cleanData.timestamp - prevRrAt > 12000;
-          if (isReconnectGap) {
-              // Wipe stale Worker/Main caches and ECG/ACC rings before pushing post-gap intervals
-              linkHandlersRef.current.resetEngine();
-          }
-          if (addedRRs.length > 0) {
-              sessionRecorderRef.current.recordHr({
-                  timestampMs: cleanData.timestamp,
-                  bpm: cleanData.bpm,
-                  rrMs: addedRRs,
-                  rrFlagPresent: cleanData.rrFlagPresent
-              });
-              // Back-step per-beat timestamps when a single BLE notification bursts multiple RRs
-              let tailSum = 0;
-              for (let r = 1; r < addedRRs.length; r++) tailSum += addedRRs[r];
-              let cursorT = cleanData.timestamp - tailSum;
-              for (let r = 0; r < addedRRs.length; r++) {
-                  if (r > 0) cursorT += addedRRs[r];
-                  notifyBeat(cursorT, 1.0, 'BLE_HRS');
+          const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const pmdAudioFresh =
+              (lastPmdRPeakMsRef.current > 0 &&
+                  timestampMs - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000)) ||
+              nowWall - lastAudioBeatWallMsRef.current < 220;
+          if (!pmdAudioFresh) {
+              lastAudioBeatWallMsRef.current = nowWall;
+              heartbeatAudioEngine.triggerLiveBeats(beats, bpm);
+              if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
+                  const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
+                  const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
+                  alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
               }
-              const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
-              const pmdAudioFresh =
-                  (lastPmdRPeakMsRef.current > 0 &&
-                      cleanData.timestamp - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000)) ||
-                  nowWall - lastAudioBeatWallMsRef.current < 220;
-              if (!pmdAudioFresh) {
-                  lastAudioBeatWallMsRef.current = nowWall;
-                  heartbeatAudioEngine.triggerLiveBeats(addedRRs, cleanData.bpm);
-                  if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
-                      const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
-                      const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
-                      alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
-                  }
-              }
-              lastBleRrArrivalMsRef.current = cleanData.timestamp;
           }
-          setHrmData(prev => {
-              const newRRs = addedRRs.length > 0
-                  ? (isReconnectGap ? addedRRs : [...prev.rrIntervals, ...addedRRs]).slice(-1500)
-                  : prev.rrIntervals;
-              rrBufferRef.current = newRRs;
-              return {
-                  bpm: cleanData.bpm,
-                  rrIntervals: newRRs,
-                  timestamp: addedRRs.length > 0 ? cleanData.timestamp : prev.timestamp,
-                  rrFlagPresent: hasNativeRrRef.current
-              };
-          });
       }
+      setHrmData(prev => {
+          const rrIntervals = rrMs.length > 0 ? (startOver ? rrMs : [...prev.rrIntervals, ...rrMs]).slice(-1500) : prev.rrIntervals;
+          rrBufferRef.current = rrIntervals;
+          return {
+              bpm,
+              rrIntervals,
+              timestamp: beats.length > 0 ? timestampMs : prev.timestamp,
+              rrFlagPresent,
+              heartRateOnly
+          };
+      });
   }, [notifyBeat, rrBufferRef]);
+
+  const handleHrUpdate = useCallback((event: any) => {
+      const cleanData = sanitizeHeartRate(event.target.value, Date.now());
+      if (!cleanData) return;
+      const { bpm, rrIntervals: rrMs, timestamp: timestampMs } = cleanData;
+      if (cleanData.rrFlagPresent) {
+          hasNativeRrRef.current = true;
+          zeroRrWarmupCountRef.current = 0;
+      } else {
+          zeroRrWarmupCountRef.current += 1;
+      }
+      const heartRateOnly = !hasNativeRrRef.current && zeroRrWarmupCountRef.current >= 8;
+      const isReconnectGap = rrMs.length > 0 && lastBleRrArrivalMsRef.current > 0 && timestampMs - lastBleRrArrivalMsRef.current > 12000;
+      if (isReconnectGap) {
+          // Wipe stale Worker/Main caches and ECG/ACC rings before pushing post-gap intervals
+          linkHandlersRef.current.resetEngine();
+      }
+      if (rrMs.length > 0) lastBleRrArrivalMsRef.current = timestampMs;
+      if (rrMs.length > 0 || heartRateOnly) {
+          sessionRecorderRef.current.recordHr({ timestampMs, bpm, rrMs, rrFlagPresent: cleanData.rrFlagPresent });
+      }
+      applyHeartRate({
+          bpm,
+          rrMs,
+          timestampMs,
+          rrFlagPresent: hasNativeRrRef.current,
+          heartRateOnly,
+          startOver: isReconnectGap
+      });
+  }, [applyHeartRate]);
 
   // One HeartLink owns the strap for the life of the app. It runs a single
   // connection loop, serializes every GATT operation and attaches the
@@ -1682,40 +1692,8 @@ export const App: React.FC = () => {
               }
           },
           onHrEvent: ev => {
-              const addedRRs = ev.rrMs;
-              if (addedRRs.length > 0) {
-                  let tailSum = 0;
-                  for (let r = 1; r < addedRRs.length; r++) tailSum += addedRRs[r];
-                  let cursorT = ev.timestampMs - tailSum;
-                  for (let r = 0; r < addedRRs.length; r++) {
-                      if (r > 0) cursorT += addedRRs[r];
-                      notifyBeat(cursorT, 1.0, 'BLE_HRS');
-                  }
-                  const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
-                  const pmdAudioFresh =
-                      (lastPmdRPeakMsRef.current > 0 &&
-                          ev.timestampMs - lastPmdRPeakMsRef.current < (rec.pmdStats?.ecgActive ? 3800 : 2000)) ||
-                      nowWall - lastAudioBeatWallMsRef.current < 220;
-                  if (!pmdAudioFresh) {
-                      lastAudioBeatWallMsRef.current = nowWall;
-                      heartbeatAudioEngine.triggerLiveBeats(addedRRs, ev.bpm);
-                      if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
-                          const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
-                          const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
-                          alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
-                      }
-                  }
-              }
-              setHrmData(prev => {
-                  const newRRs = addedRRs.length > 0 ? [...prev.rrIntervals, ...addedRRs].slice(-1500) : prev.rrIntervals;
-                  rrBufferRef.current = newRRs;
-                  return {
-                      bpm: ev.bpm,
-                      rrIntervals: newRRs,
-                      timestamp: addedRRs.length > 0 ? ev.timestampMs : prev.timestamp,
-                      rrFlagPresent: ev.rrFlagPresent
-                  };
-              });
+              // Recordings from heart-rate-only straps made before December 2026 hold made-up intervals
+              applyHeartRate({ ...ev, rrMs: ev.rrFlagPresent ? ev.rrMs : [], heartRateOnly: !ev.rrFlagPresent });
           },
           onPacerEvent: ev => {
               setResonantFreq(ev.rateBpm);
@@ -1745,7 +1723,7 @@ export const App: React.FC = () => {
       setReplayProgressMs(0);
       setIsReplayPaused(false);
       setIsReplaying(true);
-  }, [disconnectBluetooth, notifyBeat, showSessionNotice, rawEcgBufferRef, ecgBufferRef, accBufferRef, rrBufferRef]);
+  }, [disconnectBluetooth, applyHeartRate, showSessionNotice, rawEcgBufferRef, ecgBufferRef, accBufferRef]);
 
   const handleToggleRecordSession = useCallback(() => {
       if (isRecordingSessionRef.current) {
@@ -2724,6 +2702,7 @@ export const App: React.FC = () => {
           <PrimaryBiofeedbackDashboard
             key={id}
             bpm={hrmData.bpm}
+            heartRateOnly={hrmData.heartRateOnly}
             waveform={waveform}
             spectrum={spectrum}
             diagnostics={safeDiagnostics}
@@ -2878,7 +2857,7 @@ export const App: React.FC = () => {
             artifactRate={artifactRate}
             isConnected={isConnected}
             isSimulating={isSimulating || isReplaying}
-            hasNativeRr={hrmData.rrFlagPresent}
+            hasNativeRr={!hrmData.heartRateOnly}
             lastBeatTime={effectiveBeatTime}
             chestRespBpm={chestRespBpm}
             pacerState={pacerState}
@@ -2915,11 +2894,11 @@ export const App: React.FC = () => {
 
       case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} diagnostics={safeDiagnostics} sanitizerReport={safeDiagnostics.sanitizerReport} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} onToggleCamera={toggleOpticalGate} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} diagnostics={safeDiagnostics} isConnected={isConnected} isSimulating={isSimulating || isReplaying} isPolar={isPolar} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />; 
-      case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={hrmData.rrFlagPresent} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
+      case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={!hrmData.heartRateOnly} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'lens': return <FragmentationLensModule key={id} rrIntervals={hrmData.rrIntervals} pas={safeDiagnostics.pas} diagnostics={safeDiagnostics} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'strata': return <ChronoStrataModule key={id} ecgBuffer={ecgBufferRef} metrics={safeDiagnostics} isSimulating={isSimulating || isReplaying} isConnected={isConnected} pmdEcgActive={safeDiagnostics.pmdEcgActive} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />;
       case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} rmssd={vagalMetrics.rmssd} hfNu={safeDiagnostics.hfNu} coherenceScore={spectralMetrics.coherenceScore} motion={safeDiagnostics.accTotalPower} respRate={safeDiagnostics.respRate || safeDiagnostics.mechRespRate} postureAngle={safeDiagnostics.postureAngle} diagnostics={safeDiagnostics} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} isAccActive={isAccActive} rrIntervals={hrmData.rrIntervals} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
-      case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} sanitizerReport={safeDiagnostics.sanitizerReport} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={hrmData.rrFlagPresent} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
+      case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} sanitizerReport={safeDiagnostics.sanitizerReport} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={!hrmData.heartRateOnly} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'seismic': return <SeismicModule key={id} metrics={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }} pepLatency={safeDiagnostics.pepLatency || 0} accBuffer={accBufferRef} ecgBuffer={ecgBufferRef} isConnected={isConnected} isSimulating={isSimulating || isReplaying} isAccActive={isAccActive} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'cardiopulmonary': return <CardioPulmonaryLockModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} rrIntervals={hrmData.rrIntervals} cpcCoherence={safeDiagnostics.cpcCoherence} cpcSpectrum={safeDiagnostics.cpcSpectrum || []} arxRespSplit={safeDiagnostics.arxRespSplit} diagnostics={safeDiagnostics} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'alternans': return <AlternansModule key={id} metrics={safeDiagnostics.twa || { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' }} diagnostics={safeDiagnostics} isSimulating={isSimulating || isReplaying} isConnected={isConnected} pmdEcgActive={safeDiagnostics.pmdEcgActive} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />;
@@ -2930,9 +2909,9 @@ export const App: React.FC = () => {
       case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating || isReplaying} simPreset={simPreset} rrCount={hrmData.rrIntervals.length} rrIntervals={hrmData.rrIntervals} bpm={hrmData.bpm} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} diagnostics={safeDiagnostics} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={isPacerRunning ? resonantFreq : undefined} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating || isReplaying} bpm={hrmData.bpm} diagnostics={safeDiagnostics} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />;
-      case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} takensInfoFlow={safeDiagnostics.takensInfoFlow} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={hrmData.rrFlagPresent} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
+      case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} takensInfoFlow={safeDiagnostics.takensInfoFlow} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={!hrmData.heartRateOnly} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} diagnostics={safeDiagnostics} rrIntervals={hrmData.rrIntervals} onSetTuningSystem={setTuningSystem} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
-      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} isSimulating={isSimulating || isReplaying} isConnected={isConnected} hasNativeRr={hrmData.rrFlagPresent} epochRejected={epochRejected} artifactRate={artifactRate} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
+      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} isSimulating={isSimulating || isReplaying} isConnected={isConnected} hasNativeRr={!hrmData.heartRateOnly} epochRejected={epochRejected} artifactRate={artifactRate} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} spectrum={visualizerSpectrum} coherenceScore={spectralMetrics.coherenceScore} coherence60s={safeDiagnostics.coherence60s} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'bentov_wave':
         return (
@@ -3136,7 +3115,7 @@ export const App: React.FC = () => {
       case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} diagnostics={safeDiagnostics} onLockFrequency={(freq, exhaleRatio = 0.5) => { setResonantFreq(freq); const cycle = 60 / Math.max(4, Math.min(8, freq)); const exhale = Math.round(cycle * exhaleRatio * 10) / 10; setBreathConfig({ inhale: Math.round((cycle - exhale) * 10) / 10, holdIn: 0, exhale, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} stopOceanWaves={stopOceanWaves} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} isAccActive={isAccActive} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} poincareExtended={safeDiagnostics.poincareExtended} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} rmssd30s={safeDiagnostics.rmssd30s} userAge={userAge} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} highOrderInfo={safeDiagnostics.highOrderInfo} guardrails={safeDiagnostics.dynamicHrvGuardrails} isSimulating={isSimulating || isReplaying} onJumpToModule={handleJumpToModule} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} rrIntervals={hrmData.rrIntervals} lastBeatTime={effectiveBeatTime} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
-      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} advancedComplexity={safeDiagnostics.advancedComplexity} cimvaCsd={safeDiagnostics.cimvaCsd} ddfa={safeDiagnostics.ddfa} distEntropy={safeDiagnostics.distEntropy} sampEn={safeDiagnostics.sampEn} cimvaBaseline={cimvaBaseline} onCaptureCimvaBaseline={captureCimvaBaseline} onClearCimvaBaseline={clearCimvaBaseline} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} hasNativeRr={hrmData.rrFlagPresent} lastBeatTime={effectiveBeatTime} rrIntervals={hrmData.rrIntervals} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
+      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} advancedComplexity={safeDiagnostics.advancedComplexity} cimvaCsd={safeDiagnostics.cimvaCsd} ddfa={safeDiagnostics.ddfa} distEntropy={safeDiagnostics.distEntropy} sampEn={safeDiagnostics.sampEn} cimvaBaseline={cimvaBaseline} onCaptureCimvaBaseline={captureCimvaBaseline} onClearCimvaBaseline={clearCimvaBaseline} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} hasNativeRr={!hrmData.heartRateOnly} lastBeatTime={effectiveBeatTime} rrIntervals={hrmData.rrIntervals} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       
       default: return null;
     }

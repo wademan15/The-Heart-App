@@ -47,6 +47,7 @@ export function synthesizeHolisticState(args: {
   epochRejected: boolean;
   artifactRate: number;
   hasLiveSignal: boolean;
+  heartRateOnly?: boolean;
 }): HolisticCompositeSummary {
   const {
     bpm,
@@ -59,7 +60,8 @@ export function synthesizeHolisticState(args: {
     pacerActive = false,
     epochRejected,
     artifactRate,
-    hasLiveSignal
+    hasLiveSignal,
+    heartRateOnly = false
   } = args;
 
   const scoringMode: HolisticCompositeSummary['scoringMode'] = pacerActive
@@ -75,7 +77,7 @@ export function synthesizeHolisticState(args: {
   const ecgNoiseFlag = Boolean(diagnostics.sanitizerReport?.ecgHighFreqNoiseFlag);
   const sqiGated = (epochRejected || artifactRate > 0.2 || ecgNoiseFlag) && !irregularRhythmFlag;
 
-  if (!hasLiveSignal || bpm <= 0) {
+  if (heartRateOnly || !hasLiveSignal || bpm <= 0) {
     return {
       ready: false,
       holisticScore: 0,
@@ -83,11 +85,23 @@ export function synthesizeHolisticState(args: {
       mayerLockPct: 0,
       mayerPeakHz: 0,
       detuningMHz: 0,
-      stateLabel: 'AWAITING SIGNAL',
-      plainStateLabel: 'Ready to Connect',
-      plainGuidance: 'Connect your heart sensor or tap Demo in the top bar to start live biofeedback.',
-      empiricalGuidance: 'No active RR/ECG stream detected. Awaiting live sensor telemetry.',
-      frontierGuidance: 'Phase-space and cardiorespiratory channels idle. Connect sensor to initiate coupling.',
+      ...(heartRateOnly && bpm > 0
+        ? {
+            stateLabel: 'HEART RATE ONLY',
+            plainStateLabel: 'Heart Rate Only',
+            plainGuidance:
+              'This sensor sends your heart rate but not the time between beats. A strap that sends both, such as the Polar H10, turns on everything else.',
+            empiricalGuidance:
+              'The sensor sends no RR intervals (heart rate only), so no HRV, spectral or nonlinear metric is computed.',
+            frontierGuidance: 'Beat timing is missing, so phase-space and coupling channels stay idle.'
+          }
+        : {
+            stateLabel: 'AWAITING SIGNAL',
+            plainStateLabel: 'Ready to Connect',
+            plainGuidance: 'Connect your heart sensor or tap Demo in the top bar to start live biofeedback.',
+            empiricalGuidance: 'No active RR/ECG stream detected. Awaiting live sensor telemetry.',
+            frontierGuidance: 'Phase-space and cardiorespiratory channels idle. Connect sensor to initiate coupling.'
+          }),
       accentHex: '#64748b',
       sqiValidPct: 0,
       sqiGated: false,

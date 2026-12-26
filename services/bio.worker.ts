@@ -1,22 +1,23 @@
 /* eslint-disable no-restricted-globals */
 import {
   analyzeBentovStandingWave,
-  AccSamplePoint,
+  type AccSamplePoint,
   EMPTY_BENTOV_ANALYSIS,
   resetBentovCache
-} from './bentovDsp';
+} from './bentovDsp.ts';
 import {
   createBeatPipelineState,
   hasLiveEcgClock,
   resetBeatPipelineState,
   runBeatPipeline,
   type BeatPipelinePayload
-} from './beatPipeline';
+} from './beatPipeline.ts';
 import type { HemodynamicMetrics } from '../types';
 
 const ctx: Worker = self as any;
 let bentovAccRing: AccSamplePoint[] = [];
 let workerEpoch = 0;
+let failedBeats = 0;
 
 const onRPeak = (rPeakMs: number, amp: number) => {
   ctx.postMessage({ type: 'R_PEAK_DETECTED', payload: { time: rPeakMs, amp }, epoch: workerEpoch });
@@ -32,9 +33,17 @@ self.onmessage = (e: MessageEvent) => {
   if (type === 'PROCESS_BEAT') {
     try {
       const output = runBeatPipeline(state, payload as BeatPipelinePayload);
+      failedBeats = 0;
       ctx.postMessage({ type: 'RESULTS_READY', payload: output, epoch });
     } catch (error) {
       console.error('[BioWorker] PROCESS_BEAT error:', error);
+      // Three in a row means the stored state is the problem, not the beat
+      if (++failedBeats >= 3) {
+        failedBeats = 0;
+        resetBeatPipelineState(state, onRPeak);
+      }
+      // The app waits for an answer before it sends the next beat
+      ctx.postMessage({ type: 'BEAT_FAILED', epoch });
     }
     return;
   }
@@ -145,6 +154,9 @@ self.onmessage = (e: MessageEvent) => {
       ctx.postMessage({ type: 'BENTOV_READY', payload: res, epoch });
     } catch (error) {
       console.error('[BioWorker] PROCESS_BENTOV error:', error);
+      resetBentovCache();
+      bentovAccRing = [];
+      ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS, epoch });
     }
     return;
   }

@@ -26,6 +26,8 @@ export interface HRMData {
   rrIntervals: number[];
   timestamp: number;
   rrFlagPresent?: boolean;
+  /** The sensor sends heart rate without the time between beats, so `rrIntervals` stays empty. */
+  heartRateOnly?: boolean;
 }
 
 export interface CepstrumPoint {
