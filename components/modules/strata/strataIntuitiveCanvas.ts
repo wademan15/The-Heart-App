@@ -246,7 +246,7 @@ export function drawStrataPurityDialCanvas(args: {
   ctx.fillText(purityPct !== null ? `${purityPct}%` : '--', cx, cy - 6);
 
   ctx.fillStyle = muted;
-  ctx.font = '600 8.5px Inter, system-ui, sans-serif';
+  ctx.font = '600 9px Inter, system-ui, sans-serif';
   ctx.fillText(purityPct !== null ? 'SIGNAL PURITY' : isWarmingUp ? 'WARMING UP' : 'WAITING', cx, cy + 13);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -423,7 +423,7 @@ export function drawDailyBodyClockDialCanvas(args: {
   ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(dailyRhythmPct !== null ? `${dailyRhythmPct}%` : '--', cx, cy - 6);
   ctx.fillStyle = dailyRhythmPct !== null ? (dailyRhythmPct >= 45 ? teal : amber) : muted;
-  ctx.font = '600 8.5px Inter, system-ui, sans-serif';
+  ctx.font = '600 9px Inter, system-ui, sans-serif';
   ctx.fillText(dailyRhythmPct !== null ? 'DAILY RHYTHM' : 'LOG CHECK-INS', cx, cy + 13);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';

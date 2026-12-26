@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Brain } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
@@ -1362,8 +1363,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     } else {
       ctx.fillStyle = p.textDim;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         d.isOffline
           ? d.plain
             ? 'Connect heart strap or Demo mode to plot 5-min battery history'
@@ -1372,7 +1373,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
             ? 'Building 5-minute battery trace...'
             : 'Acquiring 15 s calibration before plotting 5-min reserve trace...',
         left + plotW / 2,
-        top + plotH / 2 + 3
+        top + plotH / 2 + 3,
+        plotW - 16
       );
     }
 

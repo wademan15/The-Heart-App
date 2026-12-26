@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mic2
@@ -1246,7 +1247,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ctx.fillStyle = p.muted;
       ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(cpy.idleSpectrumMsg, width / 2, padT + plotH / 2, Math.max(40, width - 24));
+      fillWrappedCentered(ctx, cpy.idleSpectrumMsg, width / 2, padT + plotH / 2, Math.max(40, width - 24));
       ctx.textAlign = 'left';
       return;
     }

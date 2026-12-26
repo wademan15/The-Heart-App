@@ -351,7 +351,7 @@ export interface AlienRenderFrame {
   holdDurationSec: number; // >0 while user is holding Time-Horizon sphere
   lastHoldRatio: number; // felt/target ratio
   // Peace (Chamber V)
-  dyadicPlv: number; // 0..1
+  dyadicPlv: number; // 0..1 measured two-heart phase lock, 0 while no second heart is here
   kpIndex: number; // 0..9
   solarWindKms: number;
   peaceStars: PeaceStarNode[];

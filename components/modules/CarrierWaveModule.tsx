@@ -1191,15 +1191,16 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       ctx.fillText(meanMv.toFixed(2), padL - 6, padT + plotH / 2 + 3);
       ctx.fillText(minV.toFixed(2), padL - 6, padT + plotH);
 
-      // Top-right EDR badge (only when plotW is wide enough to avoid overlapping plotTitle)
-      if (prefs.showEdr && ev.edrReady && plotW >= 210) {
+      // Top-right EDR badge, only when it clears the plot title (the breath card shows the same number)
+      const edrBadge = intuitive ? `breath ${ev.edrBpm.toFixed(1)}/min` : `EDR ${ev.edrBpm.toFixed(1)} br/min`;
+      if (
+        prefs.showEdr &&
+        ev.edrReady &&
+        ctx.measureText(copy.plotTitle).width + ctx.measureText(edrBadge).width + 12 <= plotW
+      ) {
         ctx.fillStyle = p.edr;
         ctx.textAlign = 'right';
-        ctx.fillText(
-          intuitive ? `breath ${ev.edrBpm.toFixed(1)}/min` : `EDR ${ev.edrBpm.toFixed(1)} br/min`,
-          padL + plotW,
-          padT - 7
-        );
+        ctx.fillText(edrBadge, padL + plotW, padT - 7);
       }
 
       // Bottom time axis ticks

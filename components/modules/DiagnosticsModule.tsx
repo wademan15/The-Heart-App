@@ -1,3 +1,4 @@
+import { spreadLabelCenters } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Database, X } from 'lucide-react';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
@@ -1679,12 +1680,20 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
       // Top band identifiers
       ctx.textAlign = 'center';
-      ctx.fillStyle = canvasPal.text;
-      ctx.fillText(meta.plain ? 'Slow Drift' : 'VLF', (xOf(0.003) + xOf(0.04)) * 0.5, padT - 5);
-      ctx.fillStyle = canvasPal.mayerAccent;
-      ctx.fillText(meta.plain ? '10s Wave' : 'LF · Mayer', (xOf(0.04) + xOf(0.15)) * 0.5, padT - 5);
-      ctx.fillStyle = canvasPal.hfAccent;
-      ctx.fillText(meta.plain ? 'Breath' : 'HF · RSA', (xOf(0.15) + xOf(0.4)) * 0.5, padT - 5);
+      const bands = [
+        { label: meta.plain ? 'Slow Drift' : 'VLF', lo: 0.003, hi: 0.04, color: canvasPal.text },
+        { label: meta.plain ? '10s Wave' : 'LF · Mayer', lo: 0.04, hi: 0.15, color: canvasPal.mayerAccent },
+        { label: meta.plain ? 'Breath' : 'HF · RSA', lo: 0.15, hi: 0.4, color: canvasPal.hfAccent }
+      ];
+      const bandX = spreadLabelCenters(
+        bands.map(b => ({ center: (xOf(b.lo) + xOf(b.hi)) * 0.5, width: ctx.measureText(b.label).width })),
+        4,
+        width - 4
+      );
+      bands.forEach((b, i) => {
+        ctx.fillStyle = b.color;
+        ctx.fillText(b.label, bandX[i], padT - 5);
+      });
 
       // Baseline
       ctx.strokeStyle = canvasPal.grid;

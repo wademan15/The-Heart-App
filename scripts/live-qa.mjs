@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import {
+  MIN_CHART_FONT_PX,
+  chartIssueKey,
+  installChartTextRecorder,
+  readChartTextIssues
+} from './chartTextAudit.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -11,6 +17,8 @@ function parseArgs(argv) {
     mode: 'quick',
     theme: 'day',
     viewport: '390x844',
+    warm: 60,
+    build: '',
     out: path.join(os.tmpdir(), 'heart-live-qa')
   };
   for (let i = 0; i < argv.length; i++) {
@@ -20,6 +28,8 @@ function parseArgs(argv) {
     else if (a === '--theme' && argv[i + 1]) opts.theme = argv[++i];
     else if (a === '--viewport' && argv[i + 1]) opts.viewport = argv[++i];
     else if (a === '--out' && argv[i + 1]) opts.out = argv[++i];
+    else if (a === '--warm' && argv[i + 1]) opts.warm = Number(argv[++i]);
+    else if (a === '--build' && argv[i + 1]) opts.build = path.resolve(argv[++i]);
   }
   const [wStr, hStr] = opts.viewport.split('x');
   opts.width = Math.max(320, Number(wStr) || 390);
@@ -284,7 +294,7 @@ async function openLabSuiteList(page) {
  * (the "N Suites" pill and each card's "N labs" badge), so a suite or tab that stops
  * rendering is reported as a failure instead of silently shrinking the sweep.
  */
-async function sweepLabModules(page, opts) {
+async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
   const checks = [];
   const pill = await openLabSuiteList(page);
   // The pill also counts the Home console, which has no Lab card
@@ -296,13 +306,16 @@ async function sweepLabModules(page, opts) {
     .locator('span:visible')
     .filter({ hasText: /^\d+ labs$/ })
     .evaluateAll(els => els.map(el => parseInt(el.textContent || '', 10)));
-  const expectedModules = labCounts.reduce((a, b) => a + b, 0);
+  const expectedModules = labCounts.filter((_, s) => ownsSuite(s)).reduce((a, b) => a + b, 0);
   let openedModules = 0;
 
+  let inHub = true;
   for (let s = 0; s < nSuites; s++) {
+    if (!ownsSuite(s)) continue;
     let suiteName = `Suite ${s + 1}`;
     try {
-      if (s > 0) await openLabSuiteList(page);
+      if (!inHub) await openLabSuiteList(page);
+      inHub = false;
       await openButtons.nth(s).click({ timeout: 5000 });
       const tl = page.locator('[role="tablist"]:has(~ [role="tabpanel"])').first();
       await tl.waitFor({ state: 'visible', timeout: 15000 });
@@ -316,7 +329,7 @@ async function sweepLabModules(page, opts) {
         const tabName = ((await tabs.nth(k).textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
         const view = `${suiteName} :: ${tabName}`;
         try {
-          checks.push({ view, ...(await checkLabModule(page, tl, tabs.nth(k), view, opts)) });
+          checks.push({ view, ...(await visitModule(tl, tabs.nth(k), view)) });
           openedModules++;
         } catch (err) {
           checks.push({ view, error: String(err.message || err).split('\n')[0] });
@@ -339,9 +352,10 @@ async function sweepLabModules(page, opts) {
   return checks;
 }
 
-async function checkLabModule(page, tl, tabBtn, view, opts) {
-  await tabBtn.scrollIntoViewIfNeeded({ timeout: 3000 });
-  await tabBtn.click({ timeout: 3000 });
+async function openLabModule(page, tl, tabBtn) {
+  // Software-rendered 3D scenes can hold the page for several seconds
+  await tabBtn.scrollIntoViewIfNeeded({ timeout: 20000 });
+  await tabBtn.click({ timeout: 20000 });
   const panel = tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]');
   // The module heading appears once its lazy chunk has loaded and rendered
   await panel.locator('h2:visible, h3:visible').first().waitFor({ state: 'visible', timeout: 15000 });
@@ -349,6 +363,11 @@ async function checkLabModule(page, tl, tabBtn, view, opts) {
   if ((await tabBtn.getAttribute('aria-selected')) !== 'true') throw new Error('tab did not open');
   const crash = panel.locator('h3').filter({ hasText: /System Failure|New Build Available/i });
   if (await crash.count()) throw new Error(`module crashed: ${(await crash.first().textContent())?.trim()}`);
+  return panel;
+}
+
+async function checkLabModule(page, tl, tabBtn, view, opts) {
+  const panel = await openLabModule(page, tl, tabBtn);
   const layout = await auditLayout(page);
   const canvas = panel.locator('canvas:visible').first();
   const motion = (await canvas.count())
@@ -364,6 +383,103 @@ async function checkLabModule(page, tl, tabBtn, view, opts) {
   return { ...layout, ...motion };
 }
 
+const LABEL_DWELL_MS = 8000;
+const LABEL_VIEWPORTS = [
+  [390, 844],
+  [1440, 900]
+];
+const LABEL_LENSES = ['Intuitive', 'Empirical'];
+const LABEL_PAGES_PER_SCREEN = 2;
+
+/** Watches one instrument for 8 s, then walks down the page so charts below the fold draw too. */
+async function checkChartLabels(page, tl, tabBtn) {
+  await openLabModule(page, tl, tabBtn);
+  const found = new Map();
+  let labelCount = 0;
+  const read = async () => {
+    const res = await page.evaluate(readChartTextIssues, MIN_CHART_FONT_PX);
+    labelCount = Math.max(labelCount, res.labelCount);
+    for (const f of res.issues) if (!found.has(chartIssueKey(f))) found.set(chartIssueKey(f), f);
+  };
+  for (let ms = 0; ms < LABEL_DWELL_MS; ms += 1000) {
+    await read();
+    await page.waitForTimeout(1000);
+  }
+  const charts = page.locator('[role="tabpanel"] canvas:visible, [role="tabpanel"] svg:has(text):visible');
+  for (let i = 0; i < (await charts.count()); i++) {
+    await charts.nth(i).scrollIntoViewIfNeeded({ timeout: 20000 });
+    // Charts start drawing once on screen, which can lag while several pages render at once
+    await page
+      .waitForFunction(el => el.tagName !== 'CANVAS' || window.__chartText.has(el), await charts.nth(i).elementHandle(), {
+        timeout: 2500
+      })
+      .catch(() => {});
+    await page.waitForTimeout(350);
+    await read();
+  }
+  return { labelCount, labelIssues: [...found.values()] };
+}
+
+/** Every Lab instrument, both lenses, phone and desktop. */
+async function sweepChartLabels(browser, opts, pageErrors) {
+  const runs = [];
+  for (const [width, height] of LABEL_VIEWPORTS) {
+    for (const lens of LABEL_LENSES) {
+      for (let part = 0; part < LABEL_PAGES_PER_SCREEN; part++) runs.push({ width, height, lens, part });
+    }
+  }
+  const results = await Promise.all(
+    runs.map(async ({ width, height, lens, part }) => {
+      const screen = `${lens} ${width}x${height}`;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+      await context.addInitScript(installChartTextRecorder);
+      const page = await openSite(context, opts);
+      page.on('pageerror', err => pageErrors.push(err.message));
+      const toggle = page.locator('header button:visible').filter({ hasText: /^(Intuitive|Empirical)$/ });
+      // Desktop shows both lens names; a phone shows only the current one and flips on tap
+      if ((await toggle.count()) > 1) await toggle.filter({ hasText: lens }).click();
+      else if ((await toggle.textContent())?.trim() !== lens) await toggle.click();
+      await page.waitForTimeout(opts.warm * 1000);
+      const checks = await sweepLabModules(
+        page,
+        (tl, tabBtn) => checkChartLabels(page, tl, tabBtn),
+        s => s % LABEL_PAGES_PER_SCREEN === part
+      );
+      await context.close();
+      return checks.map(c => ({ ...c, view: `Chart labels, ${screen} :: ${c.view}` }));
+    })
+  );
+  return results.flat();
+}
+
+const MIME = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg'
+};
+
+/** Opens the site. With --build, its files come from that folder instead of the deployed copy. */
+async function openSite(context, opts) {
+  if (opts.build) {
+    await context.route(`${opts.url}**`, route => {
+      const rel = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(opts.url).pathname.length));
+      const file = path.join(opts.build, rel || 'index.html');
+      if (!fs.existsSync(file)) return route.fulfill({ status: 404 });
+      return route.fulfill({ path: file, contentType: MIME[path.extname(file)] || 'application/octet-stream' });
+    });
+  }
+  const page = await context.newPage();
+  await page.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
+  return page;
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   fs.mkdirSync(opts.out, { recursive: true });
@@ -376,15 +492,20 @@ async function main() {
     args: ['--no-sandbox', '--disable-gpu-sandbox', '--use-gl=angle', '--use-angle=swiftshader']
   });
 
+  const pageErrors = [];
+  if (opts.mode === 'labels') {
+    const checks = await sweepChartLabels(browser, opts, pageErrors);
+    await browser.close();
+    report(opts, checks, pageErrors);
+    return;
+  }
+
   const context = await browser.newContext({
     viewport: { width: opts.width, height: opts.height },
     deviceScaleFactor: 2
   });
-  const page = await context.newPage();
-  const pageErrors = [];
+  const page = await openSite(context, opts);
   page.on('pageerror', err => pageErrors.push(err.message));
-
-  await page.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
   const mainBtn = page.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
   await mainBtn.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
   if (await mainBtn.count()) {
@@ -440,7 +561,9 @@ async function main() {
     await openSuiteFromSidebar(page, /Vagal & Nervous System Hub|Master Vagal & Autonomic Hub/i);
     checks.push({ view: 'Master Vagal Hub', ...(await auditLayout(page)) });
   } else {
-    checks.push(...(await sweepLabModules(page, opts)));
+    checks.push(...(await sweepLabModules(page, (tl, tabBtn, view) => checkLabModule(page, tl, tabBtn, view, opts))));
+    await page.goto('about:blank');
+    checks.push(...(await sweepChartLabels(browser, opts, pageErrors)));
   }
 
   // Desktop & tablet canvas-height + open Sound Mixer geometry & clipping gate
@@ -449,9 +572,8 @@ async function main() {
     [1280, 900]
   ]) {
     const dCtx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: 2 });
-    const dPage = await dCtx.newPage();
+    const dPage = await openSite(dCtx, opts);
     dPage.on('pageerror', err => pageErrors.push(err.message));
-    await dPage.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
     const dMain = dPage.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
     await dMain.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
     if (await dMain.count()) {
@@ -516,9 +638,12 @@ async function main() {
   }
 
   await browser.close();
+  report(opts, checks, pageErrors);
+}
 
+function report(opts, checks, pageErrors) {
   const failures = checks.filter(c => {
-    if (c.error || c.docOverflow) return true;
+    if (c.error || c.docOverflow || c.labelIssues?.length) return true;
     if (c.squishedHeaders?.length || c.clippedTablists?.length) return true;
     if (c.flags?.includes('DARK_IN_DAY')) return true;
     if (c.view === 'Holistic Biofeedback Console' && c.flags?.length) return true;

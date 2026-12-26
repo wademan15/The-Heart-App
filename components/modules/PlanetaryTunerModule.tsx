@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
 import {
   Globe
@@ -913,12 +914,15 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.fillStyle = p.text;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
+      ctx.globalAlpha = 0.65;
+      let lastRight = -Infinity;
       [7.83, 14.3, 27.3, 53.7].forEach((refHz) => {
-        const rr = ringRadiusLog(refHz, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX);
-        if (cx + rr + 24 < width) {
-          ctx.globalAlpha = 0.65;
-          ctx.fillText(`${refHz < 10 ? refHz.toFixed(2) : refHz.toFixed(1)}`, cx + rr + 2, cy - 3);
-        }
+        const label = refHz < 10 ? refHz.toFixed(2) : refHz.toFixed(1);
+        const x = cx + ringRadiusLog(refHz, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX) + 2;
+        const right = x + ctx.measureText(label).width;
+        if (right > width - 4 || x < lastRight + 4) return;
+        ctx.fillText(label, x, cy - 3);
+        lastRight = right;
       });
     }
     ctx.restore();
@@ -1001,6 +1005,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     if (hasSignal && smoothHz > 0.35) {
       ctx.save();
       const tickColor = v.isSimulatingBpm ? p.manual : winnerId ? p.locked : p.heart;
+      let lastLabelR = -Infinity;
       for (let n = 1; n <= MAX_LOCK_HARMONIC; n++) {
         const fh = n * smoothHz;
         if (fh < LATTICE_F_MIN || fh > LATTICE_F_MAX) continue;
@@ -1022,7 +1027,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         ctx.beginPath();
         ctx.arc(cx + r, cy, 2.3, 0, Math.PI * 2);
         ctx.fill();
-        if (width >= 300 && v.lens !== 'INTUITIVE') {
+        // Higher harmonics bunch up on the log scale, so a label shows only where it has room
+        if (width >= 300 && v.lens !== 'INTUITIVE' && r - lastLabelR >= 16) {
+          lastLabelR = r;
           ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
@@ -1218,20 +1225,38 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillStyle = color;
-      ctx.globalAlpha = isWinner ? 0.95 : 0.72;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(
-        v.lens === 'INTUITIVE'
-          ? `${friendlyMoodLabel(cor.channel.type)} · ${cor.targetBpm.toFixed(0)} bpm`
-          : `${cor.channel.name} (${cor.harmonic}x · ${cor.targetBpm.toFixed(1)})`,
-        padL + w - 4,
-        Math.max(padT + 10, py - 2)
-      );
       ctx.restore();
     }
+
+    // Drawn last, on a small plate, so the live trace never runs through the words
+    const drawCorridorLabels = () => {
+      const rows: number[] = [];
+      ctx.save();
+      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      const winnerFirst = [...visibleCorridors].sort(
+        (a, b) => Number(b.channel.id === v.activeChannelId) - Number(a.channel.id === v.activeChannelId)
+      );
+      for (const cor of winnerFirst) {
+        const isWinner = cor.channel.id === v.activeChannelId;
+        const y = Math.max(padT + 10, yOf(cor.targetBpm) - 2);
+        if (rows.some((r) => Math.abs(r - y) < 12)) continue;
+        rows.push(y);
+        const text =
+          v.lens === 'INTUITIVE'
+            ? `${friendlyMoodLabel(cor.channel.type)} · ${cor.targetBpm.toFixed(0)} bpm`
+            : `${cor.channel.name} (${cor.harmonic}x · ${cor.targetBpm.toFixed(1)})`;
+        const tw = ctx.measureText(text).width;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = p.probeBg;
+        ctx.fillRect(padL + w - tw - 7, y - 11, tw + 6, 12);
+        ctx.fillStyle = LATTICE_META[cor.channel.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+        ctx.globalAlpha = isWinner ? 1 : 0.85;
+        ctx.fillText(text, padL + w - 4, y);
+      }
+      ctx.restore();
+    };
 
     // Manual BPM mode: render flat model line clearly tagged
     if (v.isSimulatingBpm) {
@@ -1262,6 +1287,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         padT + 2
       );
       ctx.restore();
+      drawCorridorLabels();
       return;
     }
 
@@ -1280,7 +1306,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           : v.lens === 'INTUITIVE'
             ? `Collecting heartbeats (${Math.min(TUNER_WARMUP_BEATS, v.validRrCount)}/${TUNER_WARMUP_BEATS})...`
             : `Buffering beat-to-beat NN intervals (${model.count} beats)...`;
-      ctx.fillText(msg, padL + w / 2, padT + h / 2, w - 12);
+      fillWrappedCentered(ctx, msg, padL + w / 2, padT + h / 2, w - 12);
       ctx.restore();
       return;
     }
@@ -1339,6 +1365,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         ctx.restore();
       }
     }
+    drawCorridorLabels();
 
     // Subtle linked Breath Pacer phase bar on far right when global Breath Pacer is running
     const bSnap = breathSessionBridge.getSnapshot();
@@ -1559,7 +1586,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.fillStyle = p.text;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         v.opState === 'SQI_GATED'
           ? 'Harmonic comb paused during SQI gate'
           : 'Waiting for settled cardiac exciter (n <= 8)',

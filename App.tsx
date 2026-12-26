@@ -74,6 +74,7 @@ import {
 } from './services/workspacePrefs';
 import { liveSessionGate } from './services/liveSessionGate';
 import { CircleBridge } from './components/modules/dyadicSync/CircleBridge';
+import { getCircleSyncForVisuals } from './services/circleLink';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -1024,7 +1025,7 @@ export const App: React.FC = () => {
               stillness: vec.stillness,
               consonance: harm.consonanceScore > 0 ? Math.min(1, harm.consonanceScore / 100) : vec.consonance,
               harmonicRatio: harm.currentInterval?.ratio && harm.currentInterval.ratio > 0 ? harm.currentInterval.ratio : 1.0 + vec.consonance * 0.5,
-              dyadicPlv: vec.dyadicPlv,
+              dyadicPlv: getCircleSyncForVisuals().pairPlv,
               neuroCap,
               pacerActive,
               cardioRespPhaseLock: vec.cardioRespPhaseLock,

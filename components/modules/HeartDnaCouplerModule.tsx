@@ -1085,7 +1085,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
         const shortName = labelMap[b.type] ?? b.type;
         ctx.fillStyle = pal.text;
-        ctx.font = barStep < 42 ? '8px monospace' : '9px monospace';
+        ctx.font = '9px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(shortName, x + barW * 0.5, height - 7);
         ctx.fillStyle = pal.axis;

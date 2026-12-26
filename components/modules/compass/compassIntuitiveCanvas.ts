@@ -5,6 +5,7 @@
  * Strictly zero DOM/window side effects at import time so Node unit tests import it cleanly.
  */
 
+import { fillWrappedCentered } from '../../../services/canvasText.ts';
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
 import type { AutonomicState, AutonomicThresholds, PersonalBaseline } from '../../../hooks/usePolyvagalLogic.ts';
 import {
@@ -514,7 +515,8 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
       ctx.fillStyle = muted;
       ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         isDisconnected
           ? 'Connect your heart sensor to map stress and calm'
           : 'Settling your stress & calm compass...',
@@ -652,7 +654,8 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     ctx.fillStyle = muted;
     ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(
+    fillWrappedCentered(
+      ctx,
       isDisconnected ? 'Connect your heart sensor to view your compass' : 'Waiting for your heartbeat...',
       padL + plotW * 0.5,
       padT + plotH * 0.5,

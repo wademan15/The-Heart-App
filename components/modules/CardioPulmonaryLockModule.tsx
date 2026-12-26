@@ -1,3 +1,4 @@
+import { wrapCanvasText } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Infinity as InfinityIcon,
@@ -924,8 +925,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     ctx.fillStyle = pal.muted;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
-    lines.forEach((l, i) =>
-      ctx.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 16)
+    const fitted = lines.flatMap(l => wrapCanvasText(s => ctx.measureText(s).width, l, w - 16));
+    fitted.forEach((l, i) =>
+      ctx.fillText(l, w / 2, h / 2 + (i - (fitted.length - 1) / 2) * 16)
     );
     ctx.textAlign = 'left';
   };

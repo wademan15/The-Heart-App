@@ -50,6 +50,7 @@ import {
 } from '../../services/alienAudioEngine';
 import { getPhoneHeartKind, getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
+import { getCircleSyncForVisuals } from '../../services/circleLink';
 import {
   appendCoherenceSession,
   computeOptimalResonance,
@@ -646,7 +647,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     smoothVoiceLevel: 0,
     smoothVoiceFormant: 0,
     smoothNeuroCap: 0.78,
-    smoothDyadicPlv: 0.72,
+    smoothDyadicPlv: 0,
     smoothMde: [0.84, 0.81, 0.78, 0.75, 0.72],
     waveformSmooth: new Float64Array(160),
     demoCoh: 0.68,
@@ -1172,7 +1173,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       st.smoothVoiceLevel += (clamp((p.voiceMetrics.hnr || 0) / 30, 0, 1) - st.smoothVoiceLevel) * kFast;
       st.smoothVoiceFormant += (clamp((p.voiceMetrics.formantTuning || 0) / 100, 0, 1) - st.smoothVoiceFormant) * kMed;
       st.smoothNeuroCap += (clamp((p.diagnostics.cognitive?.capacitance ?? 78) / 100, 0.12, 1) - st.smoothNeuroCap) * kSlow;
-      st.smoothDyadicPlv += (clamp(p.diagnostics.cardioPulmonary?.phaseLockIndex ?? st.smoothCoh, 0, 1) - st.smoothDyadicPlv) * kSlow;
+      st.smoothDyadicPlv += (getCircleSyncForVisuals().pairPlv - st.smoothDyadicPlv) * kSlow;
 
       const mdeSrc = p.diagnostics.distEntropy?.mde;
       for (let mi = 0; mi < 5; mi++) {

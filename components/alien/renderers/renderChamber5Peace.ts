@@ -13,6 +13,12 @@ import { drawStarFlare } from './alienBloom';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
+/** 0 with no second heart measured, 1 once there is one. Two unrelated hearts already read above 0.15. */
+export const partnerPresence = (dyadicPlv: number) => {
+  const t = clamp(dyadicPlv / 0.15, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
 // Cached geodesic Peace Constellation vault geometry (eliminates per-frame 92x92 link search!)
 interface VaultCache {
   key: string;
@@ -112,11 +118,12 @@ function drawTwinTorusConstellation(ctx: CanvasRenderingContext2D, f: AlienRende
   const cx = W * 0.5;
   const cy = H * 0.49;
   const earthR = Math.min(W, H) * 0.178;
-  const sync = clamp(Math.max(f.dyadicPlv, f.coherence), 0, 1);
+  const sync = clamp(f.dyadicPlv, 0, 1);
+  const coh = clamp(f.coherence, 0, 1);
   const kpNorm = clamp(f.kpIndex / 6.5, 0.25, 1);
   const pulse = f.beatPulse;
 
-  drawVoidBackdrop(ctx, W, H, `rgba(14, 34, 62, ${(0.14 + sync * 0.08).toFixed(3)})`);
+  drawVoidBackdrop(ctx, W, H, `rgba(14, 34, 62, ${(0.14 + coh * 0.08).toFixed(3)})`);
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -183,7 +190,7 @@ function drawTwinTorusConstellation(ctx: CanvasRenderingContext2D, f: AlienRende
     ctx.moveTo(lk.ax, lk.ay);
     ctx.lineTo(lk.bx, lk.by);
   }
-  ctx.strokeStyle = `rgba(253, 224, 138, ${(0.14 + sync * 0.1).toFixed(3)})`;
+  ctx.strokeStyle = `rgba(253, 224, 138, ${(0.14 + coh * 0.1).toFixed(3)})`;
   ctx.lineWidth = 0.65;
   ctx.stroke();
 
@@ -320,7 +327,11 @@ function drawTwinTorusConstellation(ctx: CanvasRenderingContext2D, f: AlienRende
 
   // 5. SEAMLESS FRONT HALVES of Twin Diagonal Neon-Glass Plasma Tubes crossing IN FRONT of Earth!
   // Smooth continuous linear gradient from Cyan/Rose outer shoulders -> Molten Gold front X-crossing (ZERO seam breaks!)
-  const drawSeamlessFrontLoop = (tiltAngle: number, outerRgb: string) => {
+  // The gold where the loops cross is the two hearts fusing, so alone each loop keeps its own color
+  const fuse = partnerPresence(f.dyadicPlv) * (0.35 + 0.65 * sync);
+  const drawSeamlessFrontLoop = (tiltAngle: number, outer: [number, number, number]) => {
+    const outerRgb = outer.join(', ');
+    const crossRgb = [253, 212, 104].map((g, i) => Math.round(outer[i] + (g - outer[i]) * fuse)).join(', ');
     const segs = 84;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -330,8 +341,8 @@ function drawTwinTorusConstellation(ctx: CanvasRenderingContext2D, f: AlienRende
     const grad = ctx.createLinearGradient(cx - loopRx * 0.9, cy, cx + loopRx * 0.9, cy);
     grad.addColorStop(0.0, `rgba(${outerRgb}, 0.92)`);
     grad.addColorStop(0.26, `rgba(${outerRgb}, 0.92)`);
-    grad.addColorStop(0.42, 'rgba(253, 212, 104, 0.98)');
-    grad.addColorStop(0.58, 'rgba(253, 212, 104, 0.98)');
+    grad.addColorStop(0.42, `rgba(${crossRgb}, 0.98)`);
+    grad.addColorStop(0.58, `rgba(${crossRgb}, 0.98)`);
     grad.addColorStop(0.74, `rgba(${outerRgb}, 0.92)`);
     grad.addColorStop(1.0, `rgba(${outerRgb}, 0.92)`);
 
@@ -376,20 +387,22 @@ function drawTwinTorusConstellation(ctx: CanvasRenderingContext2D, f: AlienRende
     ctx.restore();
   };
 
-  drawSeamlessFrontLoop(tilt, '72, 214, 248');
-  drawSeamlessFrontLoop(-tilt, '248, 152, 148');
+  drawSeamlessFrontLoop(tilt, [72, 214, 248]);
+  drawSeamlessFrontLoop(-tilt, [248, 152, 148]);
 
   // Soft warm golden constructive-interference radiance at the front X crossing (no harsh cross-spike!)
-  drawStarFlare(
-    ctx,
-    cx,
-    cy + loopRy * 0.72,
-    28 + pulse * 10 + sync * 10,
-    '255, 253, 238',
-    '251, 191, 36',
-    0.72 + sync * 0.22,
-    0.0
-  );
+  if (fuse > 0.01) {
+    drawStarFlare(
+      ctx,
+      cx,
+      cy + loopRy * 0.72,
+      28 + pulse * 10 + sync * 10,
+      '255, 253, 238',
+      '251, 191, 36',
+      (0.72 + sync * 0.22) * fuse,
+      0.0
+    );
+  }
 
   ctx.restore();
 }
@@ -516,6 +529,9 @@ function traceGlassHeart(ctx: CanvasRenderingContext2D, hx: number, hy: number, 
 
 /**
  * Look V-C: Two-Heart Interference Bridge (faithful to chamber5_c_dyadic_bridge mockup)
+ * Alone: your heart sends its waves across to an open, faintly outlined place. Once a second
+ * heart is measured it lights up there, answers with its own waves, and the bridge grows with
+ * the measured phase lock.
  */
 function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   const { width: W, height: H, nowSec } = f;
@@ -523,8 +539,12 @@ function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) 
   const spanX = Math.min(W * 0.26, 295);
   const lx = W * 0.5 - spanX;
   const rx = W * 0.5 + spanX;
-  const heartS = Math.min(W, H) * 0.14 * (1 + f.beatPulse * 0.04);
-  const sync = clamp(Math.max(f.dyadicPlv, f.coherence), 0, 1);
+  const restS = Math.min(W, H) * 0.14;
+  // Only your own heart moves with your own beat
+  const heartS = restS * (1 + f.beatPulse * 0.04);
+  const sync = clamp(f.dyadicPlv, 0, 1);
+  const here = partnerPresence(f.dyadicPlv);
+  const coh = clamp(f.coherence, 0, 1);
 
   drawVoidBackdrop(ctx, W, H, `rgba(38, 30, 20, ${(0.12 + sync * 0.1).toFixed(3)})`);
 
@@ -535,7 +555,7 @@ function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) 
   for (let i = 0; i < waveCount; i++) {
     const ph = ((nowSec * 0.3 + i / waveCount) % 1);
     const rad = heartS * (0.95 + ph * 2.55);
-    const alpha = Math.sin(ph * Math.PI) * (0.24 + sync * 0.26);
+    const alpha = Math.sin(ph * Math.PI) * (0.24 + coh * 0.26);
 
     ctx.beginPath();
     ctx.arc(lx, cy, rad, 0, Math.PI * 2);
@@ -543,9 +563,10 @@ function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) 
     ctx.lineWidth = 1.65;
     ctx.stroke();
 
+    if (here < 0.01) continue;
     const phR = ((nowSec * 0.3 + (1 - sync) * 0.22 + i / waveCount) % 1);
     const radR = heartS * (0.95 + phR * 2.55);
-    const alphaR = Math.sin(phR * Math.PI) * (0.24 + sync * 0.26);
+    const alphaR = Math.sin(phR * Math.PI) * (0.24 + sync * 0.26) * here;
     ctx.beginPath();
     ctx.arc(rx, cy, radR, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(251, 146, 120, ${alphaR.toFixed(3)})`;
@@ -557,31 +578,31 @@ function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) 
   const bridgeRy = heartS * 1.18;
   const cx = W * 0.5;
   const loopCount = 24;
-  for (let k = 0; k < loopCount; k++) {
+  for (let k = 0; here > 0.01 && k < loopCount; k++) {
     const phi = (k / loopCount) * Math.PI * 2 + nowSec * 0.18;
     const xShift = Math.cos(phi) * bridgeRx * 0.42;
     const elRx = bridgeRx * (0.34 + Math.abs(Math.sin(phi)) * 0.32);
     const elRy = bridgeRy * (0.72 + Math.abs(Math.cos(phi)) * 0.28);
-    const alpha = (0.16 + sync * 0.34 + f.beatPulse * 0.16) * (0.55 + Math.abs(Math.sin(phi)) * 0.45);
+    const alpha = (0.06 + sync * 0.46 + f.beatPulse * 0.14 * sync) * (0.55 + Math.abs(Math.sin(phi)) * 0.45);
 
     ctx.beginPath();
     ctx.ellipse(cx + xShift, cy, elRx, elRy, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(253, 224, 71, ${clamp(alpha, 0.08, 0.78).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(253, 224, 71, ${(clamp(alpha, 0.08, 0.78) * here).toFixed(3)})`;
     ctx.lineWidth = 1.35 + sync * 0.7;
     ctx.stroke();
   }
 
   ctx.beginPath();
   ctx.ellipse(cx, cy, bridgeRx * 0.98, bridgeRy * 1.02, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = `rgba(254, 240, 138, ${(0.34 + sync * 0.35).toFixed(3)})`;
+  ctx.strokeStyle = `rgba(254, 240, 138, ${((0.12 + sync * 0.57) * here).toFixed(3)})`;
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  const drawGlassHeart = (hx: number, primary: string, core: string, rim: string) => {
+  const drawGlassHeart = (hx: number, size: number, primary: string, core: string, rim: string) => {
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    traceGlassHeart(ctx, hx, cy, heartS);
-    const fill = ctx.createRadialGradient(hx - heartS * 0.22, cy - heartS * 0.24, 2, hx, cy, heartS * 1.25);
+    traceGlassHeart(ctx, hx, cy, size);
+    const fill = ctx.createRadialGradient(hx - size * 0.22, cy - size * 0.24, 2, hx, cy, size * 1.25);
     fill.addColorStop(0, core);
     fill.addColorStop(0.5, primary);
     fill.addColorStop(1, 'rgba(8, 20, 36, 0.82)');
@@ -589,16 +610,29 @@ function drawTwoHeartBridge(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) 
     ctx.fill();
 
     ctx.globalCompositeOperation = 'lighter';
-    drawStarFlare(ctx, hx, cy + heartS * 0.06, heartS * 0.36, '255, 255, 255', '94, 234, 212', 0.65, 0.25);
-    traceGlassHeart(ctx, hx, cy, heartS);
+    drawStarFlare(ctx, hx, cy + size * 0.06, size * 0.36, '255, 255, 255', '94, 234, 212', 0.65, 0.25);
+    traceGlassHeart(ctx, hx, cy, size);
     ctx.strokeStyle = rim;
     ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.restore();
   };
 
-  drawGlassHeart(lx, 'rgba(20, 148, 166, 0.58)', 'rgba(130, 244, 230, 0.9)', 'rgba(186, 246, 255, 0.94)');
-  drawGlassHeart(rx, 'rgba(186, 98, 118, 0.54)', 'rgba(254, 200, 152, 0.9)', 'rgba(254, 224, 196, 0.94)');
+  drawGlassHeart(lx, heartS, 'rgba(20, 148, 166, 0.58)', 'rgba(130, 244, 230, 0.9)', 'rgba(186, 246, 255, 0.94)');
+  if (here < 0.99) {
+    // The open place beside you
+    ctx.save();
+    ctx.globalAlpha = 1 - here;
+    ctx.setLineDash([2, 9]);
+    ctx.lineCap = 'round';
+    traceGlassHeart(ctx, rx, cy, restS);
+    ctx.strokeStyle = `rgba(254, 214, 190, ${(0.34 + 0.1 * Math.sin(nowSec * 0.8)).toFixed(3)})`;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = here;
+  if (here > 0.01) drawGlassHeart(rx, restS, 'rgba(186, 98, 118, 0.54)', 'rgba(254, 200, 152, 0.9)', 'rgba(254, 224, 196, 0.94)');
 
   ctx.restore();
 }

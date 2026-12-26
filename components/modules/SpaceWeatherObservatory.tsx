@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import type { ScienceLens } from '../shared/DualLensCard';
@@ -231,7 +232,7 @@ function drawEmptyState(
   ctx.font = FONT;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(msg, w / 2, h / 2, Math.max(40, w - 24));
+  fillWrappedCentered(ctx, msg, w / 2, h / 2, Math.max(40, w - 24));
   ctx.restore();
 }
 

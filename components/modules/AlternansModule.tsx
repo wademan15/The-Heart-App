@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -898,7 +899,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillText(
         plain
           ? 'Collecting clean heartbeats to compare...'
-          : 'Building averaged even & odd 130 Hz T-wave templates...',
+          : 'Averaging even & odd T-wave templates...',
         cx,
         cy + 36
       );
@@ -1329,13 +1330,14 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     const pts = tr.points;
     if (pts.length < 2) {
       ctx.fillStyle = P.muted;
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         plain
           ? 'History builds after the first few readings'
           : '6-minute ΔV vs noise floor trend populates every 5 s once tracking',
         width / 2,
-        height / 2 + 3
+        height / 2 + 3,
+        width - 16
       );
       ctx.textAlign = 'left';
       return;

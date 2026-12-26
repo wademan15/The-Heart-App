@@ -438,8 +438,8 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
             Beats detected -- awaiting QRS/QT, SCG PEP, or optical PAT fiducials.
           </div>
         ) : (
-          <div className="relative h-16 mx-1">
-            <div className={`absolute left-0 right-0 top-7 h-px ${isDarkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
+          <div className="relative h-24 mx-1">
+            <div className={`absolute left-0 right-0 top-[45px] h-px ${isDarkMode ? 'bg-slate-700' : 'bg-slate-300'}`} />
             {timelineMarks.map(m => {
               const transformCls =
                 m.align === 'left'
@@ -451,7 +451,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
                 <React.Fragment key={m.key}>
                   {m.bandWidthPct > 0 && (
                     <div
-                      className="absolute top-[22px] h-3 rounded-sm"
+                      className="absolute top-[39px] h-3 rounded-sm"
                       style={{
                         left: `${m.bandLeftPct}%`,
                         width: `${m.bandWidthPct}%`,
@@ -462,7 +462,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
                     />
                   )}
                   <div
-                    className="absolute top-[23px] w-2.5 h-2.5 -ml-[5px] rounded-full border"
+                    className="absolute top-[40px] w-2.5 h-2.5 -ml-[5px] rounded-full border"
                     style={{
                       left: `${m.pctPos}%`,
                       backgroundColor: m.isModel ? 'transparent' : m.color,
@@ -472,7 +472,13 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
                   />
                   <div
                     className={`absolute text-[10px] font-mono whitespace-nowrap ${transformCls} ${
-                      m.row === 'top' ? 'top-0' : 'top-10'
+                      m.row === 'top'
+                        ? m.lane === 0
+                          ? 'top-[18px]'
+                          : 'top-[2px]'
+                        : m.lane === 0
+                          ? 'top-[56px]'
+                          : 'top-[72px]'
                     }`}
                     style={{
                       left: `${m.pctPos}%`,

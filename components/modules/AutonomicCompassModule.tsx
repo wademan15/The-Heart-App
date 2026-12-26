@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
 import {
@@ -1387,7 +1388,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             : pl
               ? 'Waiting for your heartbeat…'
               : 'Waiting for HR + HRV telemetry…';
-        ctx.fillText(waitMsg, padL + plotW / 2, padT + plotH / 2, plotW - 24);
+        fillWrappedCentered(ctx, waitMsg, padL + plotW / 2, padT + plotH / 2, plotW - 24);
       }
 
       if (frozen) drawCornerBadge('FROZEN', pal.sqiAmber);
@@ -1713,7 +1714,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.fillStyle = pal.waitText;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         pl
           ? 'Your calm vs energy timeline appears as beats settle…'
           : 'Autonomic branch trajectory (last 3 min) populates once clean beats settle…',

@@ -152,6 +152,8 @@ export interface TimelineMarkLayout extends TimelineMarkInput {
   bandLeftPct: number;
   bandWidthPct: number;
   row: 'top' | 'bottom';
+  /** 0 is the label row next to the line, 1 the row beyond it. */
+  lane: 0 | 1;
   align: 'left' | 'center' | 'right';
 }
 
@@ -811,6 +813,14 @@ export function evalModeledTorsionAt(
  * - Alternates top/bottom rows based on horizontal proximity so nearby intervals (e.g. QRS & PEP)
  *   do not overlap.
  */
+/** Labels are spaced for the narrowest track, a 390 px phone, so they clear each other everywhere. */
+const TIMELINE_PHONE_TRACK_PX = 290;
+
+function timelineLabelPx(m: TimelineMarkInput): number {
+  const numbers = `${m.ms > 0 ? ` ${Math.round(m.ms)}` : ''}${m.spread > 0 ? `+${Math.round(m.spread)}` : ''}`;
+  return Math.max(`${m.label}${numbers}`.length, m.intuitive.length) * 6.1;
+}
+
 export function layoutTimelineMarks(
   marks: TimelineMarkInput[],
   tlEndMs: number
@@ -818,8 +828,13 @@ export function layoutTimelineMarks(
   const safeEnd = Math.max(350, tlEndMs);
   const sorted = [...marks].sort((a, b) => a.ms - b.ms);
   const out: TimelineMarkLayout[] = [];
-  let lastTopPct = -100;
-  let lastBottomPct = -100;
+  // Right edge (percent) of the last label in each lane, nearest the line first
+  const lanes: { row: 'top' | 'bottom'; lane: 0 | 1; right: number }[] = [
+    { row: 'top', lane: 0, right: -100 },
+    { row: 'bottom', lane: 0, right: -100 },
+    { row: 'top', lane: 1, right: -100 },
+    { row: 'bottom', lane: 1, right: -100 }
+  ];
 
   for (let i = 0; i < sorted.length; i++) {
     const m = sorted[i];
@@ -831,20 +846,19 @@ export function layoutTimelineMarks(
     const align: TimelineMarkLayout['align'] =
       pctPos <= 10 ? 'left' : pctPos >= 90 ? 'right' : 'center';
 
-    const topGap = pctPos - lastTopPct;
-    const bottomGap = pctPos - lastBottomPct;
-    const row: 'top' | 'bottom' =
-      i === 0 ? 'top' : topGap >= bottomGap ? 'top' : 'bottom';
-
-    if (row === 'top') lastTopPct = pctPos;
-    else lastBottomPct = pctPos;
+    const labelPct = (timelineLabelPx(m) / TIMELINE_PHONE_TRACK_PX) * 100;
+    const labelLeft = align === 'left' ? pctPos : align === 'right' ? pctPos - labelPct : pctPos - labelPct / 2;
+    const slot =
+      lanes.find(l => labelLeft >= l.right) ?? lanes.reduce((best, l) => (l.right < best.right ? l : best));
+    slot.right = labelLeft + labelPct + 2;
 
     out.push({
       ...m,
       pctPos,
       bandLeftPct,
       bandWidthPct,
-      row,
+      row: slot.row,
+      lane: slot.lane,
       align
     });
   }
