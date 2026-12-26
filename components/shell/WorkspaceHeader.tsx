@@ -106,22 +106,8 @@ interface WorkspaceHeaderProps {
   onTogglePalmHaptics?: () => void;
   onOpenSweetSpot?: () => void;
   onOpenBreathStudio?: () => void;
-  // Raw Polar H10 Session Flight Recorder & Replay
-  isRecordingSession: boolean;
-  recordingElapsedSec: number;
-  onToggleRecordSession: () => void;
-  hasLoadedRecording: boolean;
-  isReplaying: boolean;
-  isReplayPaused: boolean;
-  replayProgressMs: number;
-  replayDurationMs: number;
-  replaySpeed: 1 | 2;
-  onToggleReplay: () => void;
-  onStopReplay: () => void;
-  onSeekReplay: (ms: number) => void;
-  onToggleReplaySpeed: () => void;
-  onLoadRecordingFile: (file: File) => void;
-  sessionNotice?: string | null;
+  /** Session strip (recording, replay, notices). Rendered inside the sticky shell so --shell-header-h includes it. */
+  sessionStrip?: React.ReactNode;
 }
 
 /**
@@ -177,7 +163,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   palmHapticsEnabled = false,
   onTogglePalmHaptics,
   onOpenSweetSpot,
-  onOpenBreathStudio
+  onOpenBreathStudio,
+  sessionStrip
 }) => {
   const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
   const [pacerPopoverPos, setPacerPopoverPos] = useState<{ left: number; top: number } | null>(null);
@@ -1073,6 +1060,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           />
         </div>
       )}
+
+      {/* SESSION STRIP: only present while recording, replaying or showing a notice */}
+      {sessionStrip}
 
       {/* SINGLE VIEWPORT-CLAMPED BREATH PACER STUDIO POPOVER (Desktop + Mobile) */}
       {pacerPopoverOpen && pacerPopoverPos && (

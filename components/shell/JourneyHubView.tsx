@@ -1,16 +1,13 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   ArrowRight,
   Circle,
   Compass,
   ImageDown,
-  Pause,
-  Play,
   RotateCcw,
   Square,
   Trash2,
-  Upload,
-  X
+  Upload
 } from 'lucide-react';
 import {
   computeComfortBand,
@@ -19,10 +16,28 @@ import {
 } from '../../services/calmSessionJournal';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
 import { getPersonalResonanceProfile } from '../../services/resonanceProfileStore';
+import { MODULE_MAP } from '../../config/moduleCatalog';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import type { ScienceLens } from '../shared/DualLensCard';
 
-export type JourneySubTab = 'progress' | 'sessions';
+/**
+ * Journey answers one question: how am I changing over time?
+ *  - Progress: the long view (sweet spot, weekly momentum, comfort band).
+ *  - Sessions: every finished breath session, before and after.
+ *  - Recordings: the one home for raw capture, loading, replay and snapshot export.
+ *    While a recording or replay is running, its live controls sit in the session strip under the header.
+ */
+export type JourneySubTab = 'progress' | 'sessions' | 'recordings';
+
+export const JOURNEY_SECTIONS: { id: JourneySubTab; label: string }[] = [
+  { id: 'progress', label: 'Progress' },
+  { id: 'sessions', label: 'Sessions' },
+  { id: 'recordings', label: 'Recordings' }
+];
 
 interface JourneyHubViewProps {
+  section: JourneySubTab;
+  onChangeSection: (section: JourneySubTab) => void;
   calmJournal: CalmPracticeEntry[];
   onUndoEntry: (id: string) => void;
   onOpenSweetSpot: () => void;
@@ -35,15 +50,9 @@ interface JourneyHubViewProps {
   onToggleRecordSession: () => void;
   hasLoadedRecording: boolean;
   isReplaying: boolean;
-  isReplayPaused: boolean;
-  replayProgressMs: number;
-  replayDurationMs: number;
-  replaySpeed: 1 | 2;
   onToggleReplay: () => void;
-  onStopReplay: () => void;
-  onSeekReplay: (ms: number) => void;
-  onToggleReplaySpeed: () => void;
   onLoadRecordingFile: (file: File) => void;
+  globalLens: ScienceLens;
   primaryColor: string;
   isDarkMode: boolean;
 }
@@ -54,6 +63,8 @@ function fmtMmSs(ms: number): string {
 }
 
 export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
+  section,
+  onChangeSection,
   calmJournal,
   onUndoEntry,
   onOpenSweetSpot,
@@ -66,19 +77,12 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
   onToggleRecordSession,
   hasLoadedRecording,
   isReplaying,
-  isReplayPaused,
-  replayProgressMs,
-  replayDurationMs,
-  replaySpeed,
   onToggleReplay,
-  onStopReplay,
-  onSeekReplay,
-  onToggleReplaySpeed,
   onLoadRecordingFile,
+  globalLens,
   primaryColor,
   isDarkMode
 }) => {
-  const [subTab, setSubTab] = useState<JourneySubTab>('progress');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const rhythm = useMemo(() => computeRhythmPath(calmJournal), [calmJournal]);
@@ -92,17 +96,27 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
     }
   }, [calmJournal.length]);
 
+  // Only a rate this person's own heart produced counts. A default is never shown as personal.
   const sweetSpotRate =
     personalProfile?.rateBpm ||
-    (optimalRec && optimalRec.recommendedCadenceBpm > 0 ? optimalRec.recommendedCadenceBpm : null);
+    (optimalRec && optimalRec.hasEnoughData && optimalRec.recommendedCadenceBpm > 0
+      ? optimalRec.recommendedCadenceBpm
+      : null);
+  const hasSignal = isConnected || isSimulating;
+  const memoryTitle =
+    (globalLens === 'INTUITIVE' ? getModuleIntuitiveCopy('coherence_memory')?.title : undefined) ||
+    MODULE_MAP['coherence_memory']?.title ||
+    'Coherence Memory';
 
   const cardCls = isDarkMode
     ? 'bg-[rgb(var(--ht-card-rgb)/0.82)] border-[rgb(var(--ht-border-rgb)/0.72)]'
     : 'bg-[rgb(var(--ht-card-rgb)/0.94)] border-[rgb(var(--ht-border-rgb)/0.80)]';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const titleCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const btnCls = isDarkMode
     ? 'border-slate-800 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
     : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300';
+  const actionBtnCls = `h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${btnCls}`;
 
   return (
     <div className="max-w-[980px] w-full mx-auto space-y-4 min-w-0">
@@ -117,46 +131,48 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
         </div>
 
         <div
+          role="tablist"
+          aria-label="Journey sections"
           className={`inline-flex items-center p-0.5 rounded-lg border ${
             isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => setSubTab('progress')}
-            className={`h-8 px-3 rounded-md text-xs font-medium transition-colors ${
-              subTab === 'progress'
-                ? isDarkMode
-                  ? 'bg-slate-800 text-cyan-200'
-                  : 'bg-white text-slate-900 shadow-sm'
-                : mutedCls
-            }`}
-          >
-            Progress
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('sessions')}
-            className={`h-8 px-3 rounded-md text-xs font-medium transition-colors ${
-              subTab === 'sessions'
-                ? isDarkMode
-                  ? 'bg-slate-800 text-cyan-200'
-                  : 'bg-white text-slate-900 shadow-sm'
-                : mutedCls
-            }`}
-          >
-            {`Sessions (${calmJournal.length})`}
-          </button>
+          {JOURNEY_SECTIONS.map(opt => {
+            const isActive = section === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => onChangeSection(opt.id)}
+                className={`h-10 sm:h-8 px-3 rounded-md text-xs font-medium transition-colors ${
+                  isActive
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-cyan-200'
+                      : 'bg-white text-slate-900 shadow-sm'
+                    : mutedCls
+                }`}
+              >
+                {opt.id === 'sessions' ? `Sessions (${calmJournal.length})` : opt.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {subTab === 'progress' ? (
+      {section === 'progress' && (
         <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>Personal Sweet Spot</div>
               <div className="text-2xl font-mono font-bold tabular-nums" style={{ color: primaryColor }}>
-                {sweetSpotRate ? `${sweetSpotRate.toFixed(1)}/m` : 'Find'}
+                {sweetSpotRate ? `${sweetSpotRate.toFixed(1)} / min` : 'Not found yet'}
+              </div>
+              <div className={`text-xs leading-snug ${mutedCls}`}>
+                {sweetSpotRate
+                  ? 'The breathing pace where your own heart rhythm swings widest.'
+                  : 'A five minute guided sweep finds the pace your heart answers to most.'}
               </div>
               <button
                 type="button"
@@ -165,7 +181,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                 style={{ color: primaryColor }}
               >
                 <Compass size={12} />
-                <span>{sweetSpotRate ? 'Recalibrate (5m)' : 'Find Sweet Spot (5m)'}</span>
+                <span>{sweetSpotRate ? 'Measure again (5 min)' : 'Find my sweet spot (5 min)'}</span>
               </button>
             </div>
 
@@ -198,141 +214,120 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
             }`}
           >
             <div className="min-w-0 space-y-0.5">
-              <div className={`text-sm font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                Adaptive Coherence Memory &amp; Trends
+              <div className={`text-sm font-semibold ${titleCls}`}>
+                {`Long-term trends: open ${memoryTitle}`}
               </div>
               <p className={`text-xs ${mutedCls}`}>
-                Long-term baselines, circadian z-scores, and CSV / JSON archive inside Lab.
+                Your own normal over weeks and months, how it shifts through the day, and full data export.
               </p>
             </div>
             <ArrowRight size={16} className="shrink-0" style={{ color: primaryColor }} />
           </button>
         </div>
-      ) : (
-        <div className="space-y-3">
-          {/* Flight Recorder & Export */}
-          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className={`text-sm font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  Session Capture &amp; Replay
-                </div>
-                <div className={`text-xs ${mutedCls}`}>
-                  Record raw ECG/ACC/RR streams (.json), replay saved files, or export a PNG summary card.
-                </div>
-              </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={e => {
-                  const f = e.target.files?.[0];
-                  if (f) onLoadRecordingFile(f);
-                  e.target.value = '';
-                }}
-              />
-            </div>
+      )}
 
+      {section === 'recordings' && (
+        <div className="space-y-3">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={e => {
+              const f = e.target.files?.[0];
+              if (f) onLoadRecordingFile(f);
+              e.target.value = '';
+            }}
+          />
+
+          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+            <div className="space-y-0.5">
+              <div className={`text-sm font-semibold ${titleCls}`}>Record a raw session</div>
+              <p className={`text-xs leading-snug ${mutedCls}`}>
+                Saves everything your sensor sends, beat by beat, into one file you keep. Nothing leaves this device.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onToggleRecordSession}
-                disabled={!isRecordingSession && !isConnected && !isSimulating}
-                className={`h-9 px-3 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 disabled:opacity-45 ${
+                disabled={!isRecordingSession && !hasSignal}
+                className={`h-10 px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
                   isRecordingSession
                     ? isDarkMode
-                      ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
+                      ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
                       : 'border-rose-400 bg-rose-50 text-rose-700'
                     : btnCls
                 }`}
               >
                 {isRecordingSession ? (
                   <>
-                    <Square size={9} fill="currentColor" />
+                    <Square size={10} fill="currentColor" />
                     <span>{`Stop & Save ${fmtMmSs(recordingElapsedSec * 1000)}`}</span>
                   </>
                 ) : (
                   <>
-                    <Circle size={9} fill="currentColor" className="text-rose-500" />
-                    <span>Rec Raw</span>
+                    <Circle size={10} fill="currentColor" className="text-rose-500" />
+                    <span>Start recording</span>
                   </>
                 )}
               </button>
-
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className={`h-9 px-3 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 ${btnCls}`}
-              >
-                <Upload size={12} />
-                <span>Load .json</span>
-              </button>
-
-              {hasLoadedRecording && !isReplaying && (
-                <button
-                  type="button"
-                  onClick={onToggleReplay}
-                  className={`h-9 px-3 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 ${btnCls}`}
-                >
-                  <RotateCcw size={12} />
-                  <span>Replay</span>
-                </button>
+              {!isRecordingSession && !hasSignal && (
+                <span className={`text-xs ${mutedCls}`}>
+                  {isReplaying ? 'Exit the replay to record a live signal.' : 'Choose a signal in the header first.'}
+                </span>
               )}
-
-              <button
-                type="button"
-                onClick={onExportSessionPng}
-                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${btnCls}`}
-              >
-                <ImageDown size={13} />
-                <span>PNG Card</span>
-              </button>
+              {isRecordingSession && (
+                <span className={`text-xs ${mutedCls}`}>
+                  Keep exploring. The recording follows you, and Stop stays at the top of every screen.
+                </span>
+              )}
             </div>
-
-            {isReplaying && (
-              <div className={`p-3 rounded-xl border space-y-2 ${isDarkMode ? 'border-cyan-500/35 bg-cyan-500/10' : 'border-cyan-300 bg-cyan-50/70'}`}>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onToggleReplay}
-                    className={`h-8 px-2.5 rounded-lg border text-xs font-mono inline-flex items-center gap-1 ${btnCls}`}
-                  >
-                    {isReplayPaused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
-                    <span>{isReplayPaused ? 'Resume' : 'Pause'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onToggleReplaySpeed}
-                    className={`h-8 px-2 rounded-lg border text-xs font-mono ${btnCls}`}
-                  >
-                    {`${replaySpeed}x`}
-                  </button>
-                  <span className={`text-xs font-mono tabular-nums ml-auto ${mutedCls}`}>
-                    {`${fmtMmSs(replayProgressMs)} / ${fmtMmSs(replayDurationMs)}`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onStopReplay}
-                    aria-label="Exit replay"
-                    className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center ${btnCls}`}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(100, replayDurationMs)}
-                  value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
-                  onChange={e => onSeekReplay(Number(e.target.value))}
-                  aria-label="Replay timeline"
-                  className="w-full accent-cyan-400 cursor-pointer"
-                />
-              </div>
-            )}
           </div>
 
+          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+            <div className="space-y-0.5">
+              <div className={`text-sm font-semibold ${titleCls}`}>Replay a recording</div>
+              <p className={`text-xs leading-snug ${mutedCls}`}>
+                Load a saved session and every instrument plays it back as if it were happening now.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => fileRef.current?.click()} className={actionBtnCls}>
+                <Upload size={13} />
+                <span>Load a recording file</span>
+              </button>
+              {hasLoadedRecording && !isReplaying && (
+                <button type="button" onClick={onToggleReplay} className={actionBtnCls}>
+                  <RotateCcw size={13} />
+                  <span>Replay it again</span>
+                </button>
+              )}
+              {isReplaying && (
+                <span className={`text-xs ${mutedCls}`}>
+                  Replaying now. Pause, speed and the timeline are at the top of every screen.
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
+            <div className="space-y-0.5">
+              <div className={`text-sm font-semibold ${titleCls}`}>Save a snapshot</div>
+              <p className={`text-xs leading-snug ${mutedCls}`}>
+                A picture of this moment: your live numbers on one card, in your current theme.
+              </p>
+            </div>
+            <button type="button" onClick={onExportSessionPng} className={actionBtnCls}>
+              <ImageDown size={13} />
+              <span>Save picture</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {section === 'sessions' && (
+        <div className="space-y-3">
           {/* Logged Practice Sessions */}
           {calmJournal.length === 0 ? (
             <div className={`rounded-2xl border p-6 text-center space-y-1 ${cardCls}`}>
