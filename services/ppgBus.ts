@@ -45,6 +45,13 @@ export function pushRPeak(t: number): void {
   if (beatCount < BEAT_CAP) beatCount++;
 }
 
+/** Times of the latest R-peaks, oldest first, as epoch ms. */
+export function readRecentRPeaks(): number[] {
+  const out: number[] = [];
+  for (let k = beatCount; k > 0; k--) out.push(beatT[(beatHead - k + BEAT_CAP) % BEAT_CAP]);
+  return out;
+}
+
 export function clearPpgBus(): void {
   sampleHead = sampleCount = beatHead = beatCount = 0;
   lastPushPerf = 0;

@@ -51,6 +51,8 @@ import {
 import { getPhoneHeartKind, getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { getCircleSyncForVisuals } from '../../services/circleLink';
+import { readRecentRPeaks } from '../../services/ppgBus';
+import { breathPace, rateAt, recentBeats, RESTING_BPM, type TraceBeat } from './liveHeartTrace';
 import {
   appendCoherenceSession,
   computeOptimalResonance,
@@ -68,6 +70,8 @@ import { isMotionCalm } from '../../services/motionPreference';
 const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
 const HORIZON_1A_TUNING_KEY = 'heartapp_horizon_1a_tuning_v2';
 const ALIEN_QUALITY_KEY = 'heartapp_alien_quality_v1';
+/** How quickly the ribbon moves to each beat of a real heart: settled within about half a second. */
+const LIVE_RIBBON_OMEGA = 5;
 
 const QUALITY_PILLS: { id: AlienQualityPreset; label: string }[] = [
   { id: 'auto', label: 'Auto' },
@@ -621,21 +625,24 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     beatEnvSlow: 0,
     beatPhase: 0,
     beatPhaseRateMul: 1.0,
-    lastRrLen: 0,
-    lastRrTail: 0,
     lastBeatEventMs: 0,
+    /** Rate of the newest beats, for the ribbon; 0 before any are known */
+    swingBpm: 0,
+    /** The breath last read from the strap, and when it reached the screen */
+    breathSeen: { rad: 0, atMs: 0, perfMs: -Infinity },
     lastLiveBeatPerfMs: 0,
     breathPhaseRad: 0,
     lastBreathPhaseRad: 0,
     smoothBreathRateBpm: 5.5,
     streakCount: 0,
-    smoothBpm: 62,
-    hrPos: 62,
+    smoothBpm: RESTING_BPM,
+    hrPos: RESTING_BPM,
     hrVel: 0,
     hrScrollAcc: 0,
-    hrInitialized: false,
-    smoothCoh: 0.68,
-    smoothMayer: 0.68,
+    /** What the ribbon is drawing */
+    ribbonOf: '' as '' | 'heart' | 'preview' | 'nobody',
+    smoothCoh: 0,
+    smoothMayer: 0,
     smoothRmssd: 56,
     smoothBreath: 0.5,
     smoothAlphaT: 1.0,
@@ -703,7 +710,6 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const handleAnchorPeaceStar = useCallback(() => {
     const p = propsRef.current;
     const st = animStateRef.current;
-    const cohPct = Math.round(clamp(st.smoothCoh * 100, 10, 100));
     const totalCycleSec =
       (p.breathConfig.inhale || 4.5) +
       (p.breathConfig.holdIn || 0) +
@@ -711,19 +717,23 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       (p.breathConfig.holdOut || 0);
     const cadence = totalCycleSec > 0 ? +(60 / totalCycleSec).toFixed(1) : null;
 
+    // A star keeps only what was measured, so it waits until there is a coherence and a variability to keep
+    const live = p.isConnected && !p.isSimulating;
+    const coherence = p.diagnostics.coherence60s || p.spectral.coherenceScore || 0;
+    const rmssd = p.vagal.rmssd || p.diagnostics.rmssd || 0;
     const canPersistStar =
-      p.isConnected && !p.isSimulating && !p.diagnostics?.sanitizerReport?.epochRejected;
+      live && !p.diagnostics?.sanitizerReport?.epochRejected && p.bpm > 30 && coherence > 0 && rmssd > 0;
     if (canPersistStar) {
       appendCoherenceSession({
-        bpm: Math.round(p.bpm > 30 ? p.bpm : st.smoothBpm),
-        rmssd: Math.round(p.vagal.rmssd || p.diagnostics.rmssd || 48),
-        coherenceScore: cohPct,
-        syntropyIndex: Math.round(p.syntropy.syntropyIndex || 65),
+        bpm: Math.round(p.bpm),
+        rmssd: Math.round(rmssd),
+        coherenceScore: Math.round(clamp(coherence, 0, 100)),
+        syntropyIndex: Math.round(p.syntropy.syntropyIndex || 0),
         breathCadenceBpm: p.isPacerRunning ? cadence : null,
         sourceMetricType: 'SPECTRAL',
         tag: 'Meditation',
         captureMode: 'instant',
-        note: 'Alien Peace Star (H10)'
+        note: `Alien Peace Star (${getPhoneHeartLabel() ?? 'H10'})`
       });
     }
 
@@ -735,7 +745,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     flashWhisper(
       canPersistStar
         ? 'Peace Star anchored into constellation'
-        : 'Peace Star shimmered (connect Polar H10 to save)'
+        : live
+          ? 'Peace Star shimmered (a minute of clean beats lets it stay)'
+          : 'Peace Star shimmered (connect Polar H10 to save)'
     );
   }, [flashWhisper]);
 
@@ -990,7 +1002,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       const hasLiveSignal = (p.isConnected || p.isSimulating) && p.bpm > 25;
-      const hasPhysicalSensor = p.isConnected && p.bpm > 25;
+
+      const tut = tutorialTargetRef.current;
+      // A strap that sends no beat times still has a rate to beat at
+      const beating = tut.active || hasLiveSignal;
 
       // 1. Differential Continuous Breath Phase Clock (ZERO phase teleports when breath rate changes!)
       const totalCycleSec =
@@ -1007,8 +1022,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const breathRateBpm = st.smoothBreathRateBpm;
       const breathPeriodSec = 60 / Math.max(3.5, breathRateBpm);
 
-      // Integrate phase monotonically via dt, and lock strictly to Breath Pacer phase when running
-      st.breathPhaseRad = (st.breathPhaseRad + (dt / breathPeriodSec) * Math.PI * 2) % (Math.PI * 2);
+      // Integrate phase monotonically via dt: toward the breath the strap feels, or locked to the pacer when it runs
+      const felt = p.diagnostics.breathPhase;
+      if (felt && felt.atMs !== st.breathSeen.atMs) st.breathSeen = { ...felt, perfMs: nowMs };
+      const feltAgeSec = (nowMs - st.breathSeen.perfMs) / 1000;
+      const pace =
+        hasLiveSignal && !tut.active && feltAgeSec < 8
+          ? breathPace(st.breathPhaseRad, st.breathSeen.rad + (feltAgeSec / breathPeriodSec) * Math.PI * 2)
+          : 1;
+      st.breathPhaseRad = (st.breathPhaseRad + (dt / breathPeriodSec) * Math.PI * 2 * pace) % (Math.PI * 2);
       let breathVal = 0.5 - 0.5 * Math.cos(st.breathPhaseRad);
       if (p.isPacerRunning && bridgeSnap && Number.isFinite(bridgeSnap.orbScale)) {
         // Track continuous 60 fps bridge orbScale smoothly (0.28..1.0 -> 0..1)
@@ -1026,7 +1048,6 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const breathPhaseRad = st.breathPhaseRad;
 
       // Smoothly interpolate tutorial / tuner preview target coherence first so live HR tip equation follows it naturally
-      const tut = tutorialTargetRef.current;
       if (tut.active) {
         if (!st.demoWasActive) {
           st.demoWasActive = true;
@@ -1044,38 +1065,36 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       // 2. Critically Damped Spring HR & Monotonic PLL Beat Phase (ZERO snapping backward!)
-      const usePhysicalBpm = hasPhysicalSensor && !tut.active;
-      const demoCohForTip = tut.active
-        ? Math.max(st.demoCoh, st.demoMayer)
-        : Math.max(st.smoothCoh, st.smoothMayer);
-      const targetBpm = usePhysicalBpm
-        ? clamp(p.bpm, 35, 195)
-        : computeDemoHeartRateBpm(breathPhaseRad, demoCohForTip, nowSec, breathPeriodSec);
+      const beatTs = p.lastBeatTime || 0;
+      const newBeat = hasLiveSignal && beatTs > 0 && beatTs !== st.lastBeatEventMs;
+      const ribbonOf = tut.active ? 'preview' : hasLiveSignal ? 'heart' : 'nobody';
+      // The guide draws on from what is there; afterwards the real beats come back, with the time it took
+      const relayRibbon = ribbonOf !== st.ribbonOf && !(ribbonOf === 'preview' && st.ribbonOf);
+      st.ribbonOf = ribbonOf;
+      let beats: TraceBeat[] = [];
+      if (ribbonOf === 'heart' && (newBeat || relayRibbon)) {
+        beats = recentBeats(readRecentRPeaks(), p.rrIntervals, Date.now());
+        st.swingBpm = rateAt(beats, Infinity) ?? 0;
+      }
+      const targetBpm =
+        ribbonOf === 'preview'
+          ? computeDemoHeartRateBpm(breathPhaseRad, Math.max(st.demoCoh, st.demoMayer), nowSec, breathPeriodSec)
+          : ribbonOf === 'heart'
+            ? st.swingBpm || clamp(p.bpm, 35, 195)
+            : RESTING_BPM;
       st.smoothBpm += (targetBpm - st.smoothBpm) * (1 - Math.exp(-dt * 2.2));
       const rrMs = 60000 / Math.max(35, st.smoothBpm);
 
-      // Critically damped 2nd-order spring (fast zero-lag tracking for smooth Demo/Guide; silky beat-step smoothing for live H10)
-      const omega = usePhysicalBpm ? 8.5 : 24.0;
+      // Critically damped 2nd-order spring (fast zero-lag tracking for the Guide; silky smoothing of a real heart's beat steps)
+      const omega = ribbonOf === 'heart' ? LIVE_RIBBON_OMEGA : 24.0;
       const acc = omega * omega * (targetBpm - st.hrPos) - 2 * omega * st.hrVel;
       st.hrVel += acc * dt;
       st.hrPos += st.hrVel * dt;
 
       // Advance beatPhase monotonically with smooth PLL correction toward real arriving R-peaks
-      const rrLen = p.rrIntervals.length;
-      const rrTail = rrLen > 0 ? p.rrIntervals[rrLen - 1] : 0;
-      const beatTs =
-        p.diagnostics?.pmdEcgActive &&
-        typeof p.diagnostics?.pmdEcgRPeakMs === 'number' &&
-        p.diagnostics.pmdEcgRPeakMs > 0
-          ? p.diagnostics.pmdEcgRPeakMs
-          : p.lastBeatTime || 0;
-      const rrChanged = rrLen !== st.lastRrLen || (rrTail > 0 && rrTail !== st.lastRrTail);
-      const tsChanged = beatTs > 0 && beatTs !== st.lastBeatEventMs;
       let beatTriggered = false;
-      if (hasLiveSignal && (tsChanged || rrChanged)) {
-        if (beatTs > 0) st.lastBeatEventMs = beatTs;
-        st.lastRrLen = rrLen;
-        st.lastRrTail = rrTail;
+      if (newBeat) {
+        st.lastBeatEventMs = beatTs;
         if (nowMs - st.lastLiveBeatPerfMs >= 240) {
           st.lastLiveBeatPerfMs = nowMs;
           beatTriggered = true;
@@ -1089,10 +1108,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         st.beatPhaseRateMul += (1.0 - st.beatPhaseRateMul) * (1 - Math.exp(-dt * 2.0));
       }
 
-      st.beatPhase += ((dt * 1000) / rrMs) * st.beatPhaseRateMul;
+      // With no heart the last contraction finishes and the chambers wait, filled
+      if (beating || st.beatPhase < 0.65) st.beatPhase += ((dt * 1000) / rrMs) * st.beatPhaseRateMul;
       if (st.beatPhase >= 1) {
         st.beatPhase -= 1;
-        if (!hasLiveSignal) beatTriggered = true;
+        if (tut.active || (hasLiveSignal && beatTs === 0)) beatTriggered = true;
       }
 
       // Dual-exponential living heartbeat envelope (~42 ms organic systolic rise -> ~230 ms smooth decay!)
@@ -1127,39 +1147,30 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       st.lastBreathPhaseRad = breathPhaseRad;
 
       // 3. Universal Frame-Rate-Independent Exponential Smoothing on ALL Live Telemetry (zero 1 Hz jumps!)
-      const hasWarmSimRr =
-        p.rrIntervals.length >= 16 &&
-        (p.diagnostics.coherence60s > 0 || p.spectral.coherenceScore > 0);
-      const rawCoh = p.isConnected
+      // Gold is earned: no heart, or none measured yet, glows with no coherence
+      const rawCoh = hasLiveSignal
         ? clamp((p.diagnostics.coherence60s || p.spectral.coherenceScore || 0) / 100, 0, 1)
-        : p.isSimulating && hasWarmSimRr
-          ? clamp(Math.max(p.diagnostics.coherence60s, p.spectral.coherenceScore) / 100, 0, 1)
-          : p.isSimulating
-            ? 0.88
-            : 0.74 + Math.sin(nowSec * 0.14) * 0.1;
-      const rawMayer = p.isConnected
+        : 0;
+      const rawMayer = hasLiveSignal
         ? clamp((p.mayer.lockScore || p.mayer.resonanceScore || 0) / 100, 0, 1)
-        : p.isSimulating && p.rrIntervals.length >= 16 && (p.mayer.lockScore || p.mayer.resonanceScore)
-          ? clamp((p.mayer.lockScore || p.mayer.resonanceScore) / 100, 0, 1)
-          : p.isSimulating
-            ? 0.88
-            : 0.74 + Math.cos(nowSec * 0.12) * 0.1;
+        : 0;
       const rawAlphaT =
         hasLiveSignal && p.diagnostics.ddfa?.ready
           ? clamp(p.diagnostics.ddfa.alphaT, 0.35, 1.7)
           : hasLiveSignal && p.diagnostics.alpha1 > 0.2
             ? clamp(p.diagnostics.alpha1, 0.35, 1.7)
-            : 1.0 + Math.sin(nowSec * 0.16) * 0.08;
+            : 1.0;
       const rawDistEn =
         hasLiveSignal && p.diagnostics.distEntropy?.ready
           ? clamp(p.diagnostics.distEntropy.distEn, 0, 1)
-          : 0.82 + Math.sin(nowSec * 0.11) * 0.06;
-      const rawStill = hasLiveSignal
-        ? clamp((p.diagnostics.zpScore || p.diagnostics.somaticScore || 84) / 100, 0, 1)
-        : 0.88 + Math.sin(nowSec * 0.18) * 0.06;
-      const rawCons = hasLiveSignal
-        ? clamp((p.harmonics.consonanceScore || p.diagnostics.harmonicConsonance || 74) / 100, 0, 1)
-        : 0.78 + Math.sin(nowSec * 0.15) * 0.08;
+          : 0.82;
+      // Halfway stands for "not measured": neither still nor restless, neither in tune nor out
+      const rawStill = clamp((hasLiveSignal && (p.diagnostics.zpScore || p.diagnostics.somaticScore) || 50) / 100, 0, 1);
+      const rawCons = clamp(
+        (hasLiveSignal && (p.harmonics.consonanceScore || p.diagnostics.harmonicConsonance) || 50) / 100,
+        0,
+        1
+      );
 
       const kSlow = 1 - Math.exp(-dt * 1.8);
       const kMed = 1 - Math.exp(-dt * 3.5);
@@ -1186,7 +1197,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         const tgt =
           mdeSrc && mdeSrc.length >= 5
             ? clamp(mdeSrc[mi], 0.15, 1)
-            : clamp(0.84 - mi * 0.03 + Math.sin(nowSec * 0.4 + mi) * 0.04, 0.15, 1);
+            : clamp(0.84 - mi * 0.03, 0.15, 1);
         st.smoothMde[mi] += (tgt - st.smoothMde[mi]) * kSlow;
       }
 
@@ -1201,13 +1212,22 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const wfLen = wfTarget.length;
       const wfSpanSec = breathPeriodSec * 2.6;
       const wfStepSec = wfSpanSec / wfLen;
-      if (!st.hrInitialized) {
-        st.hrInitialized = true;
-        st.hrPos = st.smoothBpm;
+      if (relayRibbon) {
+        // The ribbon opens with the last half minute already on it: the person's own beats, smoothed as they are live
+        const newestMs = beats.length > 0 ? beats[beats.length - 1].t : 0;
+        const rateBack = (backSec: number): number =>
+          ribbonOf === 'preview'
+            ? computeDemoHeartRateBpm(breathPhaseRad - (backSec / breathPeriodSec) * Math.PI * 2, 0.88, nowSec - backSec, breathPeriodSec)
+            : (ribbonOf === 'heart' && rateAt(beats, newestMs - backSec * 1000)) || targetBpm;
+        st.hrPos = rateBack(wfSpanSec);
+        st.hrVel = 0;
         for (let i = 0; i < wfLen; i++) {
-          const backSec = ((wfLen - 1 - i) / wfLen) * wfSpanSec;
-          const pastPh = breathPhaseRad - (backSec / breathPeriodSec) * Math.PI * 2;
-          wfTarget[i] = computeDemoHeartRateBpm(pastPh, 0.88, nowSec - backSec, breathPeriodSec);
+          const rate = rateBack(((wfLen - 1 - i) / wfLen) * wfSpanSec);
+          for (let k = 0; k < 8; k++) {
+            st.hrVel += (omega * omega * (rate - st.hrPos) - 2 * omega * st.hrVel) * (wfStepSec / 8);
+            st.hrPos += st.hrVel * (wfStepSec / 8);
+          }
+          wfTarget[i] = st.hrPos;
         }
       } else {
         st.hrScrollAcc += dt;
@@ -1347,7 +1367,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           voiceLevel: st.smoothVoiceLevel,
           voiceFormant: st.smoothVoiceFormant,
           oraclePhase: clamp(
-            p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5 + Math.sin(nowSec * 0.8) * 0.25,
+            p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5,
             0,
             1
           ),
@@ -1412,7 +1432,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         frame.voiceLevel = st.smoothVoiceLevel;
         frame.voiceFormant = st.smoothVoiceFormant;
         frame.oraclePhase = clamp(
-          p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5 + Math.sin(nowSec * 0.8) * 0.25,
+          p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5,
           0,
           1
         );

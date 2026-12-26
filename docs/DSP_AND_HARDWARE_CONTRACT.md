@@ -93,6 +93,7 @@
 - **Speeds That Change Are Added Up:** Never multiply a running clock by a speed that follows the heart or the breath: every change of speed then leaps, further the longer the page is open. Add `speed x dt` frame by frame (`createTravel` in Alien).
 - **What Beats, Beats With the Heart:** Rings and halos that pulse read `beatGlow()` (`services/beatGlow.ts`), which swells on each beat the app receives. No pulse runs on a timer of its own.
 - **One Steady Heart Rate:** Every displayed heart rate goes through `useShownHeartRate`: whole beats per minute, at most one change every two seconds, a dash without a heart. The demo heart reports its rate as a real H10 does, a 10 s running average (`services/strapHeartRate.ts`, checked against the recordings).
+- **Alien Shows the Heart That Is There:** The ribbon is the rate of each beat (middle one of the last three, from the ECG's R-peaks while they run), never the strap's 10 s average, which flattens the breath's swing. The star follows the pacer, or else the breath read from the beats (`breathPhase` in `services/breathRate.ts`), by hurrying or lingering. The formula heart (`computeDemoHeartRateBpm`) belongs to the guide and the tuner alone: with nobody connected the ribbon lies flat, nothing beats and nothing glows. A Peace Star keeps only measured values.
 - **Mobile Day/Night Parity & Universal Audio:** Preserve non-overlapping mobile (`390x844`) headers/tabs with full Day and Night contrast parity and universal breath-locked ambient + CC0 acoustic multi-sample biofeedback across every chamber.
 
 ---
@@ -108,5 +109,6 @@
 - [tests/demoHeart.test.ts](../tests/demoHeart.test.ts) — The demo heart read by the app's own instruments has natural PR, QRS, QTc and valve timing in every preset.
 - [tests/seismicDsp.test.ts](../tests/seismicDsp.test.ts) & [tests/bentovDsp.test.ts](../tests/bentovDsp.test.ts) — SCG valve detection, Weissler LVET windows, and Bentov thoracic resonance.
 - [tests/recordingVault.test.ts](../tests/recordingVault.test.ts), [tests/sessionRecorder.test.ts](../tests/sessionRecorder.test.ts) & [tests/heartLink.test.ts](../tests/heartLink.test.ts) — A recording outlives its page and a full disk, replays the same heart at 1x and 2x, and a lost strap comes back without a tap.
+- [tests/alienLiveHeart.test.ts](../tests/alienLiveHeart.test.ts) — Alien's ribbon swings as far as the heart does, and the breath's place is found on the demo heart and on real recordings.
 - [tests/calmMotion.test.ts](../tests/calmMotion.test.ts) — Calm motion, halos on real beats, flows that never leap, and a demo heart rate that matches a real strap's own reports.
 - [tests/performanceGuardrails.test.ts](../tests/performanceGuardrails.test.ts) — Performance invariants in [PERFORMANCE_CONTRACT.md](PERFORMANCE_CONTRACT.md).

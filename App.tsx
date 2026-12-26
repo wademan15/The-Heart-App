@@ -3537,7 +3537,7 @@ export const App: React.FC = () => {
                       onOpenModuleInTheater={handleFocusModule}
                       onSwitchToLabWorkspace={handleSwitchToLabWorkspace}
                       onActiveChamberChange={setActiveAlienChamber}
-                      chestRespBpm={diagnosticsMetrics.mechRespRate || diagnosticsMetrics.respRate}
+                      chestRespBpm={diagnosticsMetrics.respRate}
                       isConnected={isConnected}
                       isSimulating={isSimulating || isReplaying}
                       onToggleSim={handleToggleSim}
