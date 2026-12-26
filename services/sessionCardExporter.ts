@@ -1,4 +1,5 @@
 import { CoherenceSessionRecord, CircadianBucket } from './coherenceMemory';
+import { formatZoneTime, ZONE_NAMES, type TrainingSummary } from './coherenceTraining';
 
 export interface SessionSummaryCardInput {
   bpm: number;
@@ -15,6 +16,8 @@ export interface SessionSummaryCardInput {
   sourceLabel: string;
   note?: string;
   records: CoherenceSessionRecord[];
+  /** Zone times and level of the session this card is shared from. */
+  training?: TrainingSummary;
   isDarkMode?: boolean;
   isIntuitive?: boolean;
   themeName?: string;
@@ -375,6 +378,17 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
     ctx.strokeStyle = primaryHex;
     ctx.lineWidth = 2;
     ctx.stroke();
+  }
+
+  if (input.training) {
+    const t = input.training;
+    const level = t.leveledUp ? `REACHED LEVEL ${t.level + 1}` : `LEVEL ${t.level}`;
+    const zones = (['high', 'mid', 'low'] as const)
+      .map(z => `${intuitive ? ZONE_NAMES[z] : `${z[0].toUpperCase()}${z.slice(1)} zone`} ${formatZoneTime(t.zoneSec[z])}`)
+      .join('  ·  ');
+    ctx.fillStyle = textStrong;
+    ctx.font = '600 14px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(`${t.isDemo ? 'DEMO  ·  ' : ''}TRAINING ${level}  ·  ${zones}`, 72, height - 90);
   }
 
   // 5. Footer Disclosure

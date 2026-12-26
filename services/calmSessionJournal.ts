@@ -29,6 +29,8 @@ export interface CalmPracticeEntry {
   kind?: 'retention';
   context?: CosmicContext;
   tags?: string[];
+  zoneSec?: { low: number; mid: number; high: number };
+  trainingLevel?: number;
 }
 
 export interface RhythmPathSummary {

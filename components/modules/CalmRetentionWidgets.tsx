@@ -26,6 +26,8 @@ import {
 import type { QuickBreathProtocolId } from '../../services/workspacePrefs';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
 import { SessionTagRow } from '../journey/SessionTagRow';
+import { useTrainingState } from '../../hooks/useTraining';
+import { formatZoneTime, ZONE_NAMES } from '../../services/coherenceTraining';
 import { savePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 
 export interface CalmMomentumStripProps {
@@ -144,6 +146,9 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
     [journal, entry.afterBalance]
   );
 
+  const { lastSummary } = useTrainingState();
+  const training = lastSummary?.entryId === entry.id ? lastSummary : null;
+
   const deltaBpm = entry.afterBpm - entry.beforeBpm;
   const deltaBal = entry.afterBalance - entry.beforeBalance;
   const deltaHrv = entry.afterHrvMs - entry.beforeHrvMs;
@@ -249,6 +254,27 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaHrv, ' ms')}</div>
         </div>
       </div>
+
+      {training && (
+        <div className={`rounded-xl border p-2.5 space-y-1.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
+            <span className="font-semibold">
+              {training.leveledUp ? `You reached level ${training.level + 1}` : `Training level ${training.level}`}
+            </span>
+            <span className={mutedCls}>
+              {training.isDemo ? 'Demo run, not saved' : `Longest stretch in sync ${formatZoneTime(training.longestHighSec)}`}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(['low', 'mid', 'high'] as const).map(zone => (
+              <div key={zone}>
+                <div className={`text-[11px] ${mutedCls}`}>{ZONE_NAMES[zone]}</div>
+                <div className="text-sm font-semibold font-mono tabular-nums">{formatZoneTime(training.zoneSec[zone])}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className={`text-xs ${mutedCls}`}>{band.summaryText}</div>
 
