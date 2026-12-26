@@ -19,6 +19,8 @@ import { getPersonalResonanceProfile } from '../../services/resonanceProfileStor
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import type { ScienceLens } from '../shared/DualLensCard';
+import { DailyReadingCard } from '../journey/DailyReadingCard';
+import { PatternsCard } from '../journey/PatternsCard';
 
 /**
  * Journey answers one question: how am I changing over time?
@@ -163,6 +165,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
       {section === 'progress' && (
         <div className="space-y-3">
+          <DailyReadingCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>Personal Sweet Spot</div>
@@ -205,6 +209,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
               <div className={`text-xs leading-snug ${mutedCls}`}>{comfort.summaryText}</div>
             </div>
           </div>
+
+          <PatternsCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 
           <button
             type="button"
