@@ -54,6 +54,7 @@ import type {
   SessionDurationSec
 } from '../../services/calmSessionJournal';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import { TrainingMeter } from './home/TrainingMeter';
 import {
   SessionCompleteCard
 } from './CalmRetentionWidgets';
@@ -1790,6 +1791,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </p>
             </div>
           </div>
+          <TrainingMeter isDarkMode={isDarkMode} isIntuitive={isIntuitive} />
         </div>
 
         {/* Always show live Spectrum + 3 Autonomic Feedback Cards in both Intuitive & Empirical */}

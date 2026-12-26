@@ -54,6 +54,8 @@ import {
   type SessionDurationSec
 } from './services/calmSessionJournal';
 import { publishLiveHeart } from './services/liveHeart';
+import { trainingEngine } from './services/coherenceTraining';
+import { useTrainingFeed } from './hooks/useTraining';
 import { captureCosmicContext, keepSpaceWeatherFresh } from './services/cosmicContext';
 import { SweetSpotWizardModal } from './components/modules/CalmRetentionWidgets';
 import { palmHaptics } from './services/palmHaptics';
@@ -554,8 +556,10 @@ export const App: React.FC = () => {
       afterBalance: curBal,
       beforeHrvMs: snap?.rmssd || curRmssd,
       afterHrvMs: curRmssd,
-      context: source === 'demo' ? undefined : captureCosmicContext() // sky and Earth stamp, real sessions only
+      context: source === 'demo' ? undefined : captureCosmicContext(), // sky and Earth stamp, real sessions only
+      ...trainingEngine.finish(source) // training zone times, real sessions only
     });
+    trainingEngine.commit(entry);
     setCompletedEntry(entry);
     beforeSnapshotRef.current = null;
     sessionStartMsRef.current = null;
@@ -911,6 +915,9 @@ export const App: React.FC = () => {
   // Live beats for the daily reading. Demo and replay publish no source.
   const liveHeartSource = isConnected && !isSimulating && !isReplaying && hrmData.rrFlagPresent ? 'hardware' : null;
   useEffect(() => publishLiveHeart({ source: liveHeartSource, bpm: hrmData.bpm, rrIntervals: hrmData.rrIntervals, rrAt: hrmData.timestamp, isPaced: isPacerRunning, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 6) }), [liveHeartSource, hrmData, isPacerRunning]);
+  // Training levels: the live balance once a second while a guided breath runs. Replay counts as demo.
+  const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? 'hardware' : isOpticalGateActive ? 'camera' : null;
+  useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 60 / Math.max(1, breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)) }));
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
   const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
@@ -2578,6 +2585,7 @@ export const App: React.FC = () => {
           personalZScore: zScore,
           sourceLabel,
           records,
+          training: trainingEngine.summaryFor(completedEntry?.id),
           isDarkMode,
           isIntuitive: globalLens === 'INTUITIVE',
           themeName: activeTheme.name,
@@ -2609,7 +2617,8 @@ export const App: React.FC = () => {
       uiConfig.appBgColor,
       uiConfig.cardRgb,
       uiConfig.primaryColor,
-      showSessionNotice
+      showSessionNotice,
+      completedEntry
   ]);
 
   const moduleFallback = (
