@@ -151,3 +151,33 @@ test('MCG intuitive coaching avoids units, acronyms, and forbidden symbols', () 
     assertPlainSafe(c.text);
   }
 });
+
+test('a sensor that sends only beat times gets no pulse strength and says why', () => {
+  const summary = computeMcgIntuitiveSummary({
+    probeCm: 10,
+    signalMode: 'HR_ONLY',
+    warmupPct: 100,
+    effectiveCarrierAmpMv: 1.15,
+    coherenceScore: 80,
+    detectingCount: 2,
+    hasDeskSensor: true,
+    tiltActive: false,
+    tiltLabel: null,
+    sqiGated: false
+  });
+  assert.equal(summary.pulseDrivePct, null);
+  assert.ok(summary.nearFieldSharePct !== null, 'how a field fades with distance needs no sensor');
+
+  const { text } = buildMcgIntuitiveCoaching({
+    probeCm: 10,
+    signalMode: 'HR_ONLY',
+    warmupPct: 100,
+    sqiGated: false,
+    detectingCount: 2,
+    hasDeskSensor: true,
+    audioActive: false,
+    masterMuted: false
+  });
+  assert.match(text, /beat timing only/);
+  assertPlainSafe(text);
+});

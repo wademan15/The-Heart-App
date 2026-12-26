@@ -64,7 +64,6 @@ import {
   computeTimingStats,
   createPlayheadState,
   evalModeledTorsionAt,
-  evalSchematicEcgAt,
   evaluateChannelStates,
   evaluateSqiGate,
   findWeakestChannel,
@@ -1273,7 +1272,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       const provLabel = (prov: ChannelProvenance): string => {
         if (prov === 'MEASURED') return intuitive ? 'measured' : 'MEASURED';
         if (prov === 'SIMULATED') return intuitive ? 'simulated' : 'SIMULATED';
-        if (prov === 'SCHEMATIC') return intuitive ? 'beat timing only' : 'SCHEMATIC';
+        if (prov === 'SCHEMATIC') return intuitive ? 'beat times only' : 'BEAT TIMES ONLY';
         if (prov === 'MODEL') return intuitive ? 'modeled' : 'MODEL';
         if (prov === 'WARMING_UP') return intuitive ? 'warming up' : 'WARMING UP';
         return intuitive ? 'no signal' : 'UNAVAILABLE';
@@ -1401,8 +1400,21 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
           }
           if (plotted >= 2) ctx.stroke();
           rightTimebaseLabel = `${pText} · 130 Hz · 6s`;
-        } else if (ch.id === 'ecg' || ch.id === 'torsion') {
-          // Beat-locked spline evaluation (schematic ECG fallback OR forward-modeled LV torsion)
+        } else if (ch.id === 'ecg') {
+          // Without an ECG, mark when each beat happened instead of drawing a wave nobody measured
+          const refClock = useSrcClock ? ecgDisplayT : nowPerf;
+          ctx.beginPath();
+          for (const beat of visibleBeats) {
+            const age = refClock - (useSrcClock ? beat.srcT : beat.at);
+            if (age < 0 || age > SCOPE_WINDOW_MS) continue;
+            const x = width * (1 - age / SCOPE_WINDOW_MS);
+            ctx.moveTo(x, mid);
+            ctx.lineTo(x, mid - amp * 0.9);
+          }
+          ctx.stroke();
+          rightTimebaseLabel = `${pText} · 6s`;
+        } else if (ch.id === 'torsion') {
+          // Beat-locked spline evaluation of the forward-modeled LV torsion
           const { xs, ys } = ensureScratch(SPLINE_COLS);
           const refClock = useSrcClock ? ecgDisplayT : nowPerf;
           for (let k = 0; k < SPLINE_COLS; k++) {
@@ -1420,10 +1432,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             }
             if (beat) {
               const dtMs = t - (useSrcClock ? beat.srcT : beat.at);
-              yVal =
-                ch.id === 'ecg'
-                  ? evalSchematicEcgAt(dtMs, beat.qrs ?? 95, beat.qt ?? 380)
-                  : evalModeledTorsionAt(dtMs, beat.pep, beat.lvet, beat.qt, beat.twist);
+              yVal = evalModeledTorsionAt(dtMs, beat.pep, beat.lvet, beat.qt, beat.twist);
             }
             xs[k] = x;
             ys[k] = mid - yVal * amp;
@@ -1714,7 +1723,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
           : 'text-sky-800 border-sky-300 bg-sky-50'
       },
       SCHEMATIC: {
-        text: isIntuitive ? 'timing' : 'schematic',
+        text: 'beat times',
         cls: isDarkMode
           ? 'text-cyan-300 border-cyan-700/80 bg-cyan-950/30'
           : 'text-cyan-800 border-cyan-300 bg-cyan-50'

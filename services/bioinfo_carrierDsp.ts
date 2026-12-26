@@ -396,14 +396,15 @@ export function evaluateChannelStates(input: ChannelEvalInput): ChannelSummary {
 
   // 3. LV Torsion channel (strictly forward biophysical model — never measured directly)
   let torsion: ChannelState;
-  if (disconnected || !beatsLive) {
+  const beatTimesOnly = sourceMode === 'HARDWARE' && !ecg.hasLiveWaveform;
+  if (disconnected || !beatsLive || beatTimesOnly) {
     torsion = {
       id: 'torsion',
       quality: 0,
       prov: 'UNAVAILABLE',
       rateHz: 0,
       hasLiveWaveform: false,
-      detail: 'Awaiting beat clock'
+      detail: beatsLive && beatTimesOnly ? 'Needs a chest strap ECG' : 'Awaiting beat clock'
     };
   } else {
     const modelScore = clamp(
@@ -768,18 +769,6 @@ export function stepPlayhead(
   }
   // Never jerk backward when packets jitter slightly
   return state.displayT;
-}
-
-/** Beat-locked schematic ECG morphology (used ONLY when raw 130 Hz ECG is unavailable). */
-export function evalSchematicEcgAt(dtMs: number, qrsMs = 95, qtMs = 380): number {
-  if (dtMs < -60 || dtMs > qtMs + 140) return 0;
-  const qrsW = clamp(qrsMs, 60, 160);
-  const qt = clamp(qtMs, 250, 520);
-  const r = Math.exp(-Math.pow(dtMs - qrsW * 0.4, 2) / (2 * Math.pow(qrsW * 0.14, 2)));
-  const qDip = -0.14 * Math.exp(-Math.pow(dtMs - qrsW * 0.12, 2) / (2 * Math.pow(qrsW * 0.08, 2)));
-  const sDip = -0.18 * Math.exp(-Math.pow(dtMs - qrsW * 0.68, 2) / (2 * Math.pow(qrsW * 0.09, 2)));
-  const tw = 0.28 * Math.exp(-Math.pow(dtMs - qt * 0.78, 2) / (2 * Math.pow(qt * 0.1, 2)));
-  return r + qDip + sDip + tw;
 }
 
 /** Forward-modeled LV apical twist waveform anchored to SCG PEP/LVET or QT fallback. */

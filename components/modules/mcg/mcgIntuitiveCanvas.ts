@@ -52,7 +52,8 @@ export interface McgIntuitiveSummaryInput {
 export interface McgIntuitiveSummary {
   nearFieldSharePct: number | null;
   closeZonePct: number;
-  pulseDrivePct: number;
+  /** null when no ECG says how strong this heart's pulse is */
+  pulseDrivePct: number | null;
   ratioToChest: number;
   tierLabel: string;
   tierTone: McgCoachingTone;
@@ -86,19 +87,21 @@ export function computeMcgIntuitiveSummary(
   const closeZonePct = clamp(Math.round(bentovBoundaryPct(clampedCm)), 1, 100);
 
   const pulseDrivePct =
-    input.signalMode === 'REFERENCE'
-      ? 0
-      : input.signalMode === 'WARMING_UP'
-        ? clamp(Math.round(input.warmupPct), 0, 99)
-        : clamp(
-            Math.round(
-              50 +
-                (input.effectiveCarrierAmpMv / REF_CARRIER_AMP_MV - 1) * 35 +
-                input.coherenceScore * 0.25
-            ),
-            15,
-            100
-          );
+    input.signalMode === 'HR_ONLY'
+      ? null
+      : input.signalMode === 'REFERENCE'
+        ? 0
+        : input.signalMode === 'WARMING_UP'
+          ? clamp(Math.round(input.warmupPct), 0, 99)
+          : clamp(
+              Math.round(
+                50 +
+                  (input.effectiveCarrierAmpMv / REF_CARRIER_AMP_MV - 1) * 35 +
+                  input.coherenceScore * 0.25
+              ),
+              15,
+              100
+            );
 
   const nearFieldSharePct =
     input.signalMode === 'WARMING_UP' && input.warmupPct === 0
@@ -180,6 +183,12 @@ export function buildMcgIntuitiveCoaching(input: McgCoachingInput): McgLiveCoach
         input.warmupPct > 0
           ? `Syncing live heartbeat trace (${Math.round(input.warmupPct)}%) -- move the distance pills to explore how quickly the bubble fades.`
           : 'Waiting for your chest strap or demo mode while the reference field explorer stays ready.',
+      tone: 'sky'
+    };
+  }
+  if (input.signalMode === 'HR_ONLY') {
+    return {
+      text: 'This sensor sends beat timing only, so the bubble shows a typical heart beating at your pace. A Polar H10 chest strap scales it to yours.',
       tone: 'sky'
     };
   }
