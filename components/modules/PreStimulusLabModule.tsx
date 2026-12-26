@@ -1832,7 +1832,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       index={index}
       title={{
         intuitive: 'Heart Experiments',
-        empirical: 'Pre-Stimulus Anticipatory HRV Lab'
+        empirical: 'Pre-Stimulus & Heart Field Lab'
       }}
       subtitle={{
         intuitive:
