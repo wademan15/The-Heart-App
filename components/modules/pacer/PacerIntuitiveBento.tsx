@@ -87,6 +87,8 @@ interface PacerIntuitiveBentoProps {
   onToggleAudioSettings: () => void;
   onSelectNoiseColor: (c: NoiseColor) => void;
   onStartStopPrimary: () => void;
+  /** Set while a breath hold is running: tapping the orb ends it */
+  onOrbTap?: () => void;
   onDockPacer: () => void;
   onDismissAudioNotice: () => void;
   onDrawBreathOrb: (ctx: CanvasDrawContext) => void;
@@ -147,6 +149,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
   onToggleAudioSettings,
   onSelectNoiseColor,
   onStartStopPrimary,
+  onOrbTap,
   onDockPacer,
   onDismissAudioNotice,
   onDrawBreathOrb,
@@ -245,7 +248,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
         coaching={coaching}
         primary={
           <>
-            {(studioMode === 'STANDARD' || studioMode === 'COMPOSER') && (
+            {studioMode !== 'CADUCEUS' && (
               <button
                 type="button"
                 onClick={onStartStopPrimary}
@@ -258,7 +261,9 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                 }`}
               >
                 {isAnyRunning ? <Square size={11} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
-                {isAnyRunning ? 'Stop Breathing' : 'Start Breathing'}
+                {studioMode === 'RETENTION'
+                  ? isAnyRunning ? 'Stop Session' : 'Start Session'
+                  : isAnyRunning ? 'Stop Breathing' : 'Start Breathing'}
               </button>
             )}
             <button type="button" onClick={onToggleAudio} className={effectiveAudioActive ? primaryBtnCls : btnCls}>
@@ -313,7 +318,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
             <button type="button" onClick={onToggleAudioSettings} className={showAudioSettings ? primaryBtnCls : btnCls}>
               <Sliders size={11} /> Sound Mixer
             </button>
-            <div className="inline-flex flex-wrap items-center gap-1">
+            <div className={studioMode === 'RETENTION' ? 'hidden' : 'inline-flex flex-wrap items-center gap-1'}>
               <Timer size={12} className={subtleText} />
               {timerOptions.map(opt => (
                 <button
@@ -447,7 +452,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
             </span>
           }
           isDarkMode={isDarkMode}
-          className="justify-between"
+          className={studioMode === 'RETENTION' ? 'self-start w-full' : 'justify-between'}
         >
           <div className={`relative w-full h-[204px] sm:h-[220px] rounded-xl border overflow-hidden ${innerSurface}`}>
             <CanvasStage
@@ -469,6 +474,9 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                   </span>
                 )}
               </div>
+            )}
+            {onOrbTap && (
+              <button type="button" onClick={onOrbTap} aria-label="Breathe now" className="absolute inset-0 w-full h-full" />
             )}
             {sessionCompletedNotice && !isAnyRunning && (
               <div

@@ -133,8 +133,8 @@ export function buildPacerIntuitiveCoachingLine(params: {
     return {
       tone: isAnyRunning ? 'sky' : 'neutral',
       text: isAnyRunning
-        ? 'Stay relaxed through your gentle breath-hold round and tap Recovery Breath whenever you wish.'
-        : 'Set your comfortable charge breaths and start a guided breath-hold round.'
+        ? 'Stay soft through your breath-hold session. Breathe whenever you want to, then tap.'
+        : 'Sit or lie down on dry land, pick a breath-hold program, and tap Start Session.'
     };
   }
   if (studioMode === 'CADUCEUS') {
