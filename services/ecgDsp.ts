@@ -17,7 +17,7 @@
  * - Signal-quality assessment (flat / lead-off, saturation, HF noise, dropouts, true rate).
  */
 
-import { estimateBreathing, type BreathBeat, type BreathEstimate } from './breathRate.ts';
+import { breathPhase, estimateBreathing, type BreathBeat, type BreathEstimate, type BreathPhase } from './breathRate.ts';
 import { QtTracker } from './qtTracker.ts';
 import { StrapFilterUndo } from './strapFilter.ts';
 import { alignSharedHwTime } from './polarPmd.ts';
@@ -181,7 +181,7 @@ export interface EdrSample {
 export interface EdrState {
   breathingRateBpm: number | null;
   breathingHz: number | null;
-  /** Instantaneous respiratory phase in radians (-pi..pi; >0 rising/inhale, <0 falling/exhale). */
+  /** Instantaneous respiratory phase in radians (-pi..pi; 0 lungs full, >0 falling/exhale, <0 rising/inhale). */
   phaseRad: number | null;
   /** True during the expiratory half-cycle (optimal baroreflex vagal gating window). */
   isExhaling: boolean | null;
@@ -845,6 +845,11 @@ export class EcgProcessor {
     const level = median(out);
     for (let i = 0; i < out.length; i++) out[i] = restore.process(out[i] - level);
     return out;
+  }
+
+  /** Where the breath is at the newest beat, for breathing at `bpm`; null while the beats don't show it. */
+  getBreathPhase(bpm: number): BreathPhase | null {
+    return breathPhase(this.breathBeats, bpm / 60);
   }
 
   analyze(): EcgAnalysis {

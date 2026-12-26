@@ -191,6 +191,73 @@ export function estimateBreathing(beats: readonly BreathBeat[]): BreathEstimate 
   return { hz: MIN_HZ + (best + shift) * STEP_HZ, evidence: Math.max(0, found[best] - Math.log(tries)) };
 }
 
+export interface BreathPhase {
+  /** 0 with the lungs empty, pi with them full; it runs forward as time passes. */
+  rad: number;
+  /** The heartbeat this holds for, epoch ms. */
+  atMs: number;
+}
+
+/** Breaths looked back over, long enough to be steady and short enough to follow a change. */
+const PHASE_BREATHS = 3;
+/** Share of the variation a breath has to explain before its place counts. */
+const PHASE_MARK_SHARE = 0.2;
+const PHASE_TIMING_SHARE = 0.15;
+
+/** Best sine at `hz` through values at `tSec`, where 0 is the newest beat: its place there (0 = crest) and its share. */
+function fitSine(tSec: readonly number[], v: Float64Array, hz: number): { rad: number; share: number } | null {
+  const n = tSec.length;
+  const c = Float64Array.from(tSec, t => Math.cos(2 * Math.PI * hz * t));
+  const s = Float64Array.from(tSec, t => Math.sin(2 * Math.PI * hz * t));
+  const mc = c.reduce((a, x) => a + x, 0) / n;
+  const ms = s.reduce((a, x) => a + x, 0) / n;
+  for (let i = 0; i < n; i++) {
+    c[i] -= mc;
+    s[i] -= ms;
+  }
+  const cc = dot(c, c);
+  const ss = dot(s, s);
+  const cs = dot(c, s);
+  const vv = dot(v, v);
+  const det = cc * ss - cs * cs;
+  if (!(det > 1e-9) || !(vv > 0)) return null;
+  const vc = dot(v, c);
+  const vs = dot(v, s);
+  const a = (ss * vc - cs * vs) / det;
+  const b = (cc * vs - cs * vc) / det;
+  return { rad: Math.atan2(-b, a), share: clamp((a * vc + b * vs) / vv, 0, 1) };
+}
+
+/**
+ * Where the breath is at the newest beat, for breathing at `hz`. The marks on the beats carry it, but
+ * whether they grow or shrink with an in-breath depends on how the strap sits. The heart settles that:
+ * it speeds up as the lungs fill. Null when the marks or the heart do not swing with the breath.
+ */
+export function breathPhase(beats: readonly BreathBeat[], hz: number): BreathPhase | null {
+  if (!(hz > 0) || beats.length < 9) return null;
+  const end = beats[beats.length - 1].t;
+  const reachMs = clamp(PHASE_BREATHS / hz, 10, 40) * 1000;
+  let first = beats.length - 1;
+  while (first > 1 && end - beats[first - 1].t <= reachMs) first--;
+  const recent = beats.slice(first);
+  if (recent.length < 8) return null;
+  const t = recent.map(b => (b.t - end) / 1000);
+  const heart = fitSine(t, prepare(t, recent.map((b, i) => beats[first + i - 1].t - b.t)), hz);
+  if (!heart || heart.share < PHASE_TIMING_SHARE) return null;
+
+  let x = 0;
+  let y = 0;
+  for (const mark of ['height', 'area', 'level', 'steepness'] as const) {
+    const m = fitSine(t, prepare(t, recent.map(b => b[mark])), hz);
+    if (!m || m.share < PHASE_MARK_SHARE) continue;
+    const sign = Math.cos(m.rad - heart.rad) < 0 ? -1 : 1;
+    x += sign * m.share * Math.cos(m.rad);
+    y += sign * m.share * Math.sin(m.rad);
+  }
+  if (x === 0 && y === 0) return null;
+  return { rad: Math.atan2(y, x) + Math.PI, atMs: end };
+}
+
 const LISTEN_MS = 30_000;
 const HOLD_MS = 45_000;
 /** Share of the evidence that has to sit within 10% (or 1 breath/min) of the rate shown. */

@@ -475,6 +475,8 @@ export interface DiagnosticsMetrics {
   respRate: number;
   /** Breaths/min read from the shape of the heartbeats, or null while no rate is clear. */
   ecgBreathBpm?: number | null;
+  /** The breath at the newest beat: 0 lungs empty, pi lungs full. Null while the beats don't show it. */
+  breathPhase?: { rad: number; atMs: number } | null;
   mainPeak: number;       
   coherenceScore: number; 
 

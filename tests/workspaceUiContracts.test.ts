@@ -391,8 +391,8 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
   );
   assert.match(
     stageSrc,
-    /hasPhysicalSensor && !tut\.active/,
-    'AlienTempleStage must drive Demo and Guide tips from the shared breathPhaseRad clock while keeping physical sensors raw'
+    /ribbonOf === 'preview'\s*\? computeDemoHeartRateBpm\([^:]*: ribbonOf === 'heart'\s*\? st\.swingBpm/,
+    'Only the guide and the tuner draw the formula heart; a strap, the camera, a replay and the demo draw their own beats'
   );
 
   const scenes3d = readRepoFile('components/alien/horizonGlassScenes.ts');

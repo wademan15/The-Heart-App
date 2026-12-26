@@ -419,6 +419,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const measuredResp = (hasAccTelemetry && mechResp >= 3.5 && !bodyMoving ? mechResp : 0) || ecgBreathBpm || 0;
   const respBpmNow = measuredResp || results.diagnostics.respRate || 0;
   results.diagnostics.respRate = respBpmNow;
+  results.diagnostics.breathPhase = ecgA && measuredResp ? state.ecgProc.getBreathPhase(measuredResp) : null;
   if (results.spectral) results.spectral.respRate = respBpmNow;
 
   const cw = state.carrier.getMetrics(qtc, qrsDuration);
