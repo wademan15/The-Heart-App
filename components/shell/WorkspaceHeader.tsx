@@ -629,7 +629,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 else onSelectLayout('holistic_biofeedback');
               }}
               aria-label="The HeART App"
-              className={`text-base lg:text-lg tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`inline-flex items-center h-9 leading-none text-base lg:text-lg tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
@@ -905,7 +905,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   else onSelectLayout('holistic_biofeedback');
                 }}
                 aria-label="The HeART App"
-                className={`text-[15px] tracking-tight whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center h-8 leading-none text-[15px] tracking-tight whitespace-nowrap shrink-0 ${
                   isDarkMode ? 'text-slate-100' : 'text-slate-900'
                 }`}
               >
