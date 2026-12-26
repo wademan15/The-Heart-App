@@ -11,7 +11,6 @@ import {
   computeTimingStats,
   createPlayheadState,
   evalModeledTorsionAt,
-  evalSchematicEcgAt,
   evaluateChannelStates,
   evaluateSqiGate,
   hasDynamicVariance,
@@ -127,6 +126,8 @@ test('uses explicit WARMING_UP and SCHEMATIC states instead of fabricated scores
     })
   );
   assert.equal(bleOnly.channels.ecg.prov, 'SCHEMATIC');
+  assert.equal(bleOnly.channels.ecg.hasLiveWaveform, false);
+  assert.equal(bleOnly.channels.torsion.prov, 'UNAVAILABLE', 'no ECG, so no twist to model');
   assert.equal(bleOnly.kpiProvenance, 'MODEL');
 });
 
@@ -336,7 +337,6 @@ test('resolves linked central Breath Pacer from bridge snapshot or fallback prop
   assert.equal(idle, null);
 
   // Waveform evaluators produce finite physiological peaks
-  assert.ok(evalSchematicEcgAt(38, 95, 380) > 0.7);
   assert.ok(evalModeledTorsionAt(280, 90, 260, 380, 16) > 0.5);
 
   const csv = buildBioinfoCarrierCsv(
