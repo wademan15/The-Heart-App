@@ -48,7 +48,7 @@ export interface PreStimulusIntuitiveSummary {
 export interface PreStimulusCoachingInput {
   isRunning: boolean;
   phase: 'IDLE' | 'BASELINE' | 'ANTICIPATION' | 'STIMULUS' | 'COOLDOWN' | 'COMPLETE';
-  status: 'NO_SIGNAL' | 'STALE' | 'NOISY_SQI' | 'WARMING_UP' | 'READY';
+  status: 'NO_RANDOM' | 'NO_SIGNAL' | 'STALE' | 'NOISY_SQI' | 'WARMING_UP' | 'READY';
   cleanBeats: number;
   warmupTarget: number;
   currentTrialIdx: number;
@@ -171,6 +171,12 @@ export function computePreStimulusIntuitiveSummary(
 export function buildPreStimulusIntuitiveCoaching(
   input: PreStimulusCoachingInput
 ): PreStimulusLiveCoaching {
+  if (input.status === 'NO_RANDOM') {
+    return {
+      text: 'This browser has no true random source, so a fair draw is not possible here. Open the app in another browser.',
+      tone: 'neutral'
+    };
+  }
   if (input.status === 'NO_SIGNAL' && !input.isRunning) {
     return {
       text: 'Connect your heart sensor or start demo mode first. This game uses live beat-to-beat timing.',
@@ -313,4 +319,68 @@ export function drawPreStimulusReadinessDialCanvas(
   ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
   ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.12))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.fillText(opts.caption, cx, cy + radius * 0.28, Math.round(innerR * 1.62));
+}
+
+export interface EvidenceCurveOptions {
+  /** Pooled z after each session; null while there were too few rounds */
+  curve: readonly (number | null)[];
+  isDarkMode: boolean;
+  labels: { above: string; below: string; band: string };
+}
+
+/** Result after each session, drawn against the band pure chance stays inside 95% of the time. */
+export function drawEvidenceCurve(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  { curve, isDarkMode, labels }: EvidenceCurveOptions
+): void {
+  ctx.clearRect(0, 0, width, height);
+  const pad = 12;
+  const yMax = Math.max(3, ...curve.map(z => Math.abs(z ?? 0) * 1.15));
+  const yOf = (z: number) => height / 2 - (z / yMax) * (height / 2 - pad);
+  const xOf = (i: number) =>
+    curve.length === 1 ? width / 2 : pad + (i / (curve.length - 1)) * (width - pad * 2);
+
+  ctx.fillStyle = isDarkMode ? 'rgba(148, 163, 184, 0.13)' : 'rgba(15, 23, 42, 0.07)';
+  ctx.fillRect(0, yOf(1.96), width, yOf(-1.96) - yOf(1.96));
+  ctx.strokeStyle = isDarkMode ? 'rgba(148, 163, 184, 0.38)' : 'rgba(15, 23, 42, 0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, yOf(0));
+  ctx.lineTo(width, yOf(0));
+  ctx.stroke();
+
+  const accent = isDarkMode ? '#2dd4bf' : '#0d9488';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let started = false;
+  let lastX = 0;
+  let lastY = 0;
+  curve.forEach((z, i) => {
+    if (z === null) return;
+    lastX = xOf(i);
+    lastY = yOf(z);
+    if (started) ctx.lineTo(lastX, lastY);
+    else ctx.moveTo(lastX, lastY);
+    started = true;
+  });
+  ctx.stroke();
+  if (started) {
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+  ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(labels.above, 8, 12);
+  ctx.fillText(labels.below, 8, height - 5);
+  ctx.textAlign = 'right';
+  ctx.fillText(labels.band, width - 8, height - 5);
 }

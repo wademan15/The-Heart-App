@@ -5,11 +5,13 @@
  * Zero DOM / React / WebAudio dependencies so every critical invariant is unit-testable.
  */
 import {
+  beatsArrivedBy,
   classifyBeat,
   hrAt,
   mean,
   sampleVar,
   windowHr,
+  windowHrClosed,
   type BeatSample
 } from './prestimulusStats.ts';
 
@@ -50,6 +52,9 @@ export interface LabTrial {
   excludeReason?: string;
   /** HR minus baseline on EPOCH_TIMES grid (null = no clean beat coverage) */
   epoch: (number | null)[];
+  /** Raw system-random byte whose lowest bit chose the scene (protocol 4 on) */
+  drawByte?: number;
+  /** Written by exports before protocol 4; no longer measured */
   pupilSlope?: number;
   cooldownSec: number;
   cardiacPhase?: 'SYSTOLE' | 'DIASTOLE';
@@ -69,6 +74,8 @@ export interface LabSession {
   simulated?: boolean;
   origin?: SessionOrigin;
   persisted?: boolean;
+  /** Absent on sessions recorded before protocol 4 */
+  protocolVersion?: number;
   trials: LabTrial[];
 }
 
@@ -388,7 +395,7 @@ export function ingestRrPacket(params: {
 }
 
 /**
- * Scores a single Micro-LSTM next-beat forecast against the actual arrived RR interval and naive last-beat guess.
+ * Scores one next-beat forecast from the inverse-Gaussian point-process model against the actual arrived RR interval and naive last-beat guess.
  * Skips scoring when SQI is degraded or the arrived beat was classified ectopic.
  */
 export function appendOracleScore(params: {
@@ -464,7 +471,7 @@ export function buildLabTrial(params: {
   revealAtMs: number;
   baselineSec: number;
   cooldownSec: number;
-  pupilSamples: readonly number[];
+  drawByte?: number;
   sqiDegradedDuringTrial: boolean;
   cardiacPhaseGating: boolean;
   canTagCardiacPhase: boolean;
@@ -478,7 +485,7 @@ export function buildLabTrial(params: {
     revealAtMs,
     baselineSec,
     cooldownSec,
-    pupilSamples,
+    drawByte,
     sqiDegradedDuringTrial,
     cardiacPhaseGating,
     canTagCardiacPhase,
@@ -489,8 +496,10 @@ export function buildLabTrial(params: {
   const preStart = revealAtMs - ANTICIPATION_SEC * 1000;
   const baseStart = preStart - baselineSec * 1000;
 
-  const base = windowHr(beats, baseStart, preStart);
-  const pre = windowHr(beats, preStart, revealAtMs);
+  // Everything that describes the time before the reveal sees only beats that had arrived by then.
+  const beforeReveal = beatsArrivedBy(beats, revealAtMs);
+  const base = windowHr(beforeReveal, baseStart, preStart);
+  const pre = windowHrClosed(beats, preStart, revealAtMs);
   const post = windowHr(beats, revealAtMs, revealAtMs + STIMULUS_SEC * 1000);
 
   let excludeReason: string | undefined;
@@ -499,7 +508,7 @@ export function buildLabTrial(params: {
   else if (pre.coverage < MIN_COVERAGE) excludeReason = 'Low pre-stimulus beat coverage';
 
   const epoch = EPOCH_TIMES.map(tau => {
-    const hr = hrAt(beats, revealAtMs + tau * 1000);
+    const hr = hrAt(tau <= 0 ? beforeReveal : beats, revealAtMs + tau * 1000);
     return hr !== null && base.coverage > 0 ? roundNum(hr - base.mean) : null;
   });
 
@@ -537,10 +546,7 @@ export function buildLabTrial(params: {
     excluded: Boolean(excludeReason),
     excludeReason,
     epoch,
-    pupilSlope:
-      pupilSamples.length >= 4
-        ? roundNum(pupilSamples[pupilSamples.length - 1] - pupilSamples[0])
-        : undefined,
+    drawByte,
     cooldownSec: roundNum(cooldownSec, 1),
     cardiacPhase,
     rOffsetMs,

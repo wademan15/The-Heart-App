@@ -249,20 +249,20 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   prestimulus_lab: {
     summary:
-      'Runs blinded Calm vs. Arousing pre-stimulus trials (independent crypto coin flip at reveal) with beat-accurate ΔHR, Welch t / Cohen\'s d / permutation statistics, and a Micro-LSTM next-beat forecaster scored against a naive guess.',
+      'Runs blinded Calm vs. Arousing pre-stimulus trials (independent crypto coin flip at reveal) with beat-accurate ΔHR, Welch t / Cohen\'s d / permutation statistics, and a point-process next-beat forecaster scored against a naive guess.',
     target: '10, 20 or 30 Sealed Trials per Session',
-    sensorNote: 'Live RR Stream (chest strap / ECG) · Optional Experimental Webcam Proxy',
+    sensorNote: 'Live RR Stream (chest strap / ECG)',
     accentColor: '#f59e0b',
     steps: [
       'Connect your heart sensor, then pick the planned trial count (10/20/30) and baseline length (6/8/10 s). Keep Sealed on.',
       'Optionally turn on Sounds (off by default) for eyes-closed runs; the header speaker icon mutes in one click.',
       'Press "Start Protocol" and stay still through Baseline → 5 s blind window → 3 s reveal → jittered cooldown.',
       'Results unseal when all planned trials finish. Compare the Calm vs. Arousing average curve, d with its CI, and the permutation p.',
-      'Use "Pooled completed" to combine finished sessions, and export CSV / JSON / PNG for outside checks.'
+      'Cumulative Evidence pools every completed, sealed session. Save Record moves the whole ledger to another device.'
     ],
     tips: [
       'Avoid moving, talking, or sudden breaths mid-trial; trials with poor beat coverage are excluded automatically.',
-      'Aborted sessions are saved but never pooled, so stopping early cannot inflate the result.'
+      'Every started session stays in the ledger. Aborted and unsealed ones are counted but never pooled.'
     ]
   },
 

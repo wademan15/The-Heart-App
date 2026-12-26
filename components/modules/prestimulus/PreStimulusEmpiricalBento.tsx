@@ -1,8 +1,6 @@
 import React from 'react';
 import {
   AlertTriangle,
-  Camera,
-  CameraOff,
   Download,
   FlaskConical,
   Headphones,
@@ -11,7 +9,6 @@ import {
   Play,
   ShieldAlert,
   Square,
-  Trash2,
   Unlock,
   VolumeX
 } from 'lucide-react';
@@ -80,12 +77,6 @@ export interface PreStimulusEmpiricalBentoProps {
   canTagCardiacPhase: boolean;
   effectiveAudioOn: boolean;
   masterMuted: boolean;
-  experimental: boolean;
-  setExperimental: React.Dispatch<React.SetStateAction<boolean>>;
-  pupilActive: boolean;
-  pupilRadiusProxy: number | null;
-  pupilError: string | null;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
   chartWrapRef: React.RefObject<HTMLDivElement | null>;
   sessions: LabSession[];
   completedSessions: LabSession[];
@@ -137,8 +128,6 @@ export interface PreStimulusEmpiricalBentoProps {
       surrogateMeanDiff: number;
     };
   } | null;
-  confirmClear: boolean;
-  confirmDeleteId: string | null;
   borderCls: string;
   tableHeadCls: string;
   tableDivideCls: string;
@@ -149,11 +138,10 @@ export interface PreStimulusEmpiricalBentoProps {
   startProtocol: () => void;
   stopProtocol: () => void;
   handleToggleAudio: () => void;
-  togglePupillometry: () => void;
-  exportLog: (fmt: 'csv' | 'json') => void;
+  exportCsv: () => void;
+  canStart: boolean;
+  evidencePanel: React.ReactNode;
   exportPng: () => void;
-  clearAll: () => void;
-  deleteSession: (id: string) => void;
   setViewSessionId: (id: string) => void;
   drawStage: (ctx: CanvasDrawContext) => void;
   drawChart: (ctx: CanvasDrawContext) => void;
@@ -181,12 +169,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
   canTagCardiacPhase,
   effectiveAudioOn,
   masterMuted,
-  experimental,
-  setExperimental,
-  pupilActive,
-  pupilRadiusProxy,
-  pupilError,
-  videoRef,
   chartWrapRef,
   sessions,
   completedSessions,
@@ -208,8 +190,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
   dockedBreath,
   statusNotice,
   cardiacPhaseSurrogate,
-  confirmClear,
-  confirmDeleteId,
   borderCls,
   tableHeadCls,
   tableDivideCls,
@@ -220,11 +200,10 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
   startProtocol,
   stopProtocol,
   handleToggleAudio,
-  togglePupillometry,
-  exportLog,
+  exportCsv,
+  canStart,
+  evidencePanel,
   exportPng,
-  clearAll,
-  deleteSession,
   setViewSessionId,
   drawStage,
   drawChart
@@ -238,11 +217,11 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
             <>
               {idle ? (
                 <ActionToggleButton
-                  active={sqi.canStartProtocol}
+                  active={canStart}
                   accent="cyan"
                   isDarkMode={isDarkMode}
                   onClick={startProtocol}
-                  disabled={!sqi.canStartProtocol}
+                  disabled={!canStart}
                   icon={<Play size={12} />}
                   label={
                     sqi.status === 'WARMING_UP'
@@ -376,36 +355,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                 />
               )}
 
-              <ActionToggleButton
-                active={experimental}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                onClick={() => setExperimental(v => !v)}
-                icon={<FlaskConical size={12} />}
-                label={t('Try camera', 'Experimental', 'Exploratory')}
-                title={t(
-                  'Show an exploratory camera check of eye darkness',
-                  'Show exploratory webcam pupil-darkness proxy'
-                )}
-              />
-              {experimental && (
-                <ActionToggleButton
-                  active={pupilActive}
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  onClick={togglePupillometry}
-                  icon={pupilActive ? <CameraOff size={12} /> : <Camera size={12} />}
-                  label={
-                    pupilActive
-                      ? `${t('Eye check', 'Pupil proxy')} ${pupilRadiusProxy ?? '--'}`
-                      : t('Eye check', 'Pupil proxy')
-                  }
-                  title={t(
-                    'Counts dark pixels in the middle of the webcam view. Exploratory only.',
-                    'Dark-pixel count in the centre of the webcam frame. Not a validated pupil measure.'
-                  )}
-                />
-              )}
             </>
           }
           right={
@@ -414,16 +363,9 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                 <ActionToggleButton
                   accent="cyan"
                   isDarkMode={isDarkMode}
-                  onClick={() => exportLog('csv')}
+                  onClick={exportCsv}
                   icon={<Download size={12} />}
                   label={t('Save table', 'CSV')}
-                />
-                <ActionToggleButton
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                  onClick={() => exportLog('json')}
-                  icon={<Download size={12} />}
-                  label={t('Save data', 'JSON')}
                 />
                 <ActionToggleButton
                   accent="cyan"
@@ -432,23 +374,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                   icon={<ImageIcon size={12} />}
                   label={t('Save picture', 'PNG')}
                   title={t('Save the curve chart as an image', 'Export epoch average chart as PNG')}
-                />
-                <ActionToggleButton
-                  accent="rose"
-                  active={confirmClear}
-                  isDarkMode={isDarkMode}
-                  disabled={!idle}
-                  onClick={clearAll}
-                  icon={<Trash2 size={12} />}
-                  label={
-                    confirmClear
-                      ? t('Really delete all?', 'Confirm clear all?')
-                      : t('Delete all', 'Clear')
-                  }
-                  title={t(
-                    'Delete every saved round (asks twice)',
-                    'Delete all saved sessions (two-step confirm)'
-                  )}
                 />
               </>
             ) : undefined
@@ -554,45 +479,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
           </div>
         )}
 
-        {experimental && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono rounded-lg px-3 py-1.5 border ${
-              isDarkMode
-                ? 'text-violet-200/90 bg-violet-950/25 border-violet-500/30'
-                : 'text-violet-900 bg-violet-50 border-violet-300'
-            }`}
-          >
-            <span className="leading-snug">
-              {t(
-                'Exploratory only: the eye check counts dark spots in the middle of your camera. Room light and movement change it easily.',
-                'Exploratory: the webcam pupil proxy counts dark pixels in frame centre. Ambient light and movement dominate it; treat any slope as exploratory only.',
-                'Exploratory optical proxy: central dark-pixel fraction is uncalibrated and confounded by illumination.'
-              )}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider shrink-0 ${
-                isDarkMode ? 'text-amber-400' : 'text-amber-700'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-              Exploratory
-            </span>
-          </div>
-        )}
-
-        {pupilError && (
-          <div
-            className={`text-xs font-mono rounded-lg px-3 py-1.5 border ${
-              isDarkMode
-                ? 'text-rose-300 bg-rose-950/35 border-rose-500/35'
-                : 'text-rose-800 bg-rose-50 border-rose-300'
-            }`}
-          >
-            {pupilError}
-          </div>
-        )}
-        <video ref={videoRef} className="hidden" muted playsInline />
-
         {/* Stimulus / fixation stage (60 fps fluid progress arc, Focus Theater visibility aware) */}
         <div className={`w-full h-44 rounded-xl overflow-hidden border ${borderCls}`}>
           <CanvasStage
@@ -621,9 +507,8 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                 {
                   value: 'all' as const,
                   label: t(
-                    `All real finished (${completedSessions.length})`,
-                    `Pooled hardware (${completedSessions.length})`,
-                    `Pooled hardware (${completedSessions.length})`
+                    `All counted (${completedSessions.length})`,
+                    `Pooled protocol 4 (${completedSessions.length})`
                   )
                 }
               ]}
@@ -795,7 +680,7 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label={t('Beat predictor', 'Oracle skill', 'Micro-LSTM Skill')}
+            label={t('Beat predictor', 'Oracle skill', 'Oracle skill')}
             value={
               oracleStats.skill !== null
                 ? `${oracleStats.skill >= 0 ? '+' : ''}${Math.round(oracleStats.skill * 100)}`
@@ -817,8 +702,8 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
             }
             tooltip={t(
               'A small predictor guesses when your next heartbeat will arrive. Above 0% means it beats simply repeating the last gap.',
-              "Micro-LSTM next-beat forecast scored on clean beats (paused during SQI artifacts). Positive beats the naive 'next = last' baseline.",
-              'Online point-process forecast skill (1 - MAE_LSTM / MAE_naive) gated on 10 clean beats and SQI.'
+              "Inverse-Gaussian next-beat forecast scored on clean beats (paused during SQI artifacts). Positive beats the naive 'next = last' baseline.",
+              'Online point-process forecast skill (1 - MAE_model / MAE_naive) gated on 10 clean beats and SQI.'
             )}
             provenance="MODEL"
             isDarkMode={isDarkMode}
@@ -920,7 +805,9 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
           </div>
         )}
 
-        {/* Session ledger (Dark + Light adaptive) */}
+        {evidencePanel}
+
+        {/* Session list (Dark + Light adaptive) */}
         {sessions.length > 0 && (
           <div className={`rounded-lg border overflow-x-auto min-w-0 ${borderCls}`}>
             <table className="w-full text-left font-mono text-[11px]">
@@ -931,7 +818,6 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                   <th className="px-3 py-1.5">{t('Rest', 'Baseline', 'Baseline')}</th>
                   <th className="px-3 py-1.5">{t('Results', 'Mode', 'Blinding')}</th>
                   <th className="px-3 py-1.5">{t('State', 'Status', 'Provenance')}</th>
-                  <th className="px-3 py-1.5" />
                 </tr>
               </thead>
               <tbody className={tableDivideCls}>
@@ -999,32 +885,12 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                               : isNonHardware
                                 ? t('unverified (not saved)', 'unconnected (session-only)')
                                 : sess.completed
-                                  ? t('done · saved', 'complete · saved')
+                                  ? sess.protocolVersion === undefined
+                                    ? t('done · earlier method', 'complete · earlier method')
+                                    : sess.sealed
+                                      ? t('done · counted', 'complete · pooled')
+                                      : t('done · shown live, not counted', 'complete · unsealed, not pooled')
                                   : t('stopped early (not pooled)', 'partial (not pooled)')}
-                        </td>
-                        <td className="px-3 py-1.5 text-right">
-                          {!isActive && (
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                deleteSession(sess.id);
-                              }}
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                                confirmDeleteId === sess.id
-                                  ? isDarkMode
-                                    ? 'border-rose-500/50 text-rose-300 bg-rose-500/10'
-                                    : 'border-rose-400 text-rose-700 bg-rose-50'
-                                  : isDarkMode
-                                    ? 'border-transparent text-slate-500 hover:text-rose-300'
-                                    : 'border-transparent text-slate-400 hover:text-rose-600'
-                              }`}
-                              aria-label={t('Delete this round', 'Delete session')}
-                            >
-                              <Trash2 size={11} />
-                              {confirmDeleteId === sess.id ? t('sure?', 'confirm') : ''}
-                            </button>
-                          )}
                         </td>
                       </tr>
                     );
@@ -1157,9 +1023,9 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
         )}
 
         <DualLensPanel
-          classicalTitle="Empirical Design: Blinded Coin-Flip Trials & Online RNN Prediction"
+          classicalTitle="Empirical Design: Blinded Coin-Flip Trials & Point-Process Beat Forecast"
           classicalBody={`Each trial records a ${settings.baselineSec} s resting baseline, a ${ANTICIPATION_SEC} s blind pre-stimulus window, a ${STIMULUS_SEC} s still-image (and opt-in sound) reveal, and a jittered ${COOLDOWN_MIN_SEC}-${COOLDOWN_MAX_SEC} s cooldown. Valence is drawn by an independent crypto coin flip at the instant of reveal, so trial history carries zero information about the next stimulus (eliminating balanced-queue expectation bias). HR is computed time-weighted from beat-accurate RR intervals with ectopic (>20% jump) and SQI artifact-rate (>20% / rejected epoch) exclusion; trials with <60% clean coverage are excluded. Inferential Welch t-test, Cohen's d with 95% CI, and 10,000-shuffle permutation p-values unlock only after >=10 clean trials (>=5 per valence), and simulated or disconnected runs are strictly blocked from persistent hardware statistics.`}
-          classicalFormula="t = (μ_A - μ_C) / sqrt(s²_A/n_A + s²_C/n_C) · df = Welch-Satterthwaite · d = (μ_A - μ_C)/s_pooled · skill = 1 - MAE_LSTM / MAE_naive"
+          classicalFormula="t = (μ_A - μ_C) / sqrt(s²_A/n_A + s²_C/n_C) · df = Welch-Satterthwaite · d = (μ_A - μ_C)/s_pooled · skill = 1 - MAE_model / MAE_naive"
           frontierTitle="Frontier: McCraty (2004), Radin & Mossbridge Presentiment Hypothesis"
           frontierBody="HeartMath (McCraty et al. 2004) and pupillometry/electrodermal studies (Radin; Mossbridge et al. 2012 meta-analysis) report small pre-stimulus physiological differences a few seconds before randomly selected arousing stimuli. Critics attribute such effects to expectation bias, optional stopping, low-N p-hacking, and analysis flexibility. This lab eliminates those artifacts by design (independent crypto randomization, sealed planned N, statistical warmup gates, hardware-only persistence, SQI rejection, and exportable raw data) so any residual effect can be evaluated honestly."
           frontierCitation="McCraty R, Atkinson M, Bradley RT (2004) J Altern Complement Med 10:133 · Mossbridge J, Tressoldi P, Utts J (2012) Front Psychol 3:390 · Oschman & Oschman (2015) J Vortex Sci Technol 2:121"

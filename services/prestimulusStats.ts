@@ -56,6 +56,19 @@ export function windowHr(beats: BeatSample[], t0: number, t1: number): { mean: n
   return { mean: n > 0 ? sum / n : 0, coverage: total > 0 ? n / total : 0 };
 }
 
+/**
+ * Closed-window mean HR over [t0, t1): only beats that had arrived by `t1` count, so an
+ * interval that ends after the window closes cannot contribute, not even its length.
+ */
+export function windowHrClosed(beats: BeatSample[], t0: number, t1: number): { mean: number; coverage: number } {
+  return windowHr(beatsArrivedBy(beats, t1), t0, t1);
+}
+
+/** The beats whose arrival stamp is at or before `t`. */
+export function beatsArrivedBy(beats: BeatSample[], t: number): BeatSample[] {
+  return beats.filter(b => b.t <= t);
+}
+
 export const mean = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
 export const sampleVar = (arr: number[], m = mean(arr)) =>
   arr.length > 1 ? arr.reduce((acc, v) => acc + (v - m) * (v - m), 0) / (arr.length - 1) : 0;
@@ -222,23 +235,28 @@ export function compareGroups(a: number[], b: number[], permutations = 0): Group
   };
 }
 
-/** Cryptographically random fair coin (independent per trial, no balanced-queue expectation bias). */
-export function cryptoCoin(): boolean {
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    const buf = new Uint8Array(1);
-    crypto.getRandomValues(buf);
-    return (buf[0] & 1) === 1;
-  }
-  return Math.random() < 0.5;
+/** True when the system random source is present. Without it no draw is made at all. */
+export function hasSystemRandom(): boolean {
+  return typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function';
 }
 
-/** Uniform random in [lo, hi) using crypto when available. */
+/** One raw byte from the system random source. Throws when there is none: there is no fallback. */
+export function cryptoDrawByte(): number {
+  if (!hasSystemRandom()) throw new Error('No system random source');
+  return crypto.getRandomValues(new Uint8Array(1))[0];
+}
+
+/** The coin a raw draw byte stands for (its lowest bit). */
+export const coinFromByte = (byte: number): boolean => (byte & 1) === 1;
+
+/** Fair coin from the system random source, independent on every call. */
+export function cryptoCoin(): boolean {
+  return coinFromByte(cryptoDrawByte());
+}
+
+/** Uniform random in [lo, hi) from the system random source. */
 export function cryptoUniform(lo: number, hi: number): number {
-  let u = Math.random();
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    u = buf[0] / 0x100000000;
-  }
+  if (!hasSystemRandom()) throw new Error('No system random source');
+  const u = crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000;
   return lo + u * (hi - lo);
 }

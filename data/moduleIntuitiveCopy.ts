@@ -199,7 +199,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       steps: [
         'Pick 10, 20, or 30 rounds in the top bar with Keep Sealed enabled and press Start Hunch Check.',
         'Stay relaxed and still on the Picture Screen while each picture is chosen by a fair coin flip right as it appears.',
-        'Review the unsealed Reaction Curve and 10,000-shuffle chance check when all rounds finish.'
+        'Review the unsealed Reaction Curve and 10,000-shuffle chance check when all rounds finish.',
+        'Watch Evidence So Far grow with each session. Save Record carries it to your other devices.'
       ],
       tips: ['Avoid moving, talking, or changing your breathing rhythm mid-round so every waiting window stays fair.']
     }
