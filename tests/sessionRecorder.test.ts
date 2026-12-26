@@ -5,10 +5,17 @@ import {
   FlightReplayController,
   SessionFlightRecorder,
   buildRecordingFilename,
+  joinRecording,
   parseFlightRecordingJson,
-  serializeFlightRecording
+  recordingFileParts,
+  type HeartFlightRecordingV1,
+  type RecordingPiece,
+  type RecordingStart
 } from '../services/sessionRecorder.ts';
+import { appendAcc, appendEcg, type EcgBufferSample } from '../services/rawSampleBuffers.ts';
+import { EcgProcessor } from '../services/ecgDsp.ts';
 import type { PolarAccSample, PolarEcgSample, PolarPmdStats } from '../services/polarPmd.ts';
+import { syntheticEcg } from './helpers/syntheticEcg.ts';
 
 function makePmdStats(overrides: Partial<PolarPmdStats> = {}): PolarPmdStats {
   return {
@@ -28,13 +35,23 @@ function makePmdStats(overrides: Partial<PolarPmdStats> = {}): PolarPmdStats {
   };
 }
 
+/** Records the way the app does: what leaves the recorder is all there is at the end. */
+function startRecording(rec: SessionFlightRecorder, meta: RecordingStart) {
+  const pieces: RecordingPiece[] = [];
+  rec.start(meta, piece => pieces.push(piece));
+  return {
+    pieces,
+    stop: (endedAtMs: number): HeartFlightRecordingV1 => joinRecording(rec.stop(endedAtMs)!, pieces)
+  };
+}
+
 describe('SessionFlightRecorder & FlightReplayController', () => {
   it('records HR/RR, 130 Hz ECG (with hwT), 200 Hz ACC, PMD upgrades, and pacer events accurately', () => {
     const t0 = Date.now();
     const rec = new SessionFlightRecorder();
     assert.equal(rec.isActive, false);
 
-    rec.start({
+    const session = startRecording(rec, {
       startedAtMs: t0,
       deviceName: 'Polar H10 A1B2C3',
       source: 'BLE_HRM',
@@ -77,12 +94,8 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
       }
     );
 
-    // Explicitly supply wall-clock timestamps within the recorder window for recordHr?
-    // When pkt.timestampMs is provided, recordHr uses it relative to startedAtMs unless getElapsedMs > max;
-    // t0 is historical so getElapsedMs(Date.now()) could exceed MAX if Date.now() >> t0; verify startedAtMs near Date.now().
-    const out = rec.stop(t0 + 2000);
+    const out = session.stop(t0 + 2000);
     assert.equal(rec.isActive, false);
-    assert.ok(out);
     assert.equal(out.schema, FLIGHT_RECORDING_SCHEMA);
     assert.equal(out.source, 'POLAR_H10_PMD');
     assert.equal(out.durationMs, 2000);
@@ -99,7 +112,7 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
   it('records HR packets relative to active startedAtMs and enforces JSON round-trip validation', () => {
     const now = Date.now();
     const rec = new SessionFlightRecorder();
-    rec.start({
+    const session = startRecording(rec, {
       startedAtMs: now,
       deviceName: 'Polar H10 Live',
       source: 'POLAR_H10_PMD',
@@ -111,13 +124,11 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
     rec.recordEcgBatch([{ v: 0.912, t: now + 600, hwT: 50_000 }], now + 610);
     rec.recordAccBatch([{ t: now + 605, x: 0.02, y: 0.01, z: 1.0, hwT: 50_005 }], now + 615);
 
-    const saved = rec.stop(now + 1800);
-    assert.ok(saved);
+    const saved = session.stop(now + 1800);
     assert.equal(saved.summary.hrPackets, 2);
     assert.equal(saved.summary.rrBeats, 2);
 
-    const json = serializeFlightRecording(saved);
-    const reparsed = parseFlightRecordingJson(json);
+    const reparsed = parseFlightRecordingJson(recordingFileParts(saved, session.pieces).join(''));
 
     assert.equal(reparsed.schema, FLIGHT_RECORDING_SCHEMA);
     assert.equal(reparsed.deviceName, 'Polar H10 Live');
@@ -143,7 +154,7 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
   it('replays streams deterministically at 1x/2x, preserves hwT, pauses, seeks with anchor reset, and completes', () => {
     const baseMs = Date.now();
     const recorder = new SessionFlightRecorder();
-    recorder.start({
+    const session = startRecording(recorder, {
       startedAtMs: baseMs,
       deviceName: 'Polar H10 ReplayTest',
       source: 'POLAR_H10_PMD',
@@ -167,7 +178,7 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
     recorder.recordHr({ timestampMs: baseMs + 400, bpm: 68, rrMs: [882.35], rrFlagPresent: true });
     recorder.recordHr({ timestampMs: baseMs + 900, bpm: 69, rrMs: [869.57], rrFlagPresent: true });
 
-    const recording = recorder.stop(baseMs + 1000)!;
+    const recording = session.stop(baseMs + 1000);
 
     const hrEvents: Array<{ bpm: number; rrMs: number[]; timestampMs: number }> = [];
     const ecgBatches: PolarEcgSample[][] = [];
@@ -231,4 +242,114 @@ describe('SessionFlightRecorder & FlightReplayController', () => {
     assert.equal(ctrl.currentPlayheadMs, 300);
     assert.equal(pacerRates[pacerRates.length - 1], 6.0);
   });
+
+  it('lets go of the data every few seconds, and the pieces make the whole file again', () => {
+    const { recording, pieces, sent } = recordHeart(30);
+    assert.ok(pieces.length >= 6, `30 s left in ${pieces.length} pieces`);
+    const longest = Math.max(...pieces.map(p => JSON.parse(`[${p.ecg}]`).length));
+    assert.ok(longest <= 10, `a piece holds ${longest} packets of 0.56 s`);
+
+    assert.equal(recording.ecg.flatMap(b => b.v).length, sent.length);
+    assert.deepEqual(parseFlightRecordingJson(recordingFileParts(recording, pieces).join('')), recording);
+  });
+
+  it('fills the raw buffers and measures the same heart at 1x and 2x', () => {
+    const { recording, sent } = recordHeart(40);
+    const once = watchReplay(recording, 1);
+    const twice = watchReplay(recording, 2);
+
+    for (const { ecg, volts } of [once, twice]) {
+      assert.ok(ecg.length > 1000, `the ECG panels hold ${ecg.length} samples`);
+      assert.equal(volts.length, ecg.length);
+      assert.equal(ecg.at(-1)!.v, sent.at(-1)!.v);
+    }
+    assert.ok(once.beats.length > 25, `${once.beats.length} beats in the reader's last 30 s`);
+    assert.equal(twice.beats.length, once.beats.length);
+    twice.beats.forEach((rr, i) => assert.ok(Math.abs(rr - once.beats[i]) < 2, `beat ${i}: ${rr} against ${once.beats[i]} ms`));
+  });
+
+  it('keeps one clock through speed changes and pauses: never backwards, never late', () => {
+    const { recording } = recordHeart(40);
+    const times: number[] = [];
+    let wall = 7_000_000;
+    const ctrl = new FlightReplayController(recording, {
+      onHrEvent: () => {},
+      onEcgBatch: batch => {
+        times.push(...batch.map(s => s.t));
+        assert.ok(batch.at(-1)!.t > wall - 100, 'the newest sample is never behind the wall clock');
+      },
+      onAccBatch: () => {}
+    });
+    const run = (ms: number) => {
+      for (let i = 0; i < ms; i += 20) ctrl.step((wall += 20));
+    };
+    ctrl.play(wall);
+    run(5000);
+    ctrl.setSpeed(2);
+    run(5000);
+    ctrl.setSpeed(1);
+    run(3000);
+    ctrl.pause();
+    run(30_000);
+    ctrl.play(wall);
+    run(4000);
+
+    const steps = times.slice(1).map((t, i) => t - times[i]);
+    assert.ok(Math.min(...steps) > 7, `smallest step ${Math.min(...steps)} ms`);
+    assert.equal(steps.filter(step => step > 9).length, 1, 'the only jump is the pause');
+  });
+
+  it('marks the first beats after a long silence, so nothing is measured across it', () => {
+    const start = 1_700_000_000_000;
+    const recorder = new SessionFlightRecorder();
+    const session = startRecording(recorder, { startedAtMs: start, deviceName: 'H10', source: 'BLE_HRM', pmdStats: null });
+    for (const at of [1000, 2000, 3000, 63_000, 64_000]) {
+      recorder.recordHr({ timestampMs: start + at, bpm: 60, rrMs: [1000], rrFlagPresent: true });
+    }
+    const marks: boolean[] = [];
+    const ctrl = new FlightReplayController(session.stop(start + 65_000), {
+      onHrEvent: ev => marks.push(ev.afterGap),
+      onEcgBatch: () => {},
+      onAccBatch: () => {}
+    });
+    let wall = 1000;
+    ctrl.play(wall);
+    while (ctrl.isPlaying) ctrl.step((wall += 200));
+    assert.deepEqual(marks, [false, false, false, true, false]);
+  });
 });
+
+function recordHeart(seconds: number) {
+  const { samples } = syntheticEcg({ beats: Math.ceil(seconds / 0.9), rrMs: b => 880 + 40 * (b % 3) });
+  const sent: PolarEcgSample[] = samples.map(s => ({ t: s.i, v: s.v, hwT: s.hwT }));
+  const start = sent[0].t - 10;
+  const recorder = new SessionFlightRecorder();
+  const session = startRecording(recorder, { startedAtMs: start, deviceName: 'H10', source: 'POLAR_H10_PMD', pmdStats: null });
+  for (let i = 0; i < sent.length; i += 73) {
+    const packet = sent.slice(i, i + 73);
+    recorder.recordEcgBatch(packet, packet.at(-1)!.t + 30);
+  }
+  return { recording: session.stop(sent.at(-1)!.t + 50), pieces: session.pieces, sent };
+}
+
+/** Plays a recording into the buffers every instrument reads, and lets the ECG reader follow them. */
+function watchReplay(recording: HeartFlightRecordingV1, speed: 1 | 2) {
+  const ecg: EcgBufferSample[] = [];
+  const volts: number[] = [];
+  const acc: PolarAccSample[] = [];
+  const reader = new EcgProcessor();
+  const ctrl = new FlightReplayController(recording, {
+    onHrEvent: () => {},
+    onEcgBatch: batch => {
+      appendEcg(batch.map(({ t, v }) => ({ t, v })), ecg, volts); // without the strap's own clock, spacing is all there is
+      reader.ingest(ecg);
+    },
+    onAccBatch: batch => appendAcc(batch, acc)
+  });
+  ctrl.setSpeed(speed);
+  let wall = 5_000_000;
+  ctrl.play(wall);
+  while (ctrl.isPlaying) ctrl.step((wall += 20));
+  const times = reader.peaks.map(p => p.trueT ?? p.t);
+  return { ecg, volts, beats: times.slice(1).map((t, i) => t - times[i]) };
+}

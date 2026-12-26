@@ -9,6 +9,9 @@
 //     keeps dropping while raw ECG/ACC is being started, the strap is
 //     reconnected with those streams switched off instead of looping forever.
 //  5. Teardown never writes to the strap; the link is simply closed.
+//  6. A strap that was up and drops out is looked for until it is back: a few
+//     quick tries, then a slow one every few seconds, for as long as a recording
+//     runs and otherwise for `keepLookingMs`. Only a first connect gives up fast.
 
 import { GattQueue, LinkLostError, LinkSession } from './gattLink.ts';
 import { PolarPmdClient } from './polarPmd.ts';
@@ -47,9 +50,15 @@ export interface HeartLinkOptions {
   opTimeoutMs?: number;
   /** Pause after closing an old GATT link before starting a fresh connect. */
   disconnectSettleMs?: number;
-  /** Give up when the link drops this many times inside `flapWindowMs`. */
+  /** Give up when the link drops this many times inside `flapWindowMs` (or slow down if it must go on). */
   maxFlaps?: number;
   flapWindowMs?: number;
+  /** After the quick retries, pause this long between looks for a strap that was up before. */
+  lookEveryMs?: number;
+  /** How long to look for it when `mustKeepLooking` does not ask for more. */
+  keepLookingMs?: number;
+  /** True while the person would lose something if the search ended, such as a running recording. */
+  mustKeepLooking?: () => boolean;
 }
 
 const DEFAULTS: Required<HeartLinkOptions> = {
@@ -60,8 +69,15 @@ const DEFAULTS: Required<HeartLinkOptions> = {
   opTimeoutMs: 15000,
   disconnectSettleMs: 250,
   maxFlaps: 8,
-  flapWindowMs: 120000
+  flapWindowMs: 120000,
+  lookEveryMs: 12000,
+  keepLookingMs: 20 * 60_000,
+  mustKeepLooking: () => false
 };
+
+const GAVE_UP = 'Sensor disconnected. Check the strap is worn and moist, then tap Connect.';
+const FLAPPING = 'The sensor keeps disconnecting. Check the strap is snug and moist, then tap Connect.';
+const LOOKING = 'The strap dropped out. It reconnects by itself as soon as it is snug, moist and in reach.';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -84,6 +100,9 @@ export class HeartLink {
   private pmd: PolarPmdClient | null = null;
 
   private state: HeartLinkState = 'idle';
+  private message: string | null = null;
+  /** The running loop looks for a strap that was up before. */
+  private isLooking = false;
   /** Link drops blamed on raw-stream setup (ECG side / ACC side). */
   private rawStrikes = 0;
   private accStrikes = 0;
@@ -114,7 +133,10 @@ export class HeartLink {
   }
 
   private emit(state: HeartLinkState, message: string | null) {
+    // Said once: a note the person dismissed must not come back with every try
+    if (state === 'reconnecting' && this.state === state && this.message === message) return;
     this.state = state;
+    this.message = message;
     this.cb.onStatus({
       state,
       message,
@@ -126,10 +148,11 @@ export class HeartLink {
   /**
    * User-initiated connect. Resolves when the strap is connected or the
    * attempts are exhausted (status callbacks carry the outcome). Calling it
-   * again while it is already working on the same device is a no-op.
+   * again while it is already working on the same device is a no-op, except
+   * during the slow search for a lost strap: then it tries at once.
    */
   connect(device: any): Promise<void> {
-    if (this.loop && this.device === device) return this.loop;
+    if (this.loop && this.device === device && !this.isLooking) return this.loop;
     // Cancel any graceful goodbye still in progress so it cannot collide with the new link.
     if (this.goodbyeSession) {
       this.goodbyeSession.kill();
@@ -256,20 +279,18 @@ export class HeartLink {
     }
     this.release();
     this.cb.onPmdStats(null);
-    if (!this.noteDrop()) return;
+    this.noteDrop();
     void this.startLoop(device, true);
   }
 
-  /** Record a drop; returns false (and reports failure) if the link is flapping. */
-  private noteDrop(): boolean {
+  private noteDrop() {
+    this.dropTimes.push(Date.now());
+  }
+
+  private isFlapping(): boolean {
     const now = Date.now();
     this.dropTimes = this.dropTimes.filter(t => now - t < this.opt.flapWindowMs);
-    this.dropTimes.push(now);
-    if (this.dropTimes.length >= this.opt.maxFlaps) {
-      this.emit('failed', 'The sensor keeps disconnecting. Check the strap is snug and moist, then tap Connect.');
-      return false;
-    }
-    return true;
+    return this.dropTimes.length >= this.opt.maxFlaps;
   }
 
   private blameRaw(phase: string) {
@@ -283,6 +304,7 @@ export class HeartLink {
 
   private startLoop(device: any, isReconnect: boolean, settleBeforeFirstAttempt = false): Promise<void> {
     const token = this.token;
+    this.isLooking = isReconnect;
     const loop = this.runLoop(device, token, isReconnect, settleBeforeFirstAttempt).finally(() => {
       if (this.loop === loop) this.loop = null;
     });
@@ -298,13 +320,24 @@ export class HeartLink {
   ): Promise<void> {
     const delays = this.opt.backoffMs;
     const maxAttempts = delays.length + 1;
+    const lookUntil = isReconnect ? Date.now() + this.opt.keepLookingMs : 0;
     let reconnecting = isReconnect;
     let retries = 0;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    for (let attempt = 1; ; attempt++) {
+      const flapping = this.isFlapping();
+      const isQuick = attempt <= maxAttempts && !flapping;
+      const mayGiveUp = !isReconnect || !this.opt.mustKeepLooking();
+      if (mayGiveUp && (flapping || (!isQuick && Date.now() >= lookUntil))) {
+        this.emit('failed', flapping ? FLAPPING : GAVE_UP);
+        return;
+      }
       if (reconnecting) {
-        this.emit('reconnecting', `Sensor connection lost. Reconnecting (${attempt}/${maxAttempts})...`);
-        await sleep(delays[Math.min(retries++, delays.length - 1)]);
+        this.emit(
+          'reconnecting',
+          isReconnect ? LOOKING : `Sensor connection lost. Reconnecting (${attempt}/${maxAttempts})...`
+        );
+        await sleep(isQuick ? delays[Math.min(retries++, delays.length - 1)] : this.opt.lookEveryMs);
       } else {
         this.emit('connecting', null);
         if (attempt === 1 && settleBeforeFirstAttempt && this.opt.disconnectSettleMs > 0) {
@@ -323,7 +356,7 @@ export class HeartLink {
         if (token !== this.token) return;
         const phase = session.phase;
         const lost = e instanceof LinkLostError || !device.gatt?.connected;
-        console.warn(`[Bluetooth] Attempt ${attempt}/${maxAttempts} failed during ${phase}:`, e?.message || e);
+        console.warn(`[Bluetooth] Attempt ${attempt} failed during ${phase}:`, e?.message || e);
         if (lost && phase.startsWith('pmd-')) this.blameRaw(phase);
         this.release();
         this.cb.onPmdStats(null);
@@ -333,11 +366,10 @@ export class HeartLink {
           this.emit('failed', e?.message || 'This sensor does not offer heart rate over Bluetooth.');
           return;
         }
-        if (!this.noteDrop()) return;
+        this.noteDrop();
         reconnecting = true;
       }
     }
-    this.emit('failed', 'Sensor disconnected. Check the strap is worn and moist, then tap Connect.');
   }
 
   /** One connection attempt: link, heart rate, then (optionally) raw streams. */

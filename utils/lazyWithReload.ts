@@ -1,4 +1,5 @@
 import React from 'react';
+import { liveSessionGate } from '../services/liveSessionGate.ts';
 
 export const CHUNK_RELOAD_STORAGE_KEY = 'heartapp_chunk_reload_ts';
 export const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
@@ -53,11 +54,16 @@ export interface ChunkReloadOptions {
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
   now?: number;
   reload?: () => void;
+  isLive?: () => boolean;
 }
 
+/** Reloads once onto the new build, but never during a live session: there the person decides (ModuleShield). */
 export function attemptChunkSkewReload(opts: ChunkReloadOptions = {}): boolean {
   if (reloadInFlight) {
     return true;
+  }
+  if ((opts.isLive ?? (() => liveSessionGate.isLive()))()) {
+    return false;
   }
   const storage = opts.storage !== undefined ? opts.storage : getSessionStorageSafe();
   const now = opts.now ?? Date.now();

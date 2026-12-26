@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findRecord, verifyLedger, type LedgerRecord, type LedgerState } from '../../../services/experimentLedger';
-import { experimentLedgerStore, requestDurableStorage } from '../../../services/experimentLedgerStore';
+import { requestDurableStorage } from '../../../services/durableStorage';
+import { experimentLedgerStore } from '../../../services/experimentLedgerStore';
 import {
   buildFieldRecord,
   computeFieldEvidence,

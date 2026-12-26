@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pause, Play, Square, X } from 'lucide-react';
+import { formatLength } from '../../utils/formatLength';
 
 /**
  * SessionStrip: the single home for anything that is live and global.
@@ -31,13 +32,6 @@ export interface SessionStripProps {
   onToggleReplaySpeed?: () => void;
   notice?: string | null;
   onDismissNotice?: () => void;
-}
-
-function fmtMmSs(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
 export const SessionStrip: React.FC<SessionStripProps> = ({
@@ -96,7 +90,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
           <span className={`text-xs font-semibold ${strongCls}`}>Recording</span>
           <span className={`text-xs font-mono tabular-nums ${mutedCls}`}>
-            {fmtMmSs(recordingElapsedSec * 1000)}
+            {formatLength(recordingElapsedSec * 1000)}
           </span>
           <span className={`hidden sm:inline text-xs truncate min-w-0 ${mutedCls}`}>
             Every beat and raw sample is being saved.
@@ -142,7 +136,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
             style={{ accentColor: 'var(--ht-primary)' }}
           />
           <span className={`text-xs font-mono tabular-nums whitespace-nowrap ${mutedCls}`}>
-            {`${fmtMmSs(replayProgressMs)} / ${fmtMmSs(replayDurationMs)}`}
+            {`${formatLength(replayProgressMs)} / ${formatLength(replayDurationMs)}`}
           </span>
           <button
             type="button"
