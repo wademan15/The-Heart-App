@@ -678,7 +678,7 @@ export const App: React.FC = () => {
       setActiveLayoutId(prev => (prev === 'alien_temple' ? 'holistic_biofeedback' : prev));
     }
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, [globalLens, labSubView]);
 
@@ -1061,7 +1061,7 @@ export const App: React.FC = () => {
           setFooterTab('home');
           lastNonAlienTabRef.current = 'home';
           setActiveLayoutId('holistic_biofeedback');
-          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
           return;
       }
       if (tabId) {
@@ -1076,7 +1076,7 @@ export const App: React.FC = () => {
       lastNonAlienTabRef.current = 'lab';
       setActiveLayoutId(prev => (prev === 'alien_temple' || prev === 'holistic_biofeedback' ? 'consolidated_observatory' : prev));
       if (typeof window !== 'undefined') {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo({ top: 0, behavior: 'auto' });
       }
   }, []);
 
@@ -3606,7 +3606,7 @@ export const App: React.FC = () => {
                           setMinimizedModules(prev => ({ ...prev, [suiteId]: false }));
                           setModuleOrder(prev => (prev.includes(suiteId) ? prev : [suiteId, ...prev]));
                         }
-                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
                       }}
                       labSubView={labSubView}
                       onChangeLabSubView={(v) => {

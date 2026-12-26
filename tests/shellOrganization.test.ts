@@ -200,3 +200,9 @@ test('Search clears and takes the focus in the commit that opens it, so no typed
   assert.match(palette, /useLayoutEffect\(\(\) => \{\s+if \(!isOpen\) return;\s+setQuery\(''\);\s+setSelectedIdx\(0\);\s+inputRef\.current\?\.focus\(\);/);
   assert.doesNotMatch(palette, /setTimeout\(\(\) => inputRef\.current\?\.focus\(\)/);
 });
+
+test('A new page starts at the top at once, with no animated slide past its content', () => {
+  const app = readRepoFile('App.tsx');
+  assert.match(app, /window\.scrollTo\(\{ top: 0, behavior: 'auto' \}\)/);
+  assert.doesNotMatch(app, /window\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/);
+});
