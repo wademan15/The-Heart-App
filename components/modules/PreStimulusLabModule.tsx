@@ -6,6 +6,8 @@ import { MetricProvenance, useLens } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { PreStimulusIntuitiveBento } from './prestimulus/PreStimulusIntuitiveBento';
 import { PreStimulusEmpiricalBento } from './prestimulus/PreStimulusEmpiricalBento';
+import { EvidencePanel } from './prestimulus/EvidencePanel';
+import { useHunchLedger } from './prestimulus/useHunchLedger';
 import {
   buildPreStimulusIntuitiveCoaching,
   computePreStimulusIntuitiveSummary
@@ -22,8 +24,10 @@ import { prestimulusLabAudio } from '../../services/prestimulus_labAudio';
 import {
   BeatSample,
   compareGroups,
-  cryptoCoin,
-  cryptoUniform
+  coinFromByte,
+  cryptoDrawByte,
+  cryptoUniform,
+  hasSystemRandom
 } from '../../services/prestimulusStats';
 import {
   ANTICIPATION_SEC,
@@ -50,9 +54,10 @@ import {
   evaluateStatisticalWarmup,
   filterPersistableSessions,
   ingestRrPacket,
-  isSessionPersistable,
-  isSessionPoolable
+  isSessionPersistable
 } from '../../services/prestimulus_labDsp';
+import { HUNCH_PROTOCOL_V4 } from '../../services/hunchEvidence';
+import { liveSessionGate } from '../../services/liveSessionGate';
 import { OracleMetrics } from '../../types';
 import { runCardiacPhaseSurrogateTest } from '../../services/advancedNeurocardiologyDsp';
 
@@ -89,7 +94,7 @@ interface PreStimulusLabModuleProps {
 type ProtocolPhase = 'IDLE' | 'BASELINE' | 'ANTICIPATION' | 'STIMULUS' | 'COOLDOWN' | 'COMPLETE';
 
 const STIMULUS_FADE_MS = 600;
-const PERMUTATIONS = 10000;
+const PERMUTATIONS = HUNCH_PROTOCOL_V4.permutations;
 
 interface LabSettings {
   plannedTrials: 10 | 20 | 30;
@@ -135,12 +140,20 @@ function loadSessions(): LabSession[] {
   }
 }
 
-function savePersistableSessions(sessions: LabSession[]): void {
+/**
+ * Writes sessions into the saved list, replacing the ones with the same id and leaving the rest
+ * alone, so a second open tab cannot drop them. Returns false when the browser is out of room.
+ */
+function saveSessions(changed: LabSession[]): boolean {
+  const clean = filterPersistableSessions(changed);
+  if (clean.length === 0) return true;
+  const ids = new Set(clean.map(s => s.id));
   try {
-    const clean = filterPersistableSessions(sessions);
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(clean));
+    const next = [...loadSessions().filter(s => !ids.has(s.id)), ...clean];
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(next.sort((a, b) => a.startedAt - b.startedAt)));
+    return true;
   } catch {
-    // Storage full or unavailable
+    return false;
   }
 }
 
@@ -344,27 +357,42 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     setAudioOn(true);
   }, [handleStopAudio, flashNotice, t]);
 
-  // --- Sessions ledger (verified real hardware persisted; demo/unconnected kept session-only) ---
+  // --- Sessions (strap sessions are saved; demo and unconnected ones last for this visit) ---
   const [sessions, setSessions] = useState<LabSession[]>(() => loadSessions());
-  const [viewSessionId, setViewSessionId] = useState<string | null>(() => {
-    const s = loadSessions();
-    return s.length ? s[s.length - 1].id : null;
-  });
+  const sessionsRef = useRef(sessions);
+  const [viewSessionId, setViewSessionId] = useState<string | null>(
+    () => sessions[sessions.length - 1]?.id ?? null
+  );
   const [scope, setScope] = useState<'session' | 'all'>('session');
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const commitSessions = useCallback(
-    (updater: (prev: LabSession[]) => LabSession[], opts?: { allowStorageWrite?: boolean }) => {
-      setSessions(prev => {
-        const next = updater(prev);
-        if (opts?.allowStorageWrite) {
-          savePersistableSessions(next);
-        }
-        return next;
-      });
+  /** Adds or replaces sessions on screen and, for strap sessions, in the saved list. */
+  const putSessions = useCallback((changed: LabSession[]): boolean => {
+    const ids = new Set(changed.map(s => s.id));
+    const kept = sessionsRef.current.filter(s => !ids.has(s.id));
+    sessionsRef.current = [...kept, ...changed].sort((a, b) => a.startedAt - b.startedAt);
+    setSessions(sessionsRef.current);
+    const saved = saveSessions(changed);
+    if (!saved) {
+      flashNotice(
+        t(
+          'This browser is out of room, so new rounds are not being saved. Save your record, then start fresh.',
+          'Local storage is full: new rounds are not being saved. Save the record, then start a new ledger.'
+        ),
+        'rose'
+      );
+    }
+    return saved;
+  }, [flashNotice, t]);
+
+  const updateSession = useCallback(
+    (sid: string, change: (s: LabSession) => LabSession): LabSession | null => {
+      const current = sessionsRef.current.find(s => s.id === sid);
+      if (!current) return null;
+      const next = change(current);
+      putSessions([next]);
+      return next;
     },
-    []
+    [putSessions]
   );
 
   // --- Protocol state ---
@@ -378,11 +406,18 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   const cooldownSecRef = useRef(COOLDOWN_MIN_SEC);
   const trialIdxRef = useRef(0);
   const activeSessionIdRef = useRef<string | null>(null);
-  const activeSessionPersistableRef = useRef(false);
-  const activeSessionOriginRef = useRef<'HARDWARE' | 'SIMULATOR' | 'UNVERIFIED'>('UNVERIFIED');
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const drawByteRef = useRef<number | undefined>(undefined);
   const trialSqiDegradedRef = useRef(false);
-  const pupilSamplesRef = useRef<number[]>([]);
   const isRunning = phase !== 'IDLE' && phase !== 'COMPLETE';
+  const ledger = useHunchLedger(sessions, activeSessionId, putSessions);
+  const recordSession = ledger.record;
+
+  // Hold page reloads and app updates while a round is under way
+  useEffect(() => {
+    liveSessionGate.set('experiment', isRunning);
+    return () => liveSessionGate.set('experiment', false);
+  }, [isRunning]);
 
   // --- Beat log & SQI freshness ---
   const beatsRef = useRef<BeatSample[]>([]);
@@ -502,7 +537,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     setCleanBeatCount(ingested.cleanBeats);
     setClockNowMs(Date.now());
 
-    // Score Micro-LSTM forecast against the beat it actually predicted (gated by SQI & beat validity)
+    // Score the next-beat forecast against the beat it actually predicted (gated by SQI & beat validity)
     const firstIdx = ingested.firstAddedIndex;
     const targetBeat = ingested.beats[ingested.beats.length - ingested.addedCount];
     if (firstIdx >= 1 && targetBeat) {
@@ -519,97 +554,6 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     }
   }, [rrIntervals, lastBeatTime]);
 
-  // --- Optional webcam pupil proxy (experimental; strictly paused/stopped on hide or power-off) ---
-  const [experimental, setExperimental] = useState(false);
-  const [pupilActive, setPupilActive] = useState(false);
-  const [pupilRadiusProxy, setPupilRadiusProxy] = useState<number | null>(null);
-  const [pupilError, setPupilError] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const pupilCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const pupilRafRef = useRef<number>(0);
-  const latestPupilRef = useRef<number | null>(null);
-
-  const stopPupillometry = useCallback(() => {
-    if (pupilRafRef.current) {
-      cancelAnimationFrame(pupilRafRef.current);
-      pupilRafRef.current = 0;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(tr => tr.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setPupilActive(false);
-    setPupilRadiusProxy(null);
-    latestPupilRef.current = null;
-  }, []);
-
-  useEffect(() => {
-    if (isIntuitive && pupilActive) {
-      stopPupillometry();
-    }
-  }, [isIntuitive, pupilActive, stopPupillometry]);
-
-  const togglePupillometry = async () => {
-    if (pupilActive) {
-      stopPupillometry();
-      return;
-    }
-    setPupilError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 160, height: 120, facingMode: 'user' },
-        audio: false
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      setPupilActive(true);
-      const offCanvas = pupilCanvasRef.current || document.createElement('canvas');
-      offCanvas.width = 64;
-      offCanvas.height = 48;
-      pupilCanvasRef.current = offCanvas;
-      const pCtx = offCanvas.getContext('2d', { willReadFrequently: true });
-      let lastSample = 0;
-      let lastUi = 0;
-      const sampleLoop = (now: number) => {
-        pupilRafRef.current = requestAnimationFrame(sampleLoop);
-        if (now - lastSample < 100 || !videoRef.current || !pCtx) return;
-        lastSample = now;
-        pCtx.drawImage(videoRef.current, 0, 0, 64, 48);
-        const img = pCtx.getImageData(16, 12, 32, 24).data;
-        let dark = 0;
-        for (let i = 0; i < img.length; i += 4) {
-          const lum = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
-          if (lum < 42) dark++;
-        }
-        const proxy = Math.sqrt(dark / (32 * 24)) * 100;
-        latestPupilRef.current = proxy;
-        if (now - lastUi > 1000) {
-          lastUi = now;
-          setPupilRadiusProxy(Math.round(proxy));
-        }
-      };
-      pupilRafRef.current = requestAnimationFrame(sampleLoop);
-    } catch {
-      setPupilError(
-        t(
-          'Camera access was blocked or unavailable.',
-          'Webcam access denied or unavailable.',
-          'Optical webcam stream unavailable.'
-        )
-      );
-      stopPupillometry();
-    }
-  };
-
-  useEffect(() => {
-    if (!experimental && pupilActive) stopPupillometry();
-  }, [experimental, pupilActive, stopPupillometry]);
-
   // --- Protocol state machine ---
   const enterPhase = useCallback((next: ProtocolPhase, durationSec: number) => {
     const now = performance.now();
@@ -623,24 +567,29 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     setPhase(next);
   }, []);
 
-  const stopProtocol = useCallback(() => {
-    phaseRef.current = 'IDLE';
-    revealTypeRef.current = null;
-    activeSessionIdRef.current = null;
-    activeSessionPersistableRef.current = false;
-    trialSqiDegradedRef.current = false;
-    prestimulusLabAudio.setBlindLock(false);
-    setPhase('IDLE');
-    prestimulusLabAudio.stopAll();
-    sensoryCueEngine.cancelSpeech();
-  }, []);
+  const stopProtocol = useCallback(
+    (reason: string) => {
+      const session = sessionsRef.current.find(s => s.id === activeSessionIdRef.current);
+      if (isSessionPersistable(session)) recordSession(session, reason);
+      phaseRef.current = 'IDLE';
+      revealTypeRef.current = null;
+      activeSessionIdRef.current = null;
+      setActiveSessionId(null);
+      trialSqiDegradedRef.current = false;
+      prestimulusLabAudio.setBlindLock(false);
+      setPhase('IDLE');
+      prestimulusLabAudio.stopAll();
+      sensoryCueEngine.cancelSpeech();
+    },
+    [recordSession]
+  );
 
-  // Stop intervals, pupillometry, and audio cleanly on hide, power-off, or unmount
+  // Stop the round and audio cleanly on hide, power-off, or unmount
   useEffect(() => {
     if (isHidden || !isPowered) {
       const wasActive = phaseRef.current !== 'IDLE' && phaseRef.current !== 'COMPLETE';
       if (wasActive) {
-        stopProtocol();
+        stopProtocol(isPowered ? 'hidden' : 'powered off');
         if (isHidden && isPowered) {
           flashNotice(
             t(
@@ -655,19 +604,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         prestimulusLabAudio.stopAll();
         sensoryCueEngine.cancelSpeech();
       }
-      if (streamRef.current || pupilRafRef.current) {
-        stopPupillometry();
-      }
     }
-  }, [isHidden, isPowered, stopProtocol, stopPupillometry, flashNotice, t]);
+  }, [isHidden, isPowered, stopProtocol, flashNotice, t]);
 
-  useEffect(() => {
-    return () => {
-      prestimulusLabAudio.stopAll();
-      sensoryCueEngine.cancelSpeech();
-      stopPupillometry();
-    };
-  }, [stopPupillometry]);
+  useEffect(() => () => stopProtocol('left the page'), [stopProtocol]);
 
   // Reset beat/oracle caches & abort active run if Simulator <-> Hardware mode toggles mid-run
   const prevSimRef = useRef(isSimulating);
@@ -682,7 +622,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     setOracleStats(EMPTY_ORACLE_STATS);
     resetChartFluids();
     if (phaseRef.current !== 'IDLE' && phaseRef.current !== 'COMPLETE') {
-      stopProtocol();
+      stopProtocol('signal source changed');
       flashNotice(
         t(
           'Switched between demo and sensor, so the in-progress round was stopped to keep real data separate.',
@@ -694,43 +634,30 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     }
   }, [isSimulating, stopProtocol, resetChartFluids, flashNotice, t]);
 
-  // If hardware disconnects mid-run on a persisted session, quarantine it immediately
+  // A strap that disconnects mid-run ends the session; the rounds already measured stay on record
   useEffect(() => {
-    if (
-      isConnected === false &&
-      activeSessionIdRef.current &&
-      activeSessionPersistableRef.current
-    ) {
-      activeSessionPersistableRef.current = false;
-      activeSessionOriginRef.current = 'UNVERIFIED';
-      const sid = activeSessionIdRef.current;
-      commitSessions(
-        prev =>
-          prev.map(sess =>
-            sess.id === sid ? { ...sess, origin: 'UNVERIFIED', persisted: false } : sess
-          ),
-        { allowStorageWrite: false }
-      );
-      stopProtocol();
-      flashNotice(
-        t(
-          'Heart sensor disconnected, so this round stopped and was not saved to your real history.',
-          'Hardware disconnected mid-session. Run aborted and quarantined from persisted hardware stats.',
-          'Sensor disconnect detected; run aborted and blocked from hardware persistence.'
-        ),
-        'rose'
-      );
-    }
-  }, [isConnected, commitSessions, stopProtocol, flashNotice, t]);
+    const session = sessionsRef.current.find(s => s.id === activeSessionIdRef.current);
+    if (isConnected !== false || !isSessionPersistable(session)) return;
+    stopProtocol('strap disconnected');
+    flashNotice(
+      t(
+        'Heart sensor disconnected, so this session stopped early. It is on record and does not count.',
+        'Hardware disconnected mid-session. Recorded as stopped early and excluded from pooled statistics.'
+      ),
+      'rose'
+    );
+  }, [isConnected, stopProtocol, flashNotice, t]);
+
+  const canDraw = hasSystemRandom();
+  const canStart = sqi.canStartProtocol && canDraw;
 
   const startProtocol = () => {
-    if (!sqiRef.current.canStartProtocol) return;
+    if (!canStart) return;
     const s = settingsRef.current;
     const guard = persistenceGuardRef.current;
-    const isDemo = isSimulatingRef.current || !guard.allowed;
 
     const session: LabSession = {
-      id: `ps-${Date.now().toString(36)}`,
+      id: `ps-${Date.now().toString(36)}-${cryptoDrawByte().toString(16)}`,
       startedAt: Date.now(),
       plannedTrials: s.plannedTrials,
       baselineSec: s.baselineSec,
@@ -739,22 +666,18 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       simulated: isSimulatingRef.current ? true : undefined,
       origin: guard.origin,
       persisted: guard.allowed,
+      protocolVersion: HUNCH_PROTOCOL_V4.version,
       trials: []
     };
 
     activeSessionIdRef.current = session.id;
-    activeSessionPersistableRef.current = guard.allowed && !isDemo;
-    activeSessionOriginRef.current = guard.origin;
-
-    commitSessions(prev => [...prev, session], {
-      allowStorageWrite: activeSessionPersistableRef.current
-    });
+    setActiveSessionId(session.id);
+    putSessions([session]);
     setViewSessionId(session.id);
     setScope('session');
     trialIdxRef.current = 0;
     setCurrentTrialIdx(0);
     revealTypeRef.current = null;
-    pupilSamplesRef.current = [];
     enterPhase('BASELINE', s.baselineSec);
 
     if (audioOnRef.current && !audioArbiter.isMuted()) {
@@ -770,10 +693,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     const type = revealTypeRef.current;
     if (!sessionId || !type) return;
 
-    const currentGuard = persistenceGuardRef.current;
-    const stillPersistable =
-      activeSessionPersistableRef.current && currentGuard.allowed && !isSimulatingRef.current;
-    const trialOrigin = stillPersistable ? 'HARDWARE' : currentGuard.origin;
+    const session = sessionsRef.current.find(sess => sess.id === sessionId);
+    if (!session) return;
 
     const trial = buildLabTrial({
       trialIndex: trialIdxRef.current + 1,
@@ -782,29 +703,16 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       revealAtMs: revealAtRef.current,
       baselineSec: s.baselineSec,
       cooldownSec: cooldownSecRef.current,
-      pupilSamples: pupilSamplesRef.current,
+      drawByte: drawByteRef.current,
       sqiDegradedDuringTrial: trialSqiDegradedRef.current,
       cardiacPhaseGating: s.cardiacPhaseGating,
       canTagCardiacPhase: Boolean(pmdEcgActiveRef.current || isSimulatingRef.current),
-      origin: trialOrigin,
+      origin: session.origin ?? 'UNVERIFIED',
       timestampMs: Date.now()
     });
 
-    commitSessions(
-      prev =>
-        prev.map(sess =>
-          sess.id === sessionId
-            ? {
-                ...sess,
-                persisted: stillPersistable ? sess.persisted : false,
-                origin: stillPersistable ? sess.origin : trialOrigin,
-                trials: [...sess.trials, trial]
-              }
-            : sess
-        ),
-      { allowStorageWrite: stillPersistable }
-    );
-  }, [commitSessions]);
+    updateSession(sessionId, sess => ({ ...sess, trials: [...sess.trials, trial] }));
+  }, [updateSession]);
 
   // Protocol 200 ms state machine tick (strictly gated on !isHidden && isPowered)
   useEffect(() => {
@@ -818,21 +726,18 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         trialSqiDegradedRef.current = true;
       }
 
-      if (ph === 'ANTICIPATION' && latestPupilRef.current !== null) {
-        pupilSamplesRef.current.push(latestPupilRef.current);
-      }
       if (remaining > 0) return;
 
       const s = settingsRef.current;
       const canPlayCue = audioOnRef.current && !audioArbiter.isMuted();
 
       if (ph === 'BASELINE') {
-        pupilSamplesRef.current = [];
         enterPhase('ANTICIPATION', ANTICIPATION_SEC);
         if (canPlayCue) prestimulusLabAudio.playAnchor();
       } else if (ph === 'ANTICIPATION') {
-        // Independent crypto coin flip at the instant of reveal
-        const type: Valence = cryptoCoin() ? 'AROUSING' : 'CALM';
+        // The waiting window has closed; only now is the scene drawn from the system random source
+        drawByteRef.current = cryptoDrawByte();
+        const type: Valence = coinFromByte(drawByteRef.current) ? 'AROUSING' : 'CALM';
         revealTypeRef.current = type;
         revealAtRef.current = now;
         enterPhase('STIMULUS', STIMULUS_SEC);
@@ -849,20 +754,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         revealTypeRef.current = null;
         const nextIdx = trialIdxRef.current + 1;
         if (nextIdx >= s.plannedTrials) {
-          const sessionId = activeSessionIdRef.current;
-          const allowWrite =
-            activeSessionPersistableRef.current &&
-            persistenceGuardRef.current.allowed &&
-            !isSimulatingRef.current;
-          commitSessions(
-            prev =>
-              prev.map(sess =>
-                sess.id === sessionId ? { ...sess, completed: true } : sess
-              ),
-            { allowStorageWrite: allowWrite }
-          );
+          const done = updateSession(activeSessionIdRef.current ?? '', sess => ({ ...sess, completed: true }));
+          if (isSessionPersistable(done)) recordSession(done);
           activeSessionIdRef.current = null;
-          activeSessionPersistableRef.current = false;
+          setActiveSessionId(null);
           phaseRef.current = 'COMPLETE';
           setPhase('COMPLETE');
           prestimulusLabAudio.suspendIfIdle();
@@ -877,14 +772,14 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       }
     }, 200);
     return () => window.clearInterval(timer);
-  }, [isRunning, isHidden, isPowered, enterPhase, finalizeTrial, commitSessions]);
+  }, [isRunning, isHidden, isPowered, enterPhase, finalizeTrial, updateSession, recordSession]);
 
   // --- Analysis scope & cached DSP (computed outside 60 fps canvas loop) ---
   const viewedSession = useMemo(
     () => sessions.find(s => s.id === viewSessionId) ?? sessions[sessions.length - 1] ?? null,
     [sessions, viewSessionId]
   );
-  const completedSessions = useMemo(() => sessions.filter(isSessionPoolable), [sessions]);
+  const completedSessions = ledger.evidenceSessions;
   const scopeTrials = useMemo(() => {
     return scope === 'all'
       ? completedSessions.flatMap(s => s.trials)
@@ -1054,22 +949,25 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   };
   const stamp = () => new Date().toISOString().slice(0, 19).replace(/:/g, '-');
 
-  const exportLog = (format: 'json' | 'csv') => {
+  const saveRecordFile = () => {
+    const file = ledger.exportFile();
+    if (file) download(file, `heart-experiments-${stamp()}.json`, 'application/json');
+  };
+
+  const startFresh = async () => {
+    localStorage.removeItem(SESSIONS_KEY);
+    sessionsRef.current = [];
+    setSessions([]);
+    setViewSessionId(null);
+    setScope('session');
+    resetChartFluids();
+    await ledger.startNew();
+  };
+
+  const exportCsv = () => {
     if (sessions.length === 0) return;
-    if (format === 'json') {
-      download(
-        JSON.stringify(
-          { protocol: 'Pre-Stimulus Anticipation Lab', version: 3, epochTimesSec: EPOCH_TIMES, sessions },
-          null,
-          2
-        ),
-        `prestimulus-lab-${stamp()}.json`,
-        'application/json'
-      );
-      return;
-    }
     const header =
-      'sessionId,sessionStartedAt,plannedTrials,baselineSec,sealed,completed,simulated,origin,trialIndex,stimulusType,baselineHr,preHrDelta,postHrDelta,baselineCoverage,preCoverage,excluded,excludeReason,sqiFlagged,pupilSlope,cooldownSec,cardiacPhase,rOffsetMs,timestamp';
+      'sessionId,sessionStartedAt,plannedTrials,baselineSec,sealed,completed,simulated,origin,protocolVersion,trialIndex,stimulusType,drawByte,baselineHr,preHrDelta,postHrDelta,baselineCoverage,preCoverage,excluded,excludeReason,sqiFlagged,pupilSlope,cooldownSec,cardiacPhase,rOffsetMs,timestamp';
     const rows = sessions.flatMap(sess =>
       sess.trials.map(tr =>
         [
@@ -1081,8 +979,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           sess.completed,
           Boolean(sess.simulated),
           sess.origin ?? (sess.simulated ? 'SIMULATOR' : 'HARDWARE'),
+          sess.protocolVersion ?? '',
           tr.trialIndex,
           tr.stimulusType,
+          tr.drawByte ?? '',
           tr.baselineHr,
           tr.preHrDelta,
           tr.postHrDelta,
@@ -1109,42 +1009,6 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     canvas.toBlob(blob => {
       if (blob) download(blob, `prestimulus-lab-curve-${stamp()}.png`, 'image/png');
     }, 'image/png');
-  };
-
-  // Two-step clear/delete guard
-  useEffect(() => {
-    if (!confirmClear) return;
-    const timer = window.setTimeout(() => setConfirmClear(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [confirmClear]);
-  useEffect(() => {
-    if (!confirmDeleteId) return;
-    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [confirmDeleteId]);
-
-  const clearAll = () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      return;
-    }
-    setConfirmClear(false);
-    const hadPersistedHardware = sessions.some(isSessionPersistable);
-    commitSessions(() => [], { allowStorageWrite: hadPersistedHardware });
-    setViewSessionId(null);
-    resetChartFluids();
-  };
-
-  const deleteSession = (sid: string) => {
-    if (confirmDeleteId !== sid) {
-      setConfirmDeleteId(sid);
-      return;
-    }
-    setConfirmDeleteId(null);
-    const target = sessions.find(s => s.id === sid);
-    const allowWrite = isSessionPersistable(target);
-    commitSessions(prev => prev.filter(s => s.id !== sid), { allowStorageWrite: allowWrite });
-    if (viewSessionId === sid) setViewSessionId(null);
   };
 
   // --- Stage canvas (60 fps smooth phase arc + calm-safe eased stimulus reveal; Dark + Light adaptive) ---
@@ -1707,6 +1571,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         : t('Next beat gap', 'Next RR', 'Forecast RR');
 
   const coachingCue = (() => {
+    if (!canDraw) return 'No system random source in this browser, so Start is disabled.';
     if (sqi.status === 'NO_SIGNAL' && !isRunning) {
       return t(
         'Connect your heart sensor (or try Demo Mode) first. This test needs live beat-to-beat timing.',
@@ -1818,6 +1683,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   })();
 
   const startButtonDisabledReason = (() => {
+    if (!canDraw) return t('This browser has no true random source, so a fair draw is not possible', 'No system random source: Start is disabled');
     if (sqi.status === 'NO_SIGNAL') return t('Connect a heart sensor or Demo Mode first', 'Connect a heart sensor or Demo Mode first');
     if (sqi.status === 'STALE') return t('Waiting for fresh heartbeats (>8 s stale)', 'Signal stale (>8 s) · waiting for fresh RR beats');
     if (sqi.status === 'NOISY_SQI') return t('Wait for noisy signal to settle before starting', 'SQI gate active (>20% artifact / epoch rejected)');
@@ -1868,7 +1734,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       buildPreStimulusIntuitiveCoaching({
         isRunning,
         phase,
-        status: sqi.status,
+        status: canDraw ? sqi.status : 'NO_RANDOM',
         cleanBeats: sqi.cleanBeats,
         warmupTarget: sqi.warmupTarget,
         currentTrialIdx,
@@ -1882,6 +1748,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     [
       isRunning,
       phase,
+      canDraw,
       sqi.status,
       sqi.cleanBeats,
       sqi.warmupTarget,
@@ -1897,6 +1764,18 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
 
   const stageRedrawKey = `${phase}-${sqi.status}-${sqi.cleanBeats}-${isIntuitive}-${isDarkMode}`;
   const chartRedrawKey = `${scopeTrials.length}-${hideResults}-${isIntuitive}-${isDarkMode}-${scope}-${viewedSession?.id}`;
+
+  const evidencePanel = (
+    <EvidencePanel
+      ledger={ledger}
+      isDarkMode={isDarkMode}
+      isHidden={isHidden}
+      isPowered={isPowered}
+      isRunning={isRunning}
+      onSaveFile={saveRecordFile}
+      onStartFresh={startFresh}
+    />
+  );
 
   return (
     <ModuleWrapper
@@ -1970,7 +1849,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           isPowered={isPowered}
           phase={phase}
           isRunning={isRunning}
-          canStartProtocol={sqi.canStartProtocol}
+          canStartProtocol={canStart}
           startButtonTitle={startButtonDisabledReason}
           plannedTrials={settings.plannedTrials}
           currentTrialIdx={currentTrialIdx}
@@ -1981,12 +1860,13 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           completedSessionsCount={completedSessions.length}
           scopeTrials={scopeTrials}
           sessions={sessions}
-          activeSessionId={activeSessionIdRef.current}
+          activeSessionId={activeSessionId}
           effectiveAudioOn={effectiveAudioOn}
           masterMuted={masterMuted}
           volume={settings.volume}
           onStartProtocol={startProtocol}
-          onStopProtocol={stopProtocol}
+          onStopProtocol={() => stopProtocol('stopped by hand')}
+          evidencePanel={evidencePanel}
           onUpdateSettings={updateSettings}
           onToggleAudio={handleToggleAudio}
           onExportPng={exportPng}
@@ -2024,17 +1904,11 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           canTagCardiacPhase={canTagCardiacPhase}
           effectiveAudioOn={effectiveAudioOn}
           masterMuted={masterMuted}
-          experimental={experimental}
-          setExperimental={setExperimental}
-          pupilActive={pupilActive}
-          pupilRadiusProxy={pupilRadiusProxy}
-          pupilError={pupilError}
-          videoRef={videoRef}
           chartWrapRef={chartWrapRef}
           sessions={sessions}
           completedSessions={completedSessions}
           viewedSession={viewedSession}
-          activeSessionId={activeSessionIdRef.current}
+          activeSessionId={activeSessionId}
           scope={scope}
           setScope={setScope}
           scopeTrials={scopeTrials}
@@ -2051,8 +1925,6 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           dockedBreath={dockedBreath}
           statusNotice={statusNotice}
           cardiacPhaseSurrogate={cardiacPhaseSurrogate}
-          confirmClear={confirmClear}
-          confirmDeleteId={confirmDeleteId}
           borderCls={borderCls}
           tableHeadCls={tableHeadCls}
           tableDivideCls={tableDivideCls}
@@ -2061,13 +1933,12 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           fmtP={fmtP}
           PERMUTATIONS={PERMUTATIONS}
           startProtocol={startProtocol}
-          stopProtocol={stopProtocol}
+          canStart={canStart}
+          stopProtocol={() => stopProtocol('stopped by hand')}
+          evidencePanel={evidencePanel}
           handleToggleAudio={handleToggleAudio}
-          togglePupillometry={togglePupillometry}
-          exportLog={exportLog}
+          exportCsv={exportCsv}
           exportPng={exportPng}
-          clearAll={clearAll}
-          deleteSession={deleteSession}
           setViewSessionId={setViewSessionId}
           drawStage={drawStage}
           drawChart={drawChart}

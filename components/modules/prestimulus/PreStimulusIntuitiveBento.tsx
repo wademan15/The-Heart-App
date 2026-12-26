@@ -61,6 +61,7 @@ export interface PreStimulusIntuitiveBentoProps {
   chartRedrawKey: string;
   chartWrapRef: React.RefObject<HTMLDivElement | null>;
   curvesReady: boolean;
+  evidencePanel: React.ReactNode;
 }
 
 const signed = (v: number, digits = 2): string => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
@@ -100,7 +101,8 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
   stageRedrawKey,
   chartRedrawKey,
   chartWrapRef,
-  curvesReady
+  curvesReady,
+  evidencePanel
 }) => {
   const [stageMode, setStageMode] = useState<PreStimulusIntuitiveStageMode>('screen');
   const [showPastRounds, setShowPastRounds] = useState(false);
@@ -223,7 +225,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
                 {(
                   [
                     { id: 'session', label: 'This Session' },
-                    { id: 'all', label: 'All Saved' }
+                    { id: 'all', label: 'All Counted' }
                   ] as const
                 ).map(opt => (
                   <button
@@ -246,6 +248,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
               disabled={isRunning}
               aria-pressed={sealed}
               onClick={() => onUpdateSettings({ sealed: !sealed })}
+              title={sealed ? 'Results open when the last picture is done' : 'Results show as you go. This session will not count toward the total.'}
               className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap disabled:opacity-45 ${
                 sealed
                   ? isDarkMode
@@ -488,6 +491,8 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
         </div>
       </div>
 
+      {evidencePanel}
+
       {/* Collapsible Past Rounds */}
       <div
         className={`rounded-2xl border min-w-0 ${
@@ -548,7 +553,13 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
                           {sess.id === activeSessionId
                             ? 'Active'
                             : sess.completed
-                              ? 'Completed'
+                              ? sess.protocolVersion === undefined
+                                ? 'Earlier method'
+                                : sess.persisted === false
+                                  ? 'Practice, not saved'
+                                  : sess.sealed
+                                    ? 'Counted'
+                                    : 'Shown live, not counted'
                               : 'Stopped early'}
                         </td>
                       </tr>

@@ -346,7 +346,7 @@ test('buildLabTrial computes accurate pre-stimulus delta, SQI/coverage exclusion
     revealAtMs: 12750,
     baselineSec: 6,
     cooldownSec: 4.5,
-    pupilSamples: [10, 12, 13, 15],
+    drawByte: 7,
     sqiDegradedDuringTrial: false,
     cardiacPhaseGating: true,
     canTagCardiacPhase: true,
@@ -359,7 +359,7 @@ test('buildLabTrial computes accurate pre-stimulus delta, SQI/coverage exclusion
   assert.equal(cleanTrial.rOffsetMs, 250);
   assert.ok(cleanTrial.baselineHr >= 59 && cleanTrial.baselineHr <= 66);
   assert.ok(cleanTrial.preHrDelta > 10, `Expected strong positive preHrDelta, got ${cleanTrial.preHrDelta}`);
-  assert.equal(cleanTrial.pupilSlope, 5);
+  assert.equal(cleanTrial.drawByte, 7);
   assert.equal(cleanTrial.epoch.length, EPOCH_TIMES.length);
 
   // SQI degradation excludes the trial even with 100% beat coverage
@@ -370,7 +370,6 @@ test('buildLabTrial computes accurate pre-stimulus delta, SQI/coverage exclusion
     revealAtMs: 12750,
     baselineSec: 6,
     cooldownSec: 4.5,
-    pupilSamples: [],
     sqiDegradedDuringTrial: true,
     cardiacPhaseGating: true,
     canTagCardiacPhase: false, // BLE HRS without PMD ECG -> must NOT tag cardiac phase
@@ -391,7 +390,6 @@ test('buildLabTrial computes accurate pre-stimulus delta, SQI/coverage exclusion
     revealAtMs: 12750,
     baselineSec: 6,
     cooldownSec: 4.0,
-    pupilSamples: [],
     sqiDegradedDuringTrial: false,
     cardiacPhaseGating: false,
     canTagCardiacPhase: false,

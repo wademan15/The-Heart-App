@@ -747,12 +747,12 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     icon: Eye,
     color: "#f59e0b",
     concept: {
-      description: "A self-experimentation harness pairing a live Micro-LSTM next-beat RR predictor with a blinded Calm vs. Arousing pre-stimulus anticipation protocol inspired by McCraty (2004) and Mossbridge (2012).",
+      description: "A self-experimentation harness pairing a live point-process next-beat RR predictor with a blinded Calm vs. Arousing pre-stimulus anticipation protocol inspired by McCraty (2004) and Mossbridge (2012).",
       bullet: "Each stimulus is drawn by an independent crypto coin flip at the instant of reveal, and results stay sealed until the planned trial count is done."
     },
     system: {
       description: "Measures a 6–10 s baseline, a 5 s blind anticipation window, a 3 s still-image reveal and a jittered 3–7 s cooldown, computing beat-accurate ΔHR with ectopic rejection.",
-      mechanism: "Blinded Randomized Psychophysiology + Online RNN"
+      mechanism: "Blinded Randomized Psychophysiology + Point-Process Forecast"
     },
     physics: {
       description: "Welch t-test, Cohen's d with 95% CI and a 10,000-shuffle permutation test comparing pre-stimulus ΔHR before arousing vs. calm stimuli.",
@@ -760,15 +760,15 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       variables: [
         { label: "Pre-ΔHR", value: "5s Pre-Reveal HR Shift (bpm)" },
         { label: "t / d / p", value: "Welch t, Effect Size, Permutation p" },
-        { label: "Oracle", value: "Micro-LSTM Next-Beat RR Forecast (ms)" }
+        { label: "Oracle", value: "Point-Process Next-Beat RR Forecast (ms)" }
       ]
     },
     protocol: {
-      target: "10 or 20 Uninterrupted Blinded Trials",
-      description: "Sit quietly, keep your gaze relaxed on the center reticle, and export CSV/JSON logs at the end of a session to review effect sizes objectively.",
+      target: "10, 20 or 30 Uninterrupted Blinded Trials",
+      description: "Sit quietly, keep your gaze relaxed on the center reticle, and save the record file to carry every session, with its hash chain, to another device.",
       tips: [
         "Avoid speaking or shifting posture during the 5-second anticipation window.",
-        "Enable optional webcam Pupillometry only in steady ambient lighting."
+        "Keep results sealed: only sealed, completed sessions are pooled."
       ]
     }
   },

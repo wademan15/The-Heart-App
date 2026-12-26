@@ -311,7 +311,6 @@ test('Stage 4: Shaw netInfoFlow sign, non-wrapping cardiac phase, cross-segment 
     revealAtMs: 11000,
     baselineSec: 6,
     cooldownSec: 2,
-    pupilSamples: [],
     sqiDegradedDuringTrial: false,
     cardiacPhaseGating: true,
     canTagCardiacPhase: true,
