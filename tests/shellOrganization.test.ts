@@ -176,3 +176,20 @@ test('Search closes with Escape wherever the focus is, and listens only while op
   assert.match(palette, /if \(!isOpen\) return;\s+const closeOnEscape = \(e: KeyboardEvent\) => \{/);
   assert.match(palette, /window\.removeEventListener\('keydown', closeOnEscape\)/);
 });
+
+test('Cards from feature work sit in their slots: Journey Progress and You Sound', () => {
+  const journey = readRepoFile('components/shell/JourneyHubView.tsx');
+  const you = readRepoFile('components/shell/YouHubView.tsx');
+
+  const daily = journey.indexOf('<DailyReadingCard ');
+  const comfort = journey.indexOf('Comfort Band');
+  const training = journey.indexOf('<TrainingPathCard ');
+  const patterns = journey.indexOf('<PatternsCard ');
+  assert.ok(daily > 0 && comfort > daily && training > comfort && patterns > training, 'Progress order: daily reading, the three cards, training path, patterns');
+
+  const heartbeat = you.indexOf('Heartbeat Audio');
+  const tones = you.indexOf('<TrainingCueToggle ');
+  const voice = you.indexOf('Voice Guidance');
+  assert.ok(heartbeat > 0 && tones > heartbeat && voice > tones, 'Training tones sit with the other sound switches');
+  assert.match(you, /<InstallAppCard \/>/);
+});

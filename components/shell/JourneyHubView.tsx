@@ -21,6 +21,7 @@ import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { PatternsCard } from '../journey/PatternsCard';
+import { TrainingPathCard } from '../journey/TrainingPathCard';
 
 /**
  * Journey answers one question: how am I changing over time?
@@ -209,6 +210,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
               <div className={`text-xs leading-snug ${mutedCls}`}>{comfort.summaryText}</div>
             </div>
           </div>
+
+          <TrainingPathCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 
           <PatternsCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 
