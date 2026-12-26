@@ -6,7 +6,7 @@
  * under `node --experimental-strip-types --test tests/dyadic_syncDsp.test.ts`.
  */
 
-export type DyadicPartnerSource = 'SIM_COUPLED' | 'BLE_HRM_B';
+export type DyadicPartnerSource = 'SIM_COUPLED' | 'BLE_HRM_B' | 'REMOTE_PEER';
 export type DyadicBleStatus = 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'LOST';
 export type DyadicSimRegime = 'COUPLED_MIRROR' | 'LEAD_LAG' | 'INDEPENDENT' | 'ANTI_PHASE';
 
@@ -62,6 +62,10 @@ export interface DyadicPersistenceContext {
   isStale: boolean;
   signalNoisy: boolean;
   ready: boolean;
+  /** What the remote partner's own device says its beats come from (REMOTE_PEER only). */
+  remotePartnerSource?: 'strap' | 'camera' | 'demo' | 'none';
+  /** The remote partner's last beat is recent (REMOTE_PEER only). */
+  remotePartnerLive?: boolean;
 }
 
 export interface DyadicDisplayTrace {
@@ -265,17 +269,30 @@ export function computeSimulatedPartnerRr(params: {
 }
 
 /**
- * True only when BOTH Subject A and Partner B are live physical BLE sensors (never simulator/sim partner).
+ * True only when BOTH Subject A and Partner B are live physical sensors (never simulator/sim partner).
+ * A remote partner counts when their device reports a strap or camera and its beats are fresh.
  */
 export function isRealHardwareDyad(
   ctx: Pick<
     DyadicPersistenceContext,
-    'isConnected' | 'isSimulating' | 'partnerSource' | 'bleStatus' | 'subjectABeatCount'
+    | 'isConnected'
+    | 'isSimulating'
+    | 'partnerSource'
+    | 'bleStatus'
+    | 'subjectABeatCount'
+    | 'remotePartnerSource'
+    | 'remotePartnerLive'
   >
 ): boolean {
   if (ctx.isSimulating) return false;
   if (ctx.isConnected === false) return false;
   if (ctx.isConnected === undefined && ctx.subjectABeatCount <= 0) return false;
+  if (ctx.partnerSource === 'REMOTE_PEER') {
+    return (
+      ctx.remotePartnerLive === true &&
+      (ctx.remotePartnerSource === 'strap' || ctx.remotePartnerSource === 'camera')
+    );
+  }
   if (ctx.partnerSource !== 'BLE_HRM_B' || ctx.bleStatus !== 'CONNECTED') return false;
   return true;
 }

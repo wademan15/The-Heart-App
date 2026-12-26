@@ -13,7 +13,7 @@
 
 import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 
-export type PartnerSourceMode = 'IDLE' | 'BLE_HRM_B' | 'SIM_COUPLED';
+export type PartnerSourceMode = 'IDLE' | 'BLE_HRM_B' | 'SIM_COUPLED' | 'REMOTE_PEER';
 export type SimPartnerRegime = 'COUPLED_MIRROR' | 'LEAD_LAG' | 'INDEPENDENT' | 'ANTI_PHASE';
 export type DyadicState = 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT' | 'ANTI_PHASE';
 
@@ -61,12 +61,12 @@ export const EMPTY_DYADIC_METRICS: DyadicMetrics = {
   traceB: []
 };
 
-interface BeatSeries {
+export interface BeatSeries {
   times: Float64Array; // seconds, relative to the shared reference (last beat at endSec)
   bpms: Float64Array;
 }
 
-function buildBeatSeries(rrMs: number[], endSec: number): BeatSeries | null {
+export function buildBeatSeries(rrMs: number[], endSec: number): BeatSeries | null {
   if (!rrMs || rrMs.length < 8 || !Number.isFinite(endSec)) return null;
   const clean: number[] = [];
   for (let i = 0; i < rrMs.length; i++) {
@@ -89,7 +89,7 @@ function buildBeatSeries(rrMs: number[], endSec: number): BeatSeries | null {
 }
 
 /** Linear interpolation of instantaneous BPM onto a uniform grid ending at gridEndSec. */
-function resampleOnGrid(series: BeatSeries, gridEndSec: number, count: number, fs: number): Float64Array | null {
+export function resampleOnGrid(series: BeatSeries, gridEndSec: number, count: number, fs: number): Float64Array | null {
   const { times, bpms } = series;
   const n = times.length;
   const gridStart = gridEndSec - (count - 1) / fs;
@@ -115,7 +115,7 @@ function resampleOnGrid(series: BeatSeries, gridEndSec: number, count: number, f
   return out;
 }
 
-function linearDetrend(x: Float64Array): Float64Array {
+export function linearDetrend(x: Float64Array): Float64Array {
   const n = x.length;
   let sx = 0, sy = 0, sxx = 0, sxy = 0;
   for (let i = 0; i < n; i++) {
@@ -183,7 +183,7 @@ function fftRadix2(re: Float64Array, im: Float64Array, inverse: boolean): void {
  * Band-limited analytic signal in one pass: FFT, keep only positive-frequency bins inside
  * the band (doubled), inverse FFT. Real part = band-passed signal, angle = instantaneous phase.
  */
-function bandAnalytic(x: Float64Array, fs: number, band: [number, number]): { re: Float64Array; im: Float64Array } {
+export function bandAnalytic(x: Float64Array, fs: number, band: [number, number]): { re: Float64Array; im: Float64Array } {
   const N = x.length;
   const re = new Float64Array(x);
   const im = new Float64Array(N);

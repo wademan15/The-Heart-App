@@ -284,3 +284,28 @@ test('prepareDyadicWaveDisplay smooths jitter while preserving 0.10 Hz amplitude
   assert.equal(empty.smoothedA.length, 0);
   assert.equal(empty.maxAbs, 0.5);
 });
+
+test('a remote partner saves only with a live physical sensor on both sides', () => {
+  const remote = {
+    isConnected: true,
+    isSimulating: false,
+    partnerSource: 'REMOTE_PEER' as const,
+    bleStatus: 'IDLE' as const,
+    subjectABeatCount: 80,
+    isStale: false,
+    signalNoisy: false,
+    ready: true,
+    remotePartnerSource: 'strap' as const,
+    remotePartnerLive: true
+  };
+  assert.equal(canPersistDyadicData(remote), true);
+  assert.equal(canPersistDyadicData({ ...remote, remotePartnerSource: 'camera' }), true);
+  assert.equal(canPersistDyadicData({ ...remote, remotePartnerSource: 'demo' }), false);
+  assert.equal(canPersistDyadicData({ ...remote, remotePartnerSource: 'none' }), false);
+  assert.equal(canPersistDyadicData({ ...remote, remotePartnerSource: undefined }), false);
+  assert.equal(canPersistDyadicData({ ...remote, remotePartnerLive: false }), false);
+  assert.equal(canPersistDyadicData({ ...remote, isSimulating: true }), false);
+  assert.equal(canPersistDyadicData({ ...remote, isConnected: false }), false);
+  assert.equal(canPersistDyadicData({ ...remote, isStale: true }), false);
+  assert.equal(canPersistDyadicData({ ...remote, signalNoisy: true }), false);
+});

@@ -180,13 +180,14 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   dyadic_sync: {
     summary:
-      'Measures real-time heart-rate phase locking (PLV) and autonomic coupling between two people—either with two sensors or a live partner/simulated dyad.',
+      'Measures real-time heart-rate phase locking (PLV) and autonomic coupling between two people—with two sensors in one room, a partner far away on their own device, or a simulated dyad.',
     target: 'Phase Locking Value (PLV) > 0.70',
-    sensorNote: 'Primary Sensor + Partner BLE / Simulated Dyad',
+    sensorNote: 'Primary Sensor + Partner BLE / Remote Partner / Simulated Dyad',
     eyesClosedReady: true,
     accentColor: '#ec4899',
     steps: [
-      'Connect a second Polar sensor (or enable the built-in Partner Dyad simulator mode to test the coupling field).',
+      'Connect a second Polar sensor, or use the built-in partner simulator to test the coupling field.',
+      'For a partner far away, tap Invite Remote Partner and send the link. Beats travel directly between the two devices, and lead/lag appears once their clocks are matched.',
       'Align both participants on a shared slow breathing rhythm (~5.5–6 BPM) and maintain relaxed posture.',
       'Watch the dual-torus 3D field bridge brighten as Phase Locking Value (PLV) rises past 0.70.',
       'Enable Audio Mode to hear dyadic harmonic consonance lock in as both heart rhythms synchronize.'

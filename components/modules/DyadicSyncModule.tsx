@@ -12,6 +12,7 @@ import {
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { DyadicSyncIntuitiveBento } from './dyadicSync/DyadicSyncIntuitiveBento';
 import { DyadicSyncEmpiricalBento } from './dyadicSync/DyadicSyncEmpiricalBento';
+import { CirclePanel, memberLabel, useCircle } from './dyadicSync/CirclePanel';
 import {
   buildTwoHeartSyncIntuitiveCoaching,
   computeTwoHeartSyncIntuitiveSummary
@@ -55,6 +56,8 @@ import {
   prepareDyadicWaveDisplay
 } from '../../services/dyadic_syncDsp';
 import { dyadicSyncAudio } from '../../services/dyadic_syncAudio';
+import { circleNow } from '../../services/circleProtocol';
+import { moduleAudioFocus } from '../../services/moduleAudioFocus';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
@@ -141,6 +144,8 @@ interface LinkedPacerSnapshot {
 }
 
 const PARTNER_BUFFER = 160;
+/** Lead and lag are shown only when the two device clocks agree better than this. */
+const MAX_CLOCK_ERROR_MS = 250;
 const HISTORY_TICK_MS = 2000;
 const HISTORY_POINTS = 60; // 2 minutes
 const TRACE_WINDOW_SEC = 28;
@@ -292,7 +297,12 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
   const isIntuitive = lens === 'INTUITIVE';
 
   // ---- Partner source, BLE & buffers ---------------------------------------------------
-  const [partnerSource, setPartnerSource] = useState<DyadicPartnerSource>('SIM_COUPLED');
+  const circle = useCircle();
+  const inCircle = circle.status !== 'off';
+  const remoteIndex = circle.members.findIndex(m => m.id === circle.partnerId);
+  const remotePartner = remoteIndex >= 0 ? circle.members[remoteIndex] : null;
+  const [showCirclePanel, setShowCirclePanel] = useState<boolean>(false);
+  const [partnerSource, setPartnerSource] = useState<DyadicPartnerSource>(inCircle ? 'REMOTE_PEER' : 'SIM_COUPLED');
   const [simRegime, setSimRegime] = useState<SimPartnerRegime>('COUPLED_MIRROR');
   const [couplingStrength, setCouplingStrength] = useState<number>(78);
   const [partnerBpm, setPartnerBpm] = useState<number>(0);
@@ -935,6 +945,58 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
 
   useEffect(() => () => teardownBle(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- Remote partner: a heart circle takes the partner seat while it is open ----------
+  useEffect(() => {
+    if (inCircle) {
+      teardownBle();
+      setPartnerDeviceName('');
+      setBleStatus('IDLE');
+      clearPartnerData();
+      setPartnerSource('REMOTE_PEER');
+      setShowCirclePanel(true);
+    } else if (partnerSource === 'REMOTE_PEER') {
+      useSimulatedPartner();
+    }
+  }, [inCircle]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const remoteRr = remotePartner?.rr;
+  const remoteLastBeatAt = remotePartner?.lastBeatAt ?? 0;
+  const remoteBpm = remotePartner?.bpm ?? 0;
+  useEffect(() => {
+    if (partnerSource !== 'REMOTE_PEER') return;
+    const usable = remoteRr && remoteRr.length > 0 && remoteLastBeatAt > 0;
+    partnerLastBeatAtRef.current = usable ? Date.now() - (circleNow() - remoteLastBeatAt) : 0;
+    setPartnerRr(usable ? remoteRr.slice() : []);
+    if (usable) playPartnerChime();
+  }, [partnerSource, remoteRr, remoteLastBeatAt > 0, playPartnerChime]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (partnerSource === 'REMOTE_PEER') setPartnerBpm(remoteBpm);
+  }, [partnerSource, remoteBpm]);
+
+  const delayKnown =
+    partnerSource !== 'REMOTE_PEER' || (remotePartner?.clockErrorMs ?? Infinity) < MAX_CLOCK_ERROR_MS;
+  const partnerName =
+    partnerSource === 'REMOTE_PEER'
+      ? remotePartner
+        ? memberLabel(remotePartner.name, remoteIndex)
+        : ''
+      : partnerDeviceName;
+
+  // Minutes gathered with one pair of hearts never count toward another pair, or a demo.
+  const pairKey = [
+    partnerSource,
+    partnerSource === 'REMOTE_PEER' ? circle.partnerId : partnerDeviceName,
+    partnerSource === 'REMOTE_PEER' ? remotePartner?.source : '',
+    isSimulating
+  ].join('|');
+  const pairKeyRef = useRef(pairKey);
+  useEffect(() => {
+    if (pairKeyRef.current === pairKey) return;
+    pairKeyRef.current = pairKey;
+    resetVisualCaches();
+    resetSession();
+  }, [pairKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- DSP + Readiness + SQI Gate -----------------------------------------------------
   const dyadic: DyadicMetrics = useMemo(() => {
     if (!isActive) return EMPTY_DYADIC_METRICS;
@@ -960,7 +1022,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
   );
 
   const partnerArtifactRate = useMemo(
-    () => (partnerSource === 'BLE_HRM_B' ? computeRrArtifactRate(partnerRr, 32) : 0),
+    () => (partnerSource !== 'SIM_COUPLED' ? computeRrArtifactRate(partnerRr, 32) : 0),
     [partnerSource, partnerRr]
   );
 
@@ -1009,7 +1071,9 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     isSimulating,
     partnerSource,
     bleStatus,
-    subjectABeatCount: subjectARr.length
+    subjectABeatCount: subjectARr.length,
+    remotePartnerSource: remotePartner?.source,
+    remotePartnerLive: remotePartner?.live
   });
   const allowPersistNow = canPersistDyadicData({
     isConnected,
@@ -1017,6 +1081,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     partnerSource,
     bleStatus,
     subjectABeatCount: subjectARr.length,
+    remotePartnerSource: remotePartner?.source,
+    remotePartnerLive: remotePartner?.live,
     isStale: readiness.isStale,
     signalNoisy,
     ready: dyadic.ready
@@ -1057,6 +1123,16 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       null
     );
   }, [isActive, isLiveReady, signalNoisy, dyadic.plv, dyadic.crossCoherence, dyadic.antiPhase]);
+
+  // Let the app's shared sound steering follow the measured pair (renewed every second)
+  useEffect(() => {
+    if (!isActive || !isLiveReady || signalNoisy) return;
+    moduleAudioFocus.pushModuleModulation('dyadic_sync', {
+      dyadicPlv: dyadic.plv,
+      coherence: dyadic.crossCoherence / 100,
+      summaryText: `Two hearts in step ${Math.round(dyadic.plv * 100)}%`
+    });
+  }, [isActive, isLiveReady, signalNoisy, dyadic.plv, dyadic.crossCoherence, clockNowMs]);
 
   // Opt-in Deep Sync milestone alert (gated on active, clean SQI, fresh stream, master mute)
   useEffect(() => {
@@ -1156,7 +1232,10 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     if (!canSave || !realHardwareDyad) return;
     const s = sessionRef.current;
     const n = Math.max(1, s.samples);
-    const partnerLabel = partnerDeviceName || 'Partner BLE strap';
+    const partnerLabel =
+      partnerSource === 'REMOTE_PEER'
+        ? `${partnerName || 'partner'} (remote, live over the internet)`
+        : partnerDeviceName || 'Partner BLE strap';
     const linked = readLinkedPacer();
     const pacedRate = linked && linked.rateBpm > 0 ? linked.rateBpm : null;
 
@@ -1931,19 +2010,22 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       return isIntuitive ? 'Signal noisy' : 'SQI gate active';
     }
     if (readiness.status === 'SKEW_EXCEEDED') {
-      return isIntuitive ? 'One strap paused' : `Stream skew (${readiness.skewSec} s)`;
+      return isIntuitive ? 'One heartbeat paused' : `Stream skew (${readiness.skewSec} s)`;
     }
     if (readiness.status === 'STALE_A') {
       return isIntuitive ? 'Your strap paused' : 'Subject A stream stale';
     }
     if (readiness.status === 'STALE_B') {
-      return isIntuitive ? 'Partner strap paused' : 'Partner B stream stale';
+      return isIntuitive ? 'Partner heartbeat paused' : 'Partner B stream stale';
     }
     if (!isLiveReady) {
       return isIntuitive ? 'Listening...' : 'Warming up';
     }
     if (dyadic.antiPhase) {
       return isIntuitive ? 'Moving opposite' : 'Inverted (anti-phase)';
+    }
+    if (!delayKnown) {
+      return isIntuitive ? 'Measuring the delay' : `Measuring clock offset (need < ${MAX_CLOCK_ERROR_MS} ms)`;
     }
     if (Math.abs(lagShown) < 0.5) {
       return isIntuitive ? 'Side by side' : 'Zero-lag mirror';
@@ -1971,7 +2053,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     }
     if (!isLiveReady) {
       return isIntuitive
-        ? `Sit comfortably near each other and breathe gently. Gathering ~${readiness.warmupRemainingSec} more seconds of heartbeats from both of you.`
+        ? `Sit comfortably and breathe gently. Gathering ~${readiness.warmupRemainingSec} more seconds of heartbeats from both of you.`
         : `Accumulating >=${DYADIC_MIN_OVERLAP_SEC} s of overlapping RR intervals from Subject A and Partner B (${readiness.overlapSec.toFixed(0)} s ready) before PLV and Welch coherence unlock.`;
     }
     if (stateShown === 'ANTI_PHASE') {
@@ -1989,7 +2071,17 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       : 'Shared paced breathing aligns respiratory sinus arrhythmia in both people, raising band-limited PLV and cross-spectral coherence.';
   })();
 
-  const sourcePairLabel = realHardwareDyad
+  const remotePairLabel = (() => {
+    const you = isSimulating ? (isIntuitive ? 'Demo heart' : 'Sim A') : isIntuitive ? 'Your heart' : 'Live A';
+    if (!remotePartner) return isIntuitive ? 'Waiting for your circle' : 'Remote B not joined';
+    const kind = remotePartner.source === 'demo' ? ' (demo)' : '';
+    return isIntuitive
+      ? `${you} + ${partnerName}${kind}, far away`
+      : `${you} + Remote ${partnerName}${kind} · clock ±${Math.round(remotePartner.clockErrorMs ?? 0)} ms`;
+  })();
+  const sourcePairLabel = partnerSource === 'REMOTE_PEER'
+    ? remotePairLabel
+    : realHardwareDyad
     ? isIntuitive
       ? 'Two live heart straps'
       : 'Dual Live BLE'
@@ -2094,7 +2186,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         curDeepStreakSec: sessionView.bestDeepStreakSec,
         bestDeepStreakSec: records.bestDeepStreakSec,
         isRealHardwareDyad: realHardwareDyad,
-        partnerSource
+        partnerSource,
+        delayKnown
       }),
     [
       isLiveReady,
@@ -2110,7 +2203,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       sessionView.bestDeepStreakSec,
       records.bestDeepStreakSec,
       realHardwareDyad,
-      partnerSource
+      partnerSource,
+      delayKnown
     ]
   );
 
@@ -2167,6 +2261,16 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     }, 90);
   }, [masterMuted, flashCueNotice]);
 
+  const circlePanel = showCirclePanel ? (
+    <CirclePanel
+      isDarkMode={isDarkMode}
+      isIntuitive={isIntuitive}
+      selfBpm={subjectABpm}
+      selfIsDemo={isSimulating}
+    />
+  ) : null;
+  const toggleCirclePanel = () => setShowCirclePanel(v => !v);
+
   return (
     <ModuleWrapper
       title={{
@@ -2213,6 +2317,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
           isHidden={isHidden}
           isPowered={props.isPowered}
           partnerSource={partnerSource}
+          circlePanel={circlePanel}
+          onToggleCirclePanel={toggleCirclePanel}
           partnerDeviceName={partnerDeviceName}
           bleStatus={bleStatus}
           bleError={bleError}
@@ -2266,6 +2372,9 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
           isLiveReady={isLiveReady}
           readiness={readiness}
           partnerSource={partnerSource}
+          circlePanel={circlePanel}
+          onToggleCirclePanel={toggleCirclePanel}
+          delayKnown={delayKnown}
           partnerDeviceName={partnerDeviceName}
           bleStatus={bleStatus}
           bleBanner={bleBanner}

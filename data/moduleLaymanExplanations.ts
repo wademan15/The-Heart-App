@@ -61,7 +61,7 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   dyadic_sync: {
     title: 'When Two Hearts Fall Into Step Together',
-    body: 'When two people sit quietly together and share a slow breathing rhythm, their heart-rate waves can begin rising and falling in sync—like two pendulum clocks mounted on the same wall. This lab measures how closely two heart rhythms lock into phase in real time.',
+    body: 'When two people share a slow breathing rhythm, side by side or far apart, their heart-rate waves can begin rising and falling in sync—like two pendulum clocks mounted on the same wall. This lab measures how closely two heart rhythms lock into phase in real time.',
     takeaway: 'Intuitive cue: A higher PLV score means both heart-rate waves are cresting and relaxing at the same time.'
   },
 
