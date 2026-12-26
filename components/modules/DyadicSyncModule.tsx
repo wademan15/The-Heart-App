@@ -2178,9 +2178,12 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          label={isIntuitive ? 'In step' : 'PLV'}
+          label={
+            isLiveReady
+              ? isIntuitive ? 'In step' : 'PLV'
+              : isIntuitive ? 'Warming up' : 'PLV calibrating'
+          }
           value={isLiveReady ? plvShown.toFixed(2) : `${readiness.warmupPct}%`}
-          unit={isLiveReady ? undefined : 'cal'}
           accentColor={accentHex}
         />
       }

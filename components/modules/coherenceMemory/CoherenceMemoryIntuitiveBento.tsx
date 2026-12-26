@@ -584,13 +584,16 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
                 ariaLabel="Calm journal progress and baseline chart"
               />
             </div>
-            <div className={`text-[11px] truncate pt-0.5 ${subtleText}`}>{inspectorText}</div>
+            <div className={`text-[11px] leading-snug min-h-[32px] pt-0.5 ${subtleText}`}>{inspectorText}</div>
           </IntuitiveBentoCard>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
             <IntuitiveBentoCard title="YOUR SWEET-SPOT PACE" isDarkMode={isDarkMode}>
               <div className={`text-2xl font-bold tabular-nums leading-tight ${headingText}`}>
-                {summary.paceDisplay}
+                {summary.paceDisplay.replace(' breaths/min', '')}
+                {summary.paceDisplay.endsWith(' breaths/min') && (
+                  <span className="text-sm font-semibold"> breaths/min</span>
+                )}
               </div>
               <p className={`text-xs leading-snug ${subtleText}`}>{summary.paceSub}</p>
             </IntuitiveBentoCard>

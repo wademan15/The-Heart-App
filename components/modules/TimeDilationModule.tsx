@@ -18,6 +18,7 @@ import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEng
 import { audioArbiter } from '../../services/audioArbiter';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { fitBannerSegments, layoutHorizonCone } from '../../services/canvasText';
 import {
   analyzeBentovStandingWave,
   AccSamplePoint,
@@ -1525,26 +1526,30 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
 
     // BLIND INTERVAL MODE: Left = Bipolar Spacetime Horizon, Right = Superfluid Trial Trajectory (or Masked Blind Aura)
     const hasSidePanel = width >= 500;
-    const axisLen = hasSidePanel
-      ? Math.min(width * 0.36, height * 0.43)
-      : Math.min(width * 0.64, height * 0.43);
+    const { oy, axisLen, topLabelY, bottomLabelY } = layoutHorizonCone(
+      height,
+      hasSidePanel ? width * 0.36 : width * 0.64
+    );
     const ox = hasSidePanel ? Math.max(24, width * 0.06) : Math.max(24, width * 0.12);
-    const oy = height * 0.56;
 
     drawBipolarCone(ox, oy, axisLen, hasSidePanel && width < 600);
+
+    const drawBanner = (text: string) => {
+      const beaconW = running && !hasSidePanel ? 28 : 0;
+      ctx.fillText(fitBannerSegments(s => ctx.measureText(s).width, text, width - 24 - beaconW), 12, 16);
+    };
 
     // Clear horizon & zone labels
     ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = p.expText;
-    ctx.fillText(c.expansionZone, ox + 8, Math.max(30, oy - axisLen * 0.90));
+    ctx.fillText(c.expansionZone, ox + 8, topLabelY);
 
     ctx.fillStyle = p.compText;
-    ctx.fillText(c.compressionZone, ox + 8, Math.min(height - 10, oy + axisLen * 0.72));
+    ctx.fillText(c.compressionZone, ox + 8, bottomLabelY);
 
     ctx.fillStyle = p.muted;
-    ctx.textAlign = 'right';
-    ctx.fillText(c.horizonLabel, ox + axisLen, oy + 14);
+    ctx.fillText(c.horizonLabel, ox + 6, oy + 14);
 
     // Right panel: Non-duplicate Chronological Monotone Spline Trajectory (masked during active blind run)
     if (hasSidePanel) {
@@ -1780,15 +1785,11 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
       }
       ctx.fillStyle = rPhase === 'CUEING' ? p.cyan : p.expText;
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
-      ctx.fillText(
-        rPhase === 'CUEING' ? 'VOICE CUE ACTIVE · CLOCK STARTS AT CHIME' : c.canvasBannerActive,
-        12,
-        16
-      );
+      drawBanner(rPhase === 'CUEING' ? 'VOICE CUE ACTIVE · CLOCK STARTS AT CHIME' : c.canvasBannerActive);
     } else {
       ctx.fillStyle = p.muted;
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
-      ctx.fillText(c.canvasBannerIdle, 12, 16);
+      drawBanner(c.canvasBannerIdle);
     }
   }, []);
 
