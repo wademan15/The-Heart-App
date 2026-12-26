@@ -64,6 +64,7 @@ import {
   type ExperienceDoor,
   type QuickBreathProtocolId
 } from './services/workspacePrefs';
+import { liveSessionGate } from './services/liveSessionGate';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -506,7 +507,13 @@ export const App: React.FC = () => {
   // Keep screen awake during active sessions (breath pacer, live strap, recording, or pulse tap)
   useEffect(() => {
     wakeLockManager.setActive(isPacerRunning || isConnected || isRecordingSession || isPulseTapMode);
+    liveSessionGate.set('app', isPacerRunning || isConnected || isRecordingSession || isPulseTapMode); // holds reloads and updates
   }, [isPacerRunning, isConnected, isRecordingSession, isPulseTapMode]);
+
+  // A camera reading, a replay, or a strap that is still (re)connecting also counts as a live session
+  useEffect(() => {
+    liveSessionGate.set('sources', isOpticalGateActive || isReplaying || (btState !== 'idle' && btState !== 'failed'));
+  }, [isOpticalGateActive, isReplaying, btState]);
 
   const finishCurrentSession = useCallback(() => {
     const snap = beforeSnapshotRef.current;
