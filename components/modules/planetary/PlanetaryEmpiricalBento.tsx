@@ -62,6 +62,7 @@ export interface PlanetaryLabRow {
 }
 
 export interface PlanetaryEmpiricalBentoProps {
+  earthStrip: React.ReactNode;
   isDarkMode: boolean;
   isHidden: boolean;
   isPowered: boolean;
@@ -327,6 +328,8 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           )}
         </div>
       )}
+
+      {props.earthStrip}
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 min-w-0">
         <div className="md:col-span-6 flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">

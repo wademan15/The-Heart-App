@@ -36,6 +36,7 @@ const fmtAge = (t: number | null, now: number): string => {
 };
 
 export interface SpaceWeatherEmpiricalBentoProps {
+  earthStrip: React.ReactNode;
   isDarkMode: boolean;
   isHidden: boolean;
   isPowered: boolean;
@@ -114,6 +115,7 @@ export interface SpaceWeatherEmpiricalBentoProps {
 }
 
 export const SpaceWeatherEmpiricalBento: React.FC<SpaceWeatherEmpiricalBentoProps> = ({
+  earthStrip,
   isDarkMode,
   isHidden,
   isPowered,
@@ -437,6 +439,8 @@ export const SpaceWeatherEmpiricalBento: React.FC<SpaceWeatherEmpiricalBentoProp
             </div>
           )}
         </div>
+
+        {earthStrip}
 
         {/* Telemetry Readouts (Explicit Provenance & Tri-Lens Parity) */}
         <div className="grid grid-cols-1 min-[440px]:grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">

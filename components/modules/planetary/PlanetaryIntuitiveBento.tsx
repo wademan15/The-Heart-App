@@ -19,6 +19,7 @@ import {
 } from './planetaryIntuitiveCanvas';
 
 export interface PlanetaryIntuitiveBentoProps {
+  earthStrip: React.ReactNode;
   isDarkMode: boolean;
   isHidden: boolean;
   isPowered: boolean;
@@ -59,6 +60,7 @@ const FADE_OPTIONS: ReadonlyArray<{ value: 0 | 5 | 10 | 20; label: string }> = [
 ];
 
 export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = ({
+  earthStrip,
   isDarkMode,
   isHidden,
   isPowered,
@@ -276,6 +278,8 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
         onDismiss={onDismissAudioNotice}
         isDarkMode={isDarkMode}
       />
+
+      {earthStrip}
 
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 items-stretch min-w-0">
         {/* Left Hero Dial Card */}
