@@ -92,6 +92,10 @@ import { WorkspaceHeader } from './components/shell/WorkspaceHeader';
 import { InstrumentRail } from './components/shell/InstrumentRail';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
+import { AppFooterNav, type FooterTabId } from './components/shell/AppFooterNav';
+import { LabHubView, type LabSubView } from './components/shell/LabHubView';
+import { JourneyHubView } from './components/shell/JourneyHubView';
+import { YouHubView } from './components/shell/YouHubView';
 import { ALIEN_CHAMBERS, type AlienChamberId } from './components/alien/alienTypes';
 
 const EMPTY_WAVEFORM: { i: number; v: number }[] = [];
@@ -366,6 +370,12 @@ export const App: React.FC = () => {
   // Workspace Shell & Layout State (Calm Sanctuary default; persisted in workspacePrefs)
   const [activeModal, setActiveModal] = useState<string | null>(null);
   const [activeLayoutId, setActiveLayoutId] = useState<string>(initialPrefs.activeLayoutId);
+  const [footerTab, setFooterTab] = useState<FooterTabId>(() =>
+    initialPrefs.activeLayoutId === 'alien_temple' ? 'alien' : 'home'
+  );
+  const lastNonAlienTabRef = useRef<Exclude<FooterTabId, 'alien'>>('home');
+  const [selectedLabSuiteId, setSelectedLabSuiteId] = useState<ConsolidatedSuiteId | null>(null);
+  const [labSubView, setLabSubView] = useState<LabSubView>('suites');
   const [experienceDoor, setExperienceDoor] = useState<ExperienceDoor>(initialPrefs.door);
   const [activeProtocol, setActiveProtocol] = useState<QuickBreathProtocolId>(initialPrefs.activeProtocol);
   const [showDeepMetrics, setShowDeepMetrics] = useState<boolean>(initialPrefs.showDeepMetrics);
@@ -609,6 +619,41 @@ export const App: React.FC = () => {
   const handleSelectLayout = useCallback((id: string) => {
     setActiveLayoutId(id);
     setFocusedModuleId(null);
+    if (id === 'alien_temple') {
+      setFooterTab(prev => {
+        if (prev !== 'alien') lastNonAlienTabRef.current = prev;
+        return 'alien';
+      });
+    } else if (id === 'holistic_biofeedback') {
+      setFooterTab('home');
+      lastNonAlienTabRef.current = 'home';
+      setSelectedLabSuiteId(null);
+    } else if (id === 'grand_unification') {
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setSelectedLabSuiteId(null);
+      setLabSubView('all44');
+    } else if (id === 'consolidated_observatory') {
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setSelectedLabSuiteId(null);
+      setLabSubView('suites');
+    } else if (id === 'clinical_hrv') {
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setSelectedLabSuiteId(null);
+      setLabSubView('clinical');
+    } else if (id === 'art_sound_3d') {
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setSelectedLabSuiteId(null);
+      setLabSubView('art_sound');
+    } else if (id === 'frontier_lab') {
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setSelectedLabSuiteId(null);
+      setLabSubView('frontier');
+    }
     setExperienceDoor(
       id === 'alien_temple'
         ? 'immerse'
@@ -620,6 +665,42 @@ export const App: React.FC = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [globalLens]);
+
+  const handleSelectFooterTab = useCallback((tab: FooterTabId) => {
+    setFocusedModuleId(null);
+    if (tab === 'alien') {
+      setFooterTab(prev => {
+        if (prev !== 'alien') lastNonAlienTabRef.current = prev;
+        return 'alien';
+      });
+      setActiveLayoutId('alien_temple');
+      setExperienceDoor('immerse');
+    } else if (tab === 'home') {
+      lastNonAlienTabRef.current = 'home';
+      setFooterTab('home');
+      setSelectedLabSuiteId(null);
+      setActiveLayoutId('holistic_biofeedback');
+      setExperienceDoor(globalLens === 'INTUITIVE' ? 'calm' : 'science');
+    } else if (tab === 'lab') {
+      lastNonAlienTabRef.current = 'lab';
+      setFooterTab('lab');
+      setActiveLayoutId(prev =>
+        prev === 'alien_temple' || prev === 'holistic_biofeedback'
+          ? labSubView === 'all44'
+            ? 'grand_unification'
+            : 'consolidated_observatory'
+          : prev
+      );
+      setExperienceDoor('science');
+    } else {
+      lastNonAlienTabRef.current = tab;
+      setFooterTab(tab);
+      setActiveLayoutId(prev => (prev === 'alien_temple' ? 'holistic_biofeedback' : prev));
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [globalLens, labSubView]);
 
   const handleSelectProtocol = useCallback((protocolId: QuickBreathProtocolId) => {
     const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === protocolId);
@@ -677,6 +758,10 @@ export const App: React.FC = () => {
     }
     setActiveAlienChamber(chamberId);
     setExperienceDoor('immerse');
+    setFooterTab(prev => {
+      if (prev !== 'alien') lastNonAlienTabRef.current = prev;
+      return 'alien';
+    });
     setActiveLayoutId('alien_temple');
     setFocusedModuleId(null);
   }, []);
@@ -985,20 +1070,28 @@ export const App: React.FC = () => {
 
   const handleOpenSuite = useCallback((suiteId: ConsolidatedSuiteId, tabId?: string) => {
       setFocusedModuleId(null);
-      if (tabId && suiteId !== 'holistic_dashboard') {
+      if (suiteId === 'holistic_dashboard') {
+          setSelectedLabSuiteId(null);
+          setFooterTab('home');
+          lastNonAlienTabRef.current = 'home';
+          setActiveLayoutId('holistic_biofeedback');
+          if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+      }
+      if (tabId) {
           setSuiteActiveTabs(prev => ({ ...prev, [suiteId]: tabId }));
       }
       setPoweredModules(prev => ({ ...prev, [suiteId]: true }));
       setMinimizedModules(prev => ({ ...prev, [suiteId]: false }));
       setModuleOrder(prev => (prev.includes(suiteId) ? prev : [suiteId, ...prev]));
-      window.requestAnimationFrame(() => {
-          window.setTimeout(() => {
-              const el =
-                  document.getElementById(`module-${suiteId}`) ||
-                  document.getElementById(`module-slot-${suiteId}`);
-              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 50);
-      });
+      setSelectedLabSuiteId(suiteId);
+      setLabSubView(prev => (prev === 'all44' ? 'suites' : prev));
+      setFooterTab('lab');
+      lastNonAlienTabRef.current = 'lab';
+      setActiveLayoutId(prev => (prev === 'alien_temple' || prev === 'holistic_biofeedback' ? 'consolidated_observatory' : prev));
+      if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
   }, []);
 
   const handleJumpToModule = useCallback((id: string) => {
@@ -1900,13 +1993,14 @@ export const App: React.FC = () => {
       setIsSimulating(next);
   }, [disconnectBluetooth, stopReplay]);
   const handleSwitchToLabWorkspace = useCallback(() => {
-      setExperienceDoor('calm');
-      setActiveLayoutId('holistic_biofeedback');
-      setGlobalLensState('INTUITIVE');
+      const returnTab = lastNonAlienTabRef.current || 'home';
+      setFooterTab(returnTab);
+      setExperienceDoor(returnTab === 'home' && globalLens === 'INTUITIVE' ? 'calm' : 'science');
+      setActiveLayoutId(returnTab === 'lab' ? (labSubView === 'all44' ? 'grand_unification' : 'consolidated_observatory') : 'holistic_biofeedback');
       setShowDeepMetrics(false);
       setFocusedModuleId(null);
       setLensVersion(v => v + 1);
-  }, []);
+  }, [globalLens, labSubView]);
 
   const retryLastBluetoothDevice = async () => {
       const device = deviceRef.current || heartLinkRef.current?.getDevice();
@@ -2631,6 +2725,7 @@ export const App: React.FC = () => {
             palmHapticsEnabled={palmHapticsEnabled}
             onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
             onExportSessionPng={handleExportSessionPng}
+            framelessHome={footerTab === 'home' && focusedModuleId !== 'holistic_dashboard'}
             {...commonProps}
           />
         );
@@ -3127,11 +3222,14 @@ export const App: React.FC = () => {
               />
             )}
 
-            {/* STICKY MISSION-CONTROL HEADER & TELEMETRY RIBBON (hidden in full-bleed Alien Temple void) */}
-            {activeLayoutId !== 'alien_temple' && (
+            {/* STICKY MISSION-CONTROL HEADER (hidden in full-bleed Alien Temple void) */}
+            {footerTab !== 'alien' && (
             <WorkspaceHeader
               activeLayoutId={activeLayoutId}
               onSelectLayout={handleSelectLayout}
+              activeTab={footerTab}
+              onSelectTab={handleSelectFooterTab}
+              onSelectTheme={handleSelectTheme}
               isConnected={isConnected}
               isConnecting={isConnecting}
               btState={btState}
@@ -3220,9 +3318,9 @@ export const App: React.FC = () => {
             />
             )}
 
-            {/* SPLIT WORKSPACE SHELL: FULL-BLEED ALIEN TEMPLE OR 5-CHAPTER LAB SHELL */}
-            <div className={activeLayoutId === 'alien_temple' ? 'fixed inset-0 z-30 w-full h-[100dvh] overflow-hidden flex bg-[#02040a]' : 'w-full max-w-[1600px] mx-auto flex flex-1 min-h-0'}>
-              {activeLayoutId !== 'alien_temple' && (
+            {/* SPLIT WORKSPACE SHELL: FULL-BLEED ALIEN TEMPLE OR 5-TAB APP SHELL */}
+            <div className={footerTab === 'alien' ? 'fixed inset-0 z-30 w-full h-[100dvh] overflow-hidden flex bg-[#02040a]' : 'w-full max-w-[1600px] mx-auto flex flex-1 min-h-0'}>
+              {footerTab !== 'alien' && (
               <InstrumentRail
                 isOpen={railOpen}
                 onCloseMobile={() => {
@@ -3242,6 +3340,18 @@ export const App: React.FC = () => {
                 simPreset={simPreset}
                 onSelectSimPreset={setSimPreset}
                 onToggleSim={handleToggleSim}
+                onOpenSearch={() => setSearchOpen(true)}
+                onConnectBluetooth={handleConnectBluetooth}
+                isCameraActive={isOpticalGateActive}
+                onToggleCamera={toggleOpticalGate}
+                isPulseTapMode={isPulseTapMode}
+                onTogglePulseTap={() => setIsPulseTapMode(v => {
+                  const next = !v;
+                  if (!next) setPulseTapBpm(null);
+                  return next;
+                })}
+                gridMode={gridMode}
+                onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
                 globalLens={globalLens}
                 onChangeGlobalLens={handleChangeGlobalLens}
                 themeMode={themeMode}
@@ -3277,7 +3387,7 @@ export const App: React.FC = () => {
               />
               )}
 
-              {activeLayoutId === 'alien_temple' ? (
+              {footerTab === 'alien' ? (
                 <div className="flex-1 min-w-0 h-[100dvh] overflow-hidden bg-[#02040a]">
                   <Suspense
                     fallback={
@@ -3331,115 +3441,7 @@ export const App: React.FC = () => {
                   </Suspense>
                 </div>
               ) : (
-              <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20">
-                {/* MOBILE QUICK BAR (Global top workspace title removed: every suite and lab renders its own card header) */}
-                <div className="md:hidden mb-3">
-                  <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectLayout('alien_temple')}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
-                        isDarkMode
-                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                          : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                      }`}
-                      title="Open Alien Mode (5-Chamber Harmonic Temple)"
-                    >
-                      <Headphones size={12} />
-                      <span>Alien</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (masterMuted) {
-                          setMasterMuted(false);
-                          sensoryCueEngine.updateConfig({ voiceEnabled: true });
-                          sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                        } else {
-                          const next = !cueCfg.voiceEnabled;
-                          sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                          if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                        }
-                      }}
-                      aria-pressed={cueCfg.voiceEnabled && !masterMuted}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        masterMuted
-                          ? isDarkMode
-                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
-                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
-                          : cueCfg.voiceEnabled
-                            ? isDarkMode
-                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                              : 'border-amber-500/60 bg-amber-50 text-amber-800'
-                            : isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                              : 'border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      <MessageSquare size={12} />
-                      <span>{masterMuted ? 'Muted' : 'Voice'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (masterMuted) {
-                          setMasterMuted(false);
-                          if (!soundActive) alienAudioEngine.toggle('horizon');
-                        } else {
-                          alienAudioEngine.toggle('horizon');
-                        }
-                      }}
-                      aria-pressed={soundActive && !masterMuted}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        masterMuted
-                          ? isDarkMode
-                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
-                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
-                          : soundActive
-                            ? isDarkMode
-                              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                              : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
-                            : isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                              : 'border-slate-200 bg-white text-slate-600'
-                      }`}
-                    >
-                      {soundActive && !masterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                      <span>{masterMuted ? 'Muted' : 'Sound'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleDayNight}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        isDarkMode
-                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                          : 'border-amber-400/70 bg-amber-50 text-amber-800'
-                      }`}
-                      title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                      aria-label={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                    >
-                      {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
-                      <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSearchOpen(true)}
-                      aria-label="Search 44 instruments"
-                      className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
-                        isDarkMode
-                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                          : 'border-slate-200 bg-white text-slate-700'
-                      }`}
-                    >
-                      <Search size={14} />
-                    </button>
-                  </div>
-                </div>
-
+              <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-24">
                 {/* BLUETOOTH / SYSTEM NOTIFICATION */}
                 {error && (() => {
                   const isNotice = isConnected || btState === 'reconnecting';
@@ -3514,85 +3516,165 @@ export const App: React.FC = () => {
                   );
                 })()}
 
-                {/* 5-CHAPTER QUICK-JUMP BAR (Visible in All 44 Individual Labs deck) */}
-                {activeLayoutId === 'grand_unification' && (
-                  <div
-                    role="navigation"
-                    aria-label="Jump to lab chapter"
-                    className={`mb-3.5 px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 sticky top-[var(--shell-header-h,100px)] z-20 backdrop-blur-md ${
-                      isDarkMode
-                        ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.88)] border-slate-800/80'
-                        : 'bg-[rgb(var(--ht-card-rgb)/0.92)] border-slate-200'
-                    }`}
-                  >
-                    <span className={`text-[10.5px] font-semibold uppercase tracking-wider px-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                      Chapters:
-                    </span>
-                    {CHAPTER_META.map(ch => {
-                      const firstId = moduleOrder.find(mId => MODULE_MAP[mId]?.chapter === ch.id);
-                      if (!firstId) return null;
-                      return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          onClick={() => {
-                            setMinimizedModules(prev => ({ ...prev, [firstId]: false }));
-                            setPoweredModules(prev => ({ ...prev, [firstId]: true }));
-                            window.requestAnimationFrame(() => {
-                              const el = document.getElementById(`module-slot-${firstId}`);
-                              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            });
-                          }}
-                          className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${
-                            isDarkMode
-                              ? 'border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50 hover:text-cyan-200'
-                              : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-500 hover:text-cyan-900'
-                          }`}
-                        >
-                          {globalLens === 'INTUITIVE' ? ch.intuitiveLabel : ch.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                {/* ACTIVE 5-TAB DESTINATION VIEW */}
+                <main className="w-full min-w-0">
+                  {footerTab === 'home' && focusedModuleId !== 'holistic_dashboard' && (
+                    renderModule('holistic_dashboard', 0)
+                  )}
 
-                {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
-                <main
-                  className={
-                    gridMode === 'bento'
-                      ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
-                      : 'flex flex-col w-full'
-                  }
-                  style={{ gap: `${uiConfig.gap}px` }}
-                >
-                  {moduleOrder.map((id, idx) => {
-                    if (focusedModuleId === id) return null;
-                    const meta = MODULE_MAP[id];
-                    const isWide = !meta || meta.span === 'wide';
-
-                    return (
-                      <div
-                        key={id}
-                        id={`module-slot-${id}`}
-                        style={{
-                          scrollMarginTop:
-                            activeLayoutId === 'grand_unification'
-                              ? 'calc(var(--shell-header-h, 100px) + 68px)'
-                              : 'calc(var(--shell-header-h, 76px) + 12px)'
-                        }}
-                        className={`relative min-w-0 ${
-                          gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''
-                        }`}
-                      >
+                  {footerTab === 'lab' && (
+                    <LabHubView
+                      selectedSuiteId={selectedLabSuiteId}
+                      onSelectSuite={(suiteId) => {
+                        setSelectedLabSuiteId(suiteId);
+                        if (suiteId) {
+                          setPoweredModules(prev => ({ ...prev, [suiteId]: true }));
+                          setMinimizedModules(prev => ({ ...prev, [suiteId]: false }));
+                          setModuleOrder(prev => (prev.includes(suiteId) ? prev : [suiteId, ...prev]));
+                        }
+                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      labSubView={labSubView}
+                      onChangeLabSubView={(v) => {
+                        setSelectedLabSuiteId(null);
+                        setLabSubView(v);
+                        if (v === 'all44') {
+                          setActiveLayoutId('grand_unification');
+                        } else if (v === 'suites') {
+                          setActiveLayoutId('consolidated_observatory');
+                        } else if (v === 'clinical') {
+                          setActiveLayoutId('clinical_hrv');
+                        } else if (v === 'art_sound') {
+                          setActiveLayoutId('art_sound_3d');
+                        } else if (v === 'frontier') {
+                          setActiveLayoutId('frontier_lab');
+                        }
+                      }}
+                      globalLens={globalLens}
+                      isDarkMode={isDarkMode}
+                      primaryColor={uiConfig.primaryColor}
+                      onOpenSearch={() => setSearchOpen(true)}
+                      isConnected={isConnected}
+                      isSimulating={isSimulating}
+                      isRecordingSession={isRecordingSession}
+                      recordingElapsedSec={recordingElapsedSec}
+                      onToggleRecordSession={handleToggleRecordSession}
+                      onLoadRecordingFile={handleLoadRecordingFile}
+                      onFocusModule={handleFocusModule}
+                      activeModuleIds={moduleOrder}
+                      suiteMetrics={{
+                        master_vagal_hub: vagalMetrics.rmssd > 0 ? `${Math.round(vagalMetrics.rmssd)} ms` : undefined,
+                        resonance_suite: `${Math.round(spectralMetrics.coherenceScore || 0)}%`,
+                        clinical_ecg_suite: hrmData.bpm > 0 ? `${Math.round(hrmData.bpm)} bpm` : undefined
+                      }}
+                      renderSuite={(suiteId) =>
+                        focusedModuleId === suiteId ? null : renderModule(suiteId, 0)
+                      }
+                      renderAll44={() => (
                         <div
-                          className={`absolute -top-2.5 left-0 right-0 h-1 rounded-full z-30 pointer-events-none transition-opacity duration-200 ${
-                            dragOverIndex === idx ? 'opacity-100 bg-cyan-400' : 'opacity-0'
-                          }`}
-                        />
-                        {renderModule(id, idx)}
-                      </div>
-                    );
-                  })}
+                          className={
+                            gridMode === 'bento'
+                              ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
+                              : 'flex flex-col w-full'
+                          }
+                          style={{ gap: `${uiConfig.gap}px` }}
+                        >
+                          {moduleOrder.map((id, idx) => {
+                            if (focusedModuleId === id) return null;
+                            const meta = MODULE_MAP[id];
+                            const isWide = !meta || meta.span === 'wide';
+                            return (
+                              <div
+                                key={id}
+                                id={`module-slot-${id}`}
+                                style={{ scrollMarginTop: 'calc(var(--shell-header-h, 58px) + 68px)' }}
+                                className={`relative min-w-0 ${gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''}`}
+                              >
+                                {renderModule(id, idx)}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      onJumpToChapterModule={(firstId) => {
+                        setMinimizedModules(prev => ({ ...prev, [firstId]: false }));
+                        setPoweredModules(prev => ({ ...prev, [firstId]: true }));
+                        window.requestAnimationFrame(() => {
+                          const el = document.getElementById(`module-slot-${firstId}`);
+                          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        });
+                      }}
+                    />
+                  )}
+
+                  {footerTab === 'journey' && (
+                    <JourneyHubView
+                      calmJournal={calmJournal}
+                      onUndoEntry={handleUndoEntry}
+                      onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
+                      onOpenCoherenceMemory={() => handleOpenSuite('dyadic_memory_suite', 'coherence_memory')}
+                      onExportSessionPng={handleExportSessionPng}
+                      isConnected={isConnected}
+                      isSimulating={isSimulating}
+                      isRecordingSession={isRecordingSession}
+                      recordingElapsedSec={recordingElapsedSec}
+                      onToggleRecordSession={handleToggleRecordSession}
+                      hasLoadedRecording={Boolean(loadedRecording)}
+                      isReplaying={isReplaying}
+                      isReplayPaused={isReplayPaused}
+                      replayProgressMs={replayProgressMs}
+                      replayDurationMs={replayDurationMs}
+                      replaySpeed={replaySpeed}
+                      onToggleReplay={handleToggleReplay}
+                      onStopReplay={() => stopReplay(true)}
+                      onSeekReplay={handleSeekReplay}
+                      onToggleReplaySpeed={handleToggleReplaySpeed}
+                      onLoadRecordingFile={handleLoadRecordingFile}
+                      primaryColor={uiConfig.primaryColor}
+                      isDarkMode={isDarkMode}
+                    />
+                  )}
+
+                  {footerTab === 'you' && (
+                    <YouHubView
+                      themeMode={themeMode}
+                      onToggleDayNight={handleToggleDayNight}
+                      activeThemeId={activeThemeId}
+                      onSelectTheme={handleSelectTheme}
+                      onOpenThemeGallery={() => {
+                        setShowStyleEditor(false);
+                        setShowThemeGallery(true);
+                      }}
+                      onOpenStyleEditor={toggleStyleEditor}
+                      globalLens={globalLens}
+                      onChangeGlobalLens={handleChangeGlobalLens}
+                      isConnected={isConnected}
+                      isConnecting={isConnecting}
+                      onConnectBluetooth={connectBluetooth}
+                      onDisconnect={() => {
+                        setIsConnected(false);
+                        setIsSimulating(false);
+                        resetSession();
+                      }}
+                      isCameraActive={isOpticalGateActive}
+                      onToggleCamera={toggleOpticalGate}
+                      isPulseTapMode={isPulseTapMode}
+                      onTogglePulseTap={() => setIsPulseTapMode(v => {
+                        const next = !v;
+                        if (!next) setPulseTapBpm(null);
+                        return next;
+                      })}
+                      isSimulating={isSimulating}
+                      simPreset={simPreset}
+                      onSelectSimPreset={setSimPreset}
+                      onToggleSim={handleToggleSim}
+                      palmHapticsEnabled={palmHapticsEnabled}
+                      onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
+                      onOpenGuide={() => openModuleInfo('info')}
+                      primaryColor={uiConfig.primaryColor}
+                      isDarkMode={isDarkMode}
+                    />
+                  )}
                 </main>
 
                 {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
@@ -3607,6 +3689,15 @@ export const App: React.FC = () => {
               </div>
               )}
             </div>
+
+            {footerTab !== 'alien' && (
+              <AppFooterNav
+                activeTab={footerTab}
+                onSelectTab={handleSelectFooterTab}
+                primaryColor={uiConfig.primaryColor}
+                isDarkMode={isDarkMode}
+              />
+            )}
           </div>
         </ModuleFocusContext.Provider>
       </GlobalLensContext.Provider>

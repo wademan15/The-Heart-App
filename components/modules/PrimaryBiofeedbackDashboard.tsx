@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Expand,
   Heart,
   HeartPulse,
   Play,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
+import { ModuleAudioPopover } from '../shared/ModuleAudioPopover';
 import {
   detectSampleShift,
   glide,
@@ -135,6 +137,8 @@ export interface PrimaryBiofeedbackDashboardProps {
   mode: any;
   theme?: any;
   isDarkMode: boolean;
+  /** Frameless 2-card Home view (no outer ModuleWrapper box, no duplicate pacer strip, no bottom lab grid). */
+  framelessHome?: boolean;
 }
 
 /**
@@ -216,10 +220,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   isDragOver,
   mode,
   theme,
-  isDarkMode
+  isDarkMode,
+  framelessHome = false
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
-  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const { focusedModuleId, setFocusedModuleId } = useContext(ModuleFocusContext);
   const isIntuitive = globalLens === 'INTUITIVE';
   const isHidden = isMinimized && focusedModuleId !== id;
 
@@ -1179,6 +1184,519 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   ];
 
   const headerStateLabel = isIntuitive ? holistic.plainStateLabel : holistic.stateLabel;
+
+  const waveHeaderSubtitle = (
+    <>
+      <span className="text-[11px] font-mono text-teal-400 tabular-nums shrink-0">
+        {isIntuitive ? (
+          <>
+            <span className="sm:hidden">{`${Math.round(holistic.mayerLockPct)}%`}</span>
+            <span className="hidden sm:inline">{`${Math.round(holistic.mayerLockPct)}% harmony`}</span>
+          </>
+        ) : (
+          `Mayer ${holistic.mayerLockPct.toFixed(0)}%`
+        )}
+      </span>
+      {!isIntuitive && holistic.mayerPeakHz > 0 && (
+        <span className="hidden md:inline text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+          · {(holistic.mayerPeakHz * 60).toFixed(1)}/m ({holistic.detuningMHz >= 0 ? '+' : ''}
+          {holistic.detuningMHz.toFixed(0)} mHz)
+        </span>
+      )}
+    </>
+  );
+
+  const autonomicDetailRow = (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
+      {/* Live Heart Rhythm Spectrum */}
+      <div className={`lg:col-span-5 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
+        <div
+          className={`px-3 py-2 flex items-center justify-between gap-2 border-b ${
+            isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
+          }`}
+        >
+          <span className="text-xs font-semibold flex items-center gap-1.5">
+            <Waves size={13} className="text-teal-400" />
+            {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
+          </span>
+          <span className="text-[11px] font-mono tabular-nums text-teal-400">
+            {spectral.coherenceScore > 0
+              ? isIntuitive
+                ? `Flow ${Math.round(spectral.coherenceScore)}%`
+                : `Coh ${Math.round(spectral.coherenceScore)}%`
+              : '--'}
+          </span>
+        </div>
+        <div className={`h-32 w-full ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
+          <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
+        </div>
+        <div
+          className={`px-3 py-1.5 border-t text-[10px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
+            isDarkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-200 text-slate-600'
+          }`}
+        >
+          <span>
+            {cgsa?.ready
+              ? isIntuitive
+                ? `Smooth wave ${cgsa.harmonicPowerPct.toFixed(0)}% · Natural scatter ${cgsa.fractalPowerPct.toFixed(0)}%`
+                : `Harmonic ${cgsa.harmonicPowerPct.toFixed(0)}% · 1/f Fractal ${cgsa.fractalPowerPct.toFixed(0)}% (b=${cgsa.spectralBeta.toFixed(2)})`
+              : isIntuitive
+                ? 'Tall peak in the Calm Zone = deep heart-breath sync'
+                : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
+          </span>
+          {vagal.physioAge > 0 && (
+            <span className="shrink-0 ml-2">
+              {isIntuitive ? `Heart age ${Math.round(vagal.physioAge)}y` : `Age ${Math.round(vagal.physioAge)}y`}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 3 Visual Biofeedback Cards */}
+      <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {/* Visual Card 1: Nervous System Balance (Calm Brake vs Alertness Gas) */}
+        <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${cardBg}`}>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-semibold flex items-center gap-1.5">
+              <Compass size={12} className="text-sky-400" />
+              {isIntuitive ? 'Nervous System' : 'Autonomic Drive'}
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
+                <span className="font-mono tabular-nums text-[11px]">{hasLiveSignal ? `${calmDrivePct}%` : '--'}</span>
+              </div>
+              <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full rounded-full heart-wave-bar transition-all duration-300"
+                  style={{ width: `${hasLiveSignal ? calmDrivePct : 0}%` }}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
+                <span className="font-mono tabular-nums text-[11px]">
+                  {!hasLiveSignal
+                    ? '--'
+                    : hdig?.sympatheticGatedSlowBreath
+                      ? isIntuitive
+                        ? 'Low'
+                        : 'Slow-Breath'
+                      : `${alertDrivePct}%`}
+                </span>
+              </div>
+              <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300"
+                  style={{ width: `${hasLiveSignal ? alertDrivePct : 0}%` }}
+                />
+              </div>
+            </div>
+          </div>
+          <div className={`text-[10px] leading-snug ${mutedText}`}>
+            {isIntuitive
+              ? hdig?.sympatheticGatedSlowBreath || calmDrivePct >= alertDrivePct + 12
+                ? 'Rest-and-digest mode is leading'
+                : alertDrivePct >= calmDrivePct + 12
+                  ? 'Body is alert and energized'
+                  : 'Balanced calm and alertness'
+              : bivar?.ready
+                ? `${bivar.quadrant.replace(/_/g, ' ')} · V=${bivar.vIndex.toFixed(2)}`
+                : 'Calibrating Berntson plane...'}
+          </div>
+        </div>
+
+        {/* Visual Card 2: Body Recovery & Strain Arc Gauge */}
+        <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${cardBg}`}>
+          <div className="text-xs font-semibold">
+            {isIntuitive ? 'Recovery & Effort' : 'Effort Zone (DDFA-2)'}
+          </div>
+          <div className="flex items-center justify-between gap-2 my-auto">
+            <div className="space-y-1 min-w-0">
+              <div className="text-sm font-semibold leading-tight" style={{ color: ddfaStroke }}>
+                {isIntuitive
+                  ? plainEffortLabel
+                  : ddfa?.ready
+                    ? ddfa.hrvtZone.replace(/_/g, ' ')
+                    : 'CALIBRATING'}
+              </div>
+              <div className={`text-[10px] leading-snug ${mutedText}`}>
+                {isIntuitive
+                  ? plainEffortSub
+                  : ddfa?.ready
+                    ? `Slope ${ddfa.alphaSlopePerMin >= 0 ? '+' : ''}${ddfa.alphaSlopePerMin.toFixed(2)}/m`
+                    : 'VT1=0.75 · VT2=0.50'}
+              </div>
+            </div>
+            <svg width={58} height={58} viewBox="0 0 58 58" className="shrink-0" aria-label="Recovery and effort gauge">
+              <circle cx="29" cy="29" r="22" fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="5.5" />
+              <circle
+                cx="29"
+                cy="29"
+                r="22"
+                fill="none"
+                stroke={ddfaStroke}
+                strokeWidth="5.5"
+                strokeLinecap="round"
+                strokeDasharray={`${(ddfaNorm * 138.2).toFixed(1)} 138.2`}
+                transform="rotate(-90 29 29)"
+              />
+              <text
+                x="29"
+                y="33"
+                textAnchor="middle"
+                fontSize="11"
+                fontWeight="700"
+                fontFamily="monospace"
+                fill={ddfaStroke}
+              >
+                {ddfaVal !== null ? (isIntuitive ? `${Math.round(ddfaNorm * 100)}` : ddfaVal.toFixed(2)) : '--'}
+              </text>
+            </svg>
+          </div>
+          <div className={`text-[10px] font-mono ${mutedText}`}>
+            {isIntuitive
+              ? ddfa?.pemOverexertionRisk
+                ? 'Take a slow breath break'
+                : 'Sustainable pace'
+              : `Order DFA-2 · <VT1 ${ddfa?.ready ? `${ddfa.belowVt1Pct.toFixed(0)}%` : '--'}`}
+          </div>
+        </div>
+
+        {/* Visual Card 3: Rhythm Smoothness, Vagal Brake & Sync */}
+        <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${cardBg}`}>
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-semibold">
+              {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
+            </span>
+            {!isIntuitive && prsa?.dcClinicalAlert && (
+              <span className="text-[9px] font-mono text-rose-400">DC &lt;= 7</span>
+            )}
+          </div>
+          <div className="space-y-2">
+            <div className="space-y-0.5">
+              <div className="flex justify-between text-[10px]">
+                <span className={mutedText}>{isIntuitive ? 'Smoothness' : 'HRF PIP / PAS'}</span>
+                <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  {hrf?.ready
+                    ? isIntuitive
+                      ? `${smoothnessPct}%`
+                      : `${hrf.pip.toFixed(0)}/${hrf.pas.toFixed(0)}%`
+                    : '--'}
+                </span>
+              </div>
+              <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className={`h-full rounded-full ${hrf?.paradoxFlag ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                  style={{ width: `${hrf?.ready ? smoothnessPct : 0}%` }}
+                />
+              </div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex justify-between text-[10px]">
+                <span className={mutedText}>{isIntuitive ? 'Calm Reflex' : 'PRSA DC / PB-RSA'}</span>
+                <span className="font-mono tabular-nums text-cyan-400">
+                  {isIntuitive
+                    ? vagalBrakePct > 0
+                      ? `${vagalBrakePct}%`
+                      : '--'
+                    : prsa?.ready
+                      ? `${prsa.dcMs.toFixed(1)} ms`
+                      : '--'}
+                </span>
+              </div>
+              <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full rounded-full bg-cyan-400"
+                  style={{ width: `${vagalBrakePct}%` }}
+                />
+              </div>
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex justify-between text-[10px]">
+                <span className={mutedText}>
+                  {isIntuitive
+                    ? 'Heart-Breath Sync'
+                    : oInfo?.ready && !oInfo.isSurrogateProxy
+                      ? '3-Ch O-Info'
+                      : 'I(RR; ACC)'}
+                </span>
+                <span className="font-mono tabular-nums text-violet-400">
+                  {isIntuitive
+                    ? syncPct > 0
+                      ? `${syncPct}%`
+                      : '--'
+                    : oInfo?.ready && !oInfo.isSurrogateProxy
+                      ? `${oInfo.oInfoNats >= 0 ? '+' : ''}${oInfo.oInfoNats.toFixed(2)}`
+                      : oInfo?.bivariateRespReady
+                        ? `${(oInfo.bivariateRespMiNats ?? 0).toFixed(2)} nats`
+                        : '--'}
+                </span>
+              </div>
+              <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full rounded-full bg-violet-400"
+                  style={{ width: `${syncPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+          <div className={`text-[10px] font-mono flex justify-between ${mutedText}`}>
+            <span>
+              {isIntuitive
+                ? holistic.ready
+                  ? `Signal ${holistic.sqiValidPct.toFixed(0)}% clean`
+                  : 'Signal warming up'
+                : `DistEn ${distEn?.ready ? distEn.distEn.toFixed(2) : '--'}`}
+            </span>
+            <span>
+              {isIntuitive
+                ? `Order ${syntropy.syntropyIndex > 0 ? `${Math.round(syntropy.syntropyIndex)}%` : '--'}`
+                : `PB ${diagnostics.porgesBohrerRsa?.ready ? diagnostics.porgesBohrerRsa.pbRsaLnMs2.toFixed(1) : '--'}`}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const inlineAlertsAndStatus = (
+    <>
+      {isConnecting && (
+        <div
+          role="status"
+          className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+            isDarkMode
+              ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+              : 'border-amber-400 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <span className="leading-snug">
+            Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.
+          </span>
+          {onCancelConnect && (
+            <button
+              type="button"
+              onClick={onCancelConnect}
+              className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+
+      {isPulseTapMode && (
+        <div
+          className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            isDarkMode ? 'border-cyan-500/35 bg-cyan-950/20' : 'border-cyan-300 bg-cyan-50/70'
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className={`text-xs font-semibold ${isDarkMode ? 'text-cyan-100' : 'text-cyan-950'}`}>
+              Place two fingers on your wrist or neck and tap on each heartbeat (or press Space).
+            </div>
+            <div className={`text-xs font-mono tabular-nums ${mutedText}`}>
+              {tapReading.bpm !== null
+                ? `${tapReading.bpm} BPM · ${tapReading.steadinessPct ?? 0}% steady · ${tapReading.intervalCount} intervals`
+                : `Taps: ${tapReading.tapCount}/4 needed for live estimate`}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handlePulseTap}
+              className={`min-h-[44px] px-5 rounded-xl text-sm font-semibold transition-transform active:scale-95 ${
+                isDarkMode
+                  ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                  : 'bg-cyan-700 text-white hover:bg-cyan-800'
+              }`}
+            >
+              Tap Beat
+            </button>
+            <button
+              type="button"
+              onClick={handleResetPulseTap}
+              className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium ${
+                isDarkMode
+                  ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
+
+      {completedEntry && onUpdateEntryMeta && onUndoEntry && onDismissCompletedEntry && (
+        <SessionCompleteCard
+          entry={completedEntry}
+          journal={calmJournal}
+          isDarkMode={isDarkMode}
+          onUpdateMeta={onUpdateEntryMeta}
+          onUndo={onUndoEntry}
+          onClose={onDismissCompletedEntry}
+          onExportShareCard={() => onExportSessionPng?.()}
+        />
+      )}
+
+      {hasLiveSignal && !isSimulating && (holistic.irregularRhythmFlag || holistic.sqiGated) && (
+        <div
+          className={`px-3 py-2 rounded-xl border text-xs flex items-center gap-2 ${
+            holistic.irregularRhythmFlag
+              ? isDarkMode
+                ? 'border-rose-500/45 bg-rose-950/25 text-rose-300'
+                : 'border-rose-300 bg-rose-50 text-rose-800'
+              : isDarkMode
+                ? 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <ShieldAlert size={14} className="shrink-0" />
+          <span>{isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}</span>
+        </div>
+      )}
+    </>
+  );
+
+  if (framelessHome) {
+    return (
+      <div className="max-w-[1060px] w-full mx-auto flex flex-col gap-4 min-w-0">
+        {inlineAlertsAndStatus}
+
+        {/* CARD 1: Hero Heart & Breath Wave */}
+        <div className={`rounded-2xl border overflow-hidden flex flex-col ${cardBg}`}>
+          <div
+            className={`px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 border-b ${
+              isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <Activity size={14} className="text-teal-400 shrink-0" />
+              <h3 className={`text-[13px] sm:text-sm font-semibold truncate ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
+              </h3>
+              {waveHeaderSubtitle}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <ModuleAudioPopover
+                mode="sound_studio"
+                isDarkMode={isDarkMode}
+                globalLens={globalLens}
+              />
+              <button
+                type="button"
+                onClick={() => setFocusedModuleId(id)}
+                aria-label="Expand Heart & Breath Wave"
+                title="Open in Focus Theater"
+                className={`hidden sm:inline-flex h-7 w-7 rounded-lg border items-center justify-center transition-colors ${
+                  isDarkMode
+                    ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                <Expand size={12} />
+              </button>
+            </div>
+          </div>
+
+          <div className={`relative h-52 sm:h-60 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
+            <canvas ref={canvasRef} className="w-full h-full block" />
+          </div>
+        </div>
+
+        {/* CARD 2: Full-Width Overall Balance Card */}
+        <div className={`rounded-2xl border p-4 sm:p-5 flex flex-col gap-3 ${cardBg}`}>
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold flex items-center gap-1.5">
+              <Sparkles size={13} style={{ color: displayAccentHex }} />
+              {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
+            </span>
+            <span className={`text-[11px] font-mono ${mutedText}`}>
+              {pacerActive
+                ? isIntuitive
+                  ? 'Guided Breathing'
+                  : 'PACING'
+                : isIntuitive
+                  ? 'Natural Rhythm'
+                  : 'REST'}
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8">
+            <div className="flex justify-center sm:justify-start shrink-0">
+              <SculptedBalanceDial
+                score={holistic.ready ? holistic.holisticScore : null}
+                stateLabel={activePhaseText ?? headerStateLabel}
+                accentHex={displayAccentHex}
+                dialStyle={activeTheme.dialStyle}
+                waveStops={activeCanvasPalette.waveStops}
+                metallicTrimHex={activeTheme.atmosphere.metallicTrimHex}
+                ringTrack={activeCanvasPalette.ringTrack}
+                isDarkMode={isDarkMode}
+                oledCharts={activeTheme.oledCharts}
+              />
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-3">
+              <div className="grid grid-cols-3 gap-3 sm:gap-6 font-mono tabular-nums">
+                <div>
+                  <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                    <Heart size={10} className="text-rose-400" />
+                    <span>{isIntuitive ? 'Heart' : 'HR'}</span>
+                  </div>
+                  <div className={`text-lg sm:text-xl font-bold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                    {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
+                    <span className="text-xs font-normal text-slate-500 ml-0.5">bpm</span>
+                  </div>
+                </div>
+
+                <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+                  <div className="text-[11px] text-slate-500 flex items-center justify-between gap-1">
+                    <span>{isIntuitive ? 'Calm HRV' : useHrCorrected ? 'cRMSSD' : 'RMSSD'}</span>
+                    {!isIntuitive && hrc?.ready && (
+                      <button
+                        type="button"
+                        onClick={() => setUseHrCorrected(v => !v)}
+                        className="text-[9px] text-cyan-400 hover:underline"
+                        title="Toggle Raw RMSSD vs Sacha HR-corrected cRMSSD"
+                      >
+                        {useHrCorrected ? 'raw' : 'c-hr'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-lg sm:text-xl font-bold text-cyan-400 mt-0.5">
+                    {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
+                    <span className="text-xs font-normal text-slate-500 ml-0.5">ms</span>
+                  </div>
+                </div>
+
+                <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+                  <div className="text-[11px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                  <div className="text-lg sm:text-xl font-bold text-teal-400 mt-0.5">
+                    {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
+                    <span className="text-xs font-normal text-slate-500 ml-0.5">/m</span>
+                  </div>
+                </div>
+              </div>
+
+              <p className={`text-xs leading-relaxed text-center sm:text-left ${mutedText}`}>
+                {isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Empirical Mode automatically expands the Spectrum + 3 Autonomic Pillars */}
+        {!isIntuitive && autonomicDetailRow}
+      </div>
+    );
+  }
 
   return (
     <ModuleWrapper

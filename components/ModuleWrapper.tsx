@@ -25,6 +25,7 @@ import { getModuleHowToGuide, ModuleHowToGuide } from '../data/moduleHowToGuides
 import { getModuleIntuitiveCopy } from '../data/moduleIntuitiveCopy';
 import { MODULE_MAP } from '../config/moduleCatalog';
 import { GlobalLensContext, LensText, pickLens } from './shared/lens';
+import { ModuleAudioPopover } from './shared/ModuleAudioPopover';
 
 export interface ModuleFocusContextValue {
     focusedModuleId: string | null;
@@ -421,33 +422,22 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </div>
                     )}
 
-                    {/* UNIFIED AUDIO MODE TOGGLE (Single entry point across all 44 modules) */}
+                    {/* UNIFIED PER-MODULE AUDIO SPLIT BUTTON + PORTAL POPOVER */}
                     {isPowered && !hideAudioButton && (
-                        <button
-                            type="button"
-                            onClick={handleAudioToggle}
-                            className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                                isAudioPlaying
-                                    ? isDarkMode
-                                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                                        : 'border-amber-400 bg-amber-50 text-amber-800'
-                                    : isDarkMode
-                                        ? 'border-slate-800/90 bg-slate-900/70 text-slate-400 hover:text-slate-100 hover:border-slate-700'
-                                        : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                            }`}
-                            title={
-                                isAudioPlaying
-                                    ? `Stop ${audioProfileLabel || 'Instrument Audio Mode'}`
-                                    : `Start ${audioOverride?.profileLabel || 'Live Biophysical Audio Mode'}`
-                            }
-                            aria-label={isAudioPlaying ? `Stop audio mode for ${title}` : `Start audio mode for ${title}`}
-                            aria-pressed={isAudioPlaying}
-                        >
-                            <Headphones size={12} />
-                            <span>
-                                {audioOverride?.buttonLabel ?? (isAudioPlaying ? 'Audio On' : 'Audio')}
-                            </span>
-                        </button>
+                        <ModuleAudioPopover
+                            mode="module"
+                            moduleId={id}
+                            moduleTitle={title}
+                            isAudioPlaying={isAudioPlaying}
+                            onToggleAudio={handleAudioToggle}
+                            onStopAudio={handleAudioStop}
+                            buttonLabel={audioOverride?.buttonLabel}
+                            profileLabel={audioOverride?.profileLabel || audioProfileLabel || 'Live Biophysical Audio Mode'}
+                            tuningSummary={audioTuningSummary}
+                            isDarkMode={isDarkMode}
+                            globalLens={globalLens}
+                            compactOnMobile={hideMobileWindowControls}
+                        />
                     )}
 
                     <button

@@ -70,9 +70,12 @@ test('Stage 3 fixes enforce Stage-2 critic regressions and polish contracts', ()
   assert.equal(/>Demo Explorer</.test(dashboard), false, 'Front-door Demo Explorer badge must stay removed from Console');
 
   const app = readRepoFile('App.tsx');
+  const labHub = readRepoFile('components/shell/LabHubView.tsx');
   assert.match(app, /chamber:\s*chamberId,\s*looks:/);
   assert.match(app, /synthesizeHolisticState/);
-  assert.match(app, /activeLayoutId === 'grand_unification'/);
+  assert.match(app, /setActiveLayoutId\('grand_unification'\)/);
+  assert.match(labHub, /labSubView === 'all44'/);
+  assert.match(labHub, /Jump to lab chapter/);
   assert.match(app, /showSessionNotice\(`Downloaded \$\{filename\}/);
 
   const stage = readRepoFile('components/alien/AlienTempleStage.tsx');

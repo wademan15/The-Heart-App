@@ -29,7 +29,12 @@ import {
   Upload,
   RotateCcw,
   Pause,
-  Palette
+  Palette,
+  Bluetooth,
+  Camera,
+  Hand,
+  LayoutGrid,
+  Rows3
 } from 'lucide-react';
 import { getHeartThemeById } from '../../config/themes';
 import {
@@ -83,6 +88,14 @@ interface InstrumentRailProps {
   simPreset: SimPreset;
   onSelectSimPreset: (preset: SimPreset) => void;
   onToggleSim: () => void;
+  onOpenSearch?: () => void;
+  onConnectBluetooth?: () => void;
+  isCameraActive?: boolean;
+  onToggleCamera?: () => void;
+  isPulseTapMode?: boolean;
+  onTogglePulseTap?: () => void;
+  gridMode?: 'bento' | 'stack';
+  onToggleGridMode?: () => void;
   globalLens: ScienceLens;
   onChangeGlobalLens: (lens: ScienceLens) => void;
   themeMode: 'day' | 'night';
@@ -136,6 +149,14 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   simPreset,
   onSelectSimPreset,
   onToggleSim,
+  onOpenSearch,
+  onConnectBluetooth,
+  isCameraActive = false,
+  onToggleCamera,
+  isPulseTapMode = false,
+  onTogglePulseTap,
+  gridMode = 'stack',
+  onToggleGridMode,
   globalLens,
   onChangeGlobalLens,
   themeMode,
@@ -186,6 +207,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
   const [showVoiceCustomizer, setShowVoiceCustomizer] = useState(false);
   const [showHeartbeatEditor, setShowHeartbeatEditor] = useState(false);
+  const [audioSectionOpen, setAudioSectionOpen] = useState(false);
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
 
@@ -275,6 +297,19 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
             }`}
           />
         </div>
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSearch();
+              onCloseMobile();
+            }}
+            title="Quick Jump & Commands (Cmd/Ctrl+K)"
+            className={`hidden lg:inline-flex h-8 px-2 items-center rounded-lg border text-[10px] font-mono shrink-0 ${idleBtnCls}`}
+          >
+            Cmd+K
+          </button>
+        )}
         <button
           type="button"
           onClick={onCloseMobile}
@@ -289,10 +324,78 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         </button>
       </div>
 
-      {/* Scrollable Body: Mobile Studio Controls + 5-Chapter 44-Instrument Navigator */}
+      {/* Scrollable Body: Studio Control Center + 5-Chapter 44-Instrument Navigator */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
-        {/* MOBILE-ONLY STUDIO CONTROL CENTER (Replaces cluttered mobile top toolbar!) */}
-        <div className={`md:hidden space-y-3 pb-4 border-b ${borderCls}`}>
+        {/* STUDIO CONTROL CENTER (Visible on both Desktop & Mobile when Sidebar is open) */}
+        <div className={`space-y-3 pb-4 border-b ${borderCls}`}>
+          {/* Signal Sources: Polar H10 | Camera | Pulse Tap */}
+          {(onConnectBluetooth || onToggleCamera || onTogglePulseTap) && (
+            <div>
+              <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Signal Sources</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {onConnectBluetooth && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onConnectBluetooth();
+                      onCloseMobile();
+                    }}
+                    className={`h-8 px-1.5 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-medium whitespace-nowrap ${
+                      isConnected
+                        ? isDarkMode
+                          ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-300'
+                          : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                        : idleBtnCls
+                    }`}
+                  >
+                    <Bluetooth size={11} />
+                    <span>H10</span>
+                  </button>
+                )}
+                {onToggleCamera && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleCamera();
+                      onCloseMobile();
+                    }}
+                    aria-pressed={isCameraActive}
+                    className={`h-8 px-1.5 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-medium whitespace-nowrap ${
+                      isCameraActive
+                        ? isDarkMode
+                          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                        : idleBtnCls
+                    }`}
+                  >
+                    <Camera size={11} />
+                    <span>Camera</span>
+                  </button>
+                )}
+                {onTogglePulseTap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTogglePulseTap();
+                      onCloseMobile();
+                    }}
+                    aria-pressed={isPulseTapMode}
+                    className={`h-8 px-1.5 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-medium whitespace-nowrap ${
+                      isPulseTapMode
+                        ? isDarkMode
+                          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                        : idleBtnCls
+                    }`}
+                  >
+                    <Hand size={11} />
+                    <span>Tap</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Workspaces */}
           <div>
             <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Workspaces</div>
@@ -539,9 +642,32 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
             </div>
           </div>
 
-          {/* Direct 1-Tap Sound Studio & Audio Control Block (Zero hidden drawers) */}
+          {/* Collapsible Sound Studio & Voice Control Block */}
           <div className="space-y-2">
-            <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Sound Studio & Voice</div>
+            <button
+              type="button"
+              onClick={() => setAudioSectionOpen(v => !v)}
+              aria-expanded={audioSectionOpen}
+              className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-semibold transition-colors ${
+                audioSectionOpen || soundState.active || cueCfg.voiceEnabled || masterMuted
+                  ? isDarkMode
+                    ? 'border-slate-700 bg-slate-900/75 text-slate-100'
+                    : 'border-slate-300 bg-slate-100 text-slate-900'
+                  : idleBtnCls
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {masterMuted ? <VolumeX size={13} className="text-rose-400" /> : <Headphones size={13} />}
+                <span>Sound Studio &amp; Voice</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                <span>{masterMuted ? 'MUTED' : soundState.active ? 'ON' : 'OFF'}</span>
+                <ChevronDown size={13} className={`transition-transform ${audioSectionOpen ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+
+            {audioSectionOpen && (
+              <div className="space-y-2">
             <button
               type="button"
               onClick={() => setMasterMuted(!masterMuted)}
@@ -785,6 +911,8 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
               </div>
             )}
+              </div>
+            )}
 
             {/* Studio Tools: Day/Night, PNG, Style */}
             <div className="grid grid-cols-3 gap-1.5 pt-0.5">
@@ -850,6 +978,17 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     />
                   ))}
                 </span>
+              </button>
+            )}
+
+            {onToggleGridMode && (
+              <button
+                type="button"
+                onClick={onToggleGridMode}
+                className={`hidden xl:inline-flex w-full h-8 px-3 items-center justify-center gap-1.5 rounded-lg border text-[11px] font-medium ${idleBtnCls}`}
+              >
+                {gridMode === 'bento' ? <LayoutGrid size={12} /> : <Rows3 size={12} />}
+                <span>{gridMode === 'bento' ? 'Layout: 2-Column Bento' : 'Layout: 1-Column Stack'}</span>
               </button>
             )}
 
@@ -1079,7 +1218,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   return (
     <>
       {/* Desktop Sticky Rail */}
-      <aside className={`hidden lg:block w-72 shrink-0 border-r sticky top-[var(--shell-header-h,100px)] h-[calc(100vh-var(--shell-header-h,100px))] ${borderCls}`}>
+      <aside className={`hidden lg:block w-72 shrink-0 border-r sticky top-[var(--shell-header-h,58px)] h-[calc(100vh-var(--shell-header-h,58px)-58px)] ${borderCls}`}>
         {content}
       </aside>
 

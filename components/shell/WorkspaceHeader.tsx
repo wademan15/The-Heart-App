@@ -1,35 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
-  Search,
-  PanelLeft,
-  Sliders,
-  BookOpen,
-  Moon,
-  Sun,
-  Volume2,
-  VolumeX,
-  LayoutGrid,
-  Rows3,
-  Play,
-  Square,
-  Bell,
-  MessageSquare,
-  Unplug,
-  ImageDown,
   ChevronDown,
-  BellOff,
-  Headphones,
-  Wind,
-  Circle,
-  Upload,
-  Pause,
-  RotateCcw,
-  X,
-  Palette
+  Moon,
+  PanelLeft,
+  Play,
+  Sliders,
+  Sun,
+  Unplug,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { HEART_THEMES, getHeartThemeById } from '../../config/themes';
-import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { BreathAudioConfig, BreathPhase, NoiseColor, SimPreset } from '../../types';
 import { SessionDurationSec } from '../../services/calmSessionJournal';
@@ -38,14 +20,9 @@ import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/bre
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
 import { BrandWordmark } from './BrandWordmark';
-import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
-import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { audioArbiter } from '../../services/audioArbiter';
-import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
-import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 import { useMasterMute } from '../../hooks/useSettled';
-
-const PACER_CADENCE_OPTIONS = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0];
+import type { FooterTabId } from './AppFooterNav';
 
 const DEFAULT_BREATH_AUDIO_CONFIG: BreathAudioConfig = {
   waveVolume: 0.45,
@@ -64,18 +41,12 @@ function formatMmSs(ms: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-const SIM_PRESET_OPTIONS: { id: SimPreset; label: string; plainLabel: string }[] = [
-  { id: 'RESONANCE_FLOW', label: 'Resonance Flow', plainLabel: 'Calm Flow' },
-  { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge', plainLabel: 'High Alert' },
-  { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery', plainLabel: 'Deep Unwind' },
-  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy', plainLabel: 'Steady Sync' },
-  { id: 'DONG_CHIRP_BENCHMARK', label: 'Dong Chirp Benchmark', plainLabel: 'Rising Pace' },
-  { id: 'PVC_ECTOPIC_STRESS', label: 'PVC & Ectopic Stress', plainLabel: 'Skip Beat Test' }
-];
-
 interface WorkspaceHeaderProps {
   activeLayoutId: string;
   onSelectLayout: (id: string) => void;
+  activeTab?: FooterTabId;
+  onSelectTab?: (tab: FooterTabId) => void;
+  onSelectTheme?: (themeId: string) => void;
   isConnected: boolean;
   isConnecting: boolean;
   btState?: HeartLinkState;
@@ -154,51 +125,37 @@ interface WorkspaceHeaderProps {
 }
 
 /**
- * Calm, Uncluttered Sticky Shell:
- * - Row 1 (<header>, always sticky, 56px):
- *     Left: Permanently available Menu Sidebar toggle + Brand wordmark
- *     Center: 5 single-line Workspace links on md+, quiet unboxed BPM · Coh% readout on mobile
- *     Right: Single primary Hardware CTA (Connect Polar H10 / Disconnect)
- * - Row 2 (Desktop-only md+ Studio Ribbon, 44px):
- *     Clean single-line telemetry, demo regime, Cmd+K, Global Dual-Lens, Bento/Stack, Dim, Audio, PNG, Style, Guide.
- *     (On mobile <md, these live spaciously inside the always-available Sidebar drawer—eliminating all top clutter!)
+ * Quiet Single-Row Desktop / Clean Two-Row Mobile Shell Header:
+ * - Desktop (md+): [Sidebar] + BrandWordmark | Prominent Breath Pacer Split Pill | BPM · Coh% + Intuitive/Empirical + Theme Swatches + Day/Night + Mute + Polar H10
+ * - Mobile (<md): Row 1 [Sidebar] + BrandWordmark | BPM | Polar H10; Row 2 Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute
+ * - Under-header 3px glowing Breath Tide hairline synchronized to live breathing phase.
  */
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
-  activeLayoutId,
   onSelectLayout,
+  onSelectTab,
+  onSelectTheme,
   isConnected,
   isConnecting,
   btState = 'idle',
   isSimulating,
-  simPreset,
-  onSelectSimPreset,
   onConnectBluetooth,
   onCancelConnect,
   pulseTapBpm = null,
   onDisconnect,
-  onToggleSim,
-  pmdStats,
   bpm,
   coherenceScore,
   coherenceReady,
-  rmssd,
-  vagalReady,
   globalLens,
   onChangeGlobalLens,
-  gridMode,
-  onToggleGridMode,
   themeMode,
   onToggleDayNight,
   railOpen,
   onToggleRail,
-  onOpenSearch,
-  onExportSessionPng,
   onToggleStyleEditor,
   onCloseStyleEditor,
   onOpenThemeGallery,
   activeThemeId,
   showStyleEditor,
-  onOpenGuide,
   primaryColor,
   isDarkMode,
   breathConfig,
@@ -220,32 +177,16 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   palmHapticsEnabled = false,
   onTogglePalmHaptics,
   onOpenSweetSpot,
-  onOpenBreathStudio,
-  isRecordingSession,
-  recordingElapsedSec,
-  onToggleRecordSession,
-  hasLoadedRecording,
-  isReplaying,
-  isReplayPaused,
-  replayProgressMs,
-  replayDurationMs,
-  replaySpeed,
-  onToggleReplay,
-  onStopReplay,
-  onSeekReplay,
-  onToggleReplaySpeed,
-  onLoadRecordingFile,
-  sessionNotice
+  onOpenBreathStudio
 }) => {
-  const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
-  const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
   const [pacerPopoverPos, setPacerPopoverPos] = useState<{ left: number; top: number } | null>(null);
-  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
-  const soundState = useSoundStudioState();
+  const [themePopoverOpen, setThemePopoverOpen] = useState(false);
+  const [themePopoverPos, setThemePopoverPos] = useState<{ left: number; top: number } | null>(null);
   const [masterMuted, setMasterMuted] = useMasterMute();
   const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
   useEffect(() => audioArbiter.subscribeBlindLock(setBlindLocked), []);
+
   const bridgeSnap = useDockedBreathSnapshot();
   const useBridgePacer = Boolean(bridgeSnap && bridgeSnap.mode !== 'STANDARD');
   const effectivePacerRunning = useBridgePacer ? Boolean(bridgeSnap?.isRunning) : isPacerRunning;
@@ -256,41 +197,47 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     useBridgePacer && bridgeSnap?.rateBpm && bridgeSnap.rateBpm > 2
       ? Math.round(bridgeSnap.rateBpm * 10) / 10
       : baseRateBpm;
-  const cadenceOptions = PACER_CADENCE_OPTIONS.includes(activeCadenceBpm)
-    ? PACER_CADENCE_OPTIONS
-    : [...PACER_CADENCE_OPTIONS, activeCadenceBpm].sort((a, b) => a - b);
 
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
-  const showVagal = !blindLocked && hasLiveBpm && (vagalReady ?? rmssd > 0);
+
   const shellHeaderRef = useRef<HTMLDivElement>(null);
-  const soundPopoverRef = useRef<HTMLDivElement>(null);
-  const voicePopoverRef = useRef<HTMLDivElement>(null);
   const pacerPopoverRef = useRef<HTMLDivElement>(null);
   const mobilePacerPopoverRef = useRef<HTMLDivElement>(null);
   const pacerPopoverPanelRef = useRef<HTMLDivElement>(null);
   const pacerAnchorElRef = useRef<HTMLElement | null>(null);
+  const themeBtnRef = useRef<HTMLDivElement>(null);
+  const themePanelRef = useRef<HTMLDivElement>(null);
+
   const headerDotRef = useRef<HTMLSpanElement>(null);
-  const pillFillRef = useRef<HTMLDivElement>(null);
+  const mobileDotRef = useRef<HTMLSpanElement>(null);
+  const pillFillRef = useRef<HTMLSpanElement>(null);
+  const mobilePillFillRef = useRef<HTMLSpanElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
   const desktopPhaseRef = useRef<HTMLSpanElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const mobilePhaseRef = useRef<HTMLSpanElement>(null);
+
+  const quickThemes = React.useMemo(() => {
+    const darks = HEART_THEMES.filter(t => t.mode === 'dark').slice(0, 3);
+    const lights = HEART_THEMES.filter(t => t.mode === 'light').slice(0, 3);
+    return [...darks, ...lights];
+  }, []);
 
   useEffect(() => {
     if (!effectivePacerRunning) {
-      if (desktopPhaseRef.current) {
-        desktopPhaseRef.current.textContent = 'Pacer';
-      }
-      if (progressFillRef.current) {
-        progressFillRef.current.style.transform = 'scaleX(0)';
-      }
-      if (pillFillRef.current) {
-        pillFillRef.current.style.transform = 'scaleX(0)';
-      }
+      if (desktopPhaseRef.current) desktopPhaseRef.current.textContent = 'Breathe';
+      if (mobilePhaseRef.current) mobilePhaseRef.current.textContent = 'Breathe';
+      if (progressFillRef.current) progressFillRef.current.style.transform = 'scaleX(0)';
+      if (pillFillRef.current) pillFillRef.current.style.transform = 'scaleX(0)';
+      if (mobilePillFillRef.current) mobilePillFillRef.current.style.transform = 'scaleX(0)';
       if (headerDotRef.current) {
-        headerDotRef.current.style.transform = 'scale(0.85)';
-        headerDotRef.current.style.backgroundColor = isDarkMode ? '#64748b' : '#94a3b8';
+        headerDotRef.current.style.transform = 'scale(0.88)';
+        headerDotRef.current.style.backgroundColor = primaryColor;
+      }
+      if (mobileDotRef.current) {
+        mobileDotRef.current.style.transform = 'scale(0.88)';
+        mobileDotRef.current.style.backgroundColor = primaryColor;
       }
       return;
     }
@@ -301,30 +248,47 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       rafId = requestAnimationFrame(renderFrame);
       const fillEl = progressFillRef.current;
       const pillFillEl = pillFillRef.current;
+      const mPillFillEl = mobilePillFillRef.current;
       const dotEl = headerDotRef.current;
+      const mDotEl = mobileDotRef.current;
       const labelEl = desktopPhaseRef.current;
+      const mLabelEl = mobilePhaseRef.current;
+
+      const applyVisual = (fill: number, hex: string, text?: string) => {
+        const s = `scaleX(${fill.toFixed(4)})`;
+        if (fillEl) {
+          fillEl.style.transform = s;
+          fillEl.style.backgroundColor = hex;
+        }
+        if (pillFillEl) {
+          pillFillEl.style.transform = s;
+          pillFillEl.style.backgroundColor = hex;
+        }
+        if (mPillFillEl) {
+          mPillFillEl.style.transform = s;
+          mPillFillEl.style.backgroundColor = hex;
+        }
+        const dotScale = `scale(${(0.78 + fill * 0.4).toFixed(3)})`;
+        if (dotEl) {
+          dotEl.style.backgroundColor = hex;
+          dotEl.style.transform = dotScale;
+        }
+        if (mDotEl) {
+          mDotEl.style.backgroundColor = hex;
+          mDotEl.style.transform = dotScale;
+        }
+        if (text && nowPerf - lastLabelMs >= 90) {
+          lastLabelMs = nowPerf;
+          if (labelEl) labelEl.textContent = text;
+          if (mLabelEl) mLabelEl.textContent = text;
+        }
+      };
 
       if (useBridgePacer) {
         const snap = breathSessionBridge.getSnapshot();
         if (snap) {
           const fill = Math.max(0.03, Math.min(1, (snap.orbScale - 0.28) / 0.72));
-          const hex = snap.accentHex || '#06b6d4';
-          if (fillEl) {
-            fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
-            fillEl.style.backgroundColor = hex;
-          }
-          if (pillFillEl) {
-            pillFillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
-            pillFillEl.style.backgroundColor = hex;
-          }
-          if (dotEl) {
-            dotEl.style.backgroundColor = hex;
-            dotEl.style.transform = `scale(${(0.78 + fill * 0.4).toFixed(3)})`;
-          }
-          if (labelEl && nowPerf - lastLabelMs >= 90) {
-            lastLabelMs = nowPerf;
-            labelEl.textContent = `${snap.phaseLabel} · ${snap.timeText}`;
-          }
+          applyVisual(fill, snap.accentHex || '#22d3ee', `${snap.phaseLabel} ${snap.timeText}`);
         }
         return;
       }
@@ -337,15 +301,15 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       let phase: BreathPhase = 'Inhale';
       let timeLeft = 0;
       let fill = 0;
-      let color = '#06b6d4';
+      let color = '#22d3ee';
 
       if (elapsed < inhale * 1000) {
         phase = 'Inhale';
         const phaseDur = inhale * 1000;
         const p = phaseDur > 0 ? elapsed / phaseDur : 0;
         timeLeft = (phaseDur - elapsed) / 1000;
-        fill = 0.015 + 0.985 * (0.5 - 0.5 * Math.cos(Math.PI * p));
-        color = '#06b6d4';
+        fill = 0.02 + 0.98 * (0.5 - 0.5 * Math.cos(Math.PI * p));
+        color = '#22d3ee';
       } else if (elapsed < (inhale + holdIn) * 1000) {
         phase = 'Hold (Full)';
         const phaseDur = holdIn * 1000;
@@ -357,39 +321,24 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         const phaseDur = exhale * 1000;
         const p = phaseDur > 0 ? (elapsed - (inhale + holdIn) * 1000) / phaseDur : 0;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn) * 1000)) / 1000;
-        fill = 0.015 + 0.985 * (0.5 + 0.5 * Math.cos(Math.PI * p));
+        fill = 0.02 + 0.98 * (0.5 + 0.5 * Math.cos(Math.PI * p));
         color = '#10b981';
       } else {
         phase = 'Hold (Empty)';
         const phaseDur = holdOut * 1000;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
-        fill = 0.015;
+        fill = 0.02;
         color = '#a855f7';
       }
 
-      if (fillEl) {
-        fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
-        fillEl.style.backgroundColor = color;
-      }
-      if (pillFillEl) {
-        pillFillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
-        pillFillEl.style.backgroundColor = color;
-      }
-      if (dotEl) {
-        dotEl.style.backgroundColor = color;
-        dotEl.style.transform = `scale(${(0.78 + fill * 0.4).toFixed(3)})`;
-      }
-      if (labelEl && nowPerf - lastLabelMs >= 90) {
-        lastLabelMs = nowPerf;
-        const shortPhase =
-          phase === 'Hold (Full)' ? 'Hold' : phase === 'Hold (Empty)' ? 'Rest' : phase;
-        labelEl.textContent = `${shortPhase} ${Math.max(0, timeLeft).toFixed(1)}s`;
-      }
+      const shortPhase =
+        phase === 'Hold (Full)' ? 'Hold' : phase === 'Hold (Empty)' ? 'Rest' : phase;
+      applyVisual(fill, color, `${shortPhase} ${Math.max(0, timeLeft).toFixed(1)}s`);
     };
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive, isDarkMode]);
+  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive, isDarkMode, primaryColor]);
 
   useEffect(() => {
     const el = shellHeaderRef.current;
@@ -410,8 +359,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     return () => window.removeEventListener('resize', syncHeight);
   }, []);
 
-  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
-
   const computePacerPopoverPos = (anchor: HTMLElement | null): { left: number; top: number } => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -428,26 +375,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     return { left, top };
   };
 
+  const computeThemePopoverPos = (anchor: HTMLElement | null): { left: number; top: number } => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const popW = Math.min(280, vw - 16);
+    if (!anchor) {
+      return { left: Math.max(8, vw - popW - 12), top: 60 };
+    }
+    const r = anchor.getBoundingClientRect();
+    const left = Math.max(8, Math.min(Math.round(r.right - popW), vw - popW - 8));
+    const top = Math.max(52, Math.min(Math.round(r.bottom + 8), Math.max(52, vh - 260)));
+    return { left, top };
+  };
+
   useEffect(() => {
-    if (!pacerPopoverOpen) return;
+    if (!pacerPopoverOpen && !themePopoverOpen) return;
     const syncPos = () => {
-      setPacerPopoverPos(computePacerPopoverPos(pacerAnchorElRef.current));
+      if (pacerPopoverOpen) setPacerPopoverPos(computePacerPopoverPos(pacerAnchorElRef.current));
+      if (themePopoverOpen) setThemePopoverPos(computeThemePopoverPos(themeBtnRef.current));
     };
     syncPos();
     window.addEventListener('resize', syncPos);
     return () => window.removeEventListener('resize', syncPos);
-  }, [pacerPopoverOpen]);
+  }, [pacerPopoverOpen, themePopoverOpen]);
 
   useEffect(() => {
-    if (!soundPopoverOpen && !voicePopoverOpen && !pacerPopoverOpen) return;
+    if (!pacerPopoverOpen && !themePopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(target)) {
-        setSoundPopoverOpen(false);
-      }
-      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(target)) {
-        setVoicePopoverOpen(false);
-      }
       if (
         pacerPopoverOpen &&
         (!pacerPopoverRef.current || !pacerPopoverRef.current.contains(target)) &&
@@ -456,12 +411,18 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       ) {
         setPacerPopoverOpen(false);
       }
+      if (
+        themePopoverOpen &&
+        (!themeBtnRef.current || !themeBtnRef.current.contains(target)) &&
+        (!themePanelRef.current || !themePanelRef.current.contains(target))
+      ) {
+        setThemePopoverOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSoundPopoverOpen(false);
-        setVoicePopoverOpen(false);
         setPacerPopoverOpen(false);
+        setThemePopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -470,12 +431,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [soundPopoverOpen, voicePopoverOpen, pacerPopoverOpen]);
+  }, [pacerPopoverOpen, themePopoverOpen]);
 
   const closeAllPopovers = () => {
-    setSoundPopoverOpen(false);
-    setVoicePopoverOpen(false);
     setPacerPopoverOpen(false);
+    setThemePopoverOpen(false);
   };
 
   const renderPacerPopoverContent = () => (
@@ -525,26 +485,122 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const activeTheme = getHeartThemeById(activeThemeId);
 
   const surfaceBg = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.80)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.65)]'
-    : 'bg-[rgb(var(--ht-card-rgb)/0.84)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.72)]';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.84)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.65)]'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.88)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.72)]';
 
-  const toolbarBg = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-rgb)/0.74)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.58)]'
-    : 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.80)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.68)]';
-
-  const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+  const iconBtn = `h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode
       ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
       : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
   }`;
 
+  const renderHardwareCta = (compactLabel?: boolean) => {
+    if (isConnected) {
+      return (
+        <button
+          type="button"
+          onClick={onDisconnect}
+          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+            isDarkMode
+              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+              : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+          }`}
+        >
+          <Unplug size={13} />
+          <span className={compactLabel ? 'hidden lg:inline' : 'hidden xl:inline'}>Disconnect Sensor</span>
+          <span className={compactLabel ? 'lg:hidden' : 'xl:hidden'}>H10 Live</span>
+        </button>
+      );
+    }
+    if (btState === 'reconnecting') {
+      return (
+        <button
+          type="button"
+          onClick={onDisconnect}
+          title="Cancel automatic reconnection"
+          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+            isDarkMode
+              ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+          }`}
+        >
+          <Bluetooth size={13} />
+          <span className="hidden lg:inline">Reconnecting...</span>
+          <span className="lg:hidden">Retry...</span>
+        </button>
+      );
+    }
+    if (btState === 'connecting') {
+      return (
+        <button
+          type="button"
+          onClick={onDisconnect}
+          title="Cancel connection attempt"
+          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+            isDarkMode
+              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+              : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+          }`}
+        >
+          <Bluetooth size={13} />
+          <span className="hidden lg:inline">Connecting...</span>
+          <span className="lg:hidden">Cancel</span>
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
+        className="h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta"
+        style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
+      >
+        <Bluetooth size={13} />
+        <span className="hidden xl:inline">{isConnecting ? 'Choosing...' : 'Connect Polar H10'}</span>
+        <span className="xl:hidden">{isConnecting ? 'Cancel' : 'Polar H10'}</span>
+      </button>
+    );
+  };
+
+  const pacerPillStyle: React.CSSProperties = effectivePacerRunning
+    ? {
+        borderColor: isDarkMode ? 'rgba(34,211,238,0.65)' : 'rgba(8,145,178,0.65)',
+        backgroundColor: isDarkMode ? 'rgba(8,47,73,0.45)' : 'rgba(207,250,254,0.65)',
+        boxShadow: isDarkMode
+          ? '0 0 18px rgba(34,211,238,0.22)'
+          : '0 0 12px rgba(8,145,178,0.16)'
+      }
+    : {
+        borderColor: isDarkMode ? 'rgba(148,163,184,0.28)' : 'rgba(15,23,42,0.16)',
+        backgroundColor: isDarkMode ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.92)'
+      };
+
+  const bpmValue = blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--';
+
+  const statusBadge = blindLocked ? (
+    <span
+      title="Heart rate hidden during active blind heartbeat trial"
+      className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
+    >
+      BLIND
+    </span>
+  ) : pulseTapBpm !== null ? (
+    <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+      TAP
+    </span>
+  ) : isSimulating && !isConnected ? (
+    <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
+      DEMO
+    </span>
+  ) : null;
+
   return (
     <div ref={shellHeaderRef} data-heart-chrome="true" className="sticky top-0 z-[60] w-full">
-      {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-2.5 lg:gap-6">
-          {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
-          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 shrink-0">
+        {/* DESKTOP SINGLE-ROW QUIET HEADER (md+) */}
+        <div className="hidden md:flex max-w-[1600px] mx-auto px-3 lg:px-5 h-14 items-center justify-between gap-2 lg:gap-4">
+          {/* Left: Sidebar Toggle + Exact BrandWordmark */}
+          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
             <button
               type="button"
               onClick={onToggleRail}
@@ -554,7 +610,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
                 railOpen
                   ? isDarkMode
-                    ? 'border-cyan-500/45 bg-cyan-500/10 text-cyan-300'
+                    ? 'border-cyan-500/45 bg-cyan-500/12 text-cyan-300'
                     : 'border-cyan-500 bg-cyan-50 text-cyan-700'
                   : isDarkMode
                     ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
@@ -566,9 +622,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             <button
               type="button"
-              onClick={() => onSelectLayout('holistic_biofeedback')}
+              onClick={() => {
+                closeAllPopovers();
+                onCloseStyleEditor?.();
+                if (onSelectTab) onSelectTab('home');
+                else onSelectLayout('holistic_biofeedback');
+              }}
               aria-label="The HeART App"
-              className={`text-[13px] sm:text-lg lg:text-xl tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`text-base lg:text-lg tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
@@ -577,214 +638,104 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             </button>
           </div>
 
-          {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
-          <nav
-            aria-label="Workspace presets"
-            className="hidden md:flex flex-wrap items-center justify-center gap-x-2 lg:gap-x-5 xl:gap-x-6 gap-y-1 min-w-0"
-          >
-            {WORKSPACE_PRESETS.map(preset => {
-              const active = activeLayoutId === preset.id;
-              const isAlien = preset.id === 'alien_temple';
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectLayout(preset.id)}
-                  className={
-                    isAlien
-                      ? `min-h-[32px] px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
-                          active
-                            ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
-                            : isDarkMode
-                              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
-                              : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        }`
-                      : `relative py-2.5 text-[11px] lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          active
-                            ? isDarkMode
-                              ? 'text-white'
-                              : 'text-slate-950'
-                            : isDarkMode
-                              ? 'text-slate-400 hover:text-slate-200'
-                              : 'text-slate-600 hover:text-slate-900'
-                        }`
-                  }
-                >
-                  {preset.shortName}
-                  {active && !isAlien && (
-                    <span
-                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
-                      style={{ backgroundColor: primaryColor }}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
-          <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0 shrink-0">
-            <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
-              {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
-              <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
-            </span>
-            {blindLocked ? (
-              <span
-                title="Heart rate hidden during active blind heartbeat trial"
-                className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
-              >
-                BLIND
-              </span>
-            ) : pulseTapBpm !== null ? (
-              <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
-                TAP
-              </span>
-            ) : isSimulating && !isConnected ? (
-              <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
-                DEMO
-              </span>
-            ) : null}
-            <span className={`hidden min-[445px]:inline ${isDarkMode ? 'text-slate-700' : 'text-slate-300'}`} aria-hidden="true">·</span>
-            <span
-              className={`hidden min-[445px]:inline whitespace-nowrap ${
-                showCoherence && coherenceScore >= 70
-                  ? isDarkMode
-                    ? 'text-emerald-400 font-semibold'
-                    : 'text-emerald-700 font-semibold'
-                  : isDarkMode
-                    ? 'text-slate-300'
-                    : 'text-slate-700'
-              }`}
+          {/* Center: Prominent Glowing Breath Pacer Split Pill */}
+          <div className="relative inline-flex items-center shrink-0" ref={pacerPopoverRef} data-pacer-anchor>
+            <div
+              className="inline-flex items-center rounded-full border overflow-hidden transition-all"
+              style={pacerPillStyle}
             >
-              {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
-            </span>
-            <div className="relative inline-flex items-center shrink-0" ref={mobilePacerPopoverRef} data-pacer-anchor>
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseStyleEditor?.();
+                  if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                  else onTogglePacer();
+                }}
+                aria-pressed={effectivePacerRunning}
+                aria-label="Toggle breath pacer"
+                title={
+                  effectivePacerRunning
+                    ? 'Stop breath pacer'
+                    : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`
+                }
+                className={`relative overflow-hidden h-9 pl-3.5 pr-3 inline-flex items-center gap-2 text-xs font-mono transition-colors whitespace-nowrap shrink-0 ${
+                  effectivePacerRunning
+                    ? isDarkMode
+                      ? 'text-cyan-100 hover:bg-cyan-500/15'
+                      : 'text-cyan-950 hover:bg-cyan-100/60'
+                    : isDarkMode
+                      ? 'text-slate-200 hover:bg-white/5'
+                      : 'text-slate-800 hover:bg-slate-100/80'
+                }`}
+              >
+                {effectivePacerRunning ? (
+                  <span
+                    ref={headerDotRef}
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full shrink-0 transition-transform duration-100"
+                    style={{ backgroundColor: '#22d3ee' }}
+                  />
+                ) : (
+                  <Play size={11} fill="currentColor" style={{ color: primaryColor }} className="shrink-0" />
+                )}
+                <span ref={desktopPhaseRef} className="tabular-nums font-semibold font-sans tracking-tight">
+                  Breathe
+                </span>
+                <span className={isDarkMode ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">
+                  ·
+                </span>
+                <span className="tabular-nums opacity-90">{`${activeCadenceBpm.toFixed(1)}/m`}</span>
+                {pacerTimerLabel && (
+                  <span className="hidden lg:inline tabular-nums opacity-75">
+                    {pacerTimerLabel}
+                  </span>
+                )}
+                <span
+                  ref={pillFillRef}
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
+                  style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
+                />
+              </button>
+
               <button
                 type="button"
                 onClick={e => {
                   const opening = !pacerPopoverOpen;
                   if (opening) {
                     onCloseStyleEditor?.();
-                    const anchor = (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
+                    const anchor =
+                      (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
                     pacerAnchorElRef.current = anchor;
                     setPacerPopoverPos(computePacerPopoverPos(anchor));
                   }
-                  setSoundPopoverOpen(false);
-                  setVoicePopoverOpen(false);
+                  setThemePopoverOpen(false);
                   setPacerPopoverOpen(o => !o);
                 }}
                 aria-expanded={pacerPopoverOpen}
                 aria-label="Open Breath Pacer Studio"
-                title={effectivePacerRunning ? 'Open Breath Pacer Studio' : `Breath Pacer Studio (${activeCadenceBpm.toFixed(1)}/m)`}
-                className={`inline-flex h-8 px-1.5 items-center gap-1 rounded-md border transition-colors shrink-0 ${
-                  pacerPopoverOpen || effectivePacerRunning
-                    ? isDarkMode
-                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                title="Breath Pacer Studio (Patterns, Timing, Timer, Haptics & Breath Audio)"
+                className={`h-9 w-8 inline-flex items-center justify-center border-l transition-colors shrink-0 ${
+                  isDarkMode
+                    ? 'border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                    : 'border-slate-200 text-slate-600 hover:text-slate-950 hover:bg-slate-100'
                 }`}
               >
-                <Wind size={13} />
-                <span className="hidden min-[380px]:inline text-[10.5px] font-mono tabular-nums">
-                  {activeCadenceBpm.toFixed(1)}
-                </span>
+                <ChevronDown
+                  size={13}
+                  className={`transition-transform ${pacerPopoverOpen ? 'rotate-180' : ''}`}
+                />
               </button>
             </div>
           </div>
 
-          {/* Zone 3: Single Primary Hardware Action */}
-          <div className="flex items-center shrink-0">
-            {isConnected ? (
-              <button
-                type="button"
-                onClick={onDisconnect}
-                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                  isDarkMode
-                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                    : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
-                }`}
-              >
-                <Unplug size={13} />
-                <span className="hidden lg:inline">Disconnect Sensor</span>
-                <span className="lg:hidden">Disconnect</span>
-              </button>
-            ) : btState === 'reconnecting' ? (
-              <button
-                type="button"
-                onClick={onDisconnect}
-                title="Cancel automatic reconnection"
-                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                  isDarkMode
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                    : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                }`}
-              >
-                <Bluetooth size={13} />
-                <span className="hidden lg:inline">Reconnecting... (Cancel)</span>
-                <span className="lg:hidden">Reconnecting...</span>
-              </button>
-            ) : btState === 'connecting' ? (
-              <button
-                type="button"
-                onClick={onDisconnect}
-                title="Cancel connection attempt"
-                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                  isDarkMode
-                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                    : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                }`}
-              >
-                <Bluetooth size={13} />
-                <span className="hidden lg:inline">Connecting... (Cancel)</span>
-                <span className="lg:hidden">Connecting...</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
-                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta"
-                style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
-              >
-                <Bluetooth size={13} />
-                <span className="hidden lg:inline">
-                  {isConnecting ? 'Choosing... (Cancel)' : 'Connect Polar H10'}
-                </span>
-                <span className="lg:hidden">
-                  {isConnecting ? 'Cancel Scan' : 'Polar H10'}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* DESKTOP-ONLY TELEMETRY & UTILITY RIBBON (Wraps cleanly so controls never overlap) */}
-      <div className={`hidden md:block w-full border-b ${toolbarBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-x-2 2xl:gap-x-3 gap-y-1.5">
-          {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
-          <div className="flex flex-wrap items-center gap-x-2 2xl:gap-x-3 gap-y-1.5 shrink-0 max-w-full">
-            <div className="flex items-center gap-2 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
+          {/* Right: Quiet Telemetry + Intuitive/Empirical + Theme Swatches + Day/Night + Mute + Polar H10 */}
+          <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+            <div className="hidden xl:flex items-center gap-1.5 text-xs font-mono tabular-nums whitespace-nowrap pr-1">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
-                {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
+                {bpmValue} <span className="text-[10.5px] text-slate-500 font-normal">BPM</span>
               </span>
-              {blindLocked ? (
-                <span
-                  title="Heart rate hidden during active blind heartbeat trial"
-                  className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
-                >
-                  BLIND
-                </span>
-              ) : pulseTapBpm !== null ? (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
-                  TAP
-                </span>
-              ) : isSimulating && !isConnected ? (
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
-                  DEMO
-                </span>
-              ) : null}
+              {statusBadge}
               <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
               <span
                 className={
@@ -793,363 +744,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       ? 'text-emerald-400 font-semibold'
                       : 'text-emerald-700 font-semibold'
                     : isDarkMode
-                      ? 'text-slate-200'
-                      : 'text-slate-800'
+                      ? 'text-slate-300'
+                      : 'text-slate-700'
                 }
               >
-                {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}{' '}
-                <span className="text-slate-500 font-normal">Coherence</span>
-              </span>
-              <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden 2xl:inline`} aria-hidden="true">·</span>
-              <span className={`hidden 2xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                {showVagal ? Math.round(rmssd) : '--'}{' '}
-                <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
+                {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
               </span>
             </div>
-
-            {!isConnected && !isReplaying && (
-              <div className={`flex items-center gap-1.5 border-l pl-2 2xl:pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-                <button
-                  type="button"
-                  onClick={onToggleSim}
-                  className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                    isSimulating
-                      ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                        : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
-                  }`}
-                  title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
-                >
-                  {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-                  {isSimulating ? (
-                    <>
-                      <span className="2xl:hidden">Demo</span>
-                      <span className="hidden 2xl:inline">Live Demo</span>
-                    </>
-                  ) : (
-                    <span>Start Demo</span>
-                  )}
-                </button>
-
-                <select
-                  aria-label="Simulation physiological state"
-                  value={simPreset}
-                  onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
-                  className={`h-8 px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 min-w-[138px] max-w-[190px] w-auto ${
-                    isDarkMode
-                      ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
-                      : 'bg-white border-slate-300 text-slate-800'
-                  }`}
-                >
-                  {SIM_PRESET_OPTIONS.map(opt => (
-                    <option key={opt.id} value={opt.id}>
-                      {isIntuitive ? opt.plainLabel : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {isConnected && (
-              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2 2xl:pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
-                <span>
-                  {pmdStats?.ecgActive
-                    ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
-                    : `${pmdStats?.deviceName || 'BLE HRM'} · RR Stream`}
-                </span>
-                {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
-                  <>
-                    <span className="text-slate-500">·</span>
-                    <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Batt {pmdStats.batteryLevel}%</span>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Flight Recorder & Raw Session Replay (.json) */}
-            <div className={`flex items-center gap-1 2xl:gap-1.5 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                aria-label="Upload recorded session JSON"
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) onLoadRecordingFile(file);
-                  e.target.value = '';
-                }}
-              />
-
-              {isReplaying ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onToggleReplay}
-                    aria-label={isReplayPaused ? 'Resume session replay' : 'Pause session replay'}
-                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 ${
-                      isDarkMode
-                        ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                        : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                    }`}
-                  >
-                    {isReplayPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
-                    <span>{isReplayPaused ? 'Resume' : 'Replay'}</span>
-                  </button>
-
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(100, replayDurationMs)}
-                    value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
-                    onChange={e => onSeekReplay(Number(e.target.value))}
-                    aria-label="Replay timeline"
-                    className="w-20 lg:w-28 h-1.5 accent-cyan-400 cursor-pointer shrink-0"
-                  />
-
-                  <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {formatMmSs(replayProgressMs)} / {formatMmSs(replayDurationMs)}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={onToggleReplaySpeed}
-                    title="Toggle replay speed (1x / 2x)"
-                    aria-label="Toggle replay speed"
-                    className={`h-7 px-1.5 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
-                      replaySpeed === 2
-                        ? isDarkMode
-                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                          : 'border-amber-400 bg-amber-50 text-amber-800'
-                        : isDarkMode
-                          ? 'border-slate-800 bg-slate-900 text-slate-300'
-                          : 'border-slate-300 bg-white text-slate-700'
-                    }`}
-                  >
-                    {replaySpeed}x
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onStopReplay}
-                    aria-label="Exit session replay"
-                    title="Exit session replay"
-                    className={`h-7 px-1.5 inline-flex items-center justify-center rounded-md border text-[11px] transition-colors shrink-0 ${
-                      isDarkMode
-                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-rose-300 hover:border-rose-500/40'
-                        : 'border-slate-300 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-300'
-                    }`}
-                  >
-                    <X size={11} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={onToggleRecordSession}
-                    disabled={!isRecordingSession && !isConnected && !isSimulating}
-                    aria-label={isRecordingSession ? 'Stop and save session recording' : 'Record raw session'}
-                    title={
-                      isRecordingSession
-                        ? 'Stop recording and save raw ECG/ACC/RR session (.json)'
-                        : isConnected || isSimulating
-                          ? 'Record raw 130 Hz ECG, 200 Hz ACC, RR & pacer session (.json)'
-                          : 'Connect Polar H10 or Start Demo to record'
-                    }
-                    className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
-                      isRecordingSession
-                        ? isDarkMode
-                          ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
-                          : 'border-rose-400 bg-rose-50 text-rose-700 animate-pulse'
-                        : isDarkMode
-                          ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
-                          : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    {isRecordingSession ? (
-                      <>
-                        <Square size={9} fill="currentColor" />
-                        <span>{`Stop & Save ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Circle size={9} fill="currentColor" className="text-rose-500" />
-                        <span>Rec</span>
-                      </>
-                    )}
-                  </button>
-
-                  {hasLoadedRecording && !isRecordingSession && (
-                    <button
-                      type="button"
-                      onClick={onToggleReplay}
-                      aria-label="Replay recorded session"
-                      title="Play back the most recently recorded or loaded session"
-                      className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                        isDarkMode
-                          ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
-                          : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                      }`}
-                    >
-                      <RotateCcw size={10} />
-                      <span>Replay</span>
-                    </button>
-                  )}
-
-                  {!isRecordingSession && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label="Load recorded session JSON"
-                      title="Load a saved session .json file for live playback"
-                      className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                        isDarkMode
-                          ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                          : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Upload size={10} />
-                      <span>Load</span>
-                    </button>
-                  )}
-                </>
-              )}
-
-              {sessionNotice && (
-                <span className={`hidden 2xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
-                  {sessionNotice}
-                </span>
-              )}
-            </div>
-
-            {/* Unified Sticky Header Breath Pacer Split Pill + Full Studio Popover */}
-            <div
-              className={`relative inline-flex items-center border-l pl-2 2xl:pl-2.5 ${
-                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-              }`}
-              ref={pacerPopoverRef}
-              data-pacer-anchor
-            >
-              <div
-                className={`inline-flex items-center rounded-md border ${
-                  pacerPopoverOpen || effectivePacerRunning
-                    ? isDarkMode
-                      ? 'border-cyan-500/50'
-                      : 'border-cyan-500'
-                    : isDarkMode
-                      ? 'border-slate-700'
-                      : 'border-slate-300'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCloseStyleEditor?.();
-                    if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
-                    else onTogglePacer();
-                  }}
-                  aria-pressed={effectivePacerRunning}
-                  aria-label="Toggle breath pacer"
-                  title={
-                    effectivePacerRunning
-                      ? 'Stop breath pacer'
-                      : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`
-                  }
-                  className={`relative overflow-hidden min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-l-md text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                    effectivePacerRunning
-                      ? isDarkMode
-                        ? 'bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/20'
-                        : 'bg-cyan-50 text-cyan-900 hover:bg-cyan-100'
-                      : isDarkMode
-                        ? 'bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800/90'
-                        : 'bg-white text-slate-700 hover:text-slate-950 hover:bg-slate-50'
-                  }`}
-                >
-                  <span
-                    ref={headerDotRef}
-                    aria-hidden="true"
-                    className="h-2 w-2 rounded-full shrink-0 transition-transform duration-100"
-                    style={{
-                      backgroundColor: effectivePacerRunning
-                        ? '#06b6d4'
-                        : isDarkMode
-                          ? '#64748b'
-                          : '#94a3b8'
-                    }}
-                  />
-                  <span ref={desktopPhaseRef} className="tabular-nums font-semibold">
-                    Pacer
-                  </span>
-                  <span className={isDarkMode ? 'text-slate-500' : 'text-slate-400'} aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="tabular-nums opacity-85">{`${activeCadenceBpm.toFixed(1)}/m`}</span>
-                  {pacerTimerLabel && (
-                    <span className="hidden xl:inline tabular-nums opacity-70">
-                      {`· ${pacerTimerLabel}`}
-                    </span>
-                  )}
-                  <span
-                    ref={pillFillRef}
-                    aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
-                    style={{ transform: 'scaleX(0)', backgroundColor: '#06b6d4' }}
-                  />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={e => {
-                    const opening = !pacerPopoverOpen;
-                    if (opening) {
-                      onCloseStyleEditor?.();
-                      const anchor = (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
-                      pacerAnchorElRef.current = anchor;
-                      setPacerPopoverPos(computePacerPopoverPos(anchor));
-                    }
-                    setSoundPopoverOpen(false);
-                    setVoicePopoverOpen(false);
-                    setPacerPopoverOpen(o => !o);
-                  }}
-                  aria-expanded={pacerPopoverOpen}
-                  aria-label="Open Breath Pacer Studio"
-                  title="Breath Pacer Studio (Patterns, Timing, Timer, Haptics & Breath Audio)"
-                  className={`min-w-[28px] min-h-[32px] h-8 px-1.5 inline-flex items-center justify-center rounded-r-md border-l text-xs transition-colors shrink-0 ${
-                    pacerPopoverOpen || effectivePacerRunning
-                      ? isDarkMode
-                        ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                        : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                      : isDarkMode
-                        ? 'border-slate-700/80 bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800'
-                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:text-slate-950 hover:bg-slate-100'
-                  }`}
-                >
-                  <ChevronDown
-                    size={12}
-                    className={`transition-transform ${pacerPopoverOpen ? 'rotate-180' : ''}`}
-                  />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
-          <div className="flex flex-wrap items-center gap-1 2xl:gap-1.5 max-w-full">
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              className={iconBtn}
-              title="Quick Jump & Commands (Ctrl/Cmd + K)"
-              aria-label="Search instruments"
-            >
-              <Search size={13} />
-              <span className="hidden 2xl:inline text-slate-400">Jump</span>
-              <kbd className="hidden 2xl:inline text-[10px] font-mono text-slate-500 ml-0.5">⌘K</kbd>
-            </button>
 
             <div
               className={`inline-flex items-center p-0.5 rounded-lg border ${
@@ -1161,7 +762,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   globalLens === 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-emerald-300'
@@ -1176,7 +777,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
@@ -1190,168 +791,64 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </button>
             </div>
 
+            {/* Quick Theme Swatch Popover */}
+            <div ref={themeBtnRef} className="relative inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  const opening = !themePopoverOpen;
+                  if (opening) {
+                    onCloseStyleEditor?.();
+                    setPacerPopoverOpen(false);
+                    setThemePopoverPos(computeThemePopoverPos(themeBtnRef.current));
+                  }
+                  setThemePopoverOpen(o => !o);
+                }}
+                aria-expanded={themePopoverOpen}
+                aria-label="Quick Theme Switcher"
+                title={`Theme: ${activeTheme.name}`}
+                className={`${iconBtn} ${
+                  themePopoverOpen
+                    ? isDarkMode
+                      ? '!border-cyan-500/45 !bg-cyan-500/12'
+                      : '!border-cyan-500 !bg-cyan-50'
+                    : ''
+                }`}
+              >
+                <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-black/20"
+                    style={{ backgroundColor: activeTheme.accents.primary }}
+                  />
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-black/20"
+                    style={{ backgroundColor: activeTheme.accents.harmony }}
+                  />
+                </span>
+                <span className="hidden xl:inline text-[11px]">Themes</span>
+              </button>
+            </div>
+
+            {/* Day / Night Mode Button */}
             <button
               type="button"
-              onClick={onToggleGridMode}
-              className={`hidden 2xl:inline-flex ${iconBtn}`}
-              title={gridMode === 'bento' ? 'Switch to 1-Column Stack' : 'Switch to 2-Column Bento Grid'}
+              onClick={() => {
+                onCloseStyleEditor?.();
+                onToggleDayNight();
+              }}
+              title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+              aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+              className={`${iconBtn} ${
+                themeMode === 'day' ? '!border-amber-400 !bg-amber-50 !text-amber-800' : ''
+              }`}
             >
-              {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
+              {themeMode === 'day' ? <Moon size={14} /> : <Sun size={14} />}
+              <span className="sr-only xl:not-sr-only text-[11px]">
+                {themeMode === 'day' ? 'Night' : 'Day'}
+              </span>
             </button>
 
-            {/* 1. Unified Sound Studio Split-Button + Full Sound Mixer Popover */}
-            <div className="relative inline-flex items-center" ref={soundPopoverRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseStyleEditor?.();
-                  if (masterMuted) {
-                    setMasterMuted(false);
-                    if (!soundState.active) alienAudioEngine.toggle('horizon');
-                  } else {
-                    alienAudioEngine.toggle('horizon');
-                  }
-                }}
-                aria-pressed={soundState.active && !masterMuted}
-                className={`${iconBtn} rounded-r-none border-r-0 ${
-                  masterMuted
-                    ? isDarkMode
-                      ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
-                      : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
-                    : soundState.active
-                      ? isDarkMode
-                        ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
-                        : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
-                      : ''
-                }`}
-                title={masterMuted ? 'Unmute and start Sound Studio' : soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
-              >
-                {soundState.active && !masterMuted ? <Headphones size={13} /> : <VolumeX size={13} />}
-                <span>
-                  {masterMuted ? (
-                    <>Sound<span className="hidden 2xl:inline"> Muted</span></>
-                  ) : (
-                    <>Sound<span className="hidden 2xl:inline"> {soundState.active ? 'On' : 'Off'}</span></>
-                  )}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const opening = !soundPopoverOpen;
-                  if (opening) onCloseStyleEditor?.();
-                  setVoicePopoverOpen(false);
-                  setPacerPopoverOpen(false);
-                  setSoundPopoverOpen(o => !o);
-                }}
-                aria-expanded={soundPopoverOpen}
-                aria-label="Open Sound Studio Mixer"
-                title="Sound Studio Mixer (Starting Mixes, Channels, Heartbeat, Tuning & Halo)"
-                className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
-                  soundPopoverOpen || soundState.active
-                    ? isDarkMode
-                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
-                }`}
-              >
-                <ChevronDown
-                  size={12}
-                  className={`transition-transform ${soundPopoverOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {soundPopoverOpen && (
-                <div className="absolute right-0 top-full mt-2 z-50">
-                  <SoundStudioPopover
-                    isDarkMode={isDarkMode}
-                    globalLens={globalLens}
-                    onClose={() => setSoundPopoverOpen(false)}
-                    onBeforeMutate={() => onCloseStyleEditor?.()}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* 2. Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
-            <div className="relative inline-flex items-center" ref={voicePopoverRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseStyleEditor?.();
-                  if (masterMuted) {
-                    setMasterMuted(false);
-                    sensoryCueEngine.updateConfig({ voiceEnabled: true });
-                    sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                  } else {
-                    const next = !cueCfg.voiceEnabled;
-                    sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                    if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                  }
-                }}
-                aria-pressed={cueCfg.voiceEnabled && !masterMuted}
-                className={`${iconBtn} rounded-r-none border-r-0 ${
-                  masterMuted
-                    ? isDarkMode
-                      ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
-                      : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
-                    : cueCfg.voiceEnabled
-                      ? isDarkMode
-                        ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
-                        : '!border-amber-400 !bg-amber-50 !text-amber-800'
-                      : ''
-                }`}
-                title={masterMuted ? 'Unmute and turn Voice Prompts On' : cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
-              >
-                <MessageSquare size={13} />
-                <span className="hidden 2xl:inline">
-                  {masterMuted ? 'Voice Muted' : `Voice ${cueCfg.voiceEnabled ? 'On' : 'Off'}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const opening = !voicePopoverOpen;
-                  if (opening) onCloseStyleEditor?.();
-                  setSoundPopoverOpen(false);
-                  setPacerPopoverOpen(false);
-                  setVoicePopoverOpen(o => !o);
-                }}
-                aria-expanded={voicePopoverOpen}
-                aria-label="Customize voice settings"
-                title="Customize Voice (Speaker, Speed, Pitch, Level)"
-                className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
-                  voicePopoverOpen || cueCfg.voiceEnabled
-                    ? isDarkMode
-                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                      : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
-                }`}
-              >
-                <ChevronDown
-                  size={12}
-                  className={`transition-transform ${voicePopoverOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {voicePopoverOpen && (
-                <div
-                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
-                    isDarkMode
-                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
-                      : 'bg-white border-slate-200 text-slate-800'
-                  }`}
-                >
-                  <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle />
-                </div>
-              )}
-            </div>
-
-            {/* 3. App-wide Master Mute: silences every chime, voice prompt and audio engine */}
+            {/* Master Mute */}
             <button
               type="button"
               onClick={() => {
@@ -1359,109 +856,206 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 setMasterMuted(!masterMuted);
               }}
               aria-pressed={masterMuted}
-              className={`${iconBtn} ${
+              aria-label={masterMuted ? 'Unmute all sound' : 'Mute all sound'}
+              title={masterMuted ? 'Unmute all sound' : 'Mute all sound'}
+              className={`${iconBtn} w-9 px-0 ${
                 masterMuted
                   ? isDarkMode
                     ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300'
                     : '!border-rose-400 !bg-rose-50 !text-rose-700'
                   : ''
               }`}
-              title={masterMuted ? 'Unmute all sound' : 'Mute all sound (music, chimes, voice)'}
             >
-              {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-              <span className="hidden 2xl:inline">{masterMuted ? 'Muted' : 'Mute All'}</span>
+              {masterMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
 
-            {/* Day / Night Mode Toggle */}
-            <button
-              type="button"
-              onClick={onToggleDayNight}
-              className={`${iconBtn} ${
-                themeMode === 'day'
-                  ? '!border-amber-400 !bg-amber-50 !text-amber-800'
-                  : ''
-              }`}
-              title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
-              aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
-            >
-              {themeMode === 'day' ? <Moon size={13} /> : <Sun size={13} />}
-              <span className="hidden lg:inline">{themeMode === 'day' ? 'Night' : 'Day'}</span>
-            </button>
+            {renderHardwareCta(false)}
+          </div>
+        </div>
 
-            {/* 20-Theme Gallery Button */}
-            {onOpenThemeGallery && (
+        {/* MOBILE CLEAN 2-ROW HEADER (<md) */}
+        <div className="md:hidden px-2.5 pt-2 pb-2 flex flex-col gap-1.5">
+          {/* Row 1: [Sidebar] Logo | quiet BPM | Polar H10 */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={onToggleRail}
+                aria-label={railOpen ? 'Close instrument menu sidebar' : 'Open instrument menu sidebar'}
+                aria-expanded={railOpen}
+                className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                  railOpen
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-700'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                      : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                <PanelLeft size={15} />
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   closeAllPopovers();
                   onCloseStyleEditor?.();
-                  onOpenThemeGallery();
+                  if (onSelectTab) onSelectTab('home');
+                  else onSelectLayout('holistic_biofeedback');
                 }}
-                className={iconBtn}
-                title={`Browse ${HEART_THEMES.length} themes (Active: ${activeTheme.name})`}
-                aria-label="Open Theme Gallery"
+                aria-label="The HeART App"
+                className={`text-[15px] tracking-tight whitespace-nowrap shrink-0 ${
+                  isDarkMode ? 'text-slate-100' : 'text-slate-900'
+                }`}
               >
-                <Palette size={13} />
-                <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                  <span
-                    className="w-2 h-2 rounded-full border border-black/15"
-                    style={{ backgroundColor: activeTheme.accents.primary }}
-                  />
-                  <span
-                    className="w-2 h-2 rounded-full border border-black/15"
-                    style={{ backgroundColor: activeTheme.accents.harmony }}
-                  />
-                </span>
-                <span className="hidden xl:inline">Themes</span>
+                <BrandWordmark primaryColor={primaryColor} />
+                <span className="sr-only">The HeART App</span>
               </button>
-            )}
+            </div>
 
-            <button
-              type="button"
-              onClick={onExportSessionPng}
-              className={iconBtn}
-              title="Download PNG Session Summary Card"
-              aria-label="Download PNG Session Summary Card"
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 text-xs font-mono tabular-nums">
+                <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+                  {bpmValue}
+                  <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
+                </span>
+                {statusBadge}
+              </div>
+              {renderHardwareCta(true)}
+            </div>
+          </div>
+
+          {/* Row 2: Prominent Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute */}
+          <div className="flex items-center gap-1.5">
+            <div
+              className="relative flex-1 min-w-0 inline-flex items-center"
+              ref={mobilePacerPopoverRef}
+              data-pacer-anchor
             >
-              <ImageDown size={13} />
-            </button>
+              <div
+                className="w-full inline-flex items-center rounded-full border overflow-hidden"
+                style={pacerPillStyle}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseStyleEditor?.();
+                    if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                    else onTogglePacer();
+                  }}
+                  aria-pressed={effectivePacerRunning}
+                  aria-label="Toggle breath pacer"
+                  className={`relative overflow-hidden flex-1 min-w-0 h-9 pl-3 pr-2 inline-flex items-center gap-1.5 text-xs font-mono whitespace-nowrap ${
+                    effectivePacerRunning
+                      ? isDarkMode
+                        ? 'text-cyan-100'
+                        : 'text-cyan-950'
+                      : isDarkMode
+                        ? 'text-slate-200'
+                        : 'text-slate-800'
+                  }`}
+                >
+                  {effectivePacerRunning ? (
+                    <span
+                      ref={mobileDotRef}
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: '#22d3ee' }}
+                    />
+                  ) : (
+                    <Play size={10} fill="currentColor" style={{ color: primaryColor }} className="shrink-0" />
+                  )}
+                  <span ref={mobilePhaseRef} className="font-semibold font-sans truncate">
+                    Breathe
+                  </span>
+                  <span className="tabular-nums opacity-85 ml-auto text-[11px]">
+                    {`${activeCadenceBpm.toFixed(1)}/m`}
+                  </span>
+                  <span
+                    ref={mobilePillFillRef}
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-0 right-0 h-[2px] origin-left will-change-transform"
+                    style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={e => {
+                    const opening = !pacerPopoverOpen;
+                    if (opening) {
+                      onCloseStyleEditor?.();
+                      const anchor =
+                        (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
+                      pacerAnchorElRef.current = anchor;
+                      setPacerPopoverPos(computePacerPopoverPos(anchor));
+                    }
+                    setThemePopoverOpen(false);
+                    setPacerPopoverOpen(o => !o);
+                  }}
+                  aria-expanded={pacerPopoverOpen}
+                  aria-label="Open Breath Pacer Studio"
+                  className={`h-9 w-8 inline-flex items-center justify-center border-l shrink-0 ${
+                    isDarkMode ? 'border-white/10 text-slate-300' : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <ChevronDown size={13} className={`transition-transform ${pacerPopoverOpen ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            </div>
 
             <button
               type="button"
-              onClick={() => {
-                closeAllPopovers();
-                onToggleStyleEditor();
-              }}
-              className={`${iconBtn} ${
-                showStyleEditor
-                  ? isDarkMode
-                    ? '!border-cyan-500/40 !text-cyan-300'
-                    : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
-                  : ''
+              onClick={() => onChangeGlobalLens(isIntuitive ? 'CLASSICAL' : 'INTUITIVE')}
+              className={`h-9 px-2 rounded-lg border text-[11px] font-medium shrink-0 ${
+                isDarkMode
+                  ? 'border-slate-800 bg-slate-900/75 text-emerald-300'
+                  : 'border-slate-200 bg-white text-emerald-700'
               }`}
-              title="Appearance & Style Console"
-              aria-label="Appearance & Style Console"
+              title="Toggle Intuitive / Empirical lens"
             >
-              <Sliders size={13} />
+              {isIntuitive ? 'Intuitive' : 'Empirical'}
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                closeAllPopovers();
-                onOpenGuide();
-              }}
-              className={iconBtn}
-              title="Scientific User Guide"
-              aria-label="Scientific User Guide"
+              onClick={onToggleDayNight}
+              aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                themeMode === 'day'
+                  ? 'border-amber-400 bg-amber-50 text-amber-800'
+                  : isDarkMode
+                    ? 'border-slate-800 bg-slate-900/75 text-slate-300'
+                    : 'border-slate-200 bg-white text-slate-700'
+              }`}
             >
-              <BookOpen size={13} />
+              {themeMode === 'day' ? <Moon size={14} /> : <Sun size={14} />}
+              <span className="sr-only">{themeMode === 'day' ? 'Night' : 'Day'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMasterMuted(!masterMuted)}
+              aria-pressed={masterMuted}
+              aria-label={masterMuted ? 'Unmute all sound' : 'Mute all sound'}
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                masterMuted
+                  ? isDarkMode
+                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                    : 'border-rose-400 bg-rose-50 text-rose-700'
+                  : isDarkMode
+                    ? 'border-slate-800 bg-slate-900/75 text-slate-300'
+                    : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              {masterMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* FULL-WIDTH UNDER-HEADER BREATH PACER PROGRESS BAR (All viewports: <md & md+) */}
+      {/* FULL-WIDTH UNDER-HEADER 3PX BREATH TIDE HAIRLINE */}
       {effectivePacerRunning && (
         <div
           aria-hidden="true"
@@ -1471,7 +1065,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           <div
             ref={progressFillRef}
             className="h-full w-full origin-left will-change-transform"
-            style={{ transform: 'scaleX(0)', backgroundColor: '#06b6d4' }}
+            style={{ transform: 'scaleX(0)', backgroundColor: '#22d3ee' }}
           />
         </div>
       )}
@@ -1480,10 +1074,121 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       {pacerPopoverOpen && pacerPopoverPos && (
         <div
           ref={pacerPopoverPanelRef}
-          className="fixed z-50"
+          className="fixed z-[65]"
           style={{ left: pacerPopoverPos.left, top: pacerPopoverPos.top }}
         >
           {renderPacerPopoverContent()}
+        </div>
+      )}
+
+      {/* QUICK THEME SWATCH POPOVER */}
+      {themePopoverOpen && themePopoverPos && (
+        <div
+          ref={themePanelRef}
+          role="dialog"
+          aria-label="Quick Theme Switcher"
+          className={`fixed z-[65] w-[min(280px,calc(100vw-16px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl space-y-3 backdrop-blur-xl ${
+            isDarkMode
+              ? 'bg-[#0b101b]/[0.97] border-slate-700/80 text-slate-100'
+              : 'bg-white/[0.98] border-slate-200 text-slate-900'
+          }`}
+          style={{ left: themePopoverPos.left, top: themePopoverPos.top }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold">Quick Themes</span>
+            <button
+              type="button"
+              onClick={onToggleDayNight}
+              className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
+                themeMode === 'day'
+                  ? 'border-amber-400 bg-amber-50 text-amber-800'
+                  : isDarkMode
+                    ? 'border-slate-700 bg-slate-900 text-slate-200'
+                    : 'border-slate-200 bg-slate-50 text-slate-700'
+              }`}
+            >
+              {themeMode === 'day' ? <Moon size={11} /> : <Sun size={11} />}
+              <span>{themeMode === 'day' ? 'Night' : 'Day'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {quickThemes.map(t => {
+              const selected = activeThemeId === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectTheme?.(t.id);
+                    setThemePopoverOpen(false);
+                  }}
+                  className={`px-2 py-2 rounded-xl border text-left transition-colors ${
+                    selected
+                      ? isDarkMode
+                        ? 'border-cyan-400/60 bg-cyan-500/15'
+                        : 'border-cyan-500 bg-cyan-50'
+                      : isDarkMode
+                        ? 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-1 mb-1">
+                    {t.swatch.slice(0, 3).map((hex, i) => (
+                      <span
+                        key={i}
+                        className="h-2.5 w-2.5 rounded-full border border-black/15"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <span className={`text-[9px] ml-auto uppercase ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
+                      {t.mode === 'dark' ? 'N' : 'D'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-medium truncate">{t.name}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-700/30">
+            {onOpenThemeGallery && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeAllPopovers();
+                  onCloseStyleEditor?.();
+                  onOpenThemeGallery();
+                }}
+                className={`h-8 px-3 rounded-lg border text-xs font-medium ${
+                  isDarkMode
+                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+                    : 'border-cyan-500/60 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                }`}
+              >
+                {`Browse All ${HEART_THEMES.length} Themes`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                closeAllPopovers();
+                onToggleStyleEditor();
+              }}
+              className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                showStyleEditor
+                  ? isDarkMode
+                    ? 'border-cyan-400/60 text-cyan-200'
+                    : 'border-cyan-500 text-cyan-800'
+                  : isDarkMode
+                    ? 'border-slate-700 text-slate-300 hover:text-white'
+                    : 'border-slate-200 text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              <Sliders size={12} />
+              <span>Fine-Tune Appearance</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
