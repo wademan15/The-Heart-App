@@ -10,6 +10,14 @@
 /** Task Force (1996) physical LF/HF boundary: 0.15 Hz * 60 = 9.0 breaths/min. */
 export const TASK_FORCE_LF_HF_BOUNDARY_BPM = 9.0;
 
+/**
+ * With about three beats to a breath, as in a slow athletic heart, the rhythm has to turn at almost
+ * every beat, so turning often is breathing and not fragmentation.
+ */
+export function turnsAreBreaths(heartBpm: number, breathBpm: number): boolean {
+  return breathBpm > 0 && heartBpm / breathBpm < 4.2;
+}
+
 /** Intentional ceiling for guided slow-resonance pacing sessions (breaths/min). */
 export const MAX_GUIDED_RESONANCE_CADENCE_BPM = 8.5;
 

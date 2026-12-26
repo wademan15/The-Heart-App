@@ -6,6 +6,8 @@
  * `DiagnosticsMetrics` stream without any side effects or synthetic data.
  */
 
+import { TASK_FORCE_LF_HF_BOUNDARY_BPM, turnsAreBreaths } from './rhythmSmoothness.ts';
+import { vagalReservePct } from './vagalAgeNorms.ts';
 import type {
   DiagnosticsMetrics,
   MayerWaveMetrics,
@@ -109,13 +111,13 @@ export function synthesizeHolisticState(args: {
     };
   }
 
+  // The score reads a rhythm, not a few beats: it waits for the first minute
   const cleanBeatCount = diagnostics.sanitizerReport?.validNnBeats ?? 0;
-  const isEarlyWarmup =
-    diagnostics.readinessContract
-      ? !diagnostics.readinessContract.cardiacReady
-      : diagnostics.vagalState === 'CALIBRATING' &&
-        (diagnostics.meanRr <= 0 || (cleanBeatCount > 0 && cleanBeatCount < 12));
-  if (isEarlyWarmup && !irregularRhythmFlag) {
+  const isWarmingUp = diagnostics.readinessContract
+    ? !diagnostics.readinessContract.spectralReady
+    : diagnostics.vagalState === 'CALIBRATING';
+  if (isWarmingUp && !irregularRhythmFlag) {
+    const secondsIn = Math.min(59, Math.round((cleanBeatCount * (diagnostics.meanRr || 0)) / 1000));
     return {
       ready: false,
       holisticScore: 0,
@@ -125,8 +127,8 @@ export function synthesizeHolisticState(args: {
       detuningMHz: 0,
       stateLabel: 'WARMING UP',
       plainStateLabel: 'Warming Up',
-      plainGuidance: 'Listening to your first few heartbeats — breathe naturally while readings settle.',
-      empiricalGuidance: `Warming up (${cleanBeatCount}/16 clean NN intervals): autonomic rhythm settling.`,
+      plainGuidance: 'Listening to your first minute of heartbeats. Breathe naturally while your score settles.',
+      empiricalGuidance: `Warming up: ${secondsIn} of 60 s of clean NN intervals.`,
       frontierGuidance: 'Collecting initial inter-beat trajectory before phase and spectral lock.',
       accentHex: '#38bdf8',
       sqiValidPct,
@@ -147,61 +149,28 @@ export function synthesizeHolisticState(args: {
   const coh = clamp(spectral?.coherenceScore || 0, 0, 100);
   const syn = clamp(syntropy?.syntropyIndex || 0, 0, 100);
 
-  // Vagal reserve: prefer HR-corrected Sacha cRMSSD or PRSA DC alongside ln(RMSSD)
-  const rawRmssd = Math.max(4, vagal?.rmssd || diagnostics.rmssd || 12);
-  const effRmssd = diagnostics.hrCorrectedHrv?.ready
-    ? Math.max(rawRmssd * 0.75, diagnostics.hrCorrectedHrv.correctedRmssd)
-    : rawRmssd;
-  const vagalLnNorm = clamp(
-    ((Math.log(Math.max(5, effRmssd)) - Math.log(10)) / (Math.log(80) - Math.log(10))) * 100,
+  const rawRmssd = vagal?.rmssd || diagnostics.rmssd || 0;
+  const vagalReserve = vagalReservePct(rawRmssd, vagal?.chronologicalAge || 35);
+
+  // Beat-to-beat smoothness (100 when PIP <= 35%, 0 when PIP >= 72%)
+  const pip = diagnostics.costaHrf?.ready ? diagnostics.costaHrf.pip : 42;
+  const pas = diagnostics.costaHrf?.ready ? diagnostics.costaHrf.pas : 8;
+  const pipCounts = irregularRhythmFlag || !turnsAreBreaths(bpm, diagnostics.respRate);
+  const smoothnessScore = clamp(
+    100 - (pipCounts ? Math.max(0, pip - 34) * 2.4 : 0) - Math.max(0, pas - 12) * 1.4,
     0,
     100
   );
-  const prsaDcNorm = diagnostics.shortTermPrsa?.ready
-    ? clamp(((diagnostics.shortTermPrsa.dcMs - 4) / 22) * 100, 0, 100)
-    : vagalLnNorm;
-  const vagalReserve = 0.65 * vagalLnNorm + 0.35 * prsaDcNorm;
 
-  // Beat-to-beat sinus smoothness (100 when PIP <= 35%, 0 when PIP >= 72% white-noise/AFib fragmentation)
-  const pip = diagnostics.costaHrf?.ready ? diagnostics.costaHrf.pip : 42;
-  const pas = diagnostics.costaHrf?.ready ? diagnostics.costaHrf.pas : 8;
-  const smoothnessScore = clamp(100 - Math.max(0, pip - 34) * 2.4 - Math.max(0, pas - 12) * 1.4, 0, 100);
-
-  // Adaptive 1/f pink richness (rewards physiological multi-scale variability; penalizes zero-noise rigid sines & white noise)
   const ddfaAlpha = diagnostics.ddfa?.ready ? diagnostics.ddfa.alphaT : 0.95;
   const distEnVal = diagnostics.distEntropy?.ready ? diagnostics.distEntropy.distEn : 0.76;
-  const alphaHealth =
-    ddfaAlpha >= 0.75 && ddfaAlpha <= 1.22
-      ? 92
-      : ddfaAlpha > 1.22
-        ? clamp(92 - (ddfaAlpha - 1.22) * 95, 25, 92)
-        : clamp(30 + ((ddfaAlpha - 0.35) / 0.4) * 60, 10, 80);
-  const richnessHealth = clamp(((distEnVal - 0.35) / 0.5) * 100, 15, 100);
-  const pinkComplexityScore = 0.55 * alphaHealth + 0.45 * richnessHealth;
 
-  let rawHolistic = 0;
-  if (scoringMode === 'RESONANCE_PACING') {
-    // Paced Resonance Mode: score baroreflex 0.1 Hz lock, coherence, vagal swing & clean SQI;
-    // penalize synthetic zero-variability rigidity if DistEn collapses.
-    const rigidSinePenalty = distEnVal > 0 && distEnVal < 0.48 ? 18 : 0;
-    rawHolistic =
-      0.36 * mayerLockPct +
-      0.17 * coh +
-      0.20 * vagalReserve +
-      0.15 * sqiValidPct +
-      0.12 * smoothnessScore -
-      rigidSinePenalty;
-  } else {
-    // Spontaneous Rest Mode: NEVER penalize calm 12-16 bpm breathing for lacking a 0.10 Hz Mayer peak!
-    // Score on Vagal Reserve + Sinus Smoothness + Clean SQI + Pink 1/f Complexity.
-    const spontaneousResonanceBonus = mayerLockPct >= 60 && smoothnessScore >= 65 ? 6 : 0;
-    rawHolistic =
-      0.38 * vagalReserve +
-      0.27 * smoothnessScore +
-      0.20 * sqiValidPct +
-      0.15 * pinkComplexityScore +
-      spontaneousResonanceBonus;
-  }
+  // Paced: how well heart and breath move together. Resting: reserve, held back when the rhythm is choppy.
+  // Signal quality is a gate, never points.
+  const rawHolistic =
+    scoringMode === 'RESONANCE_PACING'
+      ? 0.55 * coh + 0.2 * mayerLockPct + 0.25 * vagalReserve
+      : vagalReserve * (0.75 + 0.0025 * smoothnessScore);
 
   // Hard Clinical Safety Caps (<= 35 whenever SQI fails, HRF paradox fires, or rhythm irregularity is detected)
   const hasSafetyCap = sqiGated || irregularRhythmFlag || Boolean(diagnostics.costaHrf?.paradoxFlag);
@@ -281,7 +250,8 @@ export function synthesizeHolisticState(args: {
 
   // 4. Resonance Pacing Mode States
   if (scoringMode === 'RESONANCE_PACING') {
-    if (holisticScore >= 70 && mayerLockPct >= 55) {
+    const isOffPace = Math.abs(detuningMHz) > 8; // about half a breath per minute
+    if (coh >= 60 && !isOffPace) {
       return {
         ready: true,
         holisticScore,
@@ -292,7 +262,7 @@ export function synthesizeHolisticState(args: {
         stateLabel: 'RESONANT LOCK',
         plainStateLabel: 'Deep Resonance',
         plainGuidance: 'Your heart and breath are moving together in smooth harmony. Keep breathing effortlessly.',
-        empiricalGuidance: `Baroreflex resonance lock ${mayerLockPct.toFixed(0)}% (peak ${(mayerPeakHz * 60).toFixed(1)}/min, Coherence ${coh.toFixed(0)}%, SQI ${sqiValidPct.toFixed(0)}%).`,
+        empiricalGuidance: `Coherence ${coh.toFixed(0)}% over the last minute · Mayer lock ${mayerLockPct.toFixed(0)}% (peak ${(mayerPeakHz * 60).toFixed(1)}/min, SQI ${sqiValidPct.toFixed(0)}%).`,
         frontierGuidance: `Cardiorespiratory phase-lock engaged (Syntropy ${syn.toFixed(0)}%).`,
         accentHex: '#2dd4bf',
         sqiValidPct,
@@ -302,7 +272,7 @@ export function synthesizeHolisticState(args: {
     }
 
     const nudge =
-      Math.abs(detuningMHz) > 8 && mayerPeakHz > 0
+      isOffPace
         ? detuningMHz > 0
           ? `Try breathing a touch brisker, around ${Math.min(7.0, targetBreathBpm + 0.3).toFixed(1)} breaths/min.`
           : `Try breathing a touch slower, around ${Math.max(4.5, targetBreathBpm - 0.3).toFixed(1)} breaths/min.`
@@ -328,7 +298,27 @@ export function synthesizeHolisticState(args: {
   }
 
   // 5. Spontaneous Rest Mode States (pacer OFF)
-  if (diagnostics.ddfa?.ready && diagnostics.ddfa.pemOverexertionRisk && bpm >= 88) {
+  if (diagnostics.isExercising && !diagnostics.ddfa?.pemOverexertionRisk) {
+    return {
+      ready: false,
+      holisticScore: 0,
+      scoringMode,
+      mayerLockPct,
+      mayerPeakHz,
+      detuningMHz,
+      stateLabel: 'ACTIVE',
+      plainStateLabel: 'Active',
+      plainGuidance: 'Your heart is working. The balance score reads you at rest, so it comes back once you settle.',
+      empiricalGuidance: `HR ${Math.round(bpm)} BPM is above resting range. The composite is a resting score and is held during effort.`,
+      frontierGuidance: 'Resting reserve is held while the heart carries a load.',
+      accentHex: '#38bdf8',
+      sqiValidPct,
+      sqiGated: false,
+      irregularRhythmFlag: false
+    };
+  }
+
+  if (diagnostics.isExercising && diagnostics.ddfa) {
     return {
       ready: true,
       holisticScore,
@@ -348,7 +338,13 @@ export function synthesizeHolisticState(args: {
     };
   }
 
-  if (mayerLockPct >= 62 && holisticScore >= 72) {
+  // Flow without a guide means the breath itself is slow and the heart follows it, not that a slow
+  // blood-pressure wave is present while the person breathes at 15 a minute
+  const breathRidesTheWave =
+    diagnostics.respRate > 0 &&
+    diagnostics.respRate < TASK_FORCE_LF_HF_BOUNDARY_BPM &&
+    Math.abs(diagnostics.respRate - mayerPeakHz * 60) <= 1.2;
+  if (breathRidesTheWave && coh >= 60) {
     return {
       ready: true,
       holisticScore,
@@ -359,7 +355,7 @@ export function synthesizeHolisticState(args: {
       stateLabel: 'SPONTANEOUS COHERENCE',
       plainStateLabel: 'Natural Flow',
       plainGuidance: 'Your heart and breathing are naturally synced in a deep, restorative wave.',
-      empiricalGuidance: `Spontaneous Mayer entrainment (${mayerLockPct.toFixed(0)}%, RMSSD ${rawRmssd.toFixed(0)} ms, PIP ${pip.toFixed(0)}%).`,
+      empiricalGuidance: `Unpaced coherence ${coh.toFixed(0)}% at ${diagnostics.respRate.toFixed(1)} breaths/min (Mayer lock ${mayerLockPct.toFixed(0)}%, RMSSD ${rawRmssd.toFixed(0)} ms).`,
       frontierGuidance: `Endogenous 0.1 Hz phase-locking active.`,
       accentHex: '#2dd4bf',
       sqiValidPct,
@@ -368,7 +364,7 @@ export function synthesizeHolisticState(args: {
     };
   }
 
-  if (holisticScore >= 62) {
+  if (holisticScore >= 55) {
     return {
       ready: true,
       holisticScore,
@@ -384,6 +380,26 @@ export function synthesizeHolisticState(args: {
       } · HRF PIP ${pip.toFixed(0)}% · SQI ${sqiValidPct.toFixed(0)}%.`,
       frontierGuidance: `Adaptive 1/f resting complexity (DDFA ${ddfaAlpha.toFixed(2)}, DistEn ${distEnVal.toFixed(2)}).`,
       accentHex: '#10b981',
+      sqiValidPct,
+      sqiGated: false,
+      irregularRhythmFlag: false
+    };
+  }
+
+  if (holisticScore >= 38) {
+    return {
+      ready: true,
+      holisticScore,
+      scoringMode,
+      mayerLockPct,
+      mayerPeakHz,
+      detuningMHz,
+      stateLabel: 'MODERATE VAGAL RESERVE',
+      plainStateLabel: 'Steady',
+      plainGuidance: 'Your heart rhythm is in the middle of its range. A few minutes of slow breathing can lift it.',
+      empiricalGuidance: `Resting RMSSD ${rawRmssd.toFixed(0)} ms · HR ${Math.round(bpm)} BPM · PIP ${pip.toFixed(0)}% · SQI ${sqiValidPct.toFixed(0)}%.`,
+      frontierGuidance: `Adaptive 1/f resting complexity (DDFA ${ddfaAlpha.toFixed(2)}, DistEn ${distEnVal.toFixed(2)}).`,
+      accentHex: '#38bdf8',
       sqiValidPct,
       sqiGated: false,
       irregularRhythmFlag: false

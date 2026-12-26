@@ -457,7 +457,7 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
                   <>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean PRSA DC</div>
-                      <div className={meanDc <= 7 ? 'text-rose-500 font-semibold' : 'text-emerald-500 font-semibold'}>
+                      <div className={meanDc <= 4.5 ? 'text-rose-500 font-semibold' : 'text-emerald-500 font-semibold'}>
                         {meanDc.toFixed(2)} ms
                       </div>
                     </div>

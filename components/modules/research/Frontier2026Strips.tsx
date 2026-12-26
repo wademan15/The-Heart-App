@@ -150,6 +150,11 @@ export const DdfaThresholdStrip: React.FC<{
 
   const zoneMeta = (() => {
     switch (ddfa?.hrvtZone) {
+      case 'RESTING':
+        return {
+          label: plain ? 'At rest' : 'Resting (zones need effort)',
+          cls: 'text-teal-400 border-teal-500/40 bg-teal-500/10'
+        };
       case 'RIGID_OVERLOAD':
         return {
           label: plain ? 'Over-controlled' : 'Rigid (>1.15)',

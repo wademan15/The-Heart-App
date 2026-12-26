@@ -8,6 +8,7 @@
  * single-source-of-truth across clinical and vagal views.
  */
 
+import { turnsAreBreaths } from './rhythmSmoothness.ts';
 import {
   analyzeHRV,
   CarrierWaveAnalyzer,
@@ -364,6 +365,13 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.stressIndex
   );
   results.diagnostics.sanitizerReport = finalReport;
+  if (finalReport.irregularRhythmDetected || finalReport.epochRejected) {
+    // Skipped beats and lost contact inflate RMSSD, so they must not read as high reserve
+    Object.assign(results.readiness, { readinessScore: 0, zone: 'CALIBRATING', state: 'CALIBRATING', isReliable: false });
+    results.diagnostics.readinessScore = 0;
+    results.diagnostics.readinessZone = 'CALIBRATING';
+    results.diagnostics.cognitive = { capacitance: 0, state: 'CALIBRATING', flowCoherence: 0 };
+  }
   if (finalReport.hrtValid) {
     results.diagnostics.turbulenceOnset = finalReport.turbulenceOnset;
     results.diagnostics.turbulenceSlope = finalReport.turbulenceSlope;
@@ -396,7 +404,15 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const mechResp = results.diagnostics.mechRespRate || 0;
   const hasAccTelemetry =
     (telemetryMeta?.accSampleRate ?? 0) > 0 && state.kinematic.accResp4Hz.length >= 32;
-  const bodyMoving = (results.diagnostics.gait?.cadence ?? 0) > 0;
+  const cadence = results.diagnostics.gait?.cadence ?? 0;
+  const bodyMoving = cadence > 0;
+  // Effort is heart rate over the last 20 beats as a share of its maximum (208 - 0.7 x age, Tanaka 2001)
+  const recentNn = cleanNn.slice(-20);
+  const recentHr = recentNn.length >= 10 ? 60000 / (recentNn.reduce((a, b) => a + b, 0) / recentNn.length) : bpm;
+  const effort = recentHr / (208 - 0.7 * userAge);
+  const isExercising = effort > 0.6 || (cadence >= 60 && effort > 0.5);
+  results.diagnostics.isExercising = isExercising;
+  results.diagnostics.effortPct = Math.min(100, effort * 100);
   const respBpmNow =
     hasAccTelemetry && mechResp >= 3.5 && !(bodyMoving && edrResp > 0)
       ? mechResp
@@ -613,6 +629,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     unsmoothedRmssd,
     results.diagnostics.hf,
     {
+      turnsAreBreaths:
+        !finalReport.irregularRhythmDetected && turnsAreBreaths(results.diagnostics.meanHr, respBpmNow),
       typeACount: finalReport.typeACount,
       typeBCount: finalReport.typeBCount,
       validEpochPct: finalReport.validEpochPct
@@ -685,6 +703,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   if (caps.ddfa) {
     results.diagnostics.ddfa = computeDdfa(rhythmForHrfAndDdfa, {
       detrendOrder: 2,
+      exercising: isExercising,
       respRateBpm: respBpmNow,
       pacerActive: guardrails.rsaInLfContaminated && !finalReport.irregularRhythmDetected
     });

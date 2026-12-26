@@ -76,8 +76,8 @@ const MAX_TICK_GAP_MS = 2500;
 const LOW_CUE_AFTER_SEC = 10;
 
 /**
- * Starting limits. On real H10 recordings the guided-session score sits near 39 awake at rest
- * and 46 asleep, both without paced breathing, so level 1 starts just above those.
+ * Starting limits. On real H10 recordings the guided-session score sits near 25 awake at rest
+ * and 32 asleep, both without paced breathing, so every level asks for more than sitting still.
  */
 const FIXED_THRESHOLDS: readonly { mid: number; high: number }[] = [
   { mid: 42, high: 55 },

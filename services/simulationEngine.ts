@@ -195,6 +195,24 @@ export class BioSimEngine {
     return this.sampleRate;
   }
 
+  /** Runs the heart ahead and returns the beat intervals (ms) of that stretch, oldest first. */
+  public warmUp(seconds: number): number[] {
+    const dt = 1 / this.sampleRate;
+    const intervals: number[] = [];
+    let prevPhase = this.theta;
+    let lastBeatSec = -1;
+    for (let t = dt; t <= seconds; t += dt) {
+      const { phase } = this.nextSample(dt);
+      if (prevPhase <= 0 && prevPhase > -1.5 && phase > 0) {
+        const beatSec = t - (phase / (phase - prevPhase)) * dt;
+        if (lastBeatSec >= 0) intervals.push((beatSec - lastBeatSec) * 1000);
+        lastBeatSec = beatSec;
+      }
+      prevPhase = phase;
+    }
+    return intervals;
+  }
+
   public nextSample(dt: number): SimulationState {
     // 1. Smoothly ease physiological state toward active preset target
     const target = SIM_PRESET_PROFILES[this.preset];

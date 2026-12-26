@@ -721,6 +721,8 @@ export interface DiagnosticsMetrics {
   pmdEcgRPeakMs?: number;    // Latest hardware-clocked physical R-peak timestamp (ms)
   pmdEcgActive?: boolean;    // True when 130 Hz PMD ECG or 130 Hz sim ECG drives R-peaks
   readinessContract?: ReadinessContract;
+  isExercising?: boolean;    // Heart rate or steps show effort; effort zones apply only then
+  effortPct?: number;        // Recent heart rate as a share of the age-predicted maximum
 }
 
 export interface ReadinessContract {
@@ -913,6 +915,7 @@ export interface DdfaMetrics {
   alphaSlopePerMin: number;
   hrvtZone:
     | 'CALIBRATING'
+    | 'RESTING' // not exercising, so effort zones do not apply
     | 'RIGID_OVERLOAD'
     | 'AEROBIC_BELOW_VT1'
     | 'TRANSITION_VT1_VT2'

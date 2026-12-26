@@ -34,7 +34,7 @@ import { analyzeCarrierEnvelope, classifyCarrier, integrityFromJitter, median } 
 import type { EnvelopeBeat } from './carrierEnvelope.ts';
 import { CHAKRA_CONFIG } from '../constants.ts';
 import { sampleEntropy, calculateMSE } from './complexity.ts';
-import { vagalAgeFromLn, zScoreFor } from './vagalAgeNorms.ts';
+import { vagalAgeFromLn, vagalReservePct, zScoreFor } from './vagalAgeNorms.ts';
 import { parabolicRPeakFit } from './beatReconstruction.ts';
 import {
   evaluateRhythmSmoothness,
@@ -775,7 +775,7 @@ export class SpectralAnalyzer {
       lfPower: lf,
       hfPower: hf,
       totalPower: total,
-      lfHfRatio: hf > 0 ? lf / hf : 0,
+      lfHfRatio: hf > 0 && lf + hf >= 1 ? lf / hf : 0, // under 1 ms² there is no rhythm to compare
       lfNu,
       hfNu,
       dominantFreq: peakF,
@@ -949,7 +949,7 @@ export class BaevskyAnalyzer {
     let zone: BaevskyMetrics['zone'] = 'READY';
     if (si > 150) zone = 'STRESS';
     else if (si > 100) zone = 'LOAD';
-    else if (si < 50) zone = 'ATHLETE';
+    else if (si > 0 && si < 50) zone = 'ATHLETE';
 
     return { si: Math.round(si), amo: Math.round(amo), mo, mxdm, zone };
   }
@@ -2033,23 +2033,21 @@ export class FeatureExtractor {
 }
 
 export class AdvancedBioMetrics {
-  analyzeCognitive(hfPower: number, accActivity: number, lfPower: number = 0, respRateBpm: number = 12): CognitiveMetrics {
-    if ((!Number.isFinite(hfPower) || hfPower <= 0) && (!Number.isFinite(lfPower) || lfPower <= 0)) {
+  /** Reserve for age (0-100), spent by body movement. */
+  analyzeCognitive(vagalReserve: number, accActivity: number): CognitiveMetrics {
+    if (!(vagalReserve > 0)) {
       return {
         capacitance: 0,
         state: 'CALIBRATING',
         flowCoherence: 0
       };
     }
-    // During slow paced breathing (< 9 bpm), RSA shifts from HF into LF; use total RSA power so resonance is not penalized as overload.
-    const effectiveVagalPower = respRateBpm > 0 && respRateBpm < 9 ? hfPower + lfPower : hfPower;
-    const vagalReserve = Math.min(1, effectiveVagalPower / 1000);
     const cost = Math.min(1, Math.max(0, accActivity - 0.015) * 4);
-    const capacitance = vagalReserve * (1 - cost) * 100;
+    const capacitance = vagalReserve * (1 - cost);
     return {
       capacitance,
       state: capacitance < 30 ? 'OVERLOAD' : capacitance > 70 ? 'FLOW' : 'FOCUSED',
-      flowCoherence: vagalReserve * 100
+      flowCoherence: vagalReserve
     };
   }
   updateFunctional(_bpm: number, _accY: number): FunctionalMetrics {
@@ -4134,18 +4132,11 @@ export function analyzeHRV(
   const rsaGain = rsaAmplitude / (mechAmp * 100);
   const breathVelocityRatio = 1.0;
 
-  // Cognitive Reserve (does not penalize slow <9 bpm resonant breathing)
+  // One reserve-for-age reading feeds both readiness and the cognitive reserve. Like Heart age, it waits
+  // for the first minute.
+  const vagalReserve = vagal.metrics.physioAge > 0 ? vagalReservePct(vagal.metrics.rmssd, age) : 0;
   const advBio = new AdvancedBioMetrics();
-  const effRespBpm =
-    (accMetrics?.mechRespRate ?? 0) >= 3.5
-      ? accMetrics!.mechRespRate
-      : spectralData.respRate || 12;
-  const cognitive = advBio.analyzeCognitive(
-    spectralData.hfPower,
-    accMetrics ? accMetrics.kineticEnergy : 0,
-    spectralData.lfPower,
-    effRespBpm
-  );
+  const cognitive = advBio.analyzeCognitive(vagalReserve, accMetrics ? accMetrics.kineticEnergy : 0);
 
   // Chakra Bands (Consistent ms^2 units matching spectralData.totalPower)
   const peakFreq = spectralData.dominantFreq > 0 ? spectralData.dominantFreq : 0.1;
@@ -4190,40 +4181,20 @@ export function analyzeHRV(
     artifactPercentage: correctedRr.length > 0 ? (artifacts / correctedRr.length) * 100 : 0,
     statusReason: 'BUFFERING'
   };
-  if (alpha1Ready && correctedRr.length >= 64) {
-    const artifactPct = (artifacts / correctedRr.length) * 100;
-    if (artifactPct > 5) {
-      readiness.statusReason = 'NOISE';
-      readiness.isReliable = false;
-    } else {
-      readiness.statusReason = 'ACTIVE';
-      readiness.isReliable = true;
-    }
-    const isResonantSlow =
-      effRespBpm > 0 &&
-      effRespBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM &&
-      spectralData.coherenceScore > 45;
-    const deviation = Math.abs(alpha1 - 1.0);
-    readiness.readinessScore = isResonantSlow && alpha1 > 1.15
-      ? Math.max(70, Math.min(100, Math.round(spectralData.coherenceScore)))
-      : Math.max(0, Math.min(100, Math.round(100 - deviation * 200)));
-    readiness.artifactPercentage = artifactPct;
-    if (alpha1 >= 0.85 && alpha1 <= 1.15) {
-      readiness.zone = 'FLOW';
-      readiness.message = 'Optimal Fractal State';
-      readiness.state = 'FLOW';
-      readiness.color = '#2dd4bf';
-    } else if (alpha1 > 1.15) {
-      readiness.zone = isResonantSlow ? 'RESONANT' : 'RIGID';
-      readiness.message = isResonantSlow ? 'Paced Resonance (High alpha1)' : 'System Rigid';
-      readiness.state = isResonantSlow ? 'FLOW' : 'RIGID';
-      readiness.color = isResonantSlow ? '#38bdf8' : '#fbbf24';
-    } else {
-      readiness.zone = 'CHAOS';
-      readiness.message = 'System Random';
-      readiness.state = 'CHAOS';
-      readiness.color = '#f472b6';
-    }
+  if (vagalReserve > 0 && correctedRr.length >= 64) {
+    readiness.isReliable = readiness.artifactPercentage <= 5;
+    readiness.statusReason = readiness.isReliable ? 'ACTIVE' : 'NOISE';
+    readiness.readinessScore = Math.round(vagalReserve);
+    const [zone, message, color] =
+      vagalReserve >= 60
+        ? ['READY', 'Recovered for your age', '#2dd4bf']
+        : vagalReserve >= 35
+          ? ['STEADY', 'Middle of the range for your age', '#38bdf8']
+          : ['RECOVERING', 'Low reserve for your age', '#fbbf24'];
+    readiness.zone = zone;
+    readiness.state = zone;
+    readiness.message = message;
+    readiness.color = color;
   }
 
   const latestAcc = accMetrics?.getLatest() || { x: 0, y: 0, z: 0 };

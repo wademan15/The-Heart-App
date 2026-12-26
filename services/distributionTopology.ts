@@ -67,7 +67,7 @@ function percentile(sorted: number[], p: number): number {
 export function baevskyZone(si: number): BaevskyMetrics['zone'] {
   if (si > 150) return 'STRESS';
   if (si > 100) return 'LOAD';
-  if (si < 50) return 'ATHLETE';
+  if (si > 0 && si < 50) return 'ATHLETE';
   return 'READY';
 }
 

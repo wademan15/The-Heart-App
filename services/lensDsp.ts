@@ -10,6 +10,7 @@
 import type { DiagnosticsMetrics, SanitizerReport } from '../types';
 import { reconstructBeatsKamath } from './beatReconstruction.ts';
 import type { KamathReconstructionResult } from './beatReconstruction.ts';
+import { turnsAreBreaths } from './rhythmSmoothness.ts';
 import { smoothGaussian1D } from './superfluidSpectrum.ts';
 
 export type LensWindowMode = '2M' | '5M' | 'ALL';
@@ -590,7 +591,10 @@ export function evaluateLensQuality({
 
   // Unified HRF-vs-RMSSD paradox detection (strictly suppressed when SQI-gated, flatline, or warming up)
   const highVagalAppearance = analysis.windowRmssd >= 42 || (diagnostics?.hf ?? 0) >= 400;
-  const highFragmentation = m.pip >= 62 || m.pas >= 22 || m.pss >= 68;
+  const pipCounts =
+    Boolean(diagnostics?.sanitizerReport?.irregularRhythmDetected) ||
+    !turnsAreBreaths(diagnostics?.meanHr ?? 0, diagnostics?.respRate ?? 0);
+  const highFragmentation = m.pas >= 24 || (pipCounts && (m.pip >= 60 || (m.pss >= 78 && m.pip >= 58)));
   const paradoxFlag =
     !usingLegacy &&
     calibrated &&
