@@ -113,7 +113,7 @@ test('Stage 3 fixes enforce Stage-2 critic regressions and polish contracts', ()
   assert.match(journal, /<span>Import<\/span>/);
 
   const rail = readRepoFile('components/shell/InstrumentRail.tsx');
-  assert.match(rail, /instruments active/);
+  assert.match(rail, /LAB_INSTRUMENT_COUNT\} instruments in \$\{LAB_SUITE_COUNT\} suites/);
   assert.match(rail, /scoreEverydayMatch/);
 
   const exporter = readRepoFile('services/sessionCardExporter.ts');

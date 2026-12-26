@@ -5,24 +5,22 @@ import {
   Moon,
   PanelLeft,
   Play,
-  Sliders,
   Sun,
-  Unplug,
   Volume2,
   VolumeX
 } from 'lucide-react';
-import { HEART_THEMES, getHeartThemeById } from '../../config/themes';
+import { getHeartThemeById } from '../../config/themes';
 import { ScienceLens } from '../shared/DualLensCard';
 import { BreathAudioConfig, BreathPhase, NoiseColor, SimPreset } from '../../types';
 import { SessionDurationSec } from '../../services/calmSessionJournal';
 import { HeaderBreathPacerPopover } from '../shared/HeaderBreathPacerPopover';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
-import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
 import { BrandWordmark } from './BrandWordmark';
 import { audioArbiter } from '../../services/audioArbiter';
 import { useMasterMute } from '../../hooks/useSettled';
 import type { FooterTabId } from './AppFooterNav';
+import { SignalMenuContent, isStrapBusy, resolveActiveSignalSource } from './SignalMenu';
 
 const DEFAULT_BREATH_AUDIO_CONFIG: BreathAudioConfig = {
   waveVolume: 0.45,
@@ -42,44 +40,37 @@ function formatMmSs(ms: number): string {
 }
 
 interface WorkspaceHeaderProps {
-  activeLayoutId: string;
   onSelectLayout: (id: string) => void;
   activeTab?: FooterTabId;
   onSelectTab?: (tab: FooterTabId) => void;
-  onSelectTheme?: (themeId: string) => void;
+  // Signal menu: the one place that chooses where the heartbeat comes from
   isConnected: boolean;
   isConnecting: boolean;
   btState?: HeartLinkState;
+  onConnectBluetooth: () => void;
+  onCancelConnect?: () => void;
+  onDisconnect: () => void;
+  isCameraActive: boolean;
+  onToggleCamera: () => void;
+  isPulseTapMode: boolean;
+  onTogglePulseTap: () => void;
+  pulseTapBpm?: number | null;
   isSimulating: boolean;
   simPreset: SimPreset;
   onSelectSimPreset: (preset: SimPreset) => void;
-  onConnectBluetooth: () => void;
-  onCancelConnect?: () => void;
-  pulseTapBpm?: number | null;
-  onDisconnect: () => void;
   onToggleSim: () => void;
-  pmdStats: PolarPmdStats | null;
+  // Live vitals
   bpm: number;
   coherenceScore: number;
   coherenceReady?: boolean;
-  rmssd: number;
-  vagalReady?: boolean;
   globalLens: ScienceLens;
   onChangeGlobalLens: (lens: ScienceLens) => void;
-  gridMode: 'bento' | 'stack';
-  onToggleGridMode: () => void;
   themeMode: 'day' | 'night';
   onToggleDayNight: () => void;
   railOpen: boolean;
   onToggleRail: () => void;
-  onOpenSearch: () => void;
-  onExportSessionPng: () => void;
-  onToggleStyleEditor: () => void;
   onCloseStyleEditor?: () => void;
-  onOpenThemeGallery?: () => void;
   activeThemeId?: string;
-  showStyleEditor: boolean;
-  onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
   // Unified Breath Pacer (Header Split Pill + Breath Pacer Studio Popover + Full-Width Under-Header Bar)
@@ -119,15 +110,21 @@ interface WorkspaceHeaderProps {
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onSelectLayout,
   onSelectTab,
-  onSelectTheme,
   isConnected,
   isConnecting,
   btState = 'idle',
-  isSimulating,
   onConnectBluetooth,
   onCancelConnect,
-  pulseTapBpm = null,
   onDisconnect,
+  isCameraActive,
+  onToggleCamera,
+  isPulseTapMode,
+  onTogglePulseTap,
+  pulseTapBpm = null,
+  isSimulating,
+  simPreset,
+  onSelectSimPreset,
+  onToggleSim,
   bpm,
   coherenceScore,
   coherenceReady,
@@ -137,11 +134,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onToggleDayNight,
   railOpen,
   onToggleRail,
-  onToggleStyleEditor,
   onCloseStyleEditor,
-  onOpenThemeGallery,
   activeThemeId,
-  showStyleEditor,
   primaryColor,
   isDarkMode,
   breathConfig,
@@ -168,8 +162,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 }) => {
   const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
   const [pacerPopoverPos, setPacerPopoverPos] = useState<{ left: number; top: number } | null>(null);
-  const [themePopoverOpen, setThemePopoverOpen] = useState(false);
-  const [themePopoverPos, setThemePopoverPos] = useState<{ left: number; top: number } | null>(null);
+  const [signalMenuOpen, setSignalMenuOpen] = useState(false);
+  const [signalMenuPos, setSignalMenuPos] = useState<{ left: number; top: number } | null>(null);
   const [masterMuted, setMasterMuted] = useMasterMute();
   const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
   useEffect(() => audioArbiter.subscribeBlindLock(setBlindLocked), []);
@@ -195,8 +189,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const mobilePacerPopoverRef = useRef<HTMLDivElement>(null);
   const pacerPopoverPanelRef = useRef<HTMLDivElement>(null);
   const pacerAnchorElRef = useRef<HTMLElement | null>(null);
-  const themeBtnRef = useRef<HTMLDivElement>(null);
-  const themePanelRef = useRef<HTMLDivElement>(null);
+  const signalAnchorElRef = useRef<HTMLElement | null>(null);
+  const signalPanelRef = useRef<HTMLDivElement>(null);
 
   const headerDotRef = useRef<HTMLSpanElement>(null);
   const mobileDotRef = useRef<HTMLSpanElement>(null);
@@ -205,12 +199,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const progressFillRef = useRef<HTMLDivElement>(null);
   const desktopPhaseRef = useRef<HTMLSpanElement>(null);
   const mobilePhaseRef = useRef<HTMLSpanElement>(null);
-
-  const quickThemes = React.useMemo(() => {
-    const darks = HEART_THEMES.filter(t => t.mode === 'dark').slice(0, 3);
-    const lights = HEART_THEMES.filter(t => t.mode === 'light').slice(0, 3);
-    return [...darks, ...lights];
-  }, []);
 
   useEffect(() => {
     if (!effectivePacerRunning) {
@@ -363,32 +351,31 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     return { left, top };
   };
 
-  const computeThemePopoverPos = (anchor: HTMLElement | null): { left: number; top: number } => {
+  const computeSignalMenuPos = (anchor: HTMLElement | null): { left: number; top: number } => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const popW = Math.min(280, vw - 16);
+    const popW = Math.min(360, vw - 16);
     if (!anchor) {
       return { left: Math.max(8, vw - popW - 12), top: 60 };
     }
     const r = anchor.getBoundingClientRect();
     const left = Math.max(8, Math.min(Math.round(r.right - popW), vw - popW - 8));
-    const top = Math.max(52, Math.min(Math.round(r.bottom + 8), Math.max(52, vh - 260)));
+    const top = Math.max(52, Math.round(r.bottom + 8));
     return { left, top };
   };
 
   useEffect(() => {
-    if (!pacerPopoverOpen && !themePopoverOpen) return;
+    if (!pacerPopoverOpen && !signalMenuOpen) return;
     const syncPos = () => {
       if (pacerPopoverOpen) setPacerPopoverPos(computePacerPopoverPos(pacerAnchorElRef.current));
-      if (themePopoverOpen) setThemePopoverPos(computeThemePopoverPos(themeBtnRef.current));
+      if (signalMenuOpen) setSignalMenuPos(computeSignalMenuPos(signalAnchorElRef.current));
     };
     syncPos();
     window.addEventListener('resize', syncPos);
     return () => window.removeEventListener('resize', syncPos);
-  }, [pacerPopoverOpen, themePopoverOpen]);
+  }, [pacerPopoverOpen, signalMenuOpen]);
 
   useEffect(() => {
-    if (!pacerPopoverOpen && !themePopoverOpen) return;
+    if (!pacerPopoverOpen && !signalMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -400,17 +387,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         setPacerPopoverOpen(false);
       }
       if (
-        themePopoverOpen &&
-        (!themeBtnRef.current || !themeBtnRef.current.contains(target)) &&
-        (!themePanelRef.current || !themePanelRef.current.contains(target))
+        signalMenuOpen &&
+        (!signalAnchorElRef.current || !signalAnchorElRef.current.contains(target)) &&
+        (!signalPanelRef.current || !signalPanelRef.current.contains(target))
       ) {
-        setThemePopoverOpen(false);
+        setSignalMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPacerPopoverOpen(false);
-        setThemePopoverOpen(false);
+        setSignalMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -419,11 +406,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [pacerPopoverOpen, themePopoverOpen]);
+  }, [pacerPopoverOpen, signalMenuOpen]);
 
   const closeAllPopovers = () => {
     setPacerPopoverOpen(false);
-    setThemePopoverOpen(false);
+    setSignalMenuOpen(false);
   };
 
   const renderPacerPopoverContent = () => (
@@ -480,70 +467,75 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
   }`;
 
-  const renderHardwareCta = (compactLabel?: boolean) => {
-    if (isConnected) {
-      return (
-        <button
-          type="button"
-          onClick={onDisconnect}
-          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-            isDarkMode
-              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-              : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
-          }`}
-        >
-          <Unplug size={13} />
-          <span className={compactLabel ? 'hidden lg:inline' : 'hidden xl:inline'}>Disconnect Sensor</span>
-          <span className={compactLabel ? 'lg:hidden' : 'xl:hidden'}>H10 Live</span>
-        </button>
-      );
-    }
-    if (btState === 'reconnecting') {
-      return (
-        <button
-          type="button"
-          onClick={onDisconnect}
-          title="Cancel automatic reconnection"
-          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-            isDarkMode
-              ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-              : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-          }`}
-        >
-          <Bluetooth size={13} />
-          <span className="hidden lg:inline">Reconnecting...</span>
-          <span className="lg:hidden">Retry...</span>
-        </button>
-      );
-    }
-    if (btState === 'connecting') {
-      return (
-        <button
-          type="button"
-          onClick={onDisconnect}
-          title="Cancel connection attempt"
-          className={`h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-            isDarkMode
-              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-              : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-          }`}
-        >
-          <Bluetooth size={13} />
-          <span className="hidden lg:inline">Connecting...</span>
-          <span className="lg:hidden">Cancel</span>
-        </button>
-      );
-    }
+  const signalState = { isConnected, isConnecting, btState, isCameraActive, isPulseTapMode, isSimulating };
+  const signalSource = resolveActiveSignalSource(signalState);
+  const strapBusy = isStrapBusy(signalState);
+  const signalLabel = isConnected
+    ? 'H10 Live'
+    : btState === 'reconnecting'
+      ? 'Reconnecting...'
+      : strapBusy
+        ? 'Connecting...'
+        : signalSource === 'camera'
+          ? 'Camera'
+          : signalSource === 'tap'
+            ? 'Pulse Tap'
+            : null;
+
+  /**
+   * One Signal button. It never connects or disconnects on its own: it opens the
+   * Signal menu, so a stray tap cannot drop a live strap.
+   */
+  const renderSignalButton = (compact: boolean) => {
+    const isLive = isConnected || signalSource === 'camera' || signalSource === 'tap';
+    const tone = isLive
+      ? isDarkMode
+        ? 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+        : 'border border-emerald-500 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+      : strapBusy
+        ? isDarkMode
+          ? 'border border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+          : 'border border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+        : 'heart-primary-cta hover:brightness-110';
     return (
       <button
         type="button"
-        onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
-        className="h-9 inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta"
-        style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
+        onClick={e => {
+          const opening = !signalMenuOpen;
+          if (opening) {
+            onCloseStyleEditor?.();
+            setPacerPopoverOpen(false);
+            signalAnchorElRef.current = e.currentTarget;
+            setSignalMenuPos(computeSignalMenuPos(e.currentTarget));
+          }
+          setSignalMenuOpen(o => !o);
+        }}
+        aria-haspopup="dialog"
+        aria-expanded={signalMenuOpen}
+        aria-label={`Signal source${signalLabel ? `: ${signalLabel}` : ''}. Open the signal menu`}
+        title="Signal: choose where your heartbeat comes from"
+        data-testid="signal-menu-button"
+        className={`h-9 inline-flex items-center gap-1.5 pl-2.5 pr-2 lg:pl-3.5 lg:pr-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${tone}`}
+        style={
+          !isLive && !strapBusy
+            ? { backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }
+            : undefined
+        }
       >
-        <Bluetooth size={13} />
-        <span className="hidden xl:inline">{isConnecting ? 'Choosing...' : 'Connect Polar H10'}</span>
-        <span className="xl:hidden">{isConnecting ? 'Cancel' : 'Polar H10'}</span>
+        {isLive ? (
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+        ) : (
+          <Bluetooth size={13} className={`shrink-0 ${compact ? 'max-[389px]:hidden' : ''}`} />
+        )}
+        {signalLabel ? (
+          <span>{signalLabel}</span>
+        ) : (
+          <>
+            <span className={compact ? 'hidden' : 'hidden xl:inline'}>Connect Sensor</span>
+            <span className={compact ? '' : 'xl:hidden'}>Connect</span>
+          </>
+        )}
+        <ChevronDown size={12} className={`shrink-0 transition-transform ${signalMenuOpen ? 'rotate-180' : ''}`} />
       </button>
     );
   };
@@ -571,16 +563,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const statusBadge = blindLocked ? (
     <span
       title="Heart rate hidden during active blind heartbeat trial"
-      className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
+      className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
     >
       BLIND
     </span>
   ) : pulseTapBpm !== null ? (
-    <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
       TAP
     </span>
+  ) : signalSource === 'camera' ? (
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+      CAM
+    </span>
   ) : isSimulating && !isConnected ? (
-    <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
       DEMO
     </span>
   ) : null;
@@ -700,7 +696,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     pacerAnchorElRef.current = anchor;
                     setPacerPopoverPos(computePacerPopoverPos(anchor));
                   }
-                  setThemePopoverOpen(false);
+                  setSignalMenuOpen(false);
                   setPacerPopoverOpen(o => !o);
                 }}
                 aria-expanded={pacerPopoverOpen}
@@ -720,7 +716,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             </div>
           </div>
 
-          {/* Right: Quiet Telemetry + Intuitive/Empirical + Theme Swatches + Day/Night + Mute + Polar H10 */}
+          {/* Right: live vitals + Intuitive/Empirical + Day/Night + Mute + Signal menu */}
           <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
             <div className="hidden xl:flex items-center gap-1.5 text-xs font-mono tabular-nums whitespace-nowrap pr-1">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
@@ -782,44 +778,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </button>
             </div>
 
-            {/* Quick Theme Swatch Popover */}
-            <div ref={themeBtnRef} className="relative inline-flex items-center">
-              <button
-                type="button"
-                onClick={() => {
-                  const opening = !themePopoverOpen;
-                  if (opening) {
-                    onCloseStyleEditor?.();
-                    setPacerPopoverOpen(false);
-                    setThemePopoverPos(computeThemePopoverPos(themeBtnRef.current));
-                  }
-                  setThemePopoverOpen(o => !o);
-                }}
-                aria-expanded={themePopoverOpen}
-                aria-label="Quick Theme Switcher"
-                title={`Theme: ${activeTheme.name}`}
-                className={`${iconBtn} ${
-                  themePopoverOpen
-                    ? isDarkMode
-                      ? '!border-cyan-500/45 !bg-cyan-500/12'
-                      : '!border-cyan-500 !bg-cyan-50'
-                    : ''
-                }`}
-              >
-                <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-black/20"
-                    style={{ backgroundColor: activeTheme.accents.primary }}
-                  />
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-black/20"
-                    style={{ backgroundColor: activeTheme.accents.harmony }}
-                  />
-                </span>
-                <span className="hidden xl:inline text-[11px]">Themes</span>
-              </button>
-            </div>
-
             {/* Day / Night Mode Button */}
             <button
               type="button"
@@ -860,7 +818,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {masterMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
 
-            {renderHardwareCta(false)}
+            {renderSignalButton(false)}
           </div>
         </div>
 
@@ -909,11 +867,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <div className="flex items-center gap-1 text-xs font-mono tabular-nums">
                 <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
                   {bpmValue}
-                  <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
+                  <span className="text-[10px] text-slate-500 font-normal ml-0.5 max-[389px]:hidden">BPM</span>
                 </span>
                 {statusBadge}
               </div>
-              {renderHardwareCta(true)}
+              {renderSignalButton(true)}
             </div>
           </div>
 
@@ -982,7 +940,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       pacerAnchorElRef.current = anchor;
                       setPacerPopoverPos(computePacerPopoverPos(anchor));
                     }
-                    setThemePopoverOpen(false);
+                    setSignalMenuOpen(false);
                     setPacerPopoverOpen(o => !o);
                   }}
                   aria-expanded={pacerPopoverOpen}
@@ -1075,114 +1033,46 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         </div>
       )}
 
-      {/* QUICK THEME SWATCH POPOVER */}
-      {themePopoverOpen && themePopoverPos && (
+      {/* SIGNAL MENU: the single home for choosing the heartbeat source */}
+      {signalMenuOpen && signalMenuPos && (
         <div
-          ref={themePanelRef}
+          ref={signalPanelRef}
           role="dialog"
-          aria-label="Quick Theme Switcher"
-          className={`fixed z-[65] w-[min(280px,calc(100vw-16px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl space-y-3 backdrop-blur-xl ${
+          aria-label="Signal menu"
+          className={`fixed z-[65] w-[min(360px,calc(100vw-16px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl ${
             isDarkMode
               ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.97)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-100'
               : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-900'
           }`}
-          style={{ left: themePopoverPos.left, top: themePopoverPos.top }}
+          style={{ left: signalMenuPos.left, top: signalMenuPos.top }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold">Quick Themes</span>
-            <button
-              type="button"
-              onClick={onToggleDayNight}
-              className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
-                themeMode === 'day'
-                  ? 'border-amber-400 bg-amber-50 text-amber-800'
-                  : isDarkMode
-                    ? 'border-slate-700 bg-slate-900 text-slate-200'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
-              }`}
-            >
-              {themeMode === 'day' ? <Moon size={11} /> : <Sun size={11} />}
-              <span>{themeMode === 'day' ? 'Night' : 'Day'}</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {quickThemes.map(t => {
-              const selected = activeThemeId === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectTheme?.(t.id);
-                    setThemePopoverOpen(false);
-                  }}
-                  className={`px-2 py-2 rounded-xl border text-left transition-colors ${
-                    selected
-                      ? isDarkMode
-                        ? 'border-cyan-400/60 bg-cyan-500/15'
-                        : 'border-cyan-500 bg-cyan-50'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
-                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-1 mb-1">
-                    {t.swatch.slice(0, 3).map((hex, i) => (
-                      <span
-                        key={i}
-                        className="h-2.5 w-2.5 rounded-full border border-black/15"
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                    <span className={`text-[9px] ml-auto uppercase ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
-                      {t.mode === 'dark' ? 'N' : 'D'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-medium truncate">{t.name}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-700/30">
-            {onOpenThemeGallery && (
-              <button
-                type="button"
-                onClick={() => {
-                  closeAllPopovers();
-                  onCloseStyleEditor?.();
-                  onOpenThemeGallery();
-                }}
-                className={`h-8 px-3 rounded-lg border text-xs font-medium ${
-                  isDarkMode
-                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
-                    : 'border-cyan-500/60 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                }`}
-              >
-                {`Browse All ${HEART_THEMES.length} Themes`}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                closeAllPopovers();
-                onToggleStyleEditor();
-              }}
-              className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                showStyleEditor
-                  ? isDarkMode
-                    ? 'border-cyan-400/60 text-cyan-200'
-                    : 'border-cyan-500 text-cyan-800'
-                  : isDarkMode
-                    ? 'border-slate-700 text-slate-300 hover:text-white'
-                    : 'border-slate-200 text-slate-700 hover:text-slate-950'
-              }`}
-            >
-              <Sliders size={12} />
-              <span>Fine-Tune Appearance</span>
-            </button>
-          </div>
+          <SignalMenuContent
+            isDarkMode={isDarkMode}
+            isIntuitive={isIntuitive}
+            isConnected={isConnected}
+            isConnecting={isConnecting}
+            btState={btState}
+            isCameraActive={isCameraActive}
+            isPulseTapMode={isPulseTapMode}
+            isSimulating={isSimulating}
+            simPreset={simPreset}
+            onSelectSimPreset={onSelectSimPreset}
+            onToggleSim={onToggleSim}
+            onConnectBluetooth={onConnectBluetooth}
+            onCancelConnect={onCancelConnect}
+            onDisconnect={onDisconnect}
+            onToggleCamera={onToggleCamera}
+            onTogglePulseTap={() => {
+              const turningOn = !isPulseTapMode;
+              onTogglePulseTap();
+              // The tap pad lives on Home, so turning it on takes you there.
+              if (turningOn && onSelectTab) {
+                onCloseStyleEditor?.();
+                onSelectTab('home');
+              }
+            }}
+            onDone={closeAllPopovers}
+          />
         </div>
       )}
     </div>
