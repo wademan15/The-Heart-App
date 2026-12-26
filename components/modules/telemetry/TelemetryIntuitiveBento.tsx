@@ -34,6 +34,7 @@ import {
   type TelemetryLiveCoaching,
   type TelemetryStageView
 } from './telemetryIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface TelemetryEventRow {
   t: number;
@@ -163,7 +164,7 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawTelemetryDialCanvas(ctx, width, height, {
       pct: cur.clarityPct,

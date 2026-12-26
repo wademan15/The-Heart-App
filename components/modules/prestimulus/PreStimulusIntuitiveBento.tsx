@@ -24,6 +24,7 @@ import {
   type PreStimulusIntuitiveSummary,
   type PreStimulusLiveCoaching
 } from './prestimulusIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface PreStimulusIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -124,7 +125,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
   dialRef.current = { summary, isDarkMode, isRunning };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark, isRunning: running } = dialRef.current;
     drawPreStimulusReadinessDialCanvas(ctx, width, height, {
       pct: cur.dialPct,

@@ -49,6 +49,7 @@ import {
 import { IntuitiveRoundSummary, VagalIntuitiveBento } from './vagal/VagalIntuitiveBento';
 import { VagalEmpiricalBento } from './vagal/VagalEmpiricalBento';
 import type { BerntsonAutonomicMetrics } from '../../types';
+import { useMotionCalm } from '../../hooks/useMotionCalm';
 
 interface VagalDynamicsModuleProps {
   id: string;
@@ -269,16 +270,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     };
   }, [isHidden, isPowered]);
 
-  // Reduced motion preference
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (!mq) return;
-    setReducedMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener?.('change', handler);
-    return () => mq.removeEventListener?.('change', handler);
-  }, []);
+  const reducedMotion = useMotionCalm();
 
   // ---- Active Protocol Config ----
   const activeDrill = DRILL_CONFIGS[drillId];

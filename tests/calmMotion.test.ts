@@ -1,0 +1,115 @@
+import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { createTravel } from '../components/alien/alienTypes.ts';
+import { beatGlow, msSinceBeat, noteBeat } from '../services/beatGlow.ts';
+import { decorDt, MotionPreference, motionPreference } from '../services/motionPreference.ts';
+import { StrapHeartRate } from '../services/strapHeartRate.ts';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+function fakeHost(saved: string | null, device: boolean) {
+  const host = {
+    saved,
+    device,
+    marked: null as boolean | null,
+    deviceChanged: () => {},
+    read: () => host.saved,
+    write: (v: string) => {
+      host.saved = v;
+    },
+    deviceWantsCalm: () => host.device,
+    onDeviceChange: (fn: () => void) => {
+      host.deviceChanged = fn;
+    },
+    mark: (calm: boolean) => {
+      host.marked = calm;
+    }
+  };
+  return host;
+}
+
+test('calm motion follows the device until the person chooses, and the choice is kept', () => {
+  const host = fakeHost(null, true);
+  const pref = new MotionPreference(host);
+  assert.equal(pref.isCalm(), true);
+  assert.equal(host.marked, true);
+
+  let told = 0;
+  pref.subscribe(() => told++);
+  host.device = false;
+  host.deviceChanged();
+  assert.equal(pref.isCalm(), false);
+  assert.equal(told, 1);
+
+  pref.setCalm(true);
+  assert.equal(host.saved, 'calm');
+  assert.equal(host.marked, true);
+  host.deviceChanged();
+  assert.equal(pref.isCalm(), true, 'the device setting no longer decides');
+  assert.equal(told, 2, 'nobody is told when nothing changed');
+
+  assert.equal(new MotionPreference(fakeHost('full', true)).isCalm(), false);
+  assert.equal(new MotionPreference(fakeHost('garbage', true)).isCalm(), true);
+});
+
+test('halos swell on the beats that arrive, not on a clock of their own', () => {
+  assert.equal(beatGlow(5000), 0, 'nothing pulses before the first beat');
+  noteBeat(10_000);
+  assert.ok(Math.abs(beatGlow(10_110) - 1) < 1e-9, 'the peak comes a tenth of a second after the beat');
+  assert.ok(beatGlow(10_600) < 0.1, 'and has faded before the next one, even in a hard run');
+  assert.equal(beatGlow(10_000 + 60_000), 0, 'a heart that is gone stops pulsing');
+
+  motionPreference.setCalm(true);
+  assert.equal(beatGlow(10_110), 0);
+  assert.equal(msSinceBeat(10_110), Infinity);
+  assert.equal(decorDt(0.016), 0);
+  motionPreference.setCalm(false);
+  assert.equal(decorDt(0.016), 0.016);
+});
+
+test('a flow whose speed changes never leaps, however long the screen has been open', () => {
+  const travel = createTravel();
+  let before = 0;
+  for (let frame = 0; frame <= 3600 * 60; frame++) before = travel(frame / 60, 0.4);
+  const next = 3600 + 1 / 60;
+  const after = travel(next, 0.6);
+  assert.ok(Math.abs(before - 1440) < 1, 'an hour at 0.4 per second');
+  assert.ok(Math.abs(after - before - 0.6 / 60) < 1e-6, `moved ${after - before} in one frame`);
+  assert.equal(travel(next, 5), after, 'a clock that stands still moves nothing');
+});
+
+/** The heart rate the strap itself reported next to each of its beats. */
+function strapReports(name: string): { rr: number[]; hr: { afterBeat: number; bpm: number }[] } {
+  const csv = gunzipSync(fs.readFileSync(path.join(HERE, 'fixtures/polar-h10', `${name}.csv.gz`))).toString('utf8');
+  const [head, ...lines] = csv.trim().split('\n');
+  const cols = head.split(',');
+  const [iHr, iRr] = [cols.indexOf('hr'), cols.indexOf('rr')];
+  const rr: number[] = [];
+  const hr: { afterBeat: number; bpm: number }[] = [];
+  for (const line of lines) {
+    const cell = line.split(',');
+    if (cell[iRr]) rr.push(Number(cell[iRr]));
+    if (cell[iHr] && Number(cell[iHr]) > 0) hr.push({ afterBeat: rr.length, bpm: Number(cell[iHr]) });
+  }
+  return { rr, hr };
+}
+
+test('the demo heart reports its rate the way a real Polar H10 does', () => {
+  for (const name of ['rest', 'sleep-dropout']) {
+    const { rr, hr } = strapReports(name);
+    const strap = new StrapHeartRate();
+    const shown = rr.map(ms => strap.push(ms));
+    const errors = hr.filter(h => h.afterBeat > 20).map(h => shown[h.afterBeat - 1] - h.bpm);
+    assert.ok(errors.length > 100, `${name}: ${errors.length} reports`);
+    const within1 = errors.filter(e => Math.abs(e) <= 1).length / errors.length;
+    assert.ok(within1 > 0.95, `${name}: ${Math.round(within1 * 100)}% within one beat per minute of the strap`);
+
+    const lastBeat = rr.map(ms => Math.round(60_000 / ms));
+    const changes = (xs: number[]) => xs.filter((x, i) => i > 0 && x !== xs[i - 1]).length;
+    assert.ok(changes(shown) < changes(lastBeat) / 2, `${name}: ${changes(shown)} changes, not ${changes(lastBeat)}`);
+  }
+});

@@ -75,6 +75,7 @@ import {
 import { HeartDnaAudioState, heartDnaAudio } from '../../services/heart_dnaAudio';
 import { audioArbiter } from '../../services/audioArbiter';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
+import { decorDt } from '../../services/motionPreference';
 
 interface HeartDnaCouplerModuleProps {
   id: string;
@@ -929,7 +930,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         const f0 = hasLiveF0 ? Math.min(0.22, hd.fundamentalHz) : 0;
 
         if (live.motionOn) {
-          helixGroup.rotation.y += dt * (live.isReady ? 0.12 : 0.05);
+          helixGroup.rotation.y += decorDt(dt) * (live.isReady ? 0.12 : 0.05);
           if (f0 > 0) {
             phase += dt * Math.PI * 2 * f0;
           }

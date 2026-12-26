@@ -15,6 +15,7 @@ import {
   type SonicIntuitiveSummary,
   type SonicLiveCoaching
 } from './sonicIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface SonicIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -90,7 +91,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
   dialRef.current = { summary, targetHz, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, targetHz: tgt, isDarkMode: dark } = dialRef.current;
     drawSonicSteadinessDialCanvas(ctx, width, height, {
       pct: cur.humCalmPct,

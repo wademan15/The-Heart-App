@@ -83,6 +83,8 @@ import {
 } from './bentov/bentovIntuitiveCanvas';
 import { BentovIntuitiveBento } from './bentov/BentovIntuitiveBento';
 import { BentovEmpiricalBento } from './bentov/BentovEmpiricalBento';
+import { beatGlow } from '../../services/beatGlow';
+import { decorDt } from '../../services/motionPreference';
 
 type ProtocolStage = 'IDLE' | 'BASELINE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN' | 'COMPLETE';
 type ViewTab = 'STANDING_WAVE' | 'LV_VORTEX_3D';
@@ -1728,9 +1730,11 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     let smoothAmp = 0.1;
     let smoothPurity = 0.2;
     let wavePhase = 0;
+    let lvFlow = 0;
+    let aortaFlow = 0;
 
     return {
-      onFrame: (dt, elapsed) => {
+      onFrame: dt => {
         const {
           hasSignal,
           bpm: liveBpm,
@@ -1743,7 +1747,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
         } = live3DRef.current;
 
         const beatHz = hasSignal ? Math.max(0.7, Math.min(2.6, liveBpm / 60)) : 0.8;
-        const pulse = hasSignal ? Math.pow(Math.max(0, Math.sin(elapsed * Math.PI * beatHz)), 3) : 0;
+        const pulse = hasSignal ? beatGlow() : 0;
 
         const activeAmpMg = curStage === 'EXHALE_PAUSE' ? Math.max(amp, fastAmp) : amp;
         const targetAmpNorm = hasSignal ? Math.min(1.8, Math.max(0.18, activeAmpMg / 8.5)) : 0.08;
@@ -1771,11 +1775,15 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
         (antinodeRing.material as THREE.MeshStandardMaterial).emissiveIntensity =
           0.4 + smoothAmp * 0.45;
 
-        vortexMesh.rotation.y = elapsed * (0.8 + smoothPurity * 1.5);
+        // Speeds change with the heart, so distance is added up frame by frame instead of clock x speed, which would leap
+        const flowDt = decorDt(dt);
+        vortexMesh.rotation.y += flowDt * (0.8 + smoothPurity * 1.5);
+        lvFlow = (lvFlow + flowDt * (0.22 + beatHz * 0.13)) % 1;
+        aortaFlow = (aortaFlow + flowDt * (0.18 + beatHz * 0.11)) % 1;
         lvShell.scale.set(1 + pulse * 0.065, 1 - pulse * 0.03, 1 + pulse * 0.065);
 
         for (let i = 0; i < lvParticleCount; i++) {
-          const u = (i / lvParticleCount + elapsed * (0.22 + beatHz * 0.13)) % 1;
+          const u = (i / lvParticleCount + lvFlow) % 1;
           vortexCurve.getPointAt(u, pt);
           dummy.position.copy(pt);
           dummy.scale.setScalar(0.68 + Math.sin(u * Math.PI) * 0.55);
@@ -1785,7 +1793,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
         lvParticles.instanceMatrix.needsUpdate = true;
 
         for (let i = 0; i < aortaParticleCount; i++) {
-          const baseU = (i / aortaParticleCount + elapsed * (0.18 + beatHz * 0.11)) % 1;
+          const baseU = (i / aortaParticleCount + aortaFlow) % 1;
           const standingOffset = Math.sin(Math.PI * baseU) * waveOsc * 0.022 * smoothAmp;
           const u = Math.max(0.01, Math.min(0.99, baseU + standingOffset));
           aortaCurve.getPointAt(u, pt);

@@ -1,4 +1,5 @@
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
+import { beatGlow } from '../../../services/beatGlow.ts';
 
 export interface PulseIntuitiveSummaryInput {
   bpm: number;
@@ -96,14 +97,13 @@ export function drawPulseSwingDialCanvas(params: {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
-  elapsed: number;
   bpm: number;
   breathSwingPct: number | null;
   deltaText: string | null;
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, elapsed, bpm, breathSwingPct, deltaText, isDarkMode, isFrozen } = params;
+  const { ctx, width, height, bpm, breathSwingPct, deltaText, isDarkMode, isFrozen } = params;
   ctx.clearRect(0, 0, width, height);
   if (width < 20 || height < 20) return;
 
@@ -124,9 +124,9 @@ export function drawPulseSwingDialCanvas(params: {
         ? '#38bdf8'
         : '#0284c7';
 
-  // Soft animated outer halo tied to live HR cadence
-  if (bpm > 30 && !isFrozen) {
-    const pulse = 0.5 + 0.5 * Math.sin(elapsed * (bpm / 60) * Math.PI * 2);
+  // Soft outer halo that swells with each beat
+  if (!isFrozen) {
+    const pulse = beatGlow();
     ctx.beginPath();
     ctx.arc(cx, cy, radius + 5 + pulse * 5, 0, Math.PI * 2);
     ctx.strokeStyle = isDarkMode

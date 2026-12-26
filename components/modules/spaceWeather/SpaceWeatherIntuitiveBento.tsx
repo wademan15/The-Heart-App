@@ -28,6 +28,7 @@ import {
   type SpaceWeatherIntuitiveSummary,
   type SpaceWeatherLiveCoaching
 } from './spaceWeatherIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface SpaceWeatherIntuitiveBentoProps {
   earthStrip: React.ReactNode;
@@ -138,7 +139,7 @@ export const SpaceWeatherIntuitiveBento: React.FC<SpaceWeatherIntuitiveBentoProp
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawSpaceWeatherDialCanvas(ctx, width, height, {
       pct: cur.skyCalmPct,

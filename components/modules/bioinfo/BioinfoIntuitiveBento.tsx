@@ -16,6 +16,7 @@ import {
   type BioinfoLiveCoaching
 } from './bioinfoIntuitiveCanvas';
 import type { ChannelId, ChannelProvenance } from '../../../services/bioinfo_carrierDsp';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface BioinfoChannelChip {
   id: ChannelId;
@@ -132,7 +133,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawBioinfoAlignmentDialCanvas(ctx, width, height, {
       pct: cur.clarityPct,

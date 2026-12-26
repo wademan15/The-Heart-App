@@ -587,6 +587,13 @@
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
 }
 
+/* Calm motion: decorative keyframes stop. Transitions stay, because breathing guides move with them. */
+html[data-motion='calm'] *:not(.animate-spin),
+html[data-motion='calm'] *::before,
+html[data-motion='calm'] *::after {
+  animation: none !important;
+}
+
 /* Subtle horizontal scrollbar hiding for compact mobile filter strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

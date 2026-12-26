@@ -165,6 +165,8 @@ test('Stage 1 honest camera, NOAA lazy-fetch, and Alien mobile contracts hold', 
     'toggleOpticalGate must never fake Camera Active in Demo Mode'
   );
   assert.ok(stageSrc.includes("if (activeChamber !== 'peace' || noaaFetchedRef.current) return;"));
-  assert.ok(stageSrc.includes('bpmTextRef.current.textContent = `${roundedBpm} BPM`;'));
+  // The temple's one number is the steady rate every other screen shows, and a dash without a heart
+  assert.ok(stageSrc.includes('useShownHeartRate(props.isConnected || props.isSimulating ? props.bpm : 0)'));
+  assert.ok(stageSrc.includes("const displayBpm = shownBpm ?? '--';"));
   assert.ok(decodeSrc.includes("document.fonts?.check?.('12px ShaganCuneiform')"));
 });

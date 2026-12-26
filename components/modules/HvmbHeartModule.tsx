@@ -51,6 +51,7 @@ import {
   stepHvmbCoherentHysteresis
 } from '../../services/hvmb_heartDsp';
 import { hvmbHeartAudio } from '../../services/hvmb_heartAudio';
+import { decorDt } from '../../services/motionPreference';
 import {
   SegmentFocus,
   createBiventricularStructures,
@@ -1452,7 +1453,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
           const flowDir = isEjecting ? 1 : -0.65;
           const motionScale = isLiveBeating ? 1 : 0.12;
           const swirlSpeed = (isEjecting ? 1.45 : 0.72) * motionScale;
-          vortexGroup.rotation.y += dt * swirlSpeed * flowDir;
+          vortexGroup.rotation.y += decorDt(dt) * swirlSpeed * flowDir;
           vortexLineMat.opacity = 0.36 * foldedVis * (0.7 + smoothSystole * 0.5);
           bloodMat.opacity = 0.82 * foldedVis;
 
@@ -1460,7 +1461,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
           const bAttr = bloodGeo.getAttribute('position') as THREE.BufferAttribute;
           const bArr = bAttr.array as Float32Array;
           for (let i = 0; i < bloodCount; i++) {
-            let tVal = bloodParams[i * 2] + dt * 0.55 * flowDir * (isLiveBeating ? 1 : 0.08);
+            let tVal = bloodParams[i * 2] + decorDt(dt) * 0.55 * flowDir * (isLiveBeating ? 1 : 0.08);
             if (tVal > 1) tVal -= 1;
             if (tVal < 0) tVal += 1;
             bloodParams[i * 2] = tVal;
@@ -1491,7 +1492,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
           for (let i = 0; i < particleCount; i++) {
             const dir = i % 2 === 0 ? 1 : -1;
             const phi = particleAngles[i * 2] + elapsed * 0.18 * dir;
-            particleAngles[i * 2 + 1] += dt * speed * dir;
+            particleAngles[i * 2 + 1] += decorDt(dt) * speed * dir;
             const theta = particleAngles[i * 2 + 1];
             const R = 1.72;
             const r = 1.18;

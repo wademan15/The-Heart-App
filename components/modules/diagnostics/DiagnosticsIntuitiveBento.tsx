@@ -32,6 +32,7 @@ import {
   type DiagnosticsIntuitiveSummary,
   type DiagnosticsLiveCoaching
 } from './diagnosticsIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export type IntuitiveDiagCategory =
   | 'all'
@@ -210,7 +211,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawDiagnosticsDialCanvas(ctx, width, height, {
       pct: cur.readinessPct,

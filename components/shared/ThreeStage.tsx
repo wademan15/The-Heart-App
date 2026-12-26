@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
 import { ModuleFocusContext } from '../ModuleWrapper';
+import { decorDt, isMotionCalm } from '../../services/motionPreference';
 
 // Cached one-time software WebGL detector (never parses userAgent)
 let cachedSoftwareGl: boolean | null = null;
@@ -38,7 +39,10 @@ export interface ThreeSceneHandles {
 }
 
 export interface ThreeStageProps {
-  /** Called once on mount to populate scene geometry/materials; return optional cleanup & per-frame updater */
+  /**
+   * Called once on mount to populate scene geometry/materials; return optional cleanup & per-frame updater.
+   * onFrame gets `dt` for what carries information and `elapsed` for decoration, which stands still while motion is calm.
+   */
   onInit: (handles: ThreeSceneHandles) => {
     onFrame?: (dt: number, elapsed: number, handles: ThreeSceneHandles) => void;
     onDispose?: () => void;
@@ -251,7 +255,7 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
     let timerId = 0;
     let disposed = false;
     let lastPerf = performance.now();
-    const startPerf = lastPerf;
+    let decorSec = 0;
 
     const scheduleSoftwareNext = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -283,9 +287,13 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
       const now = performance.now();
       const dt = Math.min(0.08, Math.max(0.001, (now - lastPerf) / 1000));
       lastPerf = now;
+      decorSec += decorDt(dt);
 
+      const spin = controls.autoRotate;
+      controls.autoRotate = spin && !isMotionCalm();
       controls.update();
-      onFrame?.(dt, (now - startPerf) / 1000, handles);
+      controls.autoRotate = spin;
+      onFrame?.(dt, decorSec, handles);
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {

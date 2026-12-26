@@ -35,6 +35,7 @@ import {
   type BentovIntuitiveSummary,
   type BentovLiveCoaching
 } from './bentovIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface BentovIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -159,7 +160,7 @@ export const BentovIntuitiveBento: React.FC<BentovIntuitiveBentoProps> = ({
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawBentovClarityDialCanvas(ctx, width, height, {
       pct: cur.echoClarityPct,

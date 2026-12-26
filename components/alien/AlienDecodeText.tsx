@@ -6,6 +6,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { encodeDecodeBuffer, getWavefrontShaganGlyph } from './shaganLanguage.ts';
+import { isMotionCalm } from '../../services/motionPreference.ts';
 
 export interface AlienDecodeTextProps {
   text: string;
@@ -58,12 +59,7 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
   const encodedGlyphs = useMemo(() => encodeDecodeBuffer(text), [text]);
 
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReduced) {
+    if (isMotionCalm()) {
       setProgress(1);
       onDecoded?.();
       return;

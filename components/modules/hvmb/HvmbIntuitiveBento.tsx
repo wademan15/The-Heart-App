@@ -25,6 +25,7 @@ import {
   type HvmbIntuitiveSummary,
   type HvmbLiveCoaching
 } from './hvmbIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface HvmbCameraPresetOption {
   id: 'OBLIQUE' | 'SEPTUM' | 'APEX' | 'BASE' | 'DISSECTION';
@@ -156,7 +157,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawHvmbSpiralDialCanvas(ctx, width, height, {
       pct: cur.spiralFlowPct,

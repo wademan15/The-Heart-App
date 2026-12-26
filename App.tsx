@@ -63,6 +63,8 @@ import {
   type SessionDurationSec
 } from './services/calmSessionJournal';
 import { publishLiveHeart } from './services/liveHeart';
+import { StrapHeartRate } from './services/strapHeartRate';
+import { noteBeat } from './services/beatGlow';
 import { trainingEngine } from './services/coherenceTraining';
 import { useTrainingFeed } from './hooks/useTraining';
 import { captureCosmicContext, keepSpaceWeatherFresh } from './services/cosmicContext';
@@ -1029,6 +1031,15 @@ export const App: React.FC = () => {
       }
   }, [latestRPeak, isSimulating, isConnected, isReplaying, rrBufferRef]);
 
+  // Rings and halos across the app beat when this heart does
+  const lastHeardBeat =
+      !isSimulating && diagnosticsMetrics.pmdEcgActive && latestRPeak
+          ? latestRPeak.time
+          : hrmData.heartRateOnly ? 0 : hrmData.timestamp;
+  useEffect(() => {
+      if (lastHeardBeat > 0) noteBeat();
+  }, [lastHeardBeat]);
+
   const mode = useMemo(() => ({
       card: isDarkMode ? 'bg-[rgb(var(--ht-card-rgb)/0.92)]' : 'bg-[rgb(var(--ht-card-rgb)/0.98)]',
       text: isDarkMode ? 'text-slate-100' : 'text-slate-900',
@@ -1293,6 +1304,7 @@ export const App: React.FC = () => {
   }, [simPreset]);
 
   // --- SIMULATOR (True 130 Hz sub-stepped ODE with sub-sample R-peak timestamps) ---
+  const simStrapHrRef = useRef(new StrapHeartRate());
   useEffect(() => {
       if (!isSimulating) {
           simulatorRef.current = null;
@@ -1309,8 +1321,11 @@ export const App: React.FC = () => {
               // The demo opens with two minutes behind it, so its scores are there from the first beat
               const rrIntervals = simulatorRef.current.warmUp(120);
               rrBufferRef.current = rrIntervals;
+              simStrapHrRef.current = new StrapHeartRate();
+              let bpm = 0;
+              for (const rr of rrIntervals) bpm = simStrapHrRef.current.push(rr);
               setHrmData({
-                  bpm: Math.round(60000 / rrIntervals[rrIntervals.length - 1]),
+                  bpm,
                   rrIntervals,
                   timestamp: Date.now(),
                   rrFlagPresent: true
@@ -1398,7 +1413,7 @@ export const App: React.FC = () => {
                           : 60000 / packet.bpm;
                   lastBeatMs = exactRPeakMs;
 
-                  const liveBpm = Math.round(60000 / rrMs);
+                  const liveBpm = simStrapHrRef.current.push(rrMs);
                   sessionRecorderRef.current.recordHr({
                       timestampMs: exactRPeakMs,
                       bpm: liveBpm,

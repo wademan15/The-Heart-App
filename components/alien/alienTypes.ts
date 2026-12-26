@@ -294,7 +294,10 @@ export interface InteroStarNode {
 }
 
 export interface AlienRenderFrame {
+  /** Clock for shimmer, drift and flow. It stands still while motion is calm. */
   nowSec: number;
+  /** Real time, for smoothing and for things that happened at a moment. Same as nowSec when left out. */
+  clockSec?: number;
   dt: number;
   width: number;
   height: number;
@@ -472,6 +475,21 @@ export function computeDemoHeartRateBpm(
     decoherence *
     (3.1 * Math.sin(wb * nowSec * 0.79 + 0.7) + 1.8 * Math.cos(wb * nowSec * 1.47 - 0.4));
   return 62 + rsaComponent + driftComponent;
+}
+
+/**
+ * Distance covered at a speed that keeps changing. A running clock multiplied by the latest speed
+ * would leap on every change, and further the longer the temple has been open.
+ */
+export function createTravel(): (clockSec: number, speed: number) => number {
+  let travelled = 0;
+  let last = NaN;
+  return (clockSec, speed) => {
+    const step = clockSec - last;
+    last = clockSec;
+    if (step > 0) travelled += Math.min(0.1, step) * speed;
+    return travelled;
+  };
 }
 
 const TANH_NORM_K = 0.55;

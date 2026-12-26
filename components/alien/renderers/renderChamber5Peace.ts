@@ -813,7 +813,7 @@ function drawPeaceRippleDome(ctx: CanvasRenderingContext2D, f: AlienRenderFrame)
     ctx.stroke();
   }
   for (let i = 0; i < f.peaceRipples.length; i++) {
-    const age = nowSec - f.peaceRipples[i].bornAt;
+    const age = (f.clockSec ?? nowSec) - f.peaceRipples[i].bornAt;
     if (age < 0 || age > 7.5) continue;
     const ph = age / 7.5;
     const rad = R * (0.06 + ph * 1.05);

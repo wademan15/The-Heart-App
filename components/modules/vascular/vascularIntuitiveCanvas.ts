@@ -1,6 +1,7 @@
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import type { VascularGateResult } from '../../../services/vascularDsp.ts';
+import { msSinceBeat } from '../../../services/beatGlow.ts';
 
 const BASELINE_WARMUP_BEATS_LOCAL = 8;
 const CAL_STALE_HOURS_LOCAL = 4;
@@ -204,7 +205,7 @@ export function drawVascularEaseDialCanvas(
     isDarkMode: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
+  const { ctx, width: w, height: h } = frame;
   const { pct, warmupPct, tierTone, isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
@@ -220,8 +221,8 @@ export function drawVascularEaseDialCanvas(
   ctx.lineWidth = trackW;
   ctx.stroke();
 
-  // Gentle expanding ripple representing arterial pulse wave
-  const rip = (elapsed * 0.65) % 1;
+  // One ripple spreads out per heartbeat, as the pulse wave does
+  const rip = clamp(msSinceBeat() / 900, 0, 1);
   ctx.beginPath();
   ctx.arc(cx, cy, r * (0.58 + rip * 0.24), 0, Math.PI * 2);
   ctx.strokeStyle = isDarkMode

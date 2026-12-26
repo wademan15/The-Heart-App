@@ -62,6 +62,8 @@ import { fetchLiveSpaceWeather } from '../../services/spaceWeather';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { useLens } from '../shared/lens';
+import { useShownHeartRate } from '../../hooks/useSettled';
+import { isMotionCalm } from '../../services/motionPreference';
 
 const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
 const HORIZON_1A_TUNING_KEY = 'heartapp_horizon_1a_tuning_v2';
@@ -608,11 +610,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const irisBladesRef = useRef<SVGGElement | null>(null);
   const irisRingRef = useRef<SVGCircleElement | null>(null);
-  const bpmTextRef = useRef<HTMLDivElement | null>(null);
-  const lastBpmDomRef = useRef<number>(62);
 
   const animStateRef = useRef({
     lastTimeMs: performance.now(),
+    /** Clock for shimmer, drift and flow; it stops while motion is calm */
+    decorSec: 0,
     beatCount: 0,
     beatPulse: 0,
     beatEnvFast: 0,
@@ -970,6 +972,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const dt = clamp((nowMs - st.lastTimeMs) / 1000, 0.001, 0.033);
       st.lastTimeMs = nowMs;
       const nowSec = nowMs / 1000;
+      const calm = isMotionCalm();
+      if (!calm) st.decorSec += dt;
+      // A swell on every beat is decoration; the heart in Chamber III keeps contracting on beatPhase
+      const shownPulse = () => (calm ? 0 : st.beatPulse);
 
       let dpr = last2dDpr || 1;
       let W = canvas.parentElement?.clientWidth || window.innerWidth || 1280;
@@ -1266,7 +1272,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         });
       }
 
-      // 5. Direct 60 FPS DOM Mutation for Breath Aperture Iris & Whisper BPM (ZERO React Re-Renders!)
+      // 5. Direct 60 FPS DOM Mutation for Breath Aperture Iris (ZERO React Re-Renders!)
       if (irisBladesRef.current) {
         const rotDeg = st.smoothBreath * 42;
         if (!irisOriginSet) {
@@ -1290,24 +1296,20 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           irisRingRef.current.style.transform = `scale(${openScale.toFixed(3)})`;
         }
       }
-      const roundedBpm = Math.round(st.smoothBpm);
-      if (bpmTextRef.current && roundedBpm !== lastBpmDomRef.current) {
-        lastBpmDomRef.current = roundedBpm;
-        bpmTextRef.current.textContent = `${roundedBpm} BPM`;
-      }
 
       // Mutate stable AlienRenderFrame in place (zero per-frame object churn)
       let frame = latestFrameRef.current;
       if (!frame) {
         frame = {
-          nowSec,
+          nowSec: st.decorSec,
+          clockSec: nowSec,
           dt,
           width: W,
           height: H,
           hasLiveSignal,
           bpm: st.smoothBpm,
           rrMs,
-          beatPulse: st.beatPulse,
+          beatPulse: shownPulse(),
           beatPhase: st.beatPhase,
           beatCount: st.beatCount,
           breathVal: st.smoothBreath,
@@ -1334,7 +1336,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           pip: hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34,
           rqaDet: clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1),
           lorenzPoints: p.lorenz.points,
-          hvmbTwistDeg: st.smoothHvmbTwist + st.beatPulse * 5.0,
+          hvmbTwistDeg: st.smoothHvmbTwist + shownPulse() * 5.0,
           valveCrispness: st.smoothValveCrisp,
           postureAngleDeg: st.smoothPosture,
           stillness: st.smoothStillness,
@@ -1365,14 +1367,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         };
         latestFrameRef.current = frame;
       } else {
-        frame.nowSec = nowSec;
+        frame.nowSec = st.decorSec;
+        frame.clockSec = nowSec;
         frame.dt = dt;
         frame.width = W;
         frame.height = H;
         frame.hasLiveSignal = hasLiveSignal;
         frame.bpm = st.smoothBpm;
         frame.rrMs = rrMs;
-        frame.beatPulse = st.beatPulse;
+        frame.beatPulse = shownPulse();
         frame.beatPhase = st.beatPhase;
         frame.beatCount = st.beatCount;
         frame.breathVal = st.smoothBreath;
@@ -1399,7 +1402,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         frame.pip = hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34;
         frame.rqaDet = clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1);
         frame.lorenzPoints = p.lorenz.points;
-        frame.hvmbTwistDeg = st.smoothHvmbTwist + st.beatPulse * 5.0;
+        frame.hvmbTwistDeg = st.smoothHvmbTwist + shownPulse() * 5.0;
         frame.valveCrispness = st.smoothValveCrisp;
         frame.postureAngleDeg = st.smoothPosture;
         frame.stillness = st.smoothStillness;
@@ -1480,7 +1483,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     };
   }, []);
 
-  const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
+  const shownBpm = useShownHeartRate(props.isConnected || props.isSimulating ? props.bpm : 0);
+  const displayBpm = shownBpm ?? '--';
   const show3DGlassHeart = activeChamber === 'vessel' && (activeLook === 0 || activeLook === 4);
   const show3DHorizon = activeChamber === 'horizon';
   const hasContextualActions =
@@ -2292,10 +2296,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             )}
           </div>
 
-          {/* Single whisper-thin futuristic BPM numeral (direct DOM update -> zero React re-renders!) */}
+          {/* The one number in the temple: the heart rate every other screen shows, or none without a heart */}
           <div className="pl-0.5 sm:pl-1 flex flex-col items-end justify-center shrink-0 leading-none">
             <div
-              ref={bpmTextRef}
               className="text-[12px] sm:text-[13px] font-light tracking-[0.08em] text-slate-100 tabular-nums whitespace-nowrap text-right"
               title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
             >

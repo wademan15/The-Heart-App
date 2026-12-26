@@ -1,3 +1,4 @@
+import { beatGlow } from '../../../services/beatGlow.ts';
 import { fillWrappedCentered } from '../../../services/canvasText.ts';
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -230,7 +231,7 @@ export function drawSeismicValveClarityDialCanvas(
     isDarkMode: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
+  const { ctx, width: w, height: h } = frame;
   const { pct, warmupPct, tierTone, isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
@@ -247,14 +248,9 @@ export function drawSeismicValveClarityDialCanvas(
   ctx.lineWidth = trackW;
   ctx.stroke();
 
-  // Concentric inner pulse ring representing lub-dub rhythm
-  const beatPhase = (elapsed * 1.1) % 1;
-  const pulse =
-    beatPhase < 0.12
-      ? Math.sin((beatPhase / 0.12) * Math.PI)
-      : beatPhase > 0.28 && beatPhase < 0.4
-        ? Math.sin(((beatPhase - 0.28) / 0.12) * Math.PI) * 0.72
-        : 0;
+  // Inner ring: lub, then a softer dub 300 ms later, on each beat of this heart
+  const now = performance.now();
+  const pulse = Math.max(beatGlow(now), 0.72 * beatGlow(now - 300));
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.76 + pulse * 3, 0, Math.PI * 2);
   ctx.strokeStyle = isDarkMode

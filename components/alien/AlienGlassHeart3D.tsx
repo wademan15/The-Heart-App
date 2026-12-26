@@ -15,6 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { detectSoftwareWebGL } from '../shared/ThreeStage';
+import { isMotionCalm } from '../../services/motionPreference';
 import { FastHdrBloomPipeline } from './fastHdrBloom';
 import {
   createBiventricularStructures,
@@ -475,7 +476,10 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
           torusField.polarRight.scale.set(pScale, pScale, 1);
         }
 
+        const spin = controls.autoRotate;
+        controls.autoRotate = spin && !isMotionCalm();
         controls.update();
+        controls.autoRotate = spin;
         bloomPipeline.render(scene, camera);
       };
 
