@@ -20,6 +20,7 @@ import { ModuleAudioPopover } from '../shared/ModuleAudioPopover';
 import { InstallAppCard } from '../shared/InstallAppCard';
 import { TrainingCueToggle } from '../shared/TrainingCueToggle';
 import type { ScienceLens } from '../shared/DualLensCard';
+import { CalmMotionToggle } from '../shared/CalmMotionToggle';
 
 /**
  * You answers one question: how do I set this up my way?
@@ -124,6 +125,16 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
 
       {section === 'look' && (
         <div className="space-y-3">
+          <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
+            <div className="min-w-0 flex-1 basis-56">
+              <div className="text-sm font-semibold">Motion</div>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Calm Motion holds pulses, drifting cameras and particles still. Live traces and the breathing guide keep
+                moving. Until you choose here, it follows your device's Reduce Motion setting.
+              </p>
+            </div>
+            <CalmMotionToggle isDarkMode={isDarkMode} />
+          </div>
           <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

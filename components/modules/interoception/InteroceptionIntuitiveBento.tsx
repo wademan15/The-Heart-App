@@ -35,6 +35,7 @@ import {
   type InteroIntuitiveSummary,
   type InteroLiveCoaching
 } from './interoceptionIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface InteroceptionIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -146,7 +147,7 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
   dialRef.current = { summary, isDarkMode, isBlinded };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark, isBlinded: blind } = dialRef.current;
     drawInteroSenseDialCanvas(ctx, width, height, {
       pct: cur.innerSensePct,

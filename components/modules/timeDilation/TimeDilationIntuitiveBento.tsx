@@ -28,6 +28,7 @@ import {
   type TimeDilationIntuitiveSummary,
   type TimeDilationLiveCoaching
 } from './timeDilationIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface TimeDilationIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -109,7 +110,7 @@ export const TimeDilationIntuitiveBento: React.FC<TimeDilationIntuitiveBentoProp
   dialRef.current = { summary, isDarkMode, isRunning };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark, isRunning: running } = dialRef.current;
     drawTimeDilationDialCanvas(ctx, width, height, {
       pct: running ? null : cur.clockAccuracyPct,

@@ -18,7 +18,7 @@ import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/bre
 import { HeartLinkState } from '../../services/heartLink';
 import { BrandWordmark } from './BrandWordmark';
 import { audioArbiter } from '../../services/audioArbiter';
-import { useMasterMute } from '../../hooks/useSettled';
+import { useMasterMute, useShownHeartRate } from '../../hooks/useSettled';
 import type { FooterTabId } from './AppFooterNav';
 import { SignalMenuContent, isStrapBusy, resolveActiveSignalSource } from './SignalMenu';
 
@@ -559,7 +559,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         boxShadow: 'inset 0 0 0 1px rgb(var(--ht-primary-rgb) / 0.14)'
       };
 
-  const bpmValue = blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--';
+  const shownBpm = useShownHeartRate(bpm);
+  const bpmValue = blindLocked ? '--' : pulseTapBpm ?? shownBpm ?? '--';
 
   const statusBadge = blindLocked ? (
     <span

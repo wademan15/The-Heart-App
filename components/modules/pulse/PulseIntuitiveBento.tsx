@@ -148,13 +148,12 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
     isFrozen
   };
 
-  const handleDrawDial = useCallback(({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+  const handleDrawDial = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const d = dialRef.current;
     drawPulseSwingDialCanvas({
       ctx,
       width,
       height,
-      elapsed,
       bpm: d.bpm,
       breathSwingPct: d.breathSwingPct,
       deltaText: d.deltaText,

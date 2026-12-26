@@ -7,6 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { detectSoftwareWebGL } from '../shared/ThreeStage';
+import { isMotionCalm } from '../../services/motionPreference';
 import { FastHdrBloomPipeline } from './fastHdrBloom';
 import { HorizonGlassController } from './horizonGlassScenes';
 import {
@@ -232,8 +233,10 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
         }
 
         const smoothK = 1 - Math.exp(-dt * 3.0);
-        smoothPtrX += (targetPtrX - smoothPtrX) * smoothK;
-        smoothPtrY += (targetPtrY - smoothPtrY) * smoothK;
+        // The view leans toward the pointer, except while motion is calm
+        const lean = isMotionCalm() ? 0 : 1;
+        smoothPtrX += (targetPtrX * lean - smoothPtrX) * smoothK;
+        smoothPtrY += (targetPtrY * lean - smoothPtrY) * smoothK;
 
         const f = frameRef.current;
         if (!f) return;

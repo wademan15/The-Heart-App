@@ -57,6 +57,7 @@ import {
   resolveMcgSignalSource
 } from '../../services/mcg_dipoleDsp';
 import { mcgDipoleAudio } from '../../services/mcg_dipoleAudio';
+import { isMotionCalm } from '../../services/motionPreference';
 
 interface McgDipoleModuleProps {
   id: string;
@@ -125,14 +126,6 @@ const sup = (n: number): string =>
     .split('')
     .map(c => SUP[c] ?? c)
     .join('');
-
-function prefersReducedMotion(): boolean {
-  try {
-    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-}
 
 const TRACE_WINDOW_SEC = 4;
 const TRACE_COLS = 180;
@@ -205,7 +198,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
   const [explorerMode, setExplorerMode] = useState<McgExplorerMode>('MCG_DIPOLE');
   const [probeCm, setProbeCm] = useState<number>(KNEE_CM);
-  const [motion, setMotion] = useState<McgMotionMode>(() => (prefersReducedMotion() ? 'STILL' : 'CALM'));
+  const [motion, setMotion] = useState<McgMotionMode>(() => (isMotionCalm() ? 'STILL' : 'CALM'));
   const [showVectorLoop, setShowVectorLoop] = useState(false);
   const [hoverCm, setHoverCm] = useState<number | null>(null);
   const [audioActive, setAudioActive] = useState<boolean>(() => mcgDipoleAudio.isActive());

@@ -17,12 +17,26 @@ export function useSettledNumber(value: number, options: SettledNumberOptions = 
   if (!settledRef.current) settledRef.current = new SettledNumber(options);
   const [shown, setShown] = useState<number>(() => settledRef.current!.update(value, Date.now()));
 
+  const [recheck, setRecheck] = useState(0);
+  const { step = 0, minIntervalMs = 1000 } = options;
   useEffect(() => {
     const next = settledRef.current!.update(value, Date.now());
     if (next !== shown) setShown(next);
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A value that stops changing is still caught up with
+    if (!Number.isFinite(value) || Math.abs(value - next) <= Math.max(step, Math.abs(value) * 0.005)) return;
+    const t = window.setTimeout(() => setRecheck(n => n + 1), Math.max(100, minIntervalMs));
+    return () => window.clearTimeout(t);
+  }, [value, recheck]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return Number.isFinite(shown) ? shown : value;
+}
+
+const SHOWN_RATE: SettledNumberOptions = { tauSec: 0, minIntervalMs: 2000, step: 1 };
+
+/** The heart rate a screen shows: whole beats per minute, at most one change every two seconds. Null without a heart. */
+export function useShownHeartRate(bpm: number): number | null {
+  const shown = useSettledNumber(bpm > 0 ? bpm : NaN, SHOWN_RATE);
+  return bpm > 0 ? Math.round(shown) : null;
 }
 
 /**

@@ -8,7 +8,7 @@
  *   4 (III-E): Glassmorphic Heart-Aorta Vessel (blown-glass anatomical heart & arching aorta + Purkinje cyan ECG spark + golden systolic pulse)
  */
 
-import type { AlienLookIndex, AlienRenderFrame } from '../alienTypes';
+import { createTravel, type AlienLookIndex, type AlienRenderFrame } from '../alienTypes';
 import {
   drawFaceted3DCrystalHeart,
   drawGlassAnatomicalHeart,
@@ -16,6 +16,9 @@ import {
 } from './alienBloom';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+// How far the pool's rings have flowed; they run faster with a faster heart
+const ringTravel = createTravel();
 
 // Precomputed unit-circle LUT for zero-GC, 5x faster 210-strand optical-fiber torus (III-A)
 const TORUS_STEPS = 44;
@@ -191,9 +194,9 @@ function drawLiquidMirrorPool(ctx: CanvasRenderingContext2D, f: AlienRenderFrame
 
   // 2. Realistic 3D-shaded concentric liquid S1/S2 wave rings (continuous monotonic flow, zero reset snap!)
   const ringCount = 5;
-  const rippleRate = clamp(f.bpm / 150, 0.25, 0.75);
+  const flowed = ringTravel(nowSec, clamp(f.bpm / 150, 0.25, 0.75));
   for (let i = 0; i < ringCount; i++) {
-    const ph = (nowSec * rippleRate + i / ringCount) % 1;
+    const ph = (flowed + i / ringCount) % 1;
     const rx = Math.min(W * 0.32, 340) * (0.08 + ph * 0.92);
     const ry = rx * 0.32;
     const vis = Math.sin(ph * Math.PI);

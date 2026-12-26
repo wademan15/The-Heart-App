@@ -31,6 +31,7 @@ import {
   type TwoHeartLiveCoaching,
   type TwoHeartStageView
 } from './dyadicSyncIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface DyadicSyncIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -168,7 +169,7 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawTwoHeartSyncDialCanvas(ctx, width, height, {
       pct: cur.togetherSyncPct,

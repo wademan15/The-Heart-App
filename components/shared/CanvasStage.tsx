@@ -1,11 +1,14 @@
 import React, { useRef, useEffect } from 'react';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
+import { decorDt } from '../../services/motionPreference';
 
 export interface CanvasDrawContext {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
+  /** Seconds since the last frame: for traces, needles and anything that carries information. */
   dt: number;
+  /** Clock for decoration only (halos, glows, orbits). It stands still while motion is calm. */
   elapsed: number;
   dpr: number;
 }
@@ -103,7 +106,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
-    const startTime = lastTime;
+    let decorSec = 0;
     const minInterval = maxFps > 0 ? 1000 / maxFps : 0;
     let lastFrameDrawn = 0;
 
@@ -114,6 +117,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       lastFrameDrawn = now;
+      decorSec += decorDt(dt);
 
       const { width, height, dpr } = sizeRef.current;
       if (width <= 1 || height <= 1) return;
@@ -124,7 +128,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         width,
         height,
         dt,
-        elapsed: (now - startTime) / 1000,
+        elapsed: decorSec,
         dpr
       });
     };

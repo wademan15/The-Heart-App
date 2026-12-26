@@ -20,6 +20,7 @@ import {
   type McgIntuitiveSummary,
   type McgLiveCoaching
 } from './mcgIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface McgIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -109,7 +110,7 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawMcgFieldDialCanvas(ctx, width, height, {
       pct: cur.nearFieldSharePct,

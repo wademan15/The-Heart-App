@@ -31,6 +31,7 @@ import {
   traceMonotoneSplineReverse,
   WaveformFluid
 } from '../../services/superfluidSpectrum';
+import { useShownHeartRate } from '../../hooks/useSettled';
 import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
@@ -340,6 +341,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   }, [isConnected, isSimulating, personalProfile]);
 
   const hasLiveSignal = bpm > 0 && waveform.length > 0;
+  const shownBpm = useShownHeartRate(bpm);
   // Same curve and profile as the Vagal Age module, so both show one number
   const [profileSex] = useState(() => loadVagalProfile()?.sex ?? 'pooled');
   const heartAge = vagal.physioAge > 0 ? vagalAgeFromLn(vagal.lnRmssd, profileSex).age || 0 : 0;
@@ -1151,10 +1153,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       suiteId: 'clinical_ecg_suite',
       title: launcherTitle('clinical_ecg_suite'),
       metric: isIntuitive
-        ? `${bpm > 0 ? Math.round(bpm) : '--'} bpm`
+        ? `${shownBpm ?? '--'} bpm`
         : diagnostics.qtc > 0
           ? `QTc ${Math.round(diagnostics.qtc)} ms`
-          : `${bpm > 0 ? Math.round(bpm) : '--'} bpm`,
+          : `${shownBpm ?? '--'} bpm`,
       sub: isIntuitive ? 'Live heartbeat trace, pulse wave & rhythm check' : 'ECG, Pulse, TWA, Phase Portrait, Carrier, 24h',
       accent: 'text-emerald-400'
     },
@@ -1767,7 +1769,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                   </div>
                   <div className={`text-lg sm:text-xl font-bold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                    {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
+                    {(isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? '--'}
                     <span className="text-xs font-normal text-slate-500 ml-0.5">bpm</span>
                   </div>
                 </div>
@@ -2171,7 +2173,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
                 <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
+                  {(isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? '--'}
                   <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
                 </div>
               </div>

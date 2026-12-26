@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_HORIZON_1A_TUNING,
   computeHorizonChaseLagX,
+  createTravel,
   softNormalizeHrOffset,
   type AlienLookIndex,
   type AlienRenderFrame,
@@ -52,13 +53,14 @@ function createFrameClock() {
   let lastFrame: AlienRenderFrame | null = null;
   let lastNowSec = -1;
   return (f: AlienRenderFrame) => {
-    if (f === lastFrame && f.nowSec === lastNowSec) {
+    const nowSec = f.clockSec ?? f.nowSec;
+    if (f === lastFrame && nowSec === lastNowSec) {
       return { dt: 0, reset: false };
     }
-    const rawDelta = f.nowSec - lastNowSec;
+    const rawDelta = nowSec - lastNowSec;
     const reset = lastFrame === null || rawDelta <= 0 || rawDelta > 0.25;
     lastFrame = f;
-    lastNowSec = f.nowSec;
+    lastNowSec = nowSec;
     return { dt: reset ? 0 : rawDelta, reset };
   };
 }
@@ -544,6 +546,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   // 3. Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
   const crestGroup = new THREE.Group();
   const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
+  const launchTravel = createTravel();
   const ringSegs = 128;
   const ringUnitPts = new Float32Array((ringSegs + 1) * 3);
   for (let i = 0; i <= ringSegs; i++) {
@@ -809,10 +812,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     starRewardHaloMat.opacity = clamp(reward * (0.28 + f.beatPulse * 0.18) * tuning.starHaloOpacity, 0, 1);
 
     // Continuously launch expanding concentric golden resonance rings from the NOW crest when locked!
-    const launchSpeed = (0.30 + goldBlend * 0.26 + reward * 0.10) * clamp(tuning.ringSpeed, 0.15, 2.8);
+    const launched = launchTravel(f.nowSec, (0.30 + goldBlend * 0.26 + reward * 0.10) * clamp(tuning.ringSpeed, 0.15, 2.8));
     for (let k = 0; k < launchedRings.length; k++) {
       const lr = launchedRings[k];
-      const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
+      const t = (launched + lr.phaseOff) % 1;
       const rad = 0.22 + t * (0.55 + goldBlend * 0.68 + reward * 0.38);
       lr.line.scale.setScalar(rad);
       const env = Math.sin(t * Math.PI) * (1 - t * 0.38);

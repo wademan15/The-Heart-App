@@ -65,6 +65,7 @@ import { appendCoherenceSession } from '../../services/coherenceMemory';
 import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
 import type { BreathPhase, DyadicContextTag } from '../../types';
 import { useHysteresisLabel, useMasterMute, useSettledNumber } from '../../hooks/useSettled';
+import { decorDt } from '../../services/motionPreference';
 
 interface DyadicSyncModuleProps {
   id: string;
@@ -1954,6 +1955,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     let smoothAnti = 0;
     let phaseA = 0;
     let phaseB = 0;
+    let bridgeFlow = 0;
 
     return {
       onFrame: (dt: number, elapsed: number) => {
@@ -1988,8 +1990,10 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         bridgeRing.scale.setScalar(0.65 + plv * 0.65);
         bridgeRing.rotation.x = elapsed * 0.6;
 
+        // Added up frame by frame: a clock times a changing speed would make the stream leap
+        bridgeFlow = (bridgeFlow + decorDt(dt) * (0.4 + plv * 0.55)) % (Math.PI * 2);
         for (let i = 0; i < count; i++) {
-          const u = (i / count) * Math.PI * 2 + elapsed * (0.4 + plv * 0.55);
+          const u = (i / count) * Math.PI * 2 + bridgeFlow;
           const denom = 1 + Math.sin(u) * Math.sin(u);
           dummy.position.set(
             (smoothSep * 1.45 * Math.cos(u)) / denom,

@@ -36,6 +36,7 @@ import {
   type CalmJournalLiveCoaching,
   type CalmJournalStageView
 } from './coherenceMemoryIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface CoherenceMemoryIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -169,7 +170,7 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawCalmJournalDialCanvas(ctx, width, height, {
       pct: cur.settledCalmPct,

@@ -18,6 +18,7 @@ import {
   type HarmonicsIntuitiveSummary,
   type HarmonicsLiveCoaching
 } from './harmonicsIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface HarmonicsIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -82,7 +83,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
   dialRef.current = { summary, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawHarmonicsSweetnessDialCanvas(ctx, width, height, {
       pct: cur.musicSweetnessPct,

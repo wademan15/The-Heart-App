@@ -16,6 +16,7 @@ import {
   type HeartDnaIntuitiveSummary,
   type HeartDnaLiveCoaching
 } from './heartDnaIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface HeartDnaIntuitiveBentoProps {
   isDarkMode: boolean;
@@ -110,7 +111,7 @@ export const HeartDnaIntuitiveBento: React.FC<HeartDnaIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, isDarkMode: dark } = dialRef.current;
     drawHeartDnaDialCanvas(ctx, width, height, {
       pct: cur.braidHarmonyPct,

@@ -17,6 +17,7 @@ import {
   type PlanetaryLiveCoaching,
   type PlanetaryMoodFamily
 } from './planetaryIntuitiveCanvas';
+import { decorDt } from '../../../services/motionPreference';
 
 export interface PlanetaryIntuitiveBentoProps {
   earthStrip: React.ReactNode;
@@ -101,7 +102,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
   dialRef.current = { summary, moodLabel, isDarkMode };
 
   const drawDial = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    phaseRef.current += dt;
+    phaseRef.current += decorDt(dt);
     const { summary: cur, moodLabel: mLabel, isDarkMode: dark } = dialRef.current;
     drawPlanetaryAlignmentDialCanvas(ctx, width, height, {
       pct: cur.droneAlignmentPct,

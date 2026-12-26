@@ -10,6 +10,7 @@
 
 import {
   computeHorizonChaseLagX,
+  createTravel,
   softNormalizeHrOffset,
   type AlienLookIndex,
   type AlienRenderFrame
@@ -17,6 +18,9 @@ import {
 import { drawStarFlare, traceSmoothSpline, type Pt2 } from './alienBloom';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+// How far the dashed line ahead of NOW has moved; its speed follows the breath
+const dashTravel = createTravel();
 
 // Reusable zero-GC scratch smoothing buffers for Chamber I-A
 let wfScratchA: Float64Array | null = null;
@@ -144,7 +148,7 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   }
   ctx.save();
   ctx.setLineDash([12, 7, 3, 7]);
-  ctx.lineDashOffset = nowSec * (W / Math.max(4, windowSec));
+  ctx.lineDashOffset = dashTravel(nowSec, W / Math.max(4, windowSec));
   ctx.beginPath();
   traceSmoothSpline(ctx, futurePts);
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
