@@ -1,12 +1,9 @@
 import React from 'react';
 import {
   ArrowLeft,
-  Circle,
   Expand,
   Headphones,
   Search,
-  Square,
-  Upload,
   VolumeX
 } from 'lucide-react';
 import { CHAPTER_META, MODULE_MAP, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
@@ -26,12 +23,6 @@ export interface LabHubViewProps {
   isDarkMode: boolean;
   primaryColor: string;
   onOpenSearch: () => void;
-  isConnected: boolean;
-  isSimulating: boolean;
-  isRecordingSession: boolean;
-  recordingElapsedSec: number;
-  onToggleRecordSession: () => void;
-  onLoadRecordingFile: (file: File) => void;
   onFocusModule: (id: string) => void;
   activeModuleIds: string[];
   suiteMetrics?: Partial<Record<ConsolidatedSuiteId, string>>;
@@ -48,11 +39,6 @@ const SUB_VIEW_OPTIONS: { id: LabSubView; label: string; presetId?: string }[] =
   { id: 'all44', label: 'All 44' }
 ];
 
-function fmtMmSs(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  return `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
-}
-
 export const LabHubView: React.FC<LabHubViewProps> = ({
   selectedSuiteId,
   onSelectSuite,
@@ -62,12 +48,6 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   isDarkMode,
   primaryColor,
   onOpenSearch,
-  isConnected,
-  isSimulating,
-  isRecordingSession,
-  recordingElapsedSec,
-  onToggleRecordSession,
-  onLoadRecordingFile,
   onFocusModule,
   activeModuleIds,
   suiteMetrics = {},
@@ -76,7 +56,6 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   onJumpToChapterModule
 }) => {
   const isIntuitive = globalLens === 'INTUITIVE';
-  const fileRef = React.useRef<HTMLInputElement>(null);
   const [audioState, setAudioState] = React.useState<ModuleAudioState>(() => moduleAudioEngine.getState());
 
   React.useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
@@ -155,18 +134,6 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={e => {
-              const f = e.target.files?.[0];
-              if (f) onLoadRecordingFile(f);
-              e.target.value = '';
-            }}
-          />
-
           <button
             type="button"
             onClick={onOpenSearch}
@@ -176,39 +143,6 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
             <span>Search 44</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleRecordSession}
-            disabled={!isRecordingSession && !isConnected && !isSimulating}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 disabled:opacity-45 ${
-              isRecordingSession
-                ? isDarkMode
-                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
-                  : 'border-rose-400 bg-rose-50 text-rose-700'
-                : btnCls
-            }`}
-          >
-            {isRecordingSession ? (
-              <>
-                <Square size={9} fill="currentColor" />
-                <span>{fmtMmSs(recordingElapsedSec)}</span>
-              </>
-            ) : (
-              <>
-                <Circle size={9} fill="currentColor" className="text-rose-500" />
-                <span>Rec</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 ${btnCls}`}
-          >
-            <Upload size={12} />
-            <span>Load .json</span>
-          </button>
         </div>
       </div>
 

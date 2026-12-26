@@ -71,6 +71,7 @@ import { useBioEngine } from './hooks/useBioEngine';
 import { ModuleShield } from './components/system/ModuleShield';
 import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, DAY_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
 import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
+import { SessionStrip, type SessionStripProps } from './components/shell/SessionStrip';
 import { getHeartThemeById, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID } from './config/themes';
 import {
   applyHeartThemeToDocument,
@@ -95,7 +96,7 @@ import { CommandPalette } from './components/shell/CommandPalette';
 import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
 import { AppFooterNav, type FooterTabId } from './components/shell/AppFooterNav';
 import { LabHubView, type LabSubView } from './components/shell/LabHubView';
-import { JourneyHubView } from './components/shell/JourneyHubView';
+import { JourneyHubView, type JourneySubTab } from './components/shell/JourneyHubView';
 import { YouHubView } from './components/shell/YouHubView';
 import { ALIEN_CHAMBERS, type AlienChamberId } from './components/alien/alienTypes';
 
@@ -377,6 +378,7 @@ export const App: React.FC = () => {
   const lastNonAlienTabRef = useRef<Exclude<FooterTabId, 'alien'>>('home');
   const [selectedLabSuiteId, setSelectedLabSuiteId] = useState<ConsolidatedSuiteId | null>(null);
   const [labSubView, setLabSubView] = useState<LabSubView>('suites');
+  const [journeySection, setJourneySection] = useState<JourneySubTab>('progress');
   const [experienceDoor, setExperienceDoor] = useState<ExperienceDoor>(initialPrefs.door);
   const [activeProtocol, setActiveProtocol] = useState<QuickBreathProtocolId>(initialPrefs.activeProtocol);
   const [showDeepMetrics, setShowDeepMetrics] = useState<boolean>(initialPrefs.showDeepMetrics);
@@ -1585,6 +1587,14 @@ export const App: React.FC = () => {
       }, 5200);
   }, []);
 
+  const dismissSessionNotice = useCallback(() => {
+      if (sessionNoticeTimerRef.current !== null) {
+          window.clearTimeout(sessionNoticeTimerRef.current);
+          sessionNoticeTimerRef.current = null;
+      }
+      setSessionNotice(null);
+  }, []);
+
   const stopReplay = useCallback((keepLoaded = true, skipEngineReset = false) => {
       if (replayCtrlRef.current) {
           replayCtrlRef.current.pause();
@@ -2622,6 +2632,25 @@ export const App: React.FC = () => {
     </div>
   );
 
+  // One strip for everything live and global: recording, replay and short notices.
+  const sessionStripProps: SessionStripProps = {
+      isDarkMode,
+      isRecordingSession,
+      recordingElapsedSec,
+      onToggleRecordSession: handleToggleRecordSession,
+      isReplaying,
+      isReplayPaused,
+      replayProgressMs,
+      replayDurationMs,
+      replaySpeed,
+      onToggleReplay: handleToggleReplay,
+      onStopReplay: () => stopReplay(true),
+      onSeekReplay: handleSeekReplay,
+      onToggleReplaySpeed: handleToggleReplaySpeed,
+      notice: sessionNotice,
+      onDismissNotice: dismissSessionNotice
+  };
+
   const renderModule = (id: string, idx: number) => {
     return (
         <ModuleShield id={id}>
@@ -3307,22 +3336,18 @@ export const App: React.FC = () => {
               onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
               onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
               onOpenBreathStudio={() => handleOpenSuite('resonance_suite', 'pacer')}
-              isRecordingSession={isRecordingSession}
-              recordingElapsedSec={recordingElapsedSec}
-              onToggleRecordSession={handleToggleRecordSession}
-              hasLoadedRecording={Boolean(loadedRecording)}
-              isReplaying={isReplaying}
-              isReplayPaused={isReplayPaused}
-              replayProgressMs={replayProgressMs}
-              replayDurationMs={replayDurationMs}
-              replaySpeed={replaySpeed}
-              onToggleReplay={handleToggleReplay}
-              onStopReplay={() => stopReplay(true)}
-              onSeekReplay={handleSeekReplay}
-              onToggleReplaySpeed={handleToggleReplaySpeed}
-              onLoadRecordingFile={handleLoadRecordingFile}
-              sessionNotice={sessionNotice}
+              sessionStrip={<SessionStrip {...sessionStripProps} />}
             />
+            )}
+
+            {/* Full-bleed worlds have no header, so the same strip floats as a compact pill. */}
+            {footerTab === 'alien' && (
+              <div
+                className="fixed left-1/2 -translate-x-1/2 z-[40] pointer-events-none"
+                style={{ top: 'calc(env(safe-area-inset-top, 0px) + 60px)' }}
+              >
+                <SessionStrip {...sessionStripProps} variant="floating" />
+              </div>
             )}
 
             {/* SPLIT WORKSPACE SHELL: FULL-BLEED ALIEN TEMPLE OR 5-TAB APP SHELL */}
@@ -3561,12 +3586,6 @@ export const App: React.FC = () => {
                       isDarkMode={isDarkMode}
                       primaryColor={uiConfig.primaryColor}
                       onOpenSearch={() => setSearchOpen(true)}
-                      isConnected={isConnected}
-                      isSimulating={isSimulating}
-                      isRecordingSession={isRecordingSession}
-                      recordingElapsedSec={recordingElapsedSec}
-                      onToggleRecordSession={handleToggleRecordSession}
-                      onLoadRecordingFile={handleLoadRecordingFile}
                       onFocusModule={handleFocusModule}
                       activeModuleIds={moduleOrder}
                       suiteMetrics={{
@@ -3616,6 +3635,8 @@ export const App: React.FC = () => {
 
                   {footerTab === 'journey' && (
                     <JourneyHubView
+                      section={journeySection}
+                      onChangeSection={setJourneySection}
                       calmJournal={calmJournal}
                       onUndoEntry={handleUndoEntry}
                       onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
@@ -3628,15 +3649,9 @@ export const App: React.FC = () => {
                       onToggleRecordSession={handleToggleRecordSession}
                       hasLoadedRecording={Boolean(loadedRecording)}
                       isReplaying={isReplaying}
-                      isReplayPaused={isReplayPaused}
-                      replayProgressMs={replayProgressMs}
-                      replayDurationMs={replayDurationMs}
-                      replaySpeed={replaySpeed}
                       onToggleReplay={handleToggleReplay}
-                      onStopReplay={() => stopReplay(true)}
-                      onSeekReplay={handleSeekReplay}
-                      onToggleReplaySpeed={handleToggleReplaySpeed}
                       onLoadRecordingFile={handleLoadRecordingFile}
+                      globalLens={globalLens}
                       primaryColor={uiConfig.primaryColor}
                       isDarkMode={isDarkMode}
                     />
