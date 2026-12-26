@@ -1,8 +1,8 @@
 # Project Rules — HeArt App
 
-- **Current Verified Baseline:** Live at `https://wademan15.github.io/The-Heart-App/`. Full 87-file Polar H10 BLE/PMD + mathematical DSP audit, visualizer smoothness/mobile Day-Night overhaul, and breath-locked CC0 acoustic audio are complete and passing (`568/568` unit tests, `0` TS errors, clean Vite build). Next live check: 5-minute physical Polar H10 chest-strap session.
+- **Current Verified Baseline:** Live at `https://wademan15.github.io/The-Heart-App/` (commit `d21046f`, 2026-12-22). Full 87-file Polar H10 BLE/PMD + mathematical DSP audit, visualizer smoothness/mobile Day-Night overhaul, breath-locked CC0 acoustic audio, `45/45` Intuitive Bento tabs across `11/11` suites, and `20` curated selectable themes are complete and passing (`723/723` unit tests, `0` TS errors, clean Vite build, `225/225` LM-006 sweep). Next live check: 5-minute physical Polar H10 chest-strap session.
 - **[Heart App] Deployment & Preview Workflow (MANDATORY):** Never spin up localhost dev servers for previews. Always commit, push to `main`, wait for GitHub Actions Pages deploy to finish, and preview/verify on `https://wademan15.github.io/The-Heart-App/`.
-- **[Heart App] Auto-Open Preview Browser on Turn 1 (PRE-APPROVED):** On the first turn of every new Antigravity chat in `HeArt App`, immediately open `https://wademan15.github.io/The-Heart-App/` in the built-in preview browser unless a tab for that URL is already open.
+- **[Heart App] Auto-Open Preview Browser on Turn 1 (PRE-APPROVED):** On the first turn of every new Antigravity chat in `HeArt App` when the user's request relates to HeArt App (skip for unrelated Obsidian/meta chats), immediately open `https://wademan15.github.io/The-Heart-App/` in the built-in preview browser unless a tab for that URL is already open.
 - **Discuss Before Editing:** On design questions or planning discussions, reply concisely first and wait for explicit approval before editing code or deploying.
 - **Pre-Commit Verification Gate (MANDATORY):** Run `npm run typecheck`, `npm test`, and `npm run build` cleanly (`exit 0`) before committing any edit.
 - **Product, Language & Audio Standards:**
