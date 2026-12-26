@@ -1403,7 +1403,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     ctx.fillStyle = pal.axis;
     ctx.font = '9px monospace';
     ctx.textAlign = 'center';
-    const xTicks = width < 320 ? [0.1, 0.25, 0.4] : [0.05, 0.1, 0.2, 0.3, 0.4, 0.5];
+    const tickRoom = ctx.measureText('0.05Hz').width + 6;
+    const xTicks = freqToX(0.1) - freqToX(0.05) < tickRoom ? [0.1, 0.25, 0.4] : [0.05, 0.1, 0.2, 0.3, 0.4, 0.5];
     for (let i = 0; i < xTicks.length; i++) {
       const f = xTicks[i];
       ctx.fillText(isPlain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}Hz`, freqToX(f), height - 7);
