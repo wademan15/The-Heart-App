@@ -96,7 +96,7 @@ test('computeEcgIntuitiveSummary returns null during warmup and on RR-only strap
     rrMs: 920
   });
   assert.equal(rrOnly.signalClarityPct, null);
-  assert.equal(rrOnly.statusLabel, 'Beat-Timing Strap');
+  assert.equal(rrOnly.statusLabel, 'Beat-Timing Sensor');
 });
 
 test('buildEcgIntuitiveCoachingLine reports caliper measurement and avoids clinical acronyms', () => {

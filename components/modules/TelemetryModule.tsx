@@ -36,6 +36,8 @@ import {
 } from './telemetry/telemetryIntuitiveCanvas';
 import { TelemetryIntuitiveBento } from './telemetry/TelemetryIntuitiveBento';
 import { TelemetryEmpiricalBento } from './telemetry/TelemetryEmpiricalBento';
+import { CameraSignalView } from './telemetry/CameraSignalView';
+import { getPhoneHeartKind } from '../../services/phoneHeartSource';
 
 interface Props {
   metrics: TelemetryMetrics;
@@ -471,7 +473,11 @@ export const TelemetryModule: React.FC<Props> = ({
     if (prevConnectedRef.current !== isConnected) {
       pushEvent(
         isConnected ? 'connect' : 'disconnect',
-        isConnected ? 'BLE strap connected' : 'BLE strap disconnected'
+        getPhoneHeartKind()
+          ? 'Fingertip camera live'
+          : isConnected
+            ? 'BLE strap connected'
+            : 'BLE strap disconnected'
       );
       if (!isConnected) telemetryHealth.reset();
       prevConnectedRef.current = isConnected;
@@ -1542,6 +1548,10 @@ export const TelemetryModule: React.FC<Props> = ({
       }),
     [provenance, sqiEval, checkState, checkElapsed, checkResult]
   );
+
+  if (isConnected && !isSimulating && getPhoneHeartKind()) {
+    return <CameraSignalView wrapper={{ ...props, isDarkMode }} isIntuitive={isIntuitive} />;
+  }
 
   return (
     <ModuleWrapper

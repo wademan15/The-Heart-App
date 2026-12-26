@@ -31,6 +31,7 @@ import {
   traceMonotoneSplineReverse,
   WaveformFluid
 } from '../../services/superfluidSpectrum';
+import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
@@ -1713,7 +1714,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 {headerStateLabel}
               </span>
               <span className={mutedText}>
-                {isConnected ? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE') : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+                {isConnected ? (getPhoneHeartLabel(!isIntuitive) ?? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE')) : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
               </span>
               <span className={`hidden sm:inline ${mutedText}`}>
                 {`· ${
@@ -1841,7 +1842,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             {headerStateLabel}
           </span>
           <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-            {isConnected ? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE') : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+            {isConnected ? (getPhoneHeartLabel(!isIntuitive) ?? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE')) : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
           </span>
         </div>
       }

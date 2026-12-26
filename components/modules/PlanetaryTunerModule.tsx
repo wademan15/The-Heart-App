@@ -10,6 +10,7 @@ import {
 } from '../shared/ModuleTemplatePrimitives';
 import { AlphaMetrics, BreathPhase } from '../../types';
 import { audioArbiter } from '../../services/audioArbiter';
+import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import {
   SpectrumFluid,
@@ -1708,7 +1709,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     switch (provenance.sourceMode) {
       case 'LIVE_HARDWARE':
         return {
-          label: isIntuitive ? 'Live Sensor' : 'Polar H10 Live',
+          label: isIntuitive ? 'Live Sensor' : getPhoneHeartLabel(true) ?? 'Polar H10 Live',
           cls: isDarkMode
             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
             : 'border-emerald-400 bg-emerald-50 text-emerald-800'

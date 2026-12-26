@@ -57,7 +57,7 @@ test('computeStrataPuritySummary returns null on BLE_HRM_RR_ONLY straps', () => 
   });
   assert.equal(rrOnly.heartbeatPurityPct, null);
   assert.equal(rrOnly.muscleStillnessPct, null);
-  assert.equal(rrOnly.tierLabel, 'Beat-Timing Strap');
+  assert.equal(rrOnly.tierLabel, 'Beat-Timing Sensor');
 });
 
 test('formatClockHour12 and computeDailyBodyClockSummary format hours and gate sparse data', () => {

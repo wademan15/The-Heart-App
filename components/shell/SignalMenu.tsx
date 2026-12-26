@@ -2,6 +2,7 @@ import React from 'react';
 import { Bluetooth, Camera, Hand, Sparkles, Unplug } from 'lucide-react';
 import type { SimPreset } from '../../types';
 import type { HeartLinkState } from '../../services/heartLink';
+import { getPhoneHeartKind } from '../../services/phoneHeartSource';
 
 /**
  * Signal menu: the single home for "where does the heartbeat come from".
@@ -30,9 +31,9 @@ export interface SignalState {
   isSimulating: boolean;
 }
 
-/** Which source is feeding the instruments right now. The strap always wins. */
+/** Which source is feeding the instruments right now. The strap always wins; a live camera counts as connected. */
 export function resolveActiveSignalSource(s: SignalState): SignalSourceId {
-  if (s.isConnected) return 'strap';
+  if (s.isConnected) return getPhoneHeartKind() ?? 'strap';
   if (s.isCameraActive) return 'camera';
   if (s.isPulseTapMode) return 'tap';
   if (s.isSimulating) return 'demo';
@@ -81,8 +82,9 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
   const busy = isStrapBusy(props);
   // Web Bluetooth is missing on iPhone, iPad and Firefox. Say so, and say what works instead.
   const bluetoothAvailable = typeof navigator !== 'undefined' && 'bluetooth' in navigator;
-  const strapBlocked = !bluetoothAvailable && !isConnected;
+  const strapBlocked = !bluetoothAvailable && !(isConnected && !getPhoneHeartKind());
   const active = resolveActiveSignalSource(props);
+  const strapLive = active === 'strap';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const rowBase =
     'w-full min-h-[56px] px-3 py-2.5 rounded-xl border text-left flex items-center gap-3 transition-colors';
@@ -109,7 +111,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
       title: 'Polar H10 chest strap',
       intuitive: 'Every beat and the raw heart trace. The full instrument.',
       empirical: '130 Hz ECG, 200 Hz accelerometer and RR intervals over Bluetooth.',
-      status: isConnected
+      status: strapLive
         ? 'Live'
         : btState === 'reconnecting'
           ? 'Reconnecting'
@@ -117,7 +119,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
             ? 'Connecting'
             : null,
       onClick: () => {
-        if (isConnected || strapBlocked) return;
+        if (strapLive || strapBlocked) return;
         if (busy) {
           if (btState === 'connecting' || btState === 'reconnecting') onDisconnect();
           else onCancelConnect?.();
@@ -133,7 +135,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
       title: 'Fingertip camera',
       intuitive: 'Rest a fingertip over the camera lens. No gear needed.',
       empirical: 'Camera photoplethysmography: pulse intervals from fingertip colour change.',
-      status: isCameraActive ? 'On' : null,
+      status: active === 'camera' && isConnected ? 'Live' : isCameraActive ? 'On' : null,
       onClick: () => {
         onToggleCamera();
         onDone();
@@ -179,7 +181,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
               <button
                 type="button"
                 onClick={row.onClick}
-                aria-pressed={row.id === 'strap' ? isConnected : Boolean(row.status)}
+                aria-pressed={row.id === 'strap' ? strapLive : Boolean(row.status)}
                 aria-disabled={row.id === 'strap' && strapBlocked ? true : undefined}
                 data-signal-source={row.id}
                 className={`${rowBase} ${isLive ? rowLive : rowIdle} ${
@@ -212,7 +214,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
                 )}
               </button>
 
-              {row.id === 'strap' && isConnected && (
+              {row.id === 'strap' && strapLive && (
                 <button
                   type="button"
                   onClick={() => {

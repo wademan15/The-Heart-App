@@ -88,7 +88,7 @@ test('computeLoopIntuitiveSummary gates BLE_HRM RR-only straps and keeps copy pl
     isDemoRefActive: false
   });
   assert.equal(rrOnly.loopMatchPct, null);
-  assert.equal(rrOnly.tierLabel, 'Beat-Timing Strap');
+  assert.equal(rrOnly.tierLabel, 'Beat-Timing Sensor');
 
   const line = buildLoopIntuitiveCoachingLine({
     sourceMode: 'BLE_HRM',

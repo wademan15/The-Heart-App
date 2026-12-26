@@ -7,6 +7,10 @@ import {
 } from './types';
 import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
+import { usePhoneHeartSource } from './hooks/usePhoneHeartSource';
+import { getPhoneHeartKind, getPhoneHeartLabel } from './services/phoneHeartSource';
+import { openCameraCard } from './services/phoneSensorStore';
+import { CameraSensorCard } from './components/shared/CameraSensorCard';
 import { sanitizeHeartRate } from './services/dataSanitizer';
 import { telemetryHealth } from './services/telemetryHealth';
 import {
@@ -319,8 +323,6 @@ export const App: React.FC = () => {
   const [pmdStats, setPmdStats] = useState<PolarPmdStats | null>(null);
   const [voiceMetrics, setVoiceMetrics] = useState<VoiceMetrics>({ formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 });
   const [isOpticalGateActive, setIsOpticalGateActive] = useState(false);
-  const isOpticalGateActiveRef = useRef(false);
-  isOpticalGateActiveRef.current = isOpticalGateActive;
   const opticalGateRef = useRef<OpticalGate | null>(null);
   const deviceRef = useRef<any>(null);
 
@@ -537,12 +539,10 @@ export const App: React.FC = () => {
     const curBal = getLiveHolisticBalanceScore(curBpm, snap?.cadenceBpm || fallbackRate);
     const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
     const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
-      ? 'hardware'
-      : isOpticalGateActiveRef.current
-        ? 'camera'
-        : isPulseTapMode
-          ? 'pulse_tap'
-          : 'demo';
+      ? getPhoneHeartKind() ?? 'hardware'
+      : isPulseTapMode
+        ? 'pulse_tap'
+        : 'demo';
 
     const { entry } = appendCalmEntry({
       durationSec: elapsedSec,
@@ -913,10 +913,10 @@ export const App: React.FC = () => {
       return Math.round(summary.holisticScore || 0);
   };
   // Live beats for the daily reading. Demo and replay publish no source.
-  const liveHeartSource = isConnected && !isSimulating && !isReplaying && hrmData.rrFlagPresent ? 'hardware' : null;
+  const liveHeartSource = isConnected && !isSimulating && !isReplaying && hrmData.rrFlagPresent ? getPhoneHeartKind() ?? 'hardware' : null;
   useEffect(() => publishLiveHeart({ source: liveHeartSource, bpm: hrmData.bpm, rrIntervals: hrmData.rrIntervals, rrAt: hrmData.timestamp, isPaced: isPacerRunning, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 6) }), [liveHeartSource, hrmData, isPacerRunning]);
   // Training levels: the live balance once a second while a guided breath runs. Replay counts as demo.
-  const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? 'hardware' : isOpticalGateActive ? 'camera' : null;
+  const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
   useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 60 / Math.max(1, breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)) }));
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
@@ -1757,7 +1757,7 @@ export const App: React.FC = () => {
             ? 'SIMULATOR'
             : 'BLE_HRM';
       const deviceName = isConnectedRef.current
-          ? (pmdStatsRef.current?.deviceName || 'Polar H10')
+          ? (getPhoneHeartLabel() ?? pmdStatsRef.current?.deviceName ?? 'Polar H10')
           : isSimulatingRef.current
             ? `Simulator (${simPresetRef.current})`
             : 'Standby';
@@ -1909,6 +1909,10 @@ export const App: React.FC = () => {
           }
           const nav = navigator as any;
           if (!nav.bluetooth) {
+              if (nav.mediaDevices?.getUserMedia) {
+                  openCameraCard(); // no strap possible in this browser: offer the fingertip camera instead of an error
+                  return;
+              }
               throw new Error("Web Bluetooth is not supported in this browser. Open this app in Chrome or Edge on desktop or Android (or Bluefy on iOS).");
           }
           if (typeof nav.bluetooth.getAvailability === 'function') {
@@ -2556,6 +2560,29 @@ export const App: React.FC = () => {
       }
   };
 
+  // Fingertip camera beats enter through the strap's own heart-rate door
+  usePhoneHeartSource({
+      cameraOn: isOpticalGateActive,
+      strapState: btState,
+      connected: isConnected,
+      strapRr: hrmData.rrIntervals,
+      deliverPacket: event => linkHandlersRef.current.handleHrUpdate(event),
+      goLive: () => {
+          if (isReplayingRef.current) stopReplay(true, true);
+          setIsSimulating(false);
+          setIsPulseTapMode(false);
+          setPulseTapBpm(null);
+          linkHandlersRef.current.resetEngine();
+          setHrmData({ bpm: 0, rrIntervals: [], timestamp: 0 });
+          setIsConnected(true);
+      },
+      goIdle: () => {
+          disconnectBluetooth();
+          setHrmData(prev => ({ ...prev, bpm: 0 })); // no finger, no heart rate
+      },
+      stopCamera: () => void toggleOpticalGate()
+  });
+
   const handleExportSessionPng = useCallback(() => {
       const records = loadCoherenceSessions();
       const bucket = getCircadianBucket();
@@ -2569,7 +2596,7 @@ export const App: React.FC = () => {
       const sourceLabel = isReplaying
           ? `${loadedRecording?.deviceName || pmdStats?.deviceName || 'Recorded Session'} · Replay`
           : isConnected
-            ? `${pmdStats?.deviceName || 'Polar H10'} · ${pmdStats?.ecgActive ? `${pmdStats.ecgSampleRate || 130} Hz ECG` : 'BLE RR'}`
+            ? getPhoneHeartLabel() ?? `${pmdStats?.deviceName || 'Polar H10'} · ${pmdStats?.ecgActive ? `${pmdStats.ecgSampleRate || 130} Hz ECG` : 'BLE RR'}`
             : isSimulating
               ? `ODE Simulator · ${simPreset.replace(/_/g, ' ')}`
               : 'Standby Session';
@@ -3174,6 +3201,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
             )}
+
+            <CameraSensorCard
+              isDarkMode={isDarkMode}
+              isIntuitive={globalLens === 'INTUITIVE'}
+              onToggleCamera={toggleOpticalGate}
+            />
 
             {/* COMMAND PALETTE (Cmd+K) */}
             <CommandPalette
