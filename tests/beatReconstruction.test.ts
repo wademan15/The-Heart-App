@@ -113,3 +113,33 @@ test('Artifact-immune geometric extras detect bimodal distributions and positive
   const biExtras = computeGeometricExtras(bimodal);
   assert.equal(biExtras.bimodalFlag, true);
 });
+
+/** Four seconds of strap ECG at 130 Hz: beats of `heightMv` every `rrSec`, plus random noise. */
+function strapEcg(heightMv: number, noiseMv: number, rrSec = 0.41): number[] {
+  let s = 11;
+  const uniform = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const rand = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  return Array.from({ length: 520 }, (_, i) => {
+    const t = ((i / 130) % rrSec) - 0.12;
+    const qrs = Math.exp(-(t * t) / (2 * 0.011 ** 2)) - 0.3 * Math.exp(-((t - 0.03) ** 2) / (2 * 0.012 ** 2));
+    return heightMv * qrs + noiseMv * rand();
+  });
+}
+
+test('the noise screen goes by noise against beat height, so a fast clean ECG passes and a lost contact does not', () => {
+  // Irregular beats of the kind the rhythm check exists for.
+  let s = 5;
+  const irregular = Array.from({ length: 80 }, () => 620 + 420 * ((s = (s * 16807) % 2147483647) / 2147483647));
+  const pattern = (rawEcgSamples: number[]) =>
+    buildSanitizerReport(irregular, { ecgSampleRateHz: 130, ecgRmssdMs: 0, bpm: 72, stressIndex: 0, rawEcgSamples }).report;
+
+  for (const [height, noise] of [[1.3, 0.03], [2.5, 0.05], [0.5, 0.02]]) {
+    const report = pattern(strapEcg(height, noise));
+    assert.equal(report.ecgHighFreqNoiseFlag, false, `${height} mV beats with ${noise} mV noise`);
+    assert.equal(report.irregularRhythmDetected, true, 'a clean ECG lets the rhythm check run');
+  }
+  for (const [height, noise] of [[0, 0.1], [0.3, 0.1]]) {
+    const report = pattern(strapEcg(height, noise));
+    assert.equal(report.rhythmPattern, 'ELECTRODE_NOISE', `${height} mV beats with ${noise} mV noise`);
+  }
+});

@@ -89,9 +89,13 @@ export interface BeatPipelineState {
   kinematic: KinematicAnalyzer;
   zeroPoint: ZeroPointAnalyzer;
   ecgProc: EcgProcessor;
+  /** Listener for R peaks. Held on the state so rebuilding the detector never loses it. */
+  onRPeakDetected?: (rPeakMs: number, amp: number) => void;
   ecgIngestRing: { i: number; v: number; hwT?: number }[];
   lastEcgSampleWallMs: number;
   lastPmdRPeakMs: number;
+  /** Recent readings from the averaged beat. The median is shown, so one odd reading cannot jump on screen. */
+  ecgReadings: { t: number; qrsMs: number | null; qtcMs: number | null; breathBpm: number | null }[];
   oracle: MicroLSTM;
   tvAr: RecursiveTvArTracker;
   cimva: CimvaCsdEngine;
@@ -151,6 +155,7 @@ export function createBeatPipelineState(
     ecgIngestRing: [],
     lastEcgSampleWallMs: 0,
     lastPmdRPeakMs: 0,
+    ecgReadings: [],
     oracle: new MicroLSTM(),
     tvAr: new RecursiveTvArTracker(8, 0.96),
     cimva: new CimvaCsdEngine(),
@@ -172,8 +177,9 @@ export function createBeatPipelineState(
 
 export function attachEcgOnBeat(
   state: BeatPipelineState,
-  onRPeakDetected?: (rPeakMs: number, amp: number) => void
+  onRPeakDetected = state.onRPeakDetected
 ): void {
+  state.onRPeakDetected = onRPeakDetected;
   state.ecgProc.onBeat = peak => {
     const rPeakMs = peak.trueT ?? peak.t;
     state.lastPmdRPeakMs = rPeakMs;
@@ -182,7 +188,7 @@ export function attachEcgOnBeat(
     state.zeroPoint.onBeat(rPeakMs);
     state.hemo.registerRPeak(rPeakMs, amp);
     state.kinematic.notifyRPeak(rPeakMs);
-    onRPeakDetected?.(rPeakMs, amp);
+    state.onRPeakDetected?.(rPeakMs, amp);
   };
 }
 
@@ -201,6 +207,7 @@ export function resetBeatPipelineState(
   state.ecgIngestRing = [];
   state.lastEcgSampleWallMs = 0;
   state.lastPmdRPeakMs = 0;
+  state.ecgReadings = [];
   state.oracle.reset();
   state.tvAr.reset();
   state.cimva.reset();
@@ -225,6 +232,14 @@ export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): b
     nowMs - state.lastEcgSampleWallMs < 2500 &&
     state.ecgProc.peaks.length > 0
   );
+}
+
+const ECG_READING_WINDOW_MS = 15_000;
+
+/** Middle one of the readings that could be measured, or 0 when there are none. */
+function medianReading(values: (number | null)[]): number {
+  const s = values.filter((v): v is number => v !== null).sort((a, b) => a - b);
+  return s.length > 0 ? s[s.length >> 1] : 0;
 }
 
 const OFFLINE_ZERO_POINT: ZeroPointMetrics = {
@@ -274,6 +289,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
       state.ecgIngestRing = [];
       state.lastEcgSampleWallMs = 0;
       state.lastPmdRPeakMs = 0;
+      state.ecgReadings = [];
       state.carrier = new CarrierWaveAnalyzer();
       state.twa = new TwaAnalyzer();
       state.zeroPoint = new ZeroPointAnalyzer();
@@ -357,13 +373,43 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   results.diagnostics.pmdEcgActive = pmdEcgActive;
   results.diagnostics.pmdEcgRPeakMs = state.lastPmdRPeakMs;
 
-  // Carrier Wave & QT Injection
-  const cw = state.carrier.getMetrics();
+  // One averaged beat supplies QRS width, QTc and ECG-derived breathing to the whole app
+  const ecgA = ecgFresh && state.ecgProc.peaks.length >= 6 ? state.ecgProc.analyze() : null;
+  if (ecgA) {
+    const now = state.lastPmdRPeakMs;
+    state.ecgReadings.push({
+      t: now,
+      qrsMs: ecgA.qrsMs,
+      qtcMs: ecgA.qtcBazett,
+      breathBpm: ecgA.edr?.breathingRateBpm ?? null
+    });
+    state.ecgReadings = state.ecgReadings.filter(r => now - r.t <= ECG_READING_WINDOW_MS);
+  } else {
+    state.ecgReadings = [];
+  }
+  const qtc = medianReading(state.ecgReadings.map(r => r.qtcMs));
+  const qrsDuration = medianReading(state.ecgReadings.map(r => r.qrsMs));
+  const edrResp = medianReading(state.ecgReadings.map(r => r.breathBpm));
+
+  // Breathing rate, best sensor first: chest motion (unless the body is moving), then ECG, then
+  // beat timing alone, where a 0.1 Hz blood-pressure wave can pass for slow breathing.
+  const mechResp = results.diagnostics.mechRespRate || 0;
+  const hasAccTelemetry =
+    (telemetryMeta?.accSampleRate ?? 0) > 0 && state.kinematic.accResp4Hz.length >= 32;
+  const bodyMoving = (results.diagnostics.gait?.cadence ?? 0) > 0;
+  const respBpmNow =
+    hasAccTelemetry && mechResp >= 3.5 && !(bodyMoving && edrResp > 0)
+      ? mechResp
+      : edrResp || results.diagnostics.respRate || 0;
+  results.diagnostics.respRate = respBpmNow;
+  if (results.spectral) results.spectral.respRate = respBpmNow;
+
+  const cw = state.carrier.getMetrics(qtc, qrsDuration);
   if (results.diagnostics && caps.carrierAndEcg) {
-    results.diagnostics.qtc = cw.qtc;
-    results.diagnostics.qrsDuration = cw.qrsDuration;
+    results.diagnostics.qtc = qtc;
+    results.diagnostics.qrsDuration = qrsDuration;
     results.diagnostics.qtState =
-      cw.qtc <= 0 ? 'CALIBRATING' : cw.qtc > 450 ? 'PROLONGED' : cw.qtc < 350 ? 'SHORT' : 'NORMAL';
+      qtc <= 0 ? 'CALIBRATING' : qtc > 450 ? 'PROLONGED' : qtc < 350 ? 'SHORT' : 'NORMAL';
     results.diagnostics.carrierAmp = cw.amplitude_mv;
     results.diagnostics.carrierJitter = cw.jitter_percent;
     results.diagnostics.carrierIntegrity = cw.integrity_score;
@@ -440,7 +486,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.coherenceScore,
     {
       causality: results.diagnostics.causality,
-      respRate: results.diagnostics.respRate || results.diagnostics.mechRespRate,
+      respRate: respBpmNow,
       cpcCoherence: results.diagnostics.cpcCoherence
     }
   );
@@ -531,23 +577,6 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   }
 
   // --- 9-TRACK NEUROCARDIOLOGY & 2024-2026 FRONTIER HRV DISCOVERIES ---
-  // Resolve respiratory rate using true biophysical sensors first:
-  // 1) 3D Chest ACC (when live), 2) Validated ECG EDR from EcgProcessor, 3) RR-PSD fallback
-  // so a 0.10 Hz sympathetic Mayer RR peak never masquerades as slow breathing when ACC/EDR >= 9.5 bpm.
-  const mechResp = results.diagnostics.mechRespRate || 0;
-  const ecgA = ecgFresh && state.ecgProc.peaks.length >= 6 ? state.ecgProc.analyze() : null;
-  const edrResp =
-    ecgA?.edr && ecgA.edr.confidence >= 0.45 && (ecgA.edr.breathingRateBpm ?? 0) >= 3.5
-      ? ecgA.edr.breathingRateBpm!
-      : 0;
-  const rrResp = results.diagnostics.respRate || 0;
-  const hasAccTelemetry = (telemetryMeta?.accSampleRate ?? 0) > 0 && state.kinematic.accResp4Hz.length >= 32;
-  const respBpmNow =
-    hasAccTelemetry && mechResp >= 3.5
-      ? mechResp
-      : edrResp >= 3.5
-        ? edrResp
-        : rrResp;
   const curPostureDeg = results.diagnostics.postureAngle || 0;
 
   // Evaluate C-GRASP guardrails upstream so rsaInLfContaminated informs HDIG, PB-RSA, and DDFA
@@ -617,7 +646,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     ecgFs > 20 ? ecgFs : 130,
     respBpmNow
   );
-  const hasLiveEdr = pmdEcgActive && (state.ecgProc.analyze().edr?.confidence ?? 0) >= 0.25;
+  const hasLiveEdr = pmdEcgActive && (ecgA?.edr?.confidence ?? 0) >= 0.25;
   const hasIndependentResp = Boolean(
     state.kinematic.accResp4Hz.length >= 16 ||
       hasLiveEdr ||
@@ -650,8 +679,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   if (results.diagnostics.readinessContract) {
     results.diagnostics.readinessContract.respirationIndependent = hasIndependentResp;
   }
-  const ecgQtHist = state.ecgProc.getQtHistory();
-  const qtHist = ecgQtHist.qt.length >= 12 ? ecgQtHist : state.carrier.getQtHistory();
+  const qtHist = state.ecgProc.getQtHistory();
   results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
 
   if (caps.ddfa) {
