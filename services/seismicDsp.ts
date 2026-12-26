@@ -12,6 +12,12 @@
 import { fftRadix2 } from './signalProcessing.ts';
 import { sampleMonotoneCubic } from './superfluidSpectrum.ts';
 import { alignSharedHwTime } from './polarPmd.ts';
+import {
+  averagedBeatStandardError,
+  largestDeflection,
+  parabolicOffset,
+  standsOut
+} from './beatAverage.ts';
 
 export interface AccSample {
   t: number;
@@ -37,6 +43,7 @@ export type SeismicOperationalState =
   | 'SQI_GATED'
   | 'MOTION_ARTIFACT'
   | 'WARMUP'
+  | 'NO_CLEAR_BEAT'
   | 'CRISP_VALVES'
   | 'TRACKING';
 
@@ -444,14 +451,27 @@ export interface FiducialResult {
   pepLvetRatio: number | null;
 }
 
+/** What the beats behind an ensemble say about it. */
+export interface ScgEvidence {
+  standardError: Float32Array;
+  /** Beats were lined up on their own strongest vibration instead of on the ECG. */
+  selfAligned: boolean;
+}
+
+/** Self-aligned beats always agree at the alignment point, so proof has to repeat further away. */
+const ALIGNMENT_EDGE_MS = 60;
+
 /**
  * Pure HR-adaptive MC / AO / AC fiducial extractor on an AO-aligned SCG ensemble.
+ *
+ * With `evidence` a marker is placed only where the averaged beat clearly stands out from noise.
  */
 export function detectScgFiducials(
   ensemble: Float32Array,
   bpm: number | null,
   mode: ScgDetectionMode,
-  ecgMeasuredPepMs: number | null
+  ecgMeasuredPepMs: number | null,
+  evidence: ScgEvidence | null = null
 ): FiducialResult {
   const empty: FiducialResult = {
     markers: { mc: null, ao: null, ac: null },
@@ -463,69 +483,37 @@ export function detectScgFiducials(
   if (ensemble.length !== SEISMIC_ENS_POINTS) return empty;
 
   const idx = (ms: number) => Math.round((ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS);
-  const paraFrac = (i: number): number => {
-    if (i <= 0 || i >= SEISMIC_ENS_POINTS - 1) return 0;
-    const ym = ensemble[i - 1];
-    const y0 = ensemble[i];
-    const yp = ensemble[i + 1];
-    const sgn = y0 >= 0 ? 1 : -1;
-    const am = ym * sgn;
-    const a0 = y0 * sgn;
-    const ap = yp * sgn;
-    const den = am - 2 * a0 + ap;
-    if (den < -1e-12) {
-      return clamp((0.5 * (am - ap)) / den, -0.5, 0.5);
-    }
-    return 0;
-  };
-  const argAbs = (a: number, b: number, preferPosFrac = 0) => {
-    let bi = -1;
-    let bv = 0;
-    let pi = -1;
-    let pv = 0;
-    const lo = Math.max(0, a);
-    const hi = Math.min(SEISMIC_ENS_POINTS - 1, b);
-    for (let k = lo; k <= hi; k++) {
-      const val = ensemble[k];
-      const v = Math.abs(val);
-      if (v > bv) {
-        bv = v;
-        bi = k;
-      }
-      if (preferPosFrac > 0 && val > pv) {
-        pv = val;
-        pi = k;
-      }
-    }
-    if (preferPosFrac > 0 && pi >= 0 && pv >= bv * preferPosFrac) {
-      return { i: pi, v: pv };
-    }
-    return { i: bi, v: bv };
-  };
+  const height = (i: number) => (i >= 0 ? Math.abs(ensemble[i]) : 0);
+  const clear = (i: number) => evidence === null || standsOut(ensemble, evidence.standardError, i);
 
   // Prefer outward positive +a_DV AO extremum whenever >= 60% of |IM| magnitude
-  const ao = argAbs(idx(-35), idx(35), 0.6);
-  if (ao.i < 0 || ao.v <= 1e-9) return empty;
+  const ao = largestDeflection(ensemble, idx(-35), idx(35), 0.6);
+  if (ao < 0 || height(ao) <= 1e-9 || !clear(ao)) return empty;
 
-  const aoFrac = ao.i + paraFrac(ao.i);
+  const aoFrac = ao + parabolicOffset(ensemble, ao);
   const aoMs = aoFrac * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
-  const mcLo = aoMs - 85;
-  const mcHi = aoMs - 20;
-  const lvetWin = computeWeisslerLvetWindow(bpm);
-  const acLo = aoMs + lvetWin.loMs;
-  const acHi = aoMs + lvetWin.hiMs;
 
-  const mc = argAbs(idx(mcLo), idx(mcHi));
-  const ac = argAbs(idx(acLo), idx(acHi));
+  if (evidence?.selfAligned) {
+    let repeats = false;
+    for (let k = 0; k < SEISMIC_ENS_POINTS && !repeats; k++) {
+      const awayMs = Math.abs(k * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS - aoMs);
+      repeats = awayMs > ALIGNMENT_EDGE_MS && clear(k);
+    }
+    if (!repeats) return empty;
+  }
+
+  const lvetWin = computeWeisslerLvetWindow(bpm);
+  const mc = largestDeflection(ensemble, idx(aoMs - 85), idx(aoMs - 20));
+  const ac = largestDeflection(ensemble, idx(aoMs + lvetWin.loMs), idx(aoMs + lvetWin.hiMs));
 
   const markers: SeismicMarkers = {
-    ao: ao.i,
-    mc: mc.i >= 0 && mc.v > ao.v * 0.14 ? mc.i : null,
-    ac: ac.i >= 0 && ac.v > ao.v * 0.12 ? ac.i : null
+    ao,
+    mc: height(mc) > height(ao) * 0.14 && clear(mc) ? mc : null,
+    ac: height(ac) > height(ao) * 0.12 && clear(ac) ? ac : null
   };
 
-  const mcFrac = markers.mc !== null ? markers.mc + paraFrac(markers.mc) : null;
-  const acFrac = markers.ac !== null ? markers.ac + paraFrac(markers.ac) : null;
+  const mcFrac = markers.mc !== null ? markers.mc + parabolicOffset(ensemble, markers.mc) : null;
+  const acFrac = markers.ac !== null ? markers.ac + parabolicOffset(ensemble, markers.ac) : null;
   const ivctMs = mcFrac !== null ? Math.round((aoFrac - mcFrac) * SEISMIC_ENS_STEP_MS) : null;
   const lvetMs = acFrac !== null ? Math.round((acFrac - aoFrac) * SEISMIC_ENS_STEP_MS) : null;
 
@@ -679,7 +667,7 @@ export function evaluateSeismicState(
       opState: 'LOW_RATE',
       quality: baseQuality,
       warmupProgress,
-      fiducialsValid: Boolean(raw.ensemble && raw.beats >= SEISMIC_MIN_WARMUP_BEATS),
+      fiducialsValid: Boolean(raw.ensemble && raw.beats >= SEISMIC_MIN_WARMUP_BEATS && raw.markers.ao !== null),
       streakEligible: false,
       canPersistNow: false
     };
@@ -692,6 +680,19 @@ export function evaluateSeismicState(
       opState: 'WARMUP',
       quality: baseQuality,
       warmupProgress,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (raw.markers.ao === null) {
+    return {
+      snapshot: raw,
+      provenance,
+      opState: 'NO_CLEAR_BEAT',
+      quality: Math.min(baseQuality, 35),
+      warmupProgress: 1,
       fiducialsValid: false,
       streakEligible: false,
       canPersistNow: false
@@ -1462,6 +1463,7 @@ export class SeismicAnalyzer {
     const tEnd = t[n - 1];
     let ecgMeasuredPepMs: number | null = null;
     let builtEcgGated = false;
+    let evidence: ScgEvidence | null = null;
 
     if (mode === 'ECG_GATED' && ecgRPeaksMs && ecgRPeaksMs.length >= SEISMIC_MIN_WARMUP_BEATS) {
       const rPre = 50;
@@ -1503,38 +1505,15 @@ export class SeismicAnalyzer {
         for (let k = 0; k < rLen; k++) rMean[k] /= rTraces.length;
 
         // Locate AO extremum in physiological [R+35 .. R+200 ms] (preferring +a_DV outward peak)
-        const aoFrom = Math.round((35 + rPre) / SEISMIC_ENS_STEP_MS);
-        const aoTo = Math.round((200 + rPre) / SEISMIC_ENS_STEP_MS);
-        let aoAbsK = -1;
-        let aoAbsVal = 0;
-        let aoPosK = -1;
-        let aoPosVal = 0;
-        for (let k = aoFrom; k <= Math.min(rLen - 1, aoTo); k++) {
-          const val = rMean[k];
-          const av = Math.abs(val);
-          if (av > aoAbsVal) {
-            aoAbsVal = av;
-            aoAbsK = k;
-          }
-          if (val > aoPosVal) {
-            aoPosVal = val;
-            aoPosK = k;
-          }
-        }
-        const aoK = aoPosK >= 0 && aoPosVal >= aoAbsVal * 0.6 ? aoPosK : aoAbsK;
-        const aoVal = aoK >= 0 ? Math.abs(rMean[aoK]) : 0;
+        const aoK = largestDeflection(
+          rMean,
+          Math.round((35 + rPre) / SEISMIC_ENS_STEP_MS),
+          Math.round((200 + rPre) / SEISMIC_ENS_STEP_MS),
+          0.6
+        );
 
-        if (aoK >= 0 && aoVal > 1e-9) {
-          let aoFrac = 0;
-          if (aoK > aoFrom && aoK < Math.min(rLen - 2, aoTo)) {
-            const sgn = rMean[aoK] >= 0 ? 1 : -1;
-            const am = rMean[aoK - 1] * sgn;
-            const a0 = rMean[aoK] * sgn;
-            const ap = rMean[aoK + 1] * sgn;
-            const den = am - 2 * a0 + ap;
-            if (den < -1e-12) aoFrac = clamp((0.5 * (am - ap)) / den, -0.5, 0.5);
-          }
-          ecgMeasuredPepMs = Math.round((aoK + aoFrac) * SEISMIC_ENS_STEP_MS - rPre);
+        if (aoK >= 0 && Math.abs(rMean[aoK]) > 1e-9) {
+          ecgMeasuredPepMs = Math.round((aoK + parabolicOffset(rMean, aoK)) * SEISMIC_ENS_STEP_MS - rPre);
           const aoCenterIdx = Math.round(SEISMIC_ENS_PRE_MS / SEISMIC_ENS_STEP_MS);
           const shift = aoK - aoCenterIdx;
 
@@ -1568,6 +1547,7 @@ export class SeismicAnalyzer {
           snap.ensemble = aoMean;
           snap.traces = allAoTraces.slice(-12);
           snap.consistency = computeEnsembleConsistency(allAoTraces, aoMean);
+          evidence = { standardError: averagedBeatStandardError(allAoTraces, aoMean), selfAligned: false };
           snap.ecgGatedReady = true;
           builtEcgGated = true;
         }
@@ -1620,6 +1600,7 @@ export class SeismicAnalyzer {
         snap.ensemble = mean;
         snap.traces = traces.slice(-12);
         snap.consistency = computeEnsembleConsistency(traces, mean);
+        evidence = { standardError: averagedBeatStandardError(traces, mean), selfAligned: true };
       }
     }
 
@@ -1629,13 +1610,21 @@ export class SeismicAnalyzer {
         snap.ensemble,
         snap.bpm,
         mode,
-        builtEcgGated ? ecgMeasuredPepMs : null
+        builtEcgGated ? ecgMeasuredPepMs : null,
+        evidence
       );
       snap.markers = fid.markers;
       snap.ivctMs = fid.ivctMs;
       snap.lvetMs = fid.lvetMs;
       snap.pepMs = fid.pepMs;
       snap.pepLvetRatio = fid.pepLvetRatio;
+      if (fid.markers.ao === null) {
+        // The "beats" were the noise's own peaks: no taps to mark, count or play
+        this.aoTimesMs = [];
+        snap.latestAoMs = null;
+        snap.valveIndex = 0;
+        if (!builtEcgGated) snap.bpm = null;
+      }
     }
 
     this.snapshot = snap;

@@ -98,8 +98,8 @@ test('detectPpgBeatMarks rejects flat lines, NaN corruption, and short windows w
 
 test('strict uncalibrated vs calibrated provenance: NEVER fabricates mmHg when uncalibrated or expired', () => {
   const now = 1_700_000_000_000;
-  const freshAnchor: CuffAnchor = { sys: 120, dia: 78, ptt: 215, ts: now - 30 * 60 * 1000 };
-  const expiredAnchor: CuffAnchor = { sys: 120, dia: 78, ptt: 215, ts: now - CAL_STALE_MS - 60_000 };
+  const freshAnchor: CuffAnchor = { sys: 120, dia: 78, pat: 215, ts: now - 30 * 60 * 1000 };
+  const expiredAnchor: CuffAnchor = { sys: 120, dia: 78, pat: 215, ts: now - CAL_STALE_MS - 60_000 };
 
   // Uncalibrated live hardware: NEVER shows mmHg even if non-zero estSys/estDia leaked
   const uncal = evaluateVascularGate({
@@ -278,11 +278,11 @@ test('PWV, cuff anchor validation, trend stats, and beat shift counter handle bo
   assert.equal(isCuffAnchorInputValid(80, 120, 210), false); // sys must exceed dia
   assert.equal(isCuffAnchorInputValid(120, 80, 20), false); // non-physiological PTT
   assert.equal(
-    isCuffAnchorValid({ sys: 120, dia: 80, ptt: 210, ts: 1000 }, 1000 + CAL_STALE_MS),
+    isCuffAnchorValid({ sys: 120, dia: 80, pat: 210, ts: 1000 }, 1000 + CAL_STALE_MS),
     true
   );
   assert.equal(
-    isCuffAnchorValid({ sys: 120, dia: 80, ptt: 210, ts: 1000 }, 1000 + CAL_STALE_MS + 1),
+    isCuffAnchorValid({ sys: 120, dia: 80, pat: 210, ts: 1000 }, 1000 + CAL_STALE_MS + 1),
     false
   );
 

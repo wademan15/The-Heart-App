@@ -911,14 +911,14 @@ export const useBioEngine = ({
   );
 
   const calibrateBP = useCallback(
-    (sys: number, dia: number, anchorPtt?: number) => {
+    (sys: number, dia: number, anchorPat?: number) => {
       if (sys <= 0) {
         fallbackStateRef.current.hemo.clearCalibration();
       } else {
-        fallbackStateRef.current.hemo.setCalibration(sys, dia, anchorPtt);
+        fallbackStateRef.current.hemo.setCalibration(sys, dia, anchorPat);
       }
       if (mode === 'WORKER' && workerRef.current) {
-        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia, anchorPtt } });
+        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia, anchorPat } });
       }
     },
     [mode]

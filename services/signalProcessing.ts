@@ -36,6 +36,7 @@ import { CHAKRA_CONFIG } from '../constants.ts';
 import { sampleEntropy, calculateMSE } from './complexity.ts';
 import { vagalAgeFromLn, vagalReservePct, zScoreFor } from './vagalAgeNorms.ts';
 import { parabolicRPeakFit } from './beatReconstruction.ts';
+import { BeatLockedMotion } from './beatAverage.ts';
 import {
   evaluateRhythmSmoothness,
   TASK_FORCE_LF_HF_BOUNDARY_BPM,
@@ -2410,6 +2411,11 @@ export class SignalQualityAnalyzer {
   }
 }
 
+/** An arrival-time change this large from one beat to the next, that then holds, is a clock slipping. */
+const CLOCK_STEP_MS = 25;
+/** Vessel stiffening per mmHg (Hughes): published values run from 0.016 to 0.018. */
+const VESSEL_GAMMA = 0.017;
+
 export class HemodynamicAnalyzer {
   private ppgBuffer: { t: number; v: number }[] = [];
   private ppgPeakTimes: number[] = [];
@@ -2421,28 +2427,32 @@ export class HemodynamicAnalyzer {
   private lastAlignedRTime = 0;
   private beatVerdicts: boolean[] = [];
   private consecutiveRejects = 0;
+  /** Last nine arrival times, accepted or not. */
+  private arrivals: number[] = [];
+  /** Total clock slip taken out of the arrival times so far. */
+  private clockShiftMs = 0;
+  /** Last PEP the strap measured. Held, so the transit trend never switches between two quantities. */
   private lastPep = 0;
   private baselinePat: number | null = null;
   private baselinePtt: number | null = null;
   private ecgRPeakTimes: number[] = [];
   private patHistory: number[] = [];
-  private pttHistory: number[] = [];
   private thermalState: 'NORMAL' | 'WARM' | 'COOLING' = 'NORMAL';
   private cameraState: 'OFF' | 'SEARCHING' | 'COVER_LENS' | 'MEASURING' | 'COOLDOWN' = 'OFF';
   private sqiBuffer: number[] = [];
   private pulseWaveRing: number[] = [];
   private lastRednessPct = 0;
-  private calibration: { sys: number; dia: number; ptt: number } | null = null;
+  private calibration: { sys: number; dia: number; pat: number } | null = null;
 
   clearEcgTransit() {
     this.ecgRPeakTimes = [];
     this.patHistory = [];
-    this.pttHistory = [];
     this.beatPat = [];
     this.beatPtt = [];
     this.pairedRrPtt = [];
     this.lastAlignedRTime = 0;
     this.consecutiveRejects = 0;
+    this.arrivals = [];
     this.lastPep = 0;
   }
 
@@ -2469,12 +2479,16 @@ export class HemodynamicAnalyzer {
     if (cam) this.cameraState = cam;
   }
 
-  /** Locks a cuff anchor. Refuses (returns false) when no valid reference PTT is available. */
-  setCalibration(sys: number, dia: number, anchorPtt?: number): boolean {
-    const valid = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 40 && v <= 500;
-    const ref = valid(anchorPtt) ? anchorPtt : this.beatPtt.length > 0 ? MathCore.mean(this.beatPtt.slice(-12)) : NaN;
+  /**
+   * Locks a cuff anchor to the pulse arrival time (R-peak to fingertip). Refuses (returns false)
+   * when no valid reference is available. Arrival time is used as is: the chest-motion PEP comes
+   * and goes, and subtracting it only sometimes would read as a change in pressure.
+   */
+  setCalibration(sys: number, dia: number, anchorPat?: number): boolean {
+    const valid = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 40 && v <= 600;
+    const ref = valid(anchorPat) ? anchorPat : this.beatPat.length > 0 ? MathCore.mean(this.beatPat.slice(-12)) : NaN;
     if (!valid(ref) || !(sys > dia)) return false;
-    this.calibration = { sys, dia, ptt: ref };
+    this.calibration = { sys, dia, pat: ref };
     return true;
   }
 
@@ -2672,9 +2686,12 @@ export class HemodynamicAnalyzer {
     }
     if (matchedR <= 0) return;
 
-    const pat = latestFoot - matchedR;
+    let pat = latestFoot - matchedR - this.clockShiftMs;
     const lastRecorded = this.patHistory[this.patHistory.length - 1];
     if (lastRecorded !== undefined && Math.abs(pat - lastRecorded) <= 0.01) return;
+    this.arrivals.push(pat);
+    if (this.arrivals.length > 9) this.arrivals.shift();
+    pat -= this.absorbClockStep();
 
     // Median-based outlier rejection; three consecutive rejects mean a genuine shift, so re-seed.
     let accept = true;
@@ -2700,7 +2717,7 @@ export class HemodynamicAnalyzer {
     this.patHistory.push(pat);
     if (this.patHistory.length > 12) this.patHistory.shift();
     this.beatPat.push(pat);
-    const beatPttVal = this.lastPep > 0 ? Math.max(40, pat - this.lastPep) : pat;
+    const beatPttVal = this.transitOf(pat);
     this.beatPtt.push(beatPttVal);
     if (this.lastAlignedRTime > 0) {
       const rrPaired = matchedR - this.lastAlignedRTime;
@@ -2718,6 +2735,46 @@ export class HemodynamicAnalyzer {
       this.beatPat.shift();
       this.beatPtt.shift();
     }
+  }
+
+  /**
+   * A pulse cannot start arriving 25 ms later from one beat to the next and then stay there. That is
+   * the camera or the Bluetooth clock slipping, so the trend and the cuff match carry on from where
+   * they were. Returns the slip that was just taken out (0 when there is none).
+   */
+  private absorbClockStep(): number {
+    if (this.arrivals.length < 9) return 0;
+    const before = this.arrivals.slice(0, 6);
+    const after = this.arrivals.slice(6);
+    const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
+    const step = median(after) - median(before);
+    const abrupt = Math.abs(after[0] - before[5]) >= CLOCK_STEP_MS * 0.7;
+    if (Math.abs(step) < CLOCK_STEP_MS || !abrupt || spread(before) > 30 || spread(after) > 15) return 0;
+
+    this.clockShiftMs += step;
+    this.arrivals = [...before, ...after.map(v => v - step)];
+    this.consecutiveRejects = 0;
+    // The two beats before this one may already be in the trend
+    const inTrend = this.beatVerdicts.slice(-2).filter(Boolean).length;
+    for (const series of [this.patHistory, this.beatPat, this.beatPtt]) {
+      for (let i = Math.max(0, series.length - inTrend); i < series.length; i++) series[i] -= step;
+    }
+    for (let i = Math.max(0, this.pairedRrPtt.length - inTrend); i < this.pairedRrPtt.length; i++) {
+      this.pairedRrPtt[i].pttMs -= step;
+    }
+    return step;
+  }
+
+  /** Heart-valve-to-fingertip time for one arrival time, or the arrival time itself without a PEP. */
+  private transitOf(patMs: number): number {
+    return this.lastPep > 0 ? Math.max(40, patMs - this.lastPep) : patMs;
+  }
+
+  private subtractPepFromHistory(pepMs: number): void {
+    const without = (v: number) => Math.max(40, v - pepMs);
+    this.beatPtt = this.beatPtt.map(without);
+    this.pairedRrPtt = this.pairedRrPtt.map(p => ({ rrMs: p.rrMs, pttMs: without(p.pttMs) }));
+    if (this.baselinePtt !== null) this.baselinePtt = without(this.baselinePtt);
   }
 
   private computePpgSqi(): number {
@@ -2769,19 +2826,14 @@ export class HemodynamicAnalyzer {
 
   compute(_currentHr: number, pepMs: number = 0): HemodynamicMetrics {
     const pat = this.patHistory.length > 0 ? MathCore.mean(this.patHistory) : 0;
-    const pepMeasured = pepMs > 0;
-    const safePep = pepMeasured ? pepMs : 0;
-    this.lastPep = safePep;
-    // When SCG PEP is unmeasured, report PAT as unseparated transit proxy (never silently subtract hardcoded 50 ms)
-    const ptt = pat > 0 ? (pepMeasured ? Math.max(40, pat - safePep) : pat) : 0;
-
-    if (ptt > 0) {
-      const lastPtt = this.pttHistory[this.pttHistory.length - 1];
-      if (lastPtt === undefined || Math.abs(ptt - lastPtt) > 0.01) {
-        this.pttHistory.push(ptt);
-        if (this.pttHistory.length > 16) this.pttHistory.shift();
-      }
+    if (pepMs > 0) {
+      // First PEP of the session: earlier beats were plain arrival times, so take it off those too
+      if (this.lastPep === 0) this.subtractPepFromHistory(pepMs);
+      this.lastPep = pepMs;
     }
+    const pepMeasured = this.lastPep > 0;
+    // Without a measured PEP, report PAT as the unseparated transit proxy
+    const ptt = pat > 0 ? this.transitOf(pat) : 0;
 
     const stiffness = ptt > 0 ? (1 / ptt) * 1000 : 0;
     const sqi = this.computePpgSqi();
@@ -2789,10 +2841,10 @@ export class HemodynamicAnalyzer {
     // Only compute numeric mmHg blood pressure when explicitly cuff-calibrated in-session
     let sys = 0;
     let dia = 0;
-    if (pat > 0 && ptt > 0 && this.calibration) {
-      const gamma = 0.04;
-      sys = this.calibration.sys + (2 / gamma) * Math.log(this.calibration.ptt / ptt);
-      dia = this.calibration.dia + (2 / gamma) * Math.log(this.calibration.ptt / ptt) * 0.6;
+    if (pat > 0 && this.calibration) {
+      const rise = (2 / VESSEL_GAMMA) * Math.log(this.calibration.pat / pat);
+      sys = this.calibration.sys + rise;
+      dia = this.calibration.dia + rise * 0.6;
       sys = Math.max(80, Math.min(190, sys));
       dia = Math.max(50, Math.min(120, Math.min(sys - 20, dia)));
     }
@@ -2803,7 +2855,7 @@ export class HemodynamicAnalyzer {
     return {
       patMs: pat,
       pttMs: ptt,
-      pepMs: safePep,
+      pepMs: this.lastPep,
       pepMeasured,
       estSys: sys,
       estDia: dia,
@@ -2815,7 +2867,7 @@ export class HemodynamicAnalyzer {
       cameraState: this.cameraState,
       perfusionIndex: this.computePerfusionIndex(),
       pttBeats: [...this.beatPtt],
-      calibrationPttMs: this.calibration ? this.calibration.ptt : 0,
+      calibrationPatMs: this.calibration ? this.calibration.pat : 0,
       rejectedBeatPct: this.beatVerdicts.length > 0
         ? (this.beatVerdicts.filter(v => !v).length / this.beatVerdicts.length) * 100
         : 0,
@@ -3010,15 +3062,16 @@ export class KinematicAnalyzer {
   private gravZ = 0;
   private gravInit = false;
 
+  /** R-peak to the chest's main outward push over the last 20 beats (ms); 0 until it clearly stands out. */
   pepLatency: number = 0;
   /** Mechanical respiratory rate in BREATHS PER MINUTE (BPM), consistent with respRate. */
   mechRespRate: number = 0;
   swayFreq: number = 0;
   /** Sample-rate-invariant windowed high-pass thoracic ACC RMS (G). */
   kineticEnergy: number = 0;
-  /** Systolic SCG RMS contractility score (0..100). */
-  contractilityScore: number = 0;
-  /** Bandpass-filtered (high-pass DC-removed) thoracic shear-to-thrust SCG ratio for HVMB. */
+  /** Height of the averaged outward push (mG); 0 until it clearly stands out. */
+  thumpMg: number = 0;
+  /** Sideways-to-outward share of the averaged ejection vibration; 0 until it clearly stands out. */
   scgShearThrustRatio: number = 0;
   verticalOscillation: number = 0;
   /** Micro-tremor RMS in milli-G (mG). */
@@ -3034,8 +3087,7 @@ export class KinematicAnalyzer {
   valveCrispness: number = 0;
   murmurIndex: number = 0;
 
-  private lastRPeakTime: number = 0;
-  private prevRPeakTime: number = 0;
+  private beatMotion = new BeatLockedMotion();
 
   pushSample(t: number, x: number, y: number, z: number) {
     if (!Number.isFinite(t) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
@@ -3067,14 +3119,13 @@ export class KinematicAnalyzer {
       this.mechRespRate = 0;
       this.swayFreq = 0;
       this.kineticEnergy = 0;
-      this.contractilityScore = 0;
+      this.thumpMg = 0;
       this.scgShearThrustRatio = 0;
       this.verticalOscillation = 0;
       this.microTremor = 0;
       this.valveCrispness = 0;
       this.murmurIndex = 0;
-      this.lastRPeakTime = 0;
-      this.prevRPeakTime = 0;
+      this.beatMotion.reset();
     }
 
     this.timestamps.push(t);
@@ -3165,90 +3216,25 @@ export class KinematicAnalyzer {
     this.postureAngle = Math.abs(Math.acos(normalizedZ) * (180 / Math.PI) - 90);
   }
 
-  /**
-   * Analyze the PREVIOUS R-peak whose [+30ms, +200ms] mechanical SCG ejection window
-   * is already present in `this.timestamps` / `this.accZ`.
-   */
+  /** Queues an ECG R-peak; the chest motion around it is averaged in once it has arrived. */
   notifyRPeak(rTime: number) {
-    const prevR = this.lastRPeakTime;
-    this.prevRPeakTime = prevR;
-    this.lastRPeakTime = rTime;
-    if (prevR <= 0) return;
-
-    this.evaluateSystolicWindow(prevR);
+    this.beatMotion.addBeat(rTime);
+    this.updateBeatMotion();
   }
 
-  private evaluateSystolicWindow(rTime: number) {
-    const searchStart = rTime + 30;
-    const searchEnd = rTime + 200;
-
-    const candidates: { x: number; y: number; z: number; t: number }[] = [];
-    for (let i = this.timestamps.length - 1; i >= 0; i--) {
-      const t = this.timestamps[i];
-      if (t < searchStart) break;
-      if (t <= searchEnd) {
-        candidates.push({ x: this.accX[i], y: this.accY[i], z: this.accZ[i], t });
-      }
-    }
-    if (candidates.length < 4) return;
-    candidates.reverse();
-
-    // Remove DC gravity offset inside the 170 ms systolic window so SCG recoil is purely dynamic
-    let mx = 0, my = 0, mz = 0;
-    for (let i = 0; i < candidates.length; i++) {
-      mx += candidates[i].x;
-      my += candidates[i].y;
-      mz += candidates[i].z;
-    }
-    mx /= candidates.length;
-    my /= candidates.length;
-    mz /= candidates.length;
-
-    let maxJerk = 0;
-    let impactTime = 0;
-    let xySq = 0;
-    let zSq = 0;
-    let prevZ = candidates[0].z - mz;
-    for (let i = 0; i < candidates.length; i++) {
-      const dx = candidates[i].x - mx;
-      const dy = candidates[i].y - my;
-      const dz = candidates[i].z - mz;
-      xySq += dx * dx + dy * dy;
-      zSq += dz * dz;
-      if (i > 0) {
-        const dtSec = Math.max(0.002, (candidates[i].t - candidates[i - 1].t) / 1000);
-        const jerk = Math.abs(dz - prevZ) / dtSec;
-        if (jerk > maxJerk) {
-          maxJerk = jerk;
-          impactTime = candidates[i].t;
-        }
-      }
-      prevZ = dz;
-    }
-
-    const scgRmsZ = Math.sqrt(zSq / candidates.length);
-    const scgRmsXY = Math.sqrt(xySq / candidates.length);
-    if (scgRmsZ > 1e-4) {
-      this.scgShearThrustRatio = Math.min(2.5, Math.max(0.2, scgRmsXY / scgRmsZ));
-    }
-    this.contractilityScore = Math.min(100, Math.max(0, scgRmsZ * 1000 * 0.4));
-
-    // Normalized jerk threshold (G/s) is sample-rate invariant across 50 Hz and 200 Hz
-    if (impactTime > rTime && maxJerk > 0.35) {
-      this.pepLatency = Math.max(30, Math.min(180, impactTime - rTime));
-    }
+  private updateBeatMotion() {
+    this.beatMotion.update(this.timestamps, this.accX, this.accY, this.accZ);
+    const beat = this.beatMotion.latest;
+    this.pepLatency = beat ? Math.min(180, beat.pepMs) : 0;
+    this.thumpMg = beat ? beat.thumpMg : 0;
+    this.scgShearThrustRatio = beat ? Math.min(2.5, beat.shearThrustRatio) : 0;
   }
 
   computeSpectralMetrics() {
     const len = this.timestamps.length;
     if (len < 20) return;
 
-    // Retry pending systolic PEP evaluation if latest ACC samples arrived after notifyRPeak
-    if (this.lastRPeakTime > 0 && this.timestamps[len - 1] >= this.lastRPeakTime + 205) {
-      this.evaluateSystolicWindow(this.lastRPeakTime);
-    } else if (this.prevRPeakTime > 0 && this.timestamps[len - 1] >= this.prevRPeakTime + 205) {
-      this.evaluateSystolicWindow(this.prevRPeakTime);
-    }
+    this.updateBeatMotion();
 
     const spanStart = Math.max(0, len - 256);
     const totalSec = (this.timestamps[len - 1] - this.timestamps[spanStart]) / 1000;
@@ -4321,7 +4307,7 @@ export function analyzeHRV(
     accX: safeNum(latestAcc.x),
     accY: safeNum(latestAcc.y),
     accZ: safeNum(latestAcc.z),
-    contractility: safeNum(accMetrics?.contractilityScore || 0),
+    contractility: safeNum(accMetrics?.thumpMg || 0),
     pepLatency: safeNum(accMetrics?.pepLatency || 0),
     mechRespRate: safeNum(accMetrics?.mechRespRate || 0),
     mechRespAmp: safeNum(mechAmp),
