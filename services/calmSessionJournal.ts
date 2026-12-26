@@ -1,5 +1,6 @@
 import { appendCoherenceSession } from './coherenceMemory.ts';
 import type { AlienChamberId, AlienLookIndex } from '../components/alien/alienTypes.ts';
+import type { CosmicContext } from './cosmicContext.ts';
 import type { QuickBreathProtocolId } from './workspacePrefs.ts';
 
 export type HowIFeelTag = 'Lighter' | 'Steady' | 'Focused' | 'Rested';
@@ -24,6 +25,8 @@ export interface CalmPracticeEntry {
   afterHrvMs: number;
   feeling?: HowIFeelTag;
   contextTag?: PracticeContextTag;
+  context?: CosmicContext;
+  tags?: string[];
 }
 
 export interface RhythmPathSummary {
@@ -211,7 +214,7 @@ export function appendCalmEntry(
 
 export function updateCalmEntryMeta(
   id: string,
-  patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }
+  patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag; tags?: string[] }
 ): CalmPracticeEntry[] {
   const updated = loadCalmJournal().map(item =>
     item.id === id ? { ...item, ...patch } : item
