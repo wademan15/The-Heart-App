@@ -29,8 +29,6 @@ import {
   ArrowRight,
   Mic,
   Smartphone,
-  Flame,
-  Trophy,
   CheckCircle2,
   AlertTriangle
 } from 'lucide-react';
@@ -46,6 +44,8 @@ import {
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { PacerIntuitiveBento } from './pacer/PacerIntuitiveBento';
 import { PacerEmpiricalBento } from './pacer/PacerEmpiricalBento';
+import { RetentionPanels } from './pacer/RetentionPanels';
+import { formatHoldTime, useRetentionLab } from './pacer/useRetentionLab';
 import { BreathDawTimeline } from '../shared/BreathDawTimeline';
 import { audioArbiter } from '../../services/audioArbiter';
 import {
@@ -79,7 +79,6 @@ import {
   buildLehrerTachogram,
   calcTailOscAmplitudeBpm,
   calcTailRmssdMs,
-  canPersistHardwareRetention,
   canPersistRealHardwarePacer,
   computeEffectiveAudioFade,
   computeExternalRateConfig,
@@ -97,8 +96,7 @@ import {
   BreathType,
   BreathAudioConfig,
   NoiseColor,
-  SavedBreathRoutine,
-  RetentionRoundRecord
+  SavedBreathRoutine
 } from '../../types';
 
 interface Props {
@@ -162,7 +160,7 @@ interface Props {
 
 type StudioMode = DockedBreathMode;
 type GoldenPhase = 'IDLE' | 'USER_INHALE' | 'INHALE' | 'EXHALE' | 'HOLD';
-type RetentionPhase = 'IDLE' | 'CHARGE_IN' | 'CHARGE_OUT' | 'RETENTION' | 'RECOVERY_IN' | 'RECOVERY_HOLD';
+
 
 const SNAP_SEC = 0.5;
 const SIGNAL_STALE_MS = 8000;
@@ -171,7 +169,6 @@ const LEHRER_FS = 4;
 const LEHRER_COLS = LEHRER_WINDOW_SEC * LEHRER_FS + 1;
 const COMPOSER_STORAGE_KEY = 'bio_breath_composer_blocks_v1';
 const ROUTINES_STORAGE_KEY = 'bio_breath_saved_routines_v1';
-const RETENTION_STORAGE_KEY = 'bio_breath_retention_log_v1';
 const OSC_PLUS_STORAGE_KEY = 'bio_breath_osc_plus_v1';
 
 const BLOCK_META: Record<BreathType, { label: string; shortLabel: string; color: string; lane: number }> = {
@@ -438,22 +435,25 @@ export const BreathStudioModule: React.FC<Props> = ({
   const [activeStepIdx, setActiveStepIdx] = useState<number>(-1);
   const [breathIndex, setBreathIndex] = useState<number>(0);
 
-  // --- WIM HOF / BREATH-HOLD RETENTION STATE (Real-Hardware-Only PB Persistence) ---
-  const [retPhase, setRetPhase] = useState<RetentionPhase>('IDLE');
-  const [retChargeTarget, setRetChargeTarget] = useState<number>(30);
-  const [retChargePaceSec, setRetChargePaceSec] = useState<number>(2.6);
-  const [retRecoveryHoldSec, setRetRecoveryHoldSec] = useState<number>(15);
-  const [retBreathCount, setRetBreathCount] = useState<number>(0);
-  const [retRoundNum, setRetRoundNum] = useState<number>(1);
-  const [retHoldElapsedSec, setRetHoldElapsedSec] = useState<number>(0);
-  const [retPersistedLogs, setRetPersistedLogs] = useState<RetentionRoundRecord[]>(() =>
-    loadJsonStorage<RetentionRoundRecord[]>(RETENTION_STORAGE_KEY, [])
-  );
-  const [retSessionLogs, setRetSessionLogs] = useState<RetentionRoundRecord[]>([]);
-  const retentionLogs = useMemo(
-    () => [...retSessionLogs, ...retPersistedLogs].slice(0, 20),
-    [retSessionLogs, retPersistedLogs]
-  );
+  // --- BREATH HOLD LAB: session clock, heart measurements and history ---
+  const retentionChimeRef = useRef<() => void>(() => {});
+  const lab = useRetentionLab({
+    rrIntervals,
+    isConnected: isConnected === true,
+    isSimulating,
+    isIntuitive,
+    hapticCues: audioConfig.hapticCues === true,
+    onChime: () => retentionChimeRef.current()
+  });
+  const {
+    start: startRetention,
+    stop: stopRetention,
+    breathe: takeRecoveryBreath,
+    step: stepRetention,
+    running: isRetentionRunning
+  } = lab;
+  const isRetentionRunningRef = useRef(isRetentionRunning);
+  isRetentionRunningRef.current = isRetentionRunning;
 
   // Remember non-zero tone/chime volumes for 1-click mute toggles
   const lastToneVolRef = useRef<number>(0.28);
@@ -589,11 +589,6 @@ export const BreathStudioModule: React.FC<Props> = ({
     [caduceusSteps]
   );
 
-  const bestRetentionSec = useMemo(
-    () => retentionLogs.reduce((best, r) => Math.max(best, r.holdSec), 0),
-    [retentionLogs]
-  );
-
   // Refs for stable headless / 60fps loops
   const pacerStateRef = useRef(pacerState);
   pacerStateRef.current = pacerState;
@@ -629,19 +624,6 @@ export const BreathStudioModule: React.FC<Props> = ({
   stillPointSecRef.current = stillPointSec;
   const caduceusStepsRef = useRef(caduceusSteps);
   caduceusStepsRef.current = caduceusSteps;
-  const retConfigRef = useRef({
-    chargeTarget: retChargeTarget,
-    chargePaceSec: retChargePaceSec,
-    recoveryHoldSec: retRecoveryHoldSec,
-    roundNum: retRoundNum
-  });
-  retConfigRef.current = {
-    chargeTarget: retChargeTarget,
-    chargePaceSec: retChargePaceSec,
-    recoveryHoldSec: retRecoveryHoldSec,
-    roundNum: retRoundNum
-  };
-
   // Shared live visual state updated by headless engine (read by BOTH CanvasStage AND Dock Pill!)
   const liveVisualRef = useRef({
     phaseLabel: 'Ready',
@@ -662,10 +644,6 @@ export const BreathStudioModule: React.FC<Props> = ({
     goldenBreathCount: 0,
     goldenStepIdx: -1,
     goldenSteps: [] as CaduceusStep[],
-    retPhase: 'IDLE' as RetentionPhase,
-    retStartMs: 0,
-    retBreathNum: 0,
-    retHoldSec: 0,
     lastUiSyncMs: 0
   });
 
@@ -682,7 +660,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     (studioMode === 'STANDARD' && isPacerRunning) ||
     (studioMode === 'COMPOSER' && isComposerPlaying) ||
     (studioMode === 'CADUCEUS' && goldenPhase !== 'IDLE') ||
-    (studioMode === 'RETENTION' && retPhase !== 'IDLE');
+    (studioMode === 'RETENTION' && isRetentionRunning);
 
   const effectiveAudioActive = audioEnabled && !isMasterMuted && isPowered;
 
@@ -703,19 +681,14 @@ export const BreathStudioModule: React.FC<Props> = ({
     engineRef.current.composerTimeSec = 0;
     engineRef.current.goldenPhase = 'IDLE';
     engineRef.current.goldenStepIdx = -1;
-    engineRef.current.retPhase = 'IDLE';
-    engineRef.current.retBreathNum = 0;
-    engineRef.current.retHoldSec = 0;
+    stopRetention();
     setGoldenPhase('IDLE');
     setActiveStepIdx(-1);
     setBreathIndex(0);
-    setRetPhase('IDLE');
-    setRetBreathCount(0);
-    setRetHoldElapsedSec(0);
     if (!isPacerRunningRef.current) {
       breathAudioEngine.stop();
     }
-  }, []);
+  }, [stopRetention]);
 
   const handleStopAudio = useCallback(() => {
     breathAudioEngine.stop();
@@ -805,7 +778,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       const localActive =
         isComposerPlayingRef.current ||
         engineRef.current.goldenPhase !== 'IDLE' ||
-        engineRef.current.retPhase !== 'IDLE';
+        isRetentionRunningRef.current;
       if (localActive) {
         stopAllLocalEngines();
       }
@@ -813,7 +786,8 @@ export const BreathStudioModule: React.FC<Props> = ({
   }, [isPowered, isHidden, isPacerDocked, stopAllLocalEngines]);
 
   // --- SESSION TIMER + 8-SECOND GENTLE FADE-OUT + CLOSING TIBETAN BOWL ---
-  const sessionTargetSec = targetMinutes > 0 ? targetMinutes * 60 : null;
+  // Breath Hold programs set their own length
+  const sessionTargetSec = targetMinutes > 0 && studioMode !== 'RETENTION' ? targetMinutes * 60 : null;
   const sessionRemainingSec =
     sessionTargetSec !== null ? Math.max(0, sessionTargetSec - sessionSec) : null;
   const sessionRemainingSecRef = useRef<number | null>(sessionRemainingSec);
@@ -830,7 +804,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   // Keep shared breathAudioEngine started for Composer / Caduceus / Retention (respecting mute & power)
   useEffect(() => {
-    const localActive = isComposerPlaying || goldenPhase !== 'IDLE' || retPhase !== 'IDLE';
+    const localActive = isComposerPlaying || goldenPhase !== 'IDLE' || isRetentionRunning;
     if (localActive && effectiveAudioActive && (!isHidden || isPacerDocked)) {
       breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
       syncBreathMasterGain();
@@ -845,7 +819,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     isPacerDocked,
     isComposerPlaying,
     goldenPhase,
-    retPhase,
+    isRetentionRunning,
     isPacerRunning,
     syncBreathMasterGain
   ]);
@@ -1042,24 +1016,6 @@ export const BreathStudioModule: React.FC<Props> = ({
     signalNoisy,
     hasLiveBio
   ]);
-
-  // --- RETENTION LOG HELPER (Real-Hardware-Only PB Persistence) ---
-  const recordRetentionRound = useCallback((rec: RetentionRoundRecord) => {
-    if (
-      canPersistHardwareRetention({
-        isConnected: isConnectedRef.current,
-        isSimulating: isSimulatingRef.current
-      })
-    ) {
-      setRetPersistedLogs(prev => {
-        const next = [rec, ...prev].slice(0, 20);
-        saveJsonStorage(RETENTION_STORAGE_KEY, next);
-        return next;
-      });
-    } else {
-      setRetSessionLogs(prev => [rec, ...prev].slice(0, 20));
-    }
-  }, []);
 
   // --- LEHRER 60 FPS SUPERFLUID CANVAS RENDERER (zero DSP inside draw loop) ---
   const lehrerRef = useRef({
@@ -1924,49 +1880,23 @@ export const BreathStudioModule: React.FC<Props> = ({
     startGoldenCascade(customSteps, 'EXHALE');
   };
 
-  // --- WIM HOF / RETENTION BUILDER CONTROLS ---
-  const startRetentionRound = useCallback(() => {
-    stopPacerRef.current();
-    const now = performance.now();
-    engineRef.current.retPhase = 'CHARGE_IN';
-    engineRef.current.retStartMs = now;
-    engineRef.current.retBreathNum = 1;
-    engineRef.current.retHoldSec = 0;
-    setRetPhase('CHARGE_IN');
-    setRetBreathCount(1);
-    setRetHoldElapsedSec(0);
-    if (audioEnabledRef.current && !audioArbiter.isMuted()) {
-      breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
-      breathAudioEngine.setSessionFade(
-        computeEffectiveAudioFade(
-          sessionRemainingSecRef.current,
-          sensoryMasterVolRef.current,
-          audioArbiter.isMuted()
-        )
-      );
+  // --- BREATH HOLD CONTROLS ---
+  retentionChimeRef.current = () => {
+    if (!audioEnabledRef.current || audioArbiter.isMuted() || sensoryMasterVolRef.current <= 0.01) return;
+    breathAudioEngine.playClosingBowl({
+      ...audioConfigRef.current,
+      chimeVolume: (audioConfigRef.current.chimeVolume ?? 0.6) * sensoryMasterVolRef.current
+    });
+  };
+
+  const toggleRetention = useCallback(() => {
+    if (isRetentionRunningRef.current) {
+      stopAllLocalEngines();
+    } else {
+      stopPacerRef.current();
+      startRetention();
     }
-  }, []);
-
-  const enterRetentionNow = useCallback(() => {
-    if (engineRef.current.retPhase === 'IDLE') return;
-    const now = performance.now();
-    engineRef.current.retPhase = 'RETENTION';
-    engineRef.current.retStartMs = now;
-    engineRef.current.retHoldSec = 0;
-    setRetPhase('RETENTION');
-    setRetHoldElapsedSec(0);
-  }, []);
-
-  const triggerRecoveryBreath = useCallback(() => {
-    if (engineRef.current.retPhase !== 'RETENTION') return;
-    const now = performance.now();
-    const held = Math.max(1, Math.round((now - engineRef.current.retStartMs) / 1000));
-    engineRef.current.retHoldSec = held;
-    engineRef.current.retPhase = 'RECOVERY_IN';
-    engineRef.current.retStartMs = now;
-    setRetHoldElapsedSec(held);
-    setRetPhase('RECOVERY_IN');
-  }, []);
+  }, [startRetention, stopAllLocalEngines]);
 
   // --- AUDIO QUICK TOGGLES ---
   const isToneOn = (audioConfig.toneVolume ?? 0) > 0.01;
@@ -2301,151 +2231,35 @@ export const BreathStudioModule: React.FC<Props> = ({
         return;
       }
 
-      // RETENTION (Wim Hof Charge -> Empty-Lung Hold Stopwatch -> Recovery Hold)
-      const rPhase = eng.retPhase;
-      const rCfg = retConfigRef.current;
-      const elSec = (perfNow - eng.retStartMs) / 1000;
-
-      if (rPhase === 'CHARGE_IN') {
-        const dur = rCfg.chargePaceSec * 0.56;
-        const p = Math.min(1, elSec / dur);
-        lv.phaseLabel = 'Charge In';
-        lv.targetScale = 0.32 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.68;
-        lv.accentHex = '#06b6d4';
-        lv.countdownText = `${eng.retBreathNum} / ${rCfg.chargeTarget}`;
-        lv.subCaption = `Round ${rCfg.roundNum} · Deep nasal/mouth charge`;
-        lv.cycleFrac = eng.retBreathNum / Math.max(1, rCfg.chargeTarget);
-        lv.progress = p;
-        if (canEmitAudio) breathAudioEngine.update('CHARGE_IN', p, audioConfigRef.current);
-
-        if (elSec >= dur) {
-          eng.retPhase = 'CHARGE_OUT';
-          eng.retStartMs = perfNow;
-          setRetPhase('CHARGE_OUT');
-        }
-      } else if (rPhase === 'CHARGE_OUT') {
-        const dur = rCfg.chargePaceSec * 0.44;
-        const p = Math.min(1, elSec / dur);
-        lv.phaseLabel = 'Let Go';
-        lv.targetScale = 0.36 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.64;
-        lv.accentHex = '#10b981';
-        lv.countdownText = `${eng.retBreathNum} / ${rCfg.chargeTarget}`;
-        lv.subCaption = `Round ${rCfg.roundNum} · Relax exhale`;
-        lv.cycleFrac = eng.retBreathNum / Math.max(1, rCfg.chargeTarget);
-        lv.progress = p;
-        if (canEmitAudio) breathAudioEngine.update('CHARGE_OUT', p, audioConfigRef.current);
-
-        if (elSec >= dur) {
-          if (eng.retBreathNum >= rCfg.chargeTarget) {
-            eng.retPhase = 'RETENTION';
-            eng.retStartMs = perfNow;
-            eng.retHoldSec = 0;
-            setRetPhase('RETENTION');
-            setRetHoldElapsedSec(0);
-          } else {
-            eng.retBreathNum += 1;
-            eng.retPhase = 'CHARGE_IN';
-            eng.retStartMs = perfNow;
-            setRetBreathCount(eng.retBreathNum);
-            setRetPhase('CHARGE_IN');
-          }
-        }
-      } else if (rPhase === 'RETENTION') {
-        const held = Math.floor(elSec);
-        if (perfNow - eng.lastUiSyncMs > 200) {
-          eng.lastUiSyncMs = perfNow;
-          setRetHoldElapsedSec(held);
-        }
-        lv.phaseLabel = 'Empty Hold';
-        lv.targetScale = 0.30;
-        lv.accentHex = '#a855f7';
-        lv.countdownText = formatTimer(elSec);
-        lv.subCaption = `Round ${rCfg.roundNum} · Tap Recovery when ready`;
-        lv.cycleFrac = Math.min(1, elSec / 180);
-        lv.progress = (elSec % 60) / 60;
-        if (canEmitAudio) breathAudioEngine.update('RETENTION', 0, audioConfigRef.current);
-      } else if (rPhase === 'RECOVERY_IN') {
-        const dur = 2.6;
-        const p = Math.min(1, elSec / dur);
-        lv.phaseLabel = 'Recovery Inhale';
-        lv.targetScale = 0.30 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.70;
-        lv.accentHex = '#06b6d4';
-        lv.countdownText = `${Math.max(0, dur - elSec).toFixed(1)} s`;
-        lv.subCaption = 'Fill lungs fully';
-        lv.cycleFrac = p;
-        lv.progress = p;
-        if (canEmitAudio) breathAudioEngine.update('RECOVERY_IN', p, audioConfigRef.current);
-
-        if (elSec >= dur) {
-          eng.retPhase = 'RECOVERY_HOLD';
-          eng.retStartMs = perfNow;
-          setRetPhase('RECOVERY_HOLD');
-        }
-      } else if (rPhase === 'RECOVERY_HOLD') {
-        const dur = rCfg.recoveryHoldSec;
-        const p = Math.min(1, elSec / dur);
-        const rem = Math.max(0, dur - elSec);
-        lv.phaseLabel = 'Recovery Hold';
-        lv.targetScale = 1.0;
-        lv.accentHex = '#f59e0b';
-        lv.countdownText = `${rem.toFixed(1)} s`;
-        lv.subCaption = `Hold full · Held ${formatTimer(eng.retHoldSec)}`;
-        lv.cycleFrac = p;
-        lv.progress = p;
-        if (canEmitAudio) breathAudioEngine.update('RECOVERY_HOLD', p, audioConfigRef.current);
-
-        if (elSec >= dur) {
-          recordRetentionRound({
-            id: `ret_${Date.now()}`,
-            round: rCfg.roundNum,
-            chargeBreaths: Math.max(1, eng.retBreathNum),
-            holdSec: eng.retHoldSec,
-            recoverySec: dur,
-            timestamp: Date.now()
-          });
-          setRetRoundNum(r => r + 1);
-          if (canEmitAudio && sensoryMasterVolRef.current > 0.01) {
-            breathAudioEngine.playClosingBowl({
-              ...audioConfigRef.current,
-              chimeVolume: (audioConfigRef.current.chimeVolume ?? 0.6) * sensoryMasterVolRef.current
-            });
-          }
-          eng.retPhase = 'IDLE';
-          setRetPhase('IDLE');
-          breathAudioEngine.stop();
-        }
-      } else {
-        lv.phaseLabel = 'Retention Ready';
-        lv.targetScale = 0.45;
-        lv.accentHex = '#f97316';
-        lv.countdownText = `${rCfg.chargeTarget} br`;
-        lv.subCaption = `Round ${rCfg.roundNum} · Charge -> Hold -> ${rCfg.recoveryHoldSec}s`;
-        lv.cycleFrac = 0;
-        lv.progress = 0;
+      // BREATH HOLD
+      const view = stepRetention(perfNow);
+      const holding = view.phase === 'HOLD' || view.phase === 'RECOVERY_HOLD';
+      lv.phaseLabel = view.label;
+      lv.targetScale = view.scale;
+      lv.accentHex = view.accentHex;
+      lv.countdownText = view.countdown;
+      lv.subCaption = view.caption;
+      lv.cycleFrac = view.frac;
+      lv.progress = view.frac;
+      if (canEmitAudio && view.phase !== 'IDLE') {
+        breathAudioEngine.update(view.audioPhase, view.frac, audioConfigRef.current);
       }
 
       breathSessionBridge.publish({
         mode: 'RETENTION',
-        modeLabel: 'Retention',
-        isRunning: rPhase !== 'IDLE',
+        modeLabel: isIntuitiveRef.current ? 'Breath Hold' : 'Retention',
+        isRunning: view.phase !== 'IDLE',
         phaseLabel: lv.phaseLabel,
         orbScale: lv.targetScale,
         progress: lv.progress,
         timeText: lv.countdownText,
-        metaText:
-          rPhase !== 'IDLE'
-            ? `R${rCfg.roundNum} · ${rPhase === 'RETENTION' ? 'Hold' : `${eng.retBreathNum}/${rCfg.chargeTarget}`}`
-            : 'Retention',
+        metaText: view.phase === 'IDLE' ? 'Breath Hold' : view.caption,
         accentHex: lv.accentHex,
         sessionRemainingSec: remSec,
         fadeFactor: currentFadeFactor,
-        onToggleRun: () => {
-          if (eng.retPhase === 'IDLE') startRetentionRound();
-          else stopAllLocalEngines();
-        },
+        onToggleRun: toggleRetention,
         onSetRateBpm: handleExternalSetRateBpm,
-        secondaryAction:
-          rPhase === 'RETENTION' ? { label: 'Recover', onClick: triggerRecoveryBreath } : null
+        secondaryAction: holding ? { label: 'Recover', onClick: takeRecoveryBreath } : null
       });
     },
     [
@@ -2454,9 +2268,9 @@ export const BreathStudioModule: React.FC<Props> = ({
       toggleComposerPlayback,
       startGoldenCascade,
       stopAllLocalEngines,
-      startRetentionRound,
-      triggerRecoveryBreath,
-      recordRetentionRound
+      stepRetention,
+      toggleRetention,
+      takeRecoveryBreath
     ]
   );
 
@@ -2472,9 +2286,11 @@ export const BreathStudioModule: React.FC<Props> = ({
     blocks,
     effectiveCaduceusSeed,
     caduceusSteps,
-    retChargeTarget,
-    retRoundNum,
-    retRecoveryHoldSec,
+    lab.program,
+    lab.rounds,
+    lab.chargeBreaths,
+    lab.recoveryHoldSec,
+    lab.bestFullSec,
     sessionRemainingSec,
     isIntuitive,
     evaluateAndPublishBridgeStep
@@ -2517,7 +2333,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       (modeNow === 'STANDARD' && !isPacerRunningRef.current) ||
       (modeNow === 'COMPOSER' && !isComposerPlayingRef.current) ||
       (modeNow === 'CADUCEUS' && engineRef.current.goldenPhase === 'IDLE') ||
-      (modeNow === 'RETENTION' && engineRef.current.retPhase === 'IDLE');
+      (modeNow === 'RETENTION' && !isRetentionRunningRef.current);
 
     const targetScale = isIdle
       ? lv.targetScale + Math.sin(elapsed * 1.1) * 0.03
@@ -2669,12 +2485,12 @@ export const BreathStudioModule: React.FC<Props> = ({
         : 'SQI gate active (>20% artifact rate or rejected epoch): HRV Auto-Pace nudges and Osc+ peak logging are paused until clean beat detection resumes.';
     }
     if (studioMode === 'RETENTION') {
-      if (retPhase === 'RETENTION') {
-        return 'Relax completely on empty lungs. Stay calm and watch the timer — tap Take Recovery Breath whenever you feel the first gentle urge.';
+      if (lab.canBreathe) {
+        return 'Let everything soften and watch the timer. Breathe the moment you want to, then tap.';
       }
       return isIntuitive
-        ? 'Practice seated or lying down (never in water or driving). Complete the rhythmic breaths, exhale softly, and relax into the empty hold.'
-        : 'Hyperventilation-retention protocol lowers PaCO2 transiently to extend empty-lung apnea, followed by a 15s full-lung recovery squeeze. Practice seated/supine only.';
+        ? 'Sit or lie down on dry land. Breathe the rounds, let the air out, and rest in the empty hold.'
+        : 'Seated or supine on dry land. The charge lowers PaCO2 and delays the urge to breathe; the empty hold then shows the apneic heart-rate response, and the full-lung recovery hold its rebound.';
     }
     if (isAnyRunning) {
       if (hasLiveBio && coherenceScore >= 70) {
@@ -2697,7 +2513,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     signalNoisy,
     isSignalFresh,
     studioMode,
-    retPhase,
+    lab.canBreathe,
     isAnyRunning,
     hasLiveBio,
     coherenceScore,
@@ -2720,9 +2536,6 @@ export const BreathStudioModule: React.FC<Props> = ({
   const activePurpleCls = isDarkMode
     ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
     : 'border-purple-500 bg-purple-50 text-purple-800';
-  const activeOrangeCls = isDarkMode
-    ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-    : 'border-orange-500 bg-orange-50 text-orange-800';
   const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strongTextCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
 
@@ -2793,11 +2606,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                     ? breathIndex > 0
                       ? `S${activeStepIdx + 1}`
                       : `${effectiveCaduceusSeed}s`
-                    : retPhase === 'RETENTION'
-                      ? formatTimer(retHoldElapsedSec)
-                      : bestRetentionSec > 0
-                        ? `PB ${formatTimer(bestRetentionSec)}`
-                        : `R${retRoundNum}`
+                    : isRetentionRunning
+                      ? `${lab.holdIndex + 1}/${lab.plan.length}`
+                      : lab.bestSec > 0
+                        ? `Best ${formatHoldTime(lab.bestSec)}`
+                        : '--'
             }
             accentColor={isAnyRunning ? (isDarkMode ? '#22d3ee' : '#0e7490') : '#94a3b8'}
           />
@@ -2831,9 +2644,20 @@ export const BreathStudioModule: React.FC<Props> = ({
           <div className="flex items-center gap-2.5 text-xs min-w-0">
             <Wind size={16} className={isDarkMode ? 'text-cyan-400 shrink-0' : 'text-cyan-700 shrink-0'} />
             <span className="break-words">
-              Breath Studio ({studioMode === 'STANDARD' ? `${targetBpm.toFixed(1)}/m` : studioMode}) is docked to the floating bottom pill ({activeNoiseMeta.label}).
+              {studioMode === 'RETENTION'
+                ? 'Your breath hold session is running in the breath pill at the top.'
+                : `Breath Studio (${studioMode === 'STANDARD' ? `${targetBpm.toFixed(1)}/m` : studioMode}) is docked to the floating bottom pill (${activeNoiseMeta.label}).`}
             </span>
           </div>
+          {lab.canBreathe && (
+            <button
+              type="button"
+              onClick={takeRecoveryBreath}
+              className="flex-1 min-h-[48px] rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-sm font-bold"
+            >
+              Breathe Now
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsPacerDocked(false)}
@@ -2900,7 +2724,10 @@ export const BreathStudioModule: React.FC<Props> = ({
           onToggleChime={toggleChime}
           onToggleAudioSettings={() => setShowAudioSettings(!showAudioSettings)}
           onSelectNoiseColor={selectNoiseColor}
-          onStartStopPrimary={studioMode === 'STANDARD' ? togglePacer : toggleComposerPlayback}
+          onStartStopPrimary={
+            studioMode === 'STANDARD' ? togglePacer : studioMode === 'RETENTION' ? toggleRetention : toggleComposerPlayback
+          }
+          onOrbTap={lab.canBreathe ? takeRecoveryBreath : undefined}
           onDockPacer={() => setIsPacerDocked(true)}
           onDismissAudioNotice={() => setAudioNotice(null)}
           onDrawBreathOrb={drawBreathOrb}
@@ -3124,106 +2951,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 </button>
               </div>
             ) : (
-              <div className="space-y-2.5 min-w-0">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Breaths</div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {[20, 30, 40].map(n => (
-                        <button
-                          key={n}
-                          type="button"
-                          disabled={retPhase !== 'IDLE'}
-                          onClick={() => setRetChargeTarget(n)}
-                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
-                            retChargeTarget === n ? activeOrangeCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Tempo</div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {[
-                        { label: 'Fast', sec: 2.2 },
-                        { label: 'Std', sec: 2.6 },
-                        { label: 'Slow', sec: 3.2 }
-                      ].map(opt => (
-                        <button
-                          key={opt.label}
-                          type="button"
-                          disabled={retPhase !== 'IDLE'}
-                          onClick={() => setRetChargePaceSec(opt.sec)}
-                          className={`py-1 rounded border text-[11px] font-medium ${
-                            Math.abs(retChargePaceSec - opt.sec) < 0.05 ? activeCyanCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Recovery Pause</div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {[15, 20].map(sec => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={retPhase !== 'IDLE'}
-                          onClick={() => setRetRecoveryHoldSec(sec)}
-                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
-                            retRecoveryHoldSec === sec ? activeAmberCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {retPhase === 'IDLE' ? (
-                    <button
-                      type="button"
-                      onClick={startRetentionRound}
-                      className="sm:col-span-2 py-2 px-4 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-2"
-                    >
-                      <Flame size={13} /> Start Round {retRoundNum} ({retChargeTarget} breaths)
-                    </button>
-                  ) : retPhase === 'CHARGE_IN' || retPhase === 'CHARGE_OUT' ? (
-                    <>
-                      <button type="button" onClick={enterRetentionNow} className="py-2 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">
-                        Skip to Hold ({retBreathCount}/{retChargeTarget})
-                      </button>
-                      <button type="button" onClick={stopAllLocalEngines} className="py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
-                        Stop Round
-                      </button>
-                    </>
-                  ) : retPhase === 'RETENTION' ? (
-                    <>
-                      <button type="button" onClick={triggerRecoveryBreath} className="py-2 px-4 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-bold">
-                        Take Recovery Breath ({formatTimer(retHoldElapsedSec)})
-                      </button>
-                      <button type="button" onClick={stopAllLocalEngines} className="py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
-                        Cancel Round
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={stopAllLocalEngines} className="sm:col-span-2 py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
-                      Stop Recovery Hold
-                    </button>
-                  )}
-                </div>
-                {bestRetentionSec > 0 && (
-                  <div className={`text-[11px] font-mono ${mutedTextCls}`}>
-                    Best Hold: <strong className={strongTextCls}>{formatTimer(bestRetentionSec)}</strong>
-                  </div>
-                )}
-              </div>
+              <RetentionPanels lab={lab} isIntuitive={isIntuitive} isDarkMode={isDarkMode} isHidden={isHidden} isPowered={isPowered} />
             )
           }
         />
@@ -3445,8 +3173,8 @@ export const BreathStudioModule: React.FC<Props> = ({
               })}
             </div>
 
-            {/* Session Countdown & Gentle Fade-Out Timer */}
-            <div className="flex flex-wrap items-center gap-1">
+            {/* Session Countdown & Gentle Fade-Out Timer (Breath Hold programs set their own length) */}
+            <div className={studioMode === 'RETENTION' ? 'hidden' : 'flex flex-wrap items-center gap-1'}>
               <Timer size={12} className={isDarkMode ? 'text-amber-400 mr-0.5 shrink-0' : 'text-amber-700 mr-0.5 shrink-0'} />
               {SESSION_TIMER_OPTIONS.map(opt => {
                 const active = targetMinutes === opt.minutes;
@@ -3946,7 +3674,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           { id: 'BOX', label: 'Box 4s' },
                           { id: '478', label: '4-7-8' },
                           { id: 'RAMP', label: 'Vagal Ramp' },
-                          { id: 'WIMHOF', label: 'Wim Hof' }
+                          { id: 'WIMHOF', label: 'Energize' }
                         ] as const
                       ).map(preset => (
                         <button
@@ -4566,222 +4294,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* === MODE 4: WIM HOF / BREATH-HOLD RETENTION BUILDER === */}
+              {/* === MODE 4: BREATH HOLD LAB === */}
               {studioMode === 'RETENTION' && (
-                <div className="space-y-3 min-w-0">
-                  {/* Charge Breaths + Pace + Recovery Hold Config */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div
-                      className={`p-2 rounded-lg border min-w-0 ${
-                        isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Breaths</div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[20, 30, 40].map(n => (
-                          <button
-                            key={n}
-                            type="button"
-                            disabled={retPhase !== 'IDLE'}
-                            onClick={() => setRetChargeTarget(n)}
-                            className={`py-1 rounded border font-mono text-[11px] font-semibold ${
-                              retChargeTarget === n
-                                ? activeOrangeCls
-                                : isDarkMode
-                                  ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={`p-2 rounded-lg border min-w-0 ${
-                        isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Tempo</div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[
-                          { label: 'Fast', sec: 2.2 },
-                          { label: 'Std', sec: 2.6 },
-                          { label: 'Slow', sec: 3.2 }
-                        ].map(opt => (
-                          <button
-                            key={opt.label}
-                            type="button"
-                            disabled={retPhase !== 'IDLE'}
-                            onClick={() => setRetChargePaceSec(opt.sec)}
-                            className={`py-1 rounded border text-[11px] font-medium ${
-                              Math.abs(retChargePaceSec - opt.sec) < 0.05
-                                ? activeCyanCls
-                                : isDarkMode
-                                  ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      className={`p-2 rounded-lg border min-w-0 ${
-                        isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Recovery Hold</div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {[15, 20].map(sec => (
-                          <button
-                            key={sec}
-                            type="button"
-                            disabled={retPhase !== 'IDLE'}
-                            onClick={() => setRetRecoveryHoldSec(sec)}
-                            className={`py-1 rounded border font-mono text-[11px] font-semibold ${
-                              retRecoveryHoldSec === sec
-                                ? activeAmberCls
-                                : isDarkMode
-                                  ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            {sec}s
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Interactive Retention Stage Controls */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {retPhase === 'IDLE' ? (
-                      <button
-                        type="button"
-                        onClick={startRetentionRound}
-                        className="sm:col-span-2 py-2.5 px-4 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <Flame size={14} className="shrink-0" />
-                        <span>Start Round {retRoundNum} ({retChargeTarget} Charge Breaths)</span>
-                      </button>
-                    ) : retPhase === 'CHARGE_IN' || retPhase === 'CHARGE_OUT' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={enterRetentionNow}
-                          className="py-2.5 px-4 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition-colors"
-                        >
-                          Skip to Empty Hold ({retBreathCount}/{retChargeTarget})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopAllLocalEngines}
-                          className="py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
-                        >
-                          Stop Round
-                        </button>
-                      </>
-                    ) : retPhase === 'RETENTION' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={triggerRecoveryBreath}
-                          className="py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors"
-                        >
-                          Take Recovery Breath ({formatTimer(retHoldElapsedSec)})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopAllLocalEngines}
-                          className="py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
-                        >
-                          Cancel Round
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={stopAllLocalEngines}
-                        className="sm:col-span-2 py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
-                      >
-                        Stop Recovery Hold
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Retention History & Personal Best Log (Real-Hardware-Only Persistence) */}
-                  <div
-                    className={`rounded-lg border p-2.5 space-y-1.5 ${
-                      isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-semibold ${
-                            isDarkMode ? 'text-amber-300' : 'text-amber-800'
-                          }`}
-                        >
-                          <Trophy size={12} />
-                          Personal Best: {bestRetentionSec > 0 ? formatTimer(bestRetentionSec) : '--:--'}
-                        </span>
-                        {!isRealHardware && (
-                          <span
-                            className={`text-[9px] px-1.5 py-0.5 rounded border ${
-                              isDarkMode
-                                ? 'border-slate-700 bg-slate-900 text-slate-400'
-                                : 'border-slate-300 bg-white text-slate-600'
-                            }`}
-                          >
-                            {isSimulating ? 'Demo · PB unsaved' : 'Connect sensor to save PB'}
-                          </span>
-                        )}
-                      </div>
-                      {retentionLogs.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRetSessionLogs([]);
-                            setRetPersistedLogs([]);
-                            saveJsonStorage(RETENTION_STORAGE_KEY, []);
-                            setRetRoundNum(1);
-                          }}
-                          className={`text-[10px] ${
-                            isDarkMode ? 'text-slate-400 hover:text-rose-400' : 'text-slate-600 hover:text-rose-700'
-                          }`}
-                        >
-                          Reset Log
-                        </button>
-                      )}
-                    </div>
-                    {retentionLogs.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {retentionLogs.slice(0, 8).map(log => (
-                          <span
-                            key={log.id}
-                            className={`px-2 py-0.5 rounded border text-[10px] font-mono tabular-nums ${
-                              log.holdSec === bestRetentionSec
-                                ? activeAmberCls
-                                : isDarkMode
-                                  ? 'border-slate-800 bg-slate-900 text-slate-300'
-                                  : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            R{log.round}: {formatTimer(log.holdSec)}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className={`text-[11px] ${mutedTextCls}`}>
-                        Complete a Charge -&gt; Empty-Lung Hold -&gt; {retRecoveryHoldSec}s Recovery round to log your hold times.
-                      </p>
-                    )}
-                  </div>
-                </div>
+                <RetentionPanels lab={lab} isIntuitive={isIntuitive} isDarkMode={isDarkMode} isHidden={isHidden} isPowered={isPowered} />
               )}
             </div>
           </div>
@@ -4799,7 +4314,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                       : loopDurationSeconds.toFixed(1)
                     : studioMode === 'CADUCEUS'
                       ? effectiveCaduceusSeed.toFixed(effectiveCaduceusSeed % 1 === 0 ? 0 : 1)
-                      : `R${retRoundNum}`
+                      : lab.bestSec > 0
+                        ? formatHoldTime(lab.bestSec)
+                        : '--:--'
               }
               unit={
                 studioMode === 'STANDARD'
@@ -4810,7 +4327,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       : 's'
                     : studioMode === 'CADUCEUS'
                       ? 's'
-                      : `${retChargeTarget} br`
+                      : ''
               }
               sublabel={
                 studioMode === 'STANDARD'
@@ -4819,7 +4336,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                     ? `Loop ${loopDurationSeconds.toFixed(1)}s · ${blocks.length} clips`
                     : studioMode === 'CADUCEUS'
                       ? `${caduceusSteps.length} steps · ${Math.round(totalCaduceusSec)}s`
-                      : `Best ${bestRetentionSec > 0 ? formatTimer(bestRetentionSec) : '--:--'}`
+                      : lab.lung === 'empty'
+                        ? 'Best empty-lung hold'
+                        : 'Best full-lung hold'
               }
               provenance={cadenceProvenance}
               accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}

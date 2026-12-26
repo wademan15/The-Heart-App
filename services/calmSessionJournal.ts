@@ -24,6 +24,8 @@ export interface CalmPracticeEntry {
   afterHrvMs: number;
   feeling?: HowIFeelTag;
   contextTag?: PracticeContextTag;
+  /** Breath-hold sessions count as practice days but carry no balance score. */
+  kind?: 'retention';
 }
 
 export interface RhythmPathSummary {
@@ -187,7 +189,7 @@ export function appendCalmEntry(
   };
 
   // STRICT HARDWARE ISOLATION: only mirror real Bluetooth strap sessions into Coherence Memory
-  if (entry.source === 'hardware') {
+  if (entry.source === 'hardware' && entry.kind !== 'retention') {
     try {
       appendCoherenceSession({
         bpm: entry.afterBpm,
@@ -300,7 +302,9 @@ export function computeComfortBand(
   nowMs: number = Date.now()
 ): ComfortBandSummary {
   const cutoff = nowMs - 7 * DAY_MS;
-  const recent = entries.filter(e => e.timestamp >= cutoff && e.afterBalance > 0);
+  const recent = entries.filter(
+    e => e.timestamp >= cutoff && e.afterBalance > 0 && e.kind !== 'retention'
+  );
   if (recent.length === 0) {
     return {
       count7d: 0,

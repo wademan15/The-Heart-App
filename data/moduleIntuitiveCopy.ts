@@ -88,7 +88,10 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
         'Press Start Breathing and follow the rising and softening orb.',
         'Use the top bar to turn on ocean waves, glide tones, chimes, or a gentle fade-out timer.'
       ],
-      tips: ['Breathe in softly through your nose. Smooth matters more than deep.']
+      tips: [
+        'Breathe in softly through your nose. Smooth matters more than deep.',
+        'Breath Hold shows how far your heart slows in each hold. Sit or lie down on dry land, and tap the moment you breathe.'
+      ]
     }
   },
   resonance_suite: {
