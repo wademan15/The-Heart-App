@@ -63,6 +63,7 @@ import {
   GainMmPerMv,
   drawFluidBeatTemplate,
   drawFluidEcgStrip,
+  gainThatFits,
   drawFluidOverview,
   drawRhythmEdrStrip
 } from './ecg/ecgFluidRender';
@@ -291,7 +292,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const plain = globalLens === 'INTUITIVE';
 
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
-  const [gain, setGain] = useState<GainMmPerMv>(10);
+  /** The gain picked by hand, or null to let the strip fit the beat. */
+  const [chosenGain, setGain] = useState<GainMmPerMv | null>(null);
+  const [fittedGain, setFittedGain] = useState<GainMmPerMv>(10);
+  const gain = chosenGain ?? fittedGain;
+  const stripSizeRef = useRef({ w: 0, h: 0 });
   const [filterMode, setFilterMode] = useState<EcgFilterMode>('MONITOR');
   const [notch, setNotch] = useState<NotchHz>(() => defaultNotchForLocale());
   const [sweepMode, setSweepMode] = useState<SweepMode>('ERASE');
@@ -411,6 +416,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 
   const stateRef = useRef({
     gain,
+    templateGain: chosenGain ?? 10,
     sweepMode,
     frozen,
     viewEndT,
@@ -421,6 +427,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   });
   stateRef.current = {
     gain,
+    templateGain: chosenGain ?? 10,
     sweepMode,
     frozen,
     viewEndT,
@@ -606,6 +613,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         proc.t.length >= 2 ? Math.max(0, (proc.t[proc.t.length - 1] - proc.t[0]) / 1000) : 0;
 
       setAnalysis(nextAnalysis);
+      const { w, h } = stripSizeRef.current;
+      const beat = nextAnalysis.template;
+      if (w > 0 && beat) {
+        setFittedGain(current => gainThatFits(w, h, WINDOW_MS, beat.values.map(v => v - beat.iso), current));
+      }
       setTachogram(extractRrTachogram(proc.peaks, 40));
       setEdrCurve(extractEdrCurve(nextAnalysis.edr?.samples, 48));
       setTplStats(computeBeatTemplateStats(nextAnalysis.template));
@@ -743,6 +755,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       const s = stateRef.current;
       const proc = procRef.current;
+      stripSizeRef.current = { w: width, h: height };
 
       if (s.frozen) {
         drawFluidEcgStrip(ctx, width, height, {
@@ -847,7 +860,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         width,
         height,
         st.isStale ? null : (analysis?.template ?? null),
-        stateRef.current.gain,
+        stateRef.current.templateGain,
         stateRef.current.isDarkMode,
         L.tpl,
         { emptyMessage, gatedLabel }

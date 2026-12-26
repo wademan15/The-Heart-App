@@ -4,8 +4,8 @@
  * - Crystal-aware, clock-locked ingestion of the shared ecgBuffer (handles both
  *   H10 hardware-timestamped packets and legacy host-jittered buffers without
  *   smearing RR intervals across single-packet BLE dropouts).
- * - Display filter chain (Monitor 0.5–40 Hz, Diagnostic 0.05–40 Hz with the strap's high-pass undone,
- *   Raw) + optional mains notch.
+ * - Display filter chain (the strap's high-pass undone, then Monitor 0.5–40 Hz or Diagnostic
+ *   0.05–40 Hz; Raw is as sent) + optional mains notch.
  * - Pan-Tompkins-style R-peak detector (5–15 Hz band, derivative², 150 ms integration,
  *   adaptive threshold, 250 ms refractory) with signed 3-point parabolic sub-sample
  *   interpolation and analytical filter group-delay compensation (`trueT`).
@@ -139,7 +139,8 @@ const buildDisplayChain = (mode: EcgFilterMode, notch: NotchHz, fs: number): Fil
     if (40 < fs * 0.45) stages.push(Biquad.lowpass(40, fs));
   }
   if (notch > 0 && notch < fs * 0.49) stages.push(Biquad.notch(notch, fs));
-  return new FilterChain(stages, mode === 'DIAGNOSTIC' ? new StrapFilterUndo(fs) : null);
+  // Two high-passes in a row would pull the trace below the line after every S and T wave.
+  return new FilterChain(stages, mode === 'RAW' ? null : new StrapFilterUndo(fs));
 };
 
 const buildAnalysisChain = (notch: NotchHz, fs: number): FilterChain => {
