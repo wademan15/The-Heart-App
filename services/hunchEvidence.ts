@@ -12,6 +12,7 @@ import {
   type LedgerRecord,
   type LedgerState
 } from './experimentLedger.ts';
+import { FIELD_PROTOCOL_V1, fieldDataHash, isFieldRun, type FieldRun } from './fieldExperimentDsp.ts';
 import { compareGroups, mean, type GroupComparison } from './prestimulusStats.ts';
 import {
   ANTICIPATION_SEC,
@@ -282,16 +283,21 @@ export async function computeHunchEvidence(sessions: readonly LabSession[]): Pro
 
 const FILE_FORMAT = 'heart-experiments';
 
-export function buildExperimentFile(ledger: LedgerState, sessions: readonly LabSession[]): string {
+export function buildExperimentFile(
+  ledger: LedgerState,
+  sessions: readonly LabSession[],
+  fieldRuns: readonly FieldRun[]
+): string {
   return JSON.stringify(
     {
       format: FILE_FORMAT,
       version: 1,
       exportedAt: new Date().toISOString(),
-      protocols: { hunch: HUNCH_PROTOCOL_V4 },
+      protocols: { hunch: HUNCH_PROTOCOL_V4, field: FIELD_PROTOCOL_V1 },
       epochTimesSec: EPOCH_TIMES,
       ledger,
-      hunchSessions: sessions.filter(s => findRecord(ledger, s.id)?.dataHash === hunchDataHash(s))
+      hunchSessions: sessions.filter(s => findRecord(ledger, s.id)?.dataHash === hunchDataHash(s)),
+      fieldRuns: fieldRuns.filter(r => findRecord(ledger, r.id)?.dataHash === fieldDataHash(r))
     },
     null,
     1
@@ -299,7 +305,7 @@ export function buildExperimentFile(ledger: LedgerState, sessions: readonly LabS
 }
 
 export type ExperimentFile =
-  | { kind: 'ledger'; ledger: LedgerState; sessions: LabSession[] }
+  | { kind: 'ledger'; ledger: LedgerState; sessions: LabSession[]; fieldRuns: FieldRun[] }
   /** A data file saved before the ledger existed */
   | { kind: 'earlier'; sessions: LabSession[] }
   | { kind: 'rejected'; reason: 'unreadable' | 'changed' };
@@ -337,14 +343,21 @@ export function parseExperimentFile(text: string): ExperimentFile {
     return { kind: 'rejected', reason: 'unreadable' };
   }
   if (data?.format === FILE_FORMAT) {
-    const { ledger, hunchSessions } = data;
-    if (!isLedgerState(ledger) || !Array.isArray(hunchSessions) || !hunchSessions.every(isStoredSession)) {
+    const { ledger, hunchSessions, fieldRuns = [] } = data;
+    if (
+      !isLedgerState(ledger) ||
+      !Array.isArray(hunchSessions) ||
+      !hunchSessions.every(isStoredSession) ||
+      !Array.isArray(fieldRuns) ||
+      !fieldRuns.every(isFieldRun)
+    ) {
       return { kind: 'rejected', reason: 'unreadable' };
     }
     const intact =
       verifyLedger(ledger).ok &&
-      hunchSessions.every(s => findRecord(ledger, s.id)?.dataHash === hunchDataHash(s));
-    return intact ? { kind: 'ledger', ledger, sessions: hunchSessions } : { kind: 'rejected', reason: 'changed' };
+      hunchSessions.every(s => findRecord(ledger, s.id)?.dataHash === hunchDataHash(s)) &&
+      fieldRuns.every(r => findRecord(ledger, r.id)?.dataHash === fieldDataHash(r));
+    return intact ? { kind: 'ledger', ledger, sessions: hunchSessions, fieldRuns } : { kind: 'rejected', reason: 'changed' };
   }
   if (Array.isArray(data?.sessions)) {
     // Protocol 4 sessions only travel inside a ledger file.

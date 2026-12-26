@@ -2843,6 +2843,7 @@ export const App: React.FC = () => {
             isSimulating={isSimulating || isReplaying}
             isConnected={isConnected}
             epochRejected={epochRejected}
+            coherenceScore={spectralMetrics.coherenceScore}
             artifactRate={artifactRate}
             {...commonProps}
           />

@@ -213,7 +213,7 @@ test('sessions from before the ledger and cut-off sessions get their entry; a li
 
 test('the record file carries everything, and a changed file is refused', () => {
   const sessions = [session('a', 1), session('b', 2, { completed: false })];
-  const text = buildExperimentFile(ledgerOf(sessions), sessions);
+  const text = buildExperimentFile(ledgerOf(sessions), sessions, []);
   const back = parseExperimentFile(text);
   assert.equal(back.kind, 'ledger');
   if (back.kind !== 'ledger') return;

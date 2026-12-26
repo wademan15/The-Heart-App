@@ -1,6 +1,6 @@
 /**
  * Pure statistics shared by the heart experiments: the normal distribution, evidence that
- * adds up across sessions, a Bayes factor, and a time-shift test for two coupled series.
+ * adds up across sessions, a Bayes factor, and correlation.
  */
 
 /** Standard normal cumulative probability (Hart 1968 / West 2005, about 1e-15 accuracy). */
@@ -112,48 +112,4 @@ export function pearson(x: readonly number[], y: readonly number[]): number | nu
     syy += dy * dy;
   }
   return sxx > 1e-12 && syy > 1e-12 ? sxy / Math.sqrt(sxx * syy) : null;
-}
-
-export interface CircularShiftResult {
-  r: number;
-  /** One-sided: how often a shifted pairing correlates at least this strongly */
-  p: number;
-  /** r measured in standard deviations of the shifted pairings */
-  z: number;
-  shiftedMean: number;
-  shiftedSd: number;
-  shifts: number;
-}
-
-/**
- * Tests whether x and y move together in time by comparing their correlation with every
- * circular time shift of x from `minShift` to n - `minShift`. Shifting keeps each series'
- * own rhythm intact and breaks only the alignment between them.
- */
-export function circularShiftTest(
-  x: readonly number[],
-  y: readonly number[],
-  minShift: number
-): CircularShiftResult | null {
-  const n = Math.min(x.length, y.length);
-  const first = Math.max(1, Math.floor(minShift));
-  if (n - first < first) return null;
-  const r = pearson(x, y);
-  if (r === null) return null;
-  const y0 = y.slice(0, n);
-  let sum = 0;
-  let sumSq = 0;
-  let atLeast = 0;
-  let shifts = 0;
-  for (let s = first; s <= n - first; s++) {
-    const rs = pearson([...x.slice(s, n), ...x.slice(0, s)], y0) ?? 0;
-    sum += rs;
-    sumSq += rs * rs;
-    if (rs >= r) atLeast++;
-    shifts++;
-  }
-  const shiftedMean = sum / shifts;
-  const shiftedSd = Math.sqrt(Math.max(0, sumSq / shifts - shiftedMean * shiftedMean));
-  if (shiftedSd < 1e-12) return null;
-  return { r, p: (atLeast + 1) / (shifts + 1), z: (r - shiftedMean) / shiftedSd, shiftedMean, shiftedSd, shifts };
 }

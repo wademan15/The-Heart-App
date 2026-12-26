@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo, useContext } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo, useContext, useSyncExternalStore } from 'react';
 import { Eye } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import type { CanvasDrawContext } from '../shared/CanvasStage';
@@ -7,7 +7,9 @@ import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { PreStimulusIntuitiveBento } from './prestimulus/PreStimulusIntuitiveBento';
 import { PreStimulusEmpiricalBento } from './prestimulus/PreStimulusEmpiricalBento';
 import { EvidencePanel } from './prestimulus/EvidencePanel';
-import { useHunchLedger } from './prestimulus/useHunchLedger';
+import { FieldExperiment } from './prestimulus/FieldExperiment';
+import { RecordActions } from './prestimulus/RecordActions';
+import { useExperimentLedger } from './prestimulus/useExperimentLedger';
 import {
   buildPreStimulusIntuitiveCoaching,
   computePreStimulusIntuitiveSummary
@@ -58,6 +60,7 @@ import {
 } from '../../services/prestimulus_labDsp';
 import { HUNCH_PROTOCOL_V4 } from '../../services/hunchEvidence';
 import { liveSessionGate } from '../../services/liveSessionGate';
+import { fieldRunner } from '../../services/fieldRng';
 import { OracleMetrics } from '../../types';
 import { runCardiacPhaseSurrogateTest } from '../../services/advancedNeurocardiologyDsp';
 
@@ -89,6 +92,8 @@ interface PreStimulusLabModuleProps {
   epochRejected?: boolean;
   /** Optional App.tsx sanitizer artifact fraction (0..1; >0.20 triggers SQI gate) */
   artifactRate?: number;
+  /** Live coherence score, 0 to 100 (Heart Field) */
+  coherenceScore?: number;
 }
 
 type ProtocolPhase = 'IDLE' | 'BASELINE' | 'ANTICIPATION' | 'STIMULUS' | 'COOLDOWN' | 'COMPLETE';
@@ -253,7 +258,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   isSimulating = false,
   isConnected,
   epochRejected = false,
-  artifactRate = 0
+  artifactRate = 0,
+  coherenceScore = 0
 }) => {
   const { isIntuitive, t } = useLens();
   const { focusedModuleId } = useContext(ModuleFocusContext);
@@ -410,8 +416,14 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   const drawByteRef = useRef<number | undefined>(undefined);
   const trialSqiDegradedRef = useRef(false);
   const isRunning = phase !== 'IDLE' && phase !== 'COMPLETE';
-  const ledger = useHunchLedger(sessions, activeSessionId, putSessions);
+  const ledger = useExperimentLedger(sessions, activeSessionId, putSessions);
   const recordSession = ledger.record;
+
+  const [experiment, setExperiment] = useState<'hunch' | 'field'>('hunch');
+  const isFieldRunning = useSyncExternalStore(
+    useCallback(onChange => fieldRunner.subscribe(onChange), []),
+    () => fieldRunner.getState().status === 'running'
+  );
 
   // Hold page reloads and app updates while a round is under way
   useEffect(() => {
@@ -961,6 +973,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     setViewSessionId(null);
     setScope('session');
     resetChartFluids();
+    fieldRunner.clear();
     await ledger.startNew();
   };
 
@@ -1765,16 +1778,58 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   const stageRedrawKey = `${phase}-${sqi.status}-${sqi.cleanBeats}-${isIntuitive}-${isDarkMode}`;
   const chartRedrawKey = `${scopeTrials.length}-${hideResults}-${isIntuitive}-${isDarkMode}-${scope}-${viewedSession?.id}`;
 
+  const recordActions = (
+    <RecordActions
+      ledger={ledger}
+      isDarkMode={isDarkMode}
+      isRunning={isRunning || isFieldRunning}
+      onSaveFile={saveRecordFile}
+      onStartFresh={startFresh}
+    />
+  );
   const evidencePanel = (
     <EvidencePanel
       ledger={ledger}
       isDarkMode={isDarkMode}
       isHidden={isHidden}
       isPowered={isPowered}
-      isRunning={isRunning}
-      onSaveFile={saveRecordFile}
-      onStartFresh={startFresh}
+      recordActions={recordActions}
     />
+  );
+  const experimentSwitch = (
+    <div
+      role="group"
+      aria-label="Which experiment"
+      className={`inline-flex items-center gap-0.5 rounded-xl border p-0.5 ${
+        isDarkMode ? 'border-slate-700/80 bg-slate-900/70' : 'border-slate-300 bg-slate-100'
+      }`}
+    >
+      {(['hunch', 'field'] as const).map(kind => (
+        <button
+          key={kind}
+          type="button"
+          disabled={isRunning || isFieldRunning}
+          aria-pressed={experiment === kind}
+          title={
+            kind === 'hunch'
+              ? 'Does your heart shift before a random picture appears?'
+              : 'Do random bits follow your aim while your heart is steady?'
+          }
+          onClick={() => setExperiment(kind)}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border disabled:cursor-not-allowed ${
+            experiment === kind
+              ? isDarkMode
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                : 'bg-white text-amber-900 border-amber-400'
+              : isDarkMode
+                ? 'text-slate-400 border-transparent'
+                : 'text-slate-600 border-transparent'
+          }`}
+        >
+          {kind === 'hunch' ? 'Hunch' : 'Field'}
+        </button>
+      ))}
+    </div>
   );
 
   return (
@@ -1786,8 +1841,14 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         empirical: 'Pre-Stimulus Anticipatory HRV Lab'
       }}
       subtitle={{
-        intuitive: 'Blinded coin-flip experiment testing whether your heart shifts before a random cue vs. chance',
-        empirical: '10,000-Permutation Null Control · Crypto Coin-Flip · Surrogate Cardiac-Phase Assay'
+        intuitive:
+          experiment === 'field'
+            ? 'Do random bits lean the way you aim while your heart is steady?'
+            : 'Blinded coin-flip experiment testing whether your heart shifts before a random cue vs. chance',
+        empirical:
+          experiment === 'field'
+            ? 'Heart Field · 200 bit/s System RNG · Coherence Coupling vs Exact Fair-Bit Null'
+            : '10,000-Permutation Null Control · Crypto Coin-Flip · Surrogate Cardiac-Phase Assay'
       }}
       icon={<Eye size={16} />}
       isMinimized={isMinimized}
@@ -1840,9 +1901,23 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             }
       }
       coachingAccentColor="#f59e0b"
-      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingCue={isIntuitive || experiment === 'field' ? undefined : coachingCue}
     >
-      {isIntuitive ? (
+      {experiment === 'field' ? (
+        <FieldExperiment
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          coherenceScore={coherenceScore}
+          signalClean={sqi.isSignalFresh && !sqi.signalNoisy}
+          canStart={canStart}
+          startTitle={startButtonDisabledReason}
+          guard={persistenceGuard}
+          ledger={ledger}
+          experimentSwitch={experimentSwitch}
+          recordActions={recordActions}
+        />
+      ) : isIntuitive ? (
         <PreStimulusIntuitiveBento
           isDarkMode={isDarkMode}
           isHidden={isHidden}
@@ -1867,6 +1942,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           onStartProtocol={startProtocol}
           onStopProtocol={() => stopProtocol('stopped by hand')}
           evidencePanel={evidencePanel}
+          experimentSwitch={experimentSwitch}
           onUpdateSettings={updateSettings}
           onToggleAudio={handleToggleAudio}
           onExportPng={exportPng}
@@ -1936,6 +2012,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           canStart={canStart}
           stopProtocol={() => stopProtocol('stopped by hand')}
           evidencePanel={evidencePanel}
+          experimentSwitch={experimentSwitch}
           handleToggleAudio={handleToggleAudio}
           exportCsv={exportCsv}
           exportPng={exportPng}

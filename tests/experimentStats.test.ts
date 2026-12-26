@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bayesFactorNormal,
-  circularShiftTest,
   normCdf,
   normInv,
   pearson,
@@ -35,14 +34,7 @@ test('bayesFactorNormal favours chance at z = 0, rises with z and matches a hand
   near(bayesFactorNormal(2, 100, 0.25), 2.0826, 5e-4);
 });
 
-test('pearson and circularShiftTest find a planted link and ignore a flat series', () => {
+test('pearson measures a straight link and ignores a flat series', () => {
   near(pearson([1, 2, 3, 4], [2, 4, 6, 8])!, 1, 1e-12);
   assert.equal(pearson([5, 5, 5], [1, 2, 3]), null);
-  const x = Array.from({ length: 400 }, (_, i) => Math.sin(i / 11) + Math.cos(i / 29));
-  const y = x.map((v, i) => v + 1.5 * Math.sin(i * i));
-  const found = circularShiftTest(x, y, 30)!;
-  assert.equal(found.shifts, 341);
-  assert.ok(found.p < 0.01 && found.z > 2, JSON.stringify(found));
-  assert.equal(circularShiftTest(x.map(() => 1), y, 30), null);
-  assert.equal(circularShiftTest([1, 2, 3], [1, 2, 3], 30), null);
 });
