@@ -54,7 +54,7 @@ function computePopoverRect(
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const popW = Math.min(desiredWidth, vw - 20);
-  const popH = Math.min(desiredHeight, vh - 120);
+  const popH = Math.min(desiredHeight, vh - 138);
   if (!anchor) {
     return {
       left: Math.max(10, Math.round((vw - popW) / 2)),
@@ -67,7 +67,7 @@ function computePopoverRect(
       ? Math.max(10, Math.round((vw - popW) / 2))
       : Math.max(10, Math.min(Math.round(r.right - popW), vw - popW - 10));
   const preferredTop = Math.round(r.bottom + 8);
-  const top = Math.max(60, Math.min(preferredTop, Math.max(60, vh - popH - 12)));
+  const top = Math.max(60, Math.min(preferredTop, Math.max(60, vh - popH - 68)));
   return { left, top };
 }
 
@@ -92,7 +92,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
     if (!open) return;
     const isFull = props.mode === 'sound_studio' || showFullStudio;
     const sync = () => {
-      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 720 : 460));
+      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : 460));
     };
     sync();
     window.addEventListener('resize', sync);
@@ -158,7 +158,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
       onBeforeMutate?.();
       setShowFullStudio(isStudioMode);
       const isFull = isStudioMode;
-      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 720 : 460));
+      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : 460));
     }
     setOpen(next);
   };

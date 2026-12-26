@@ -258,7 +258,7 @@ async function sampleCanvas(page, locator, { numFrames, intervalMs, stripMode, s
 }
 
 async function openSuiteFromSidebar(page, nameMatcher) {
-  await page.locator('button[aria-label*="instrument menu sidebar"]').first().click();
+  await page.locator('button[aria-label*="instrument menu sidebar"]:visible').first().click();
   await page.waitForTimeout(450);
   const liBtn = page.locator('aside li button:visible').filter({ hasText: nameMatcher }).first();
   const btn = (await liBtn.count()) > 0

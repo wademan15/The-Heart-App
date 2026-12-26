@@ -355,7 +355,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
     <div
       role="dialog"
       aria-label="Breath Pacer Studio"
-      className={`w-[420px] max-w-[calc(100vw-1rem)] max-h-[min(84vh,calc(100dvh-5.5rem))] overflow-y-auto rounded-xl border p-3 shadow-2xl flex flex-col gap-2.5 ${shellCls}`}
+      className={`w-[420px] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-10.75rem)] md:max-h-[min(80vh,calc(100dvh-8.25rem))] overflow-y-auto rounded-xl border p-3 shadow-2xl flex flex-col gap-2.5 ${shellCls}`}
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
