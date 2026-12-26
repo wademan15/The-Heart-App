@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2, Palette } from 'lucide-react';
-import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
+import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG } from '../../config/moduleCatalog';
 import { HEART_THEMES, THEME_CATEGORIES } from '../../config/themes';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
@@ -27,7 +27,12 @@ interface CommandItem {
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectWorkspace: (id: string) => void;
+  /** Go to a shell route such as #/lab or #/you/look. */
+  onNavigate: (route: string) => void;
+  onToggleCamera: () => void;
+  onTogglePulseTap: () => void;
+  onToggleRecordSession: () => void;
+  isRecordingSession: boolean;
   onJumpToModule: (id: string) => void;
   onFocusModule: (id: string) => void;
   themeMode: 'day' | 'night';
@@ -46,7 +51,11 @@ interface CommandPaletteProps {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
-  onSelectWorkspace,
+  onNavigate,
+  onToggleCamera,
+  onTogglePulseTap,
+  onToggleRecordSession,
+  isRecordingSession,
   onJumpToModule,
   onFocusModule,
   themeMode,
@@ -89,20 +98,32 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     };
 
-    // Workspaces
-    for (const ws of WORKSPACE_PRESETS) {
+    // Destinations: the five tabs and their sections, in the same route language as the address bar
+    const destinations: Array<{ route: string; label: string; sublabel: string; keywords: string }> = [
+      { route: '#/home', label: 'Home', sublabel: 'Your heart right now', keywords: 'home calm sanctuary console balance wave default stress relax breath' },
+      { route: '#/alien', label: 'Alien', sublabel: 'Go inside the signal: five chambers of light and sound', keywords: '3d immersion alien temple chambers zen visual sleep' },
+      { route: '#/lab', label: 'Lab', sublabel: 'Every instrument, in ten suites', keywords: 'lab suites instruments science clinical frontier observatory' },
+      { route: '#/lab/all', label: 'Lab: all instruments', sublabel: 'Every instrument on one page', keywords: 'all instruments everything grand unification full deck' },
+      { route: '#/journey/progress', label: 'Journey: progress', sublabel: 'Sweet spot, weekly momentum and comfort band', keywords: 'journey progress trend history momentum sweet spot' },
+      { route: '#/journey/sessions', label: 'Journey: sessions', sublabel: 'Every finished breath session, before and after', keywords: 'sessions journal log history practice' },
+      { route: '#/journey/recordings', label: 'Journey: recordings', sublabel: 'Record, load and replay raw sessions, save a snapshot', keywords: 'record recording replay load json export png capture file' },
+      { route: '#/you/sound', label: 'You: sound', sublabel: 'Sound, voice, cues, heartbeat sound and haptics', keywords: 'settings audio sound voice cues heartbeat haptics volume' },
+      { route: '#/you/look', label: 'You: look', sublabel: 'Themes and appearance', keywords: 'settings themes appearance colors style look' },
+      { route: '#/you/guide', label: 'You: guide', sublabel: 'How the app is organized, and the full guide', keywords: 'help guide manual how organized install offline' }
+    ];
+    for (const dest of destinations) {
       pushScored(
         {
-          id: `ws-${ws.id}`,
-          label: ws.name,
-          sublabel: `${ws.modules.length} ${ws.modules.length === 1 ? 'instrument' : 'instruments'} · Switch workspace`,
+          id: `go-${dest.route}`,
+          label: dest.label,
+          sublabel: dest.sublabel,
           category: 'Workspace',
           onSelect: () => {
-            onSelectWorkspace(ws.id);
+            onNavigate(dest.route);
             onClose();
           }
         },
-        [ws.name, ws.shortName, ws.description, ws.id === 'alien_temple' ? '3d immersion temple chambers calm' : ws.id === 'holistic_biofeedback' ? 'calm sanctuary default home breathing stress' : ws.id === 'grand_unification' ? 'all 44 labs' : '']
+        [dest.label, dest.sublabel, dest.keywords]
       );
     }
 
@@ -110,42 +131,43 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const actions: Array<{ item: CommandItem; keywords: string }> = [
       {
         item: {
-          id: 'act-door-calm',
-          label: 'Open Calm Sanctuary (Home Console)',
-          sublabel: 'Default heart-breath wave, protocols, pulse tap & gentle progress',
+          id: 'act-camera',
+          label: 'Use the Fingertip Camera',
+          sublabel: 'Read your pulse from a fingertip over the camera lens, no strap needed',
           category: 'Action',
           onSelect: () => {
-            onSelectWorkspace('holistic_biofeedback');
+            onToggleCamera();
             onClose();
           }
         },
-        keywords: 'calm sanctuary home default stress anxiety relax breath breathing sleep focus no strap camera tap'
+        keywords: 'no strap no gear without strap fingertip camera phone optical ppg signal'
       },
       {
         item: {
-          id: 'act-door-3d',
-          label: 'Enter 3D Immersion (5-Chamber Temple)',
-          sublabel: 'Full-screen living biofeedback visuals, sound mixer & visual guides',
+          id: 'act-pulse-tap',
+          label: 'Use Pulse Tap',
+          sublabel: 'Tap along with your pulse on Home, no gear needed',
           category: 'Action',
           onSelect: () => {
-            onSelectWorkspace('alien_temple');
+            onTogglePulseTap();
+            onNavigate('#/home');
             onClose();
           }
         },
-        keywords: '3d immersion alien temple chambers zen visual calm relax sleep heart'
+        keywords: 'no strap no gear without strap pulse tap wrist signal'
       },
       {
         item: {
-          id: 'act-nostrap',
-          label: 'Use Without a Strap (Pulse Tap or Camera)',
-          sublabel: 'Jump to Home Console to tap your wrist pulse or use fingertip camera',
+          id: 'act-record',
+          label: isRecordingSession ? 'Stop and Save the Raw Recording' : 'Start a Raw Recording',
+          sublabel: 'Save everything your sensor sends into one file you keep',
           category: 'Action',
           onSelect: () => {
-            onSelectWorkspace('holistic_biofeedback');
+            onToggleRecordSession();
             onClose();
           }
         },
-        keywords: 'no strap no gear without strap pulse tap fingertip camera phone optical ppg'
+        keywords: 'record recording capture raw session save file json'
       },
       {
         item: {
@@ -416,7 +438,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     themeMode,
     globalLens,
     isSimulating,
-    onSelectWorkspace,
+    onNavigate,
+    onToggleCamera,
+    onTogglePulseTap,
+    onToggleRecordSession,
+    isRecordingSession,
     onJumpToModule,
     onToggleDayNight,
     onChangeGlobalLens,

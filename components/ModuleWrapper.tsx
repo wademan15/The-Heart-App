@@ -45,6 +45,13 @@ export const ModuleIdContext = createContext<string | null>(null);
 /** When true, ModuleWrapper strips outer card borders, drag grip, minimize & power buttons for clean suite-tab embedding. */
 export const EmbeddedInSuiteContext = createContext<boolean>(false);
 
+/**
+ * True while a consolidated suite is shown as its own Lab page. The suite's outer card
+ * then drops its header (the Lab page bar carries Back, the suite name and its guide),
+ * so an instrument sits under one header instead of three.
+ */
+export const SuitePageContext = createContext<boolean>(false);
+
 interface ThemeProps {
     mode: {
         text: string;
@@ -132,6 +139,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
     const isDarkMode = isDarkModeProp ?? ctxDarkMode;
     const isEmbedded = useContext(EmbeddedInSuiteContext);
+    const isSuitePage = useContext(SuitePageContext);
 
     // ── Lens-aware frame copy ──────────────────────────────────────────────
     const { globalLens } = useContext(GlobalLensContext);
@@ -348,6 +356,16 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             ? 'border-slate-800/90 bg-slate-900/70 text-slate-400 hover:text-slate-100 hover:border-slate-700'
             : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
     }`;
+
+    if (isSuitePage && !isEmbedded && !isFocused) {
+        return (
+            <div id={`module-${id}`} className="relative w-full max-w-full min-w-0">
+                <ModuleIdContext.Provider value={id}>
+                    <div className="min-w-0 w-full space-y-3">{children}</div>
+                </ModuleIdContext.Provider>
+            </div>
+        );
+    }
 
     return (
         <div

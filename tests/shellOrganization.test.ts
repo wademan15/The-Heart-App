@@ -122,3 +122,43 @@ test('Instrument map is truthful: every catalog instrument sits in exactly one L
   assert.equal(LAB_INSTRUMENT_COUNT, [...seen.values()].reduce((a, b) => a + b, 0));
   assert.ok(LAB_INSTRUMENT_COUNT >= MODULE_CATALOG.length);
 });
+
+test('Lab has two views and no legacy workspace presets anywhere in the shell', () => {
+  const lab = readRepoFile('components/shell/LabHubView.tsx');
+  const palette = readRepoFile('components/shell/CommandPalette.tsx');
+  const app = readRepoFile('App.tsx');
+
+  assert.match(lab, /export type LabSubView = 'suites' \| 'all44';/);
+  for (const [name, source] of [
+    ['LabHubView', lab],
+    ['CommandPalette', palette]
+  ] as const) {
+    assert.doesNotMatch(source, /WORKSPACE_PRESETS|clinical_hrv|art_sound_3d|frontier_lab/, `${name} must not offer workspace presets`);
+  }
+  assert.doesNotMatch(app, /handleSelectLayout/, 'Workspace switching left the UI; activeLayoutId is an engine detail');
+  assert.match(lab, /LAB_SUITE_COUNT\} Suites/, 'The Lab pill must show the real number of Lab suites');
+});
+
+test('An open suite has one header, and its tabs stay in one row on phones', () => {
+  const lab = readRepoFile('components/shell/LabHubView.tsx');
+  const wrapper = readRepoFile('components/ModuleWrapper.tsx');
+  const shell = readRepoFile('components/modules/ConsolidatedSuiteShell.tsx');
+
+  assert.match(lab, /<SuitePageContext\.Provider value=\{true\}>/);
+  assert.match(wrapper, /if \(isSuitePage && !isEmbedded && !isFocused\) \{/);
+  assert.match(shell, /flex flex-nowrap sm:flex-wrap/);
+  assert.match(shell, /overflow-x-auto sm:overflow-visible/);
+});
+
+test('Every screen has an address: App keeps the address bar and the screen in step', () => {
+  const app = readRepoFile('App.tsx');
+  assert.match(app, /window\.addEventListener\('popstate', syncFromAddress\)/);
+  assert.match(app, /window\.history\.pushState\(/);
+  assert.match(app, /if \(here && !isShellHash\(here\)\) return;/, 'A foreign hash such as an invite link must be left alone');
+  assert.match(app, /if \(footerTabRef\.current === 'lab'\) setSelectedLabSuiteId\(null\);/, 'Tapping Lab again returns to the suites');
+});
+
+test('The shell carries no disclaimer line', () => {
+  const app = readRepoFile('App.tsx');
+  assert.doesNotMatch(app, /not a medical diagnostic device/);
+});
