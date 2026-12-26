@@ -327,7 +327,7 @@ export function drawHarmonicsSweetnessDialCanvas(
   ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
   ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.fillText(
-    opts.pct !== null ? 'HARMONY SWEETNESS' : 'TUNING IN',
+    opts.pct !== null ? 'SWEETNESS' : 'TUNING IN',
     cx,
     cy + radius * 0.28,
     Math.round(innerR * 1.60)

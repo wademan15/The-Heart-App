@@ -1,3 +1,4 @@
+import { wrapCanvasText } from '../../services/canvasText';
 import React, { useState, useRef, useEffect, useCallback, useMemo, useContext } from 'react';
 import {
   Wind,
@@ -2463,9 +2464,11 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.fillText(lv.countdownText, cx, cy - 7, Math.max(44, r * 1.56));
 
     ctx.fillStyle = labelRgb;
-    const labelFontPx = Math.max(8, Math.min(10.5, r * 0.19));
+    const labelFontPx = Math.max(9, Math.min(10.5, r * 0.19));
     ctx.font = `600 ${labelFontPx.toFixed(1)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 12, Math.max(44, r * 1.56));
+    wrapCanvasText(s => ctx.measureText(s).width, lv.phaseLabel.toUpperCase(), Math.max(44, r * 1.56)).forEach(
+      (line, i) => ctx.fillText(line, cx, cy + 12 + i * (labelFontPx + 1.5))
+    );
 
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';

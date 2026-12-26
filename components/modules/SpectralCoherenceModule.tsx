@@ -1,3 +1,4 @@
+import { fitBannerSegments, fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
@@ -635,12 +636,15 @@ function drawMbdCpl(
     ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
+    fillWrappedCentered(
+      ctx,
       plain
         ? 'Tracking live heart rhythms — gathering ~24 heartbeats'
         : 'Buffering beats for Modified B-Distribution (MBD β=0.015) + 10-connected CPL...',
       width / 2,
-      height / 2
+      height / 2,
+      width - 16,
+      16
     );
     return;
   }
@@ -801,12 +805,12 @@ function drawMbdCpl(
   ctx.textBaseline = 'top';
   const topLabel = plain
     ? `Live heart waves · ${mbd.tfpfApplied ? 'noise filter active' : 'clean signal'}`
-    : `MBD β=${mbd.beta.toFixed(3)} · 10-Connected CPL · SNR ${mbd.snrDb.toFixed(1)} dB${mbd.tfpfApplied ? ' · TFPF active' : ''}`;
+    : `MBD β=${mbd.beta.toFixed(3)} · SNR ${mbd.snrDb.toFixed(1)} dB${mbd.tfpfApplied ? ' · TFPF active' : ''} · 10-Connected CPL`;
   ctx.save();
   ctx.beginPath();
   ctx.rect(MARGIN.l, 0, pw, MARGIN.t);
   ctx.clip();
-  ctx.fillText(topLabel, MARGIN.l + 4, 5);
+  ctx.fillText(fitBannerSegments(s => ctx.measureText(s).width, topLabel, pw - 8), MARGIN.l + 4, 5);
   ctx.restore();
 
   ctx.fillStyle = pal.axis;

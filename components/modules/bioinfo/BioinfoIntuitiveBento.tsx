@@ -33,6 +33,7 @@ export interface BioinfoTimelineMarkView {
   bandLeftPct: number;
   bandWidthPct: number;
   row: 'top' | 'bottom';
+  lane: 0 | 1;
   align: 'left' | 'center' | 'right';
   isModel?: boolean;
 }
@@ -425,9 +426,9 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                   </p>
                 ) : (
                   <>
-                    <div className="relative h-20 mx-2">
+                    <div className="relative h-28 mx-2">
                       <div
-                        className={`absolute left-0 right-0 top-9 h-px ${
+                        className={`absolute left-0 right-0 top-[53px] h-px ${
                           isDarkMode ? 'bg-slate-700' : 'bg-slate-300'
                         }`}
                       />
@@ -442,7 +443,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                           <React.Fragment key={m.key}>
                             {m.bandWidthPct > 0 && (
                               <div
-                                className="absolute top-[30px] h-3 rounded-sm"
+                                className="absolute top-[47px] h-3 rounded-sm"
                                 style={{
                                   left: `${m.bandLeftPct}%`,
                                   width: `${m.bandWidthPct}%`,
@@ -453,7 +454,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                               />
                             )}
                             <div
-                              className="absolute top-[31px] w-3 h-3 -ml-[6px] rounded-full border-2"
+                              className="absolute top-[47px] w-3 h-3 -ml-[6px] rounded-full border-2"
                               style={{
                                 left: `${m.pctPos}%`,
                                 backgroundColor: m.isModel ? 'transparent' : m.color,
@@ -463,7 +464,13 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                             />
                             <div
                               className={`absolute text-[11px] font-medium whitespace-nowrap ${transformCls} ${
-                                m.row === 'top' ? 'top-0' : 'top-12'
+                                m.row === 'top'
+                                  ? m.lane === 0
+                                    ? 'top-[22px]'
+                                    : 'top-[4px]'
+                                  : m.lane === 0
+                                    ? 'top-[66px]'
+                                    : 'top-[84px]'
                               }`}
                               style={{
                                 left: `${m.pctPos}%`,

@@ -296,7 +296,7 @@ export function drawPlanetaryAlignmentDialCanvas(
   ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
   ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.fillText(
-    opts.pct !== null ? 'HARMONIC ALIGNMENT' : opts.moodLabel.toUpperCase(),
+    opts.pct !== null ? 'ALIGNMENT' : opts.moodLabel.toUpperCase(),
     cx,
     cy + radius * 0.28,
     Math.round(innerR * 1.60)

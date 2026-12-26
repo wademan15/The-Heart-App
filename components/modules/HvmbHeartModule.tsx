@@ -106,6 +106,8 @@ interface CameraPreset {
   intuitiveLabel: string;
   pos: [number, number, number];
   target: [number, number, number];
+  /** Half width and half height that must fill the stage: the camera distance follows its shape. */
+  fit?: { halfW: number; halfH: number };
 }
 
 const CAMERA_PRESETS: CameraPreset[] = [
@@ -141,8 +143,9 @@ const CAMERA_PRESETS: CameraPreset[] = [
     id: 'DISSECTION',
     empiricalLabel: 'Ribbon',
     intuitiveLabel: 'Unrolled',
-    pos: [0, 0.35, 6.2],
-    target: [0, 0, 0]
+    pos: [-0.08, 0.35, 6.2],
+    target: [-0.08, 0, 0],
+    fit: { halfW: 2.05, halfH: 0.84 }
   }
 ];
 
@@ -530,6 +533,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     active: boolean;
     pos: [number, number, number];
     target: [number, number, number];
+    fit?: CameraPreset['fit'];
   }>({ active: false, pos: [0.52, 0.65, 5.1], target: [0.05, -0.05, 0] });
 
   const livePhaseRef = useRef(0.24);
@@ -1012,7 +1016,8 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     cameraTransitionRef.current = {
       active: true,
       pos: preset.pos,
-      target: preset.target
+      target: preset.target,
+      fit: preset.fit
     };
     if (preset.id === 'DISSECTION' && explodeRatio < 0.85) {
       setExplodeRatio(1);
@@ -1082,6 +1087,8 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
       cameraTransitionRef.current.active = false;
     };
     controls.addEventListener('start', onControlStart);
+    // The unrolled strap is filmed from closer than the folded heart
+    controls.minDistance = 1.4;
 
     // 1. Procedural Striated Myocardial Fiber Textures
     const { albedoMap, bumpMap } = createMyocardialFiberTextures(
@@ -1287,6 +1294,11 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         if (camTr.active) {
           _camGoalPos.set(camTr.pos[0], camTr.pos[1], camTr.pos[2]);
           _camGoalTarget.set(camTr.target[0], camTr.target[1], camTr.target[2]);
+          if (camTr.fit) {
+            const tanHalfFov = Math.tan((camera.fov * Math.PI) / 360);
+            const dist = Math.max(camTr.fit.halfW / (tanHalfFov * camera.aspect), camTr.fit.halfH / tanHalfFov);
+            _camGoalPos.sub(_camGoalTarget).setLength(dist).add(_camGoalTarget);
+          }
           const alpha = 1 - Math.exp(-5.5 * dt);
           camera.position.lerp(_camGoalPos, alpha);
           controls.target.lerp(_camGoalTarget, alpha);

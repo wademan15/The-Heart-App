@@ -1880,6 +1880,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
         bandLeftPct: m.bandLeftPct,
         bandWidthPct: m.bandWidthPct,
         row: m.row,
+        lane: m.lane,
         align: m.align,
         isModel: m.isModel,
         ms: m.ms,

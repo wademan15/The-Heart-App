@@ -691,21 +691,23 @@ const StandingWaveOscilloscope: React.FC<{
       ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.78)' : 'rgba(51, 65, 85, 0.85)';
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
       ctx.textAlign = 'left';
+      const sizeBadge = intuitive
+        ? `size +/-${st.smoothMaxAbs.toFixed(1)}`
+        : `+/-${st.smoothMaxAbs.toFixed(1)} mG`;
+      const fullBadge = intuitive
+        ? 'Standing Wave · Locked in Place'
+        : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
+      // Room for one more digit in the size, so the wording never flips as the wave grows
+      const badgeRoom = width - 16 - ctx.measureText(`${sizeBadge}0`).width - 10;
       const leftBadge =
-        width < 260
-          ? intuitive
-            ? 'Locked Wave'
-            : `${BENTOV_LOCKED_CYCLES} Cycles`
+        ctx.measureText(fullBadge).width <= badgeRoom
+          ? fullBadge
           : intuitive
-            ? 'Standing Wave · Locked in Place'
-            : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
+            ? 'Locked Wave'
+            : `${BENTOV_LOCKED_CYCLES} Cycles`;
       ctx.fillText(leftBadge, 8, 13);
       ctx.textAlign = 'right';
-      ctx.fillText(
-        intuitive ? `size +/-${st.smoothMaxAbs.toFixed(1)}` : `+/-${st.smoothMaxAbs.toFixed(1)} mG`,
-        width - 8,
-        13
-      );
+      ctx.fillText(sizeBadge, width - 8, 13);
     }, []);
 
     return (

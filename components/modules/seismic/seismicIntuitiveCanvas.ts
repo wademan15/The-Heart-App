@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../../services/canvasText.ts';
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import {
@@ -333,7 +334,7 @@ export function drawSeismicSingleBeatCanvas(
     const msg = !snap.hasData
       ? 'Waiting for chest strap motion signal...'
       : `Gathering clean heartbeats (${snap.beats} of ${SEISMIC_MIN_WARMUP_BEATS})`;
-    ctx.fillText(msg, w / 2, h / 2, Math.max(80, w - 32));
+    fillWrappedCentered(ctx, msg, w / 2, h / 2, Math.max(80, w - 32));
     ctx.restore();
     return;
   }
@@ -507,7 +508,7 @@ export function drawSeismicIntuitiveTrendCanvas(
     ctx.font = '500 12px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Your 5-minute valve clarity trend builds as clean beats arrive.', w / 2, h / 2, Math.max(80, w - 32));
+    fillWrappedCentered(ctx, 'Your 5-minute valve clarity trend builds as clean beats arrive.', w / 2, h / 2, Math.max(80, w - 32));
     ctx.restore();
     return;
   }

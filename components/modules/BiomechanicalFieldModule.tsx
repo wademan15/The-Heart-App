@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Move } from 'lucide-react';
 import { BreathPhase, GaitMetrics, SomaticMetrics } from '../../types';
@@ -1055,7 +1056,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           : L.hasAccProp
             ? 'Awaiting raw chest accelerometer stream (Polar H10 ACC or Simulator)'
             : 'No raw ACC buffer connected';
-      ctx.fillText(msg, width / 2, height / 2, Math.max(80, width - 32));
+      fillWrappedCentered(ctx, msg, width / 2, height / 2, Math.max(80, width - 32));
       ctx.textAlign = 'left';
       return;
     }

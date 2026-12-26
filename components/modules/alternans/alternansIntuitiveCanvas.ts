@@ -399,10 +399,13 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   ctx.fillText('Even Beats', padX, 16);
   ctx.fillStyle = steadinessPct !== null && steadinessPct < 65 ? amber : sky;
   ctx.fillText('Odd Beats', padX + 78, 16);
+  const legendRight = padX + 78 + ctx.measureText('Odd Beats').width;
 
   if (steadinessPct !== null && steadinessPct >= 88) {
-    const badge = 'One Single Line = Steady';
+    const fullBadge = 'One Single Line = Steady';
     ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+    const fits = legendRight + 8 + ctx.measureText(fullBadge).width + 16 <= width - padX;
+    const badge = fits ? fullBadge : 'Steady';
     const bw = ctx.measureText(badge).width + 16;
     const bx = width - padX - bw;
     ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.14)' : 'rgba(13,148,136,0.10)';

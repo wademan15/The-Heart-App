@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
@@ -1011,11 +1012,12 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
               : intuitive
                 ? 'Connect a Polar H10 chest strap or start Demo Mode'
                 : 'Awaiting synchronized Polar H10 ECG + ACC (or Demo Mode)';
-      ctx.fillText(headline, width / 2, padT + plotH * 0.44, Math.max(80, width - 32));
+      fillWrappedCentered(ctx, headline, width / 2, padT + plotH * 0.44, Math.max(80, width - 32));
 
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.fillStyle = P.muted;
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         intuitive
           ? 'Both signals are needed to measure the real spark-to-beat gap'
           : 'No fallback PEP is fabricated when raw ECG or SCG is absent',
@@ -1501,13 +1503,14 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     if (visible.length < 2) {
       ctx.fillStyle = P.muted;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         intuitive
           ? 'Your 5-minute trend builds as clean heartbeats arrive'
           : 'Five-minute PEP trend builds as clean ensembles accumulate',
         width / 2,
-        height / 2 + 3
+        height / 2 + 3,
+        width - 16
       );
       ctx.textAlign = 'left';
       return;

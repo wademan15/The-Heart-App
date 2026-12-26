@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitBannerSegments, layoutHorizonCone, wrapCanvasText } from '../services/canvasText.ts';
+import {
+  fillWrappedCentered,
+  fitBannerSegments,
+  layoutHorizonCone,
+  spreadLabelCenters,
+  wrapCanvasText
+} from '../services/canvasText.ts';
 
 const measure = (s: string) => s.length * 6;
 
@@ -32,4 +38,32 @@ test('Time Perception zone labels stay a full text row clear of every spoke tick
       }
     }
   }
+});
+
+test('spreadLabelCenters leaves clear labels alone and separates touching ones inside the edges', () => {
+  const clear = [{ center: 40, width: 20 }, { center: 120, width: 20 }];
+  assert.deepEqual(spreadLabelCenters(clear, 0, 200), [40, 120]);
+
+  // All Raw Numbers on a phone: Slow Drift, 10s Wave, Breath
+  const bands = [{ center: 24, width: 54 }, { center: 60, width: 43 }, { center: 180, width: 33 }];
+  const out = spreadLabelCenters(bands, 4, 330);
+  assert.ok(out[0] - 27 >= 4);
+  assert.ok(out[1] - 21.5 - (out[0] + 27) >= 8);
+  assert.equal(out[2], 180);
+
+  const right = spreadLabelCenters([{ center: 180, width: 40 }, { center: 195, width: 40 }], 0, 200);
+  assert.ok(right[1] + 20 <= 200 && right[1] - right[0] >= 48);
+});
+
+test('fillWrappedCentered centres the block on the baseline it was given', () => {
+  const drawn: { text: string; x: number; y: number }[] = [];
+  const ctx = {
+    measureText: (s: string) => ({ width: measure(s) }),
+    fillText: (text: string, x: number, y: number) => drawn.push({ text, x, y })
+  } as unknown as CanvasRenderingContext2D;
+  fillWrappedCentered(ctx, 'one two', 50, 100, 500);
+  assert.deepEqual(drawn, [{ text: 'one two', x: 50, y: 100 }]);
+  drawn.length = 0;
+  fillWrappedCentered(ctx, 'one two', 50, 100, 30, 14);
+  assert.deepEqual(drawn.map(d => d.y), [93, 107]);
 });

@@ -478,11 +478,11 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         transmission:
           'When two hearts share one calm rhythm, the space between them stops dividing and begins to sing.',
         visualGuide:
-          'Two opposing luminous heart spheres radiate concentric waves toward one another; as phase-locking rises, a shimmering golden interference bridge weaves directly between the two spheres.',
+          'Your heart sends its waves across to an open place beside it. When a second heart joins your circle it lights up there, answers with its own waves, and a golden bridge weaves between you as the two rhythms lock.',
         audioGuide:
           'Twin harmonic voices drift gently together across stereo space and converge toward pure unison the instant both rhythms share one beat.',
         practiceCue:
-          'Breathe alongside a partner—or align solo with the guided Breath Horizon—and watch the golden bridge solidify between both orbs.'
+          'Start a circle in Two-Heart Sync, breathe together, and watch the golden bridge grow as your hearts fall into step.'
       },
       {
         index: 3,

@@ -366,9 +366,9 @@ export const LOOK_DATA_STREAMS: Record<
   peace: [
     // V-A: Twin-Torus & Peace Constellation
     [
-      { moduleId: 'dyadic_sync', signal: 'Two-heart phase-locking value (dyadicPlv) synchronizing the interlocking twin tori', role: 'both' },
+      { moduleId: 'dyadic_sync', signal: 'Measured two-heart phase lock (dyadicPlv) turning the twin tori gold where they cross; each keeps its own color while you are alone', role: 'both' },
       { moduleId: 'coherence_memory', signal: 'Saved persistent calm-session stars (peaceStars) orbiting the sanctuary constellation', role: 'visual' },
-      { moduleId: 'spectral', signal: 'Live coherence brightening the golden twin-torus center bridge', role: 'both' },
+      { moduleId: 'spectral', signal: 'Live coherence brightening the constellation web', role: 'both' },
       { moduleId: 'telemetry', signal: 'Hardware sensor status distinguishing verified H10 stars from simulated stars', role: 'visual' },
       { moduleId: 'tuner', signal: '128 Hz planetary octave pad & 7.83 Hz Schumann binaural carrier', role: 'audio' }
     ],
@@ -382,9 +382,9 @@ export const LOOK_DATA_STREAMS: Record<
     ],
     // V-C: Two-Heart Interference Bridge
     [
-      { moduleId: 'dyadic_sync', signal: 'Live dyadic PLV forging a blazing golden interference bridge between opposing spheres', role: 'both' },
-      { moduleId: 'pulse', signal: 'Synchronized cardiac beat pulses radiating across both spheres', role: 'both' },
-      { moduleId: 'spectral', signal: 'Shared coherence amplifying bridge brilliance & harmonic chorus', role: 'both' },
+      { moduleId: 'dyadic_sync', signal: 'Measured two-heart phase lock (dyadicPlv) building the golden bridge once a second heart joins your circle', role: 'both' },
+      { moduleId: 'pulse', signal: 'Your beat pulsing through your own heart sphere', role: 'both' },
+      { moduleId: 'spectral', signal: 'Your coherence brightening the waves your heart sends out & the harmonic chorus', role: 'both' },
       { moduleId: 'tuner', signal: '128 Hz dual-sphere stereo harmonic chorus', role: 'audio' }
     ],
     // V-D: Planetary Schumann Horizon

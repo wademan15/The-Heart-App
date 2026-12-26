@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Users, RefreshCw } from 'lucide-react';
@@ -1576,7 +1577,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
               : il
                 ? `Gathering heartbeats from both of you (~${r.warmupRemainingSec} s left)...`
                 : `Warming up dual-heart buffer: ${r.overlapSec.toFixed(0)} / ${DYADIC_MIN_OVERLAP_SEC} s`;
-        ctx.fillText(msg, tx + innerW / 2, midY - 5, Math.max(40, innerW - 12));
+        fillWrappedCentered(ctx, msg, tx + innerW / 2, midY - 5, Math.max(40, innerW - 12));
         ctx.textAlign = 'left';
       }
       ctx.restore();

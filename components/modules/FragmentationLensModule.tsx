@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanEye } from 'lucide-react';
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
@@ -1155,13 +1156,14 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     if (n < 2) {
       ctx.fillStyle = p.axisText;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         s.isIntuitive
           ? 'Trend adds a point every 5 seconds once calibrated'
           : 'Trend fills in every 5 s once >=60 clean NN beats accumulate',
         padL + w / 2,
-        padT + h / 2
+        padT + h / 2,
+        w - 16
       );
       ctx.textAlign = 'left';
       return;

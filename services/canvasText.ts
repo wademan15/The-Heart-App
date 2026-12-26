@@ -21,6 +21,47 @@ export function wrapCanvasText(measure: MeasureText, text: string, maxWidth: num
   return lines;
 }
 
+/**
+ * Draws centred text wrapped to `maxWidth`, with the block centred on `baselineY`.
+ * Set the font and fill first; leaves textAlign as 'center'.
+ */
+export function fillWrappedCentered(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  baselineY: number,
+  maxWidth: number,
+  lineHeight = 14
+): void {
+  const lines = wrapCanvasText(s => ctx.measureText(s).width, text, maxWidth);
+  ctx.textAlign = 'center';
+  lines.forEach((line, i) => ctx.fillText(line, cx, baselineY + (i - (lines.length - 1) / 2) * lineHeight));
+}
+
+/**
+ * Nudges centred labels on one row apart. `labels` are in left-to-right order; each keeps
+ * its own position unless it would touch a neighbour or leave `minX`..`maxX`.
+ */
+export function spreadLabelCenters(
+  labels: readonly { center: number; width: number }[],
+  minX: number,
+  maxX: number,
+  gap = 8
+): number[] {
+  const out = labels.map(l => l.center);
+  let edge = minX - gap;
+  labels.forEach((l, i) => {
+    out[i] = Math.max(out[i], edge + gap + l.width / 2);
+    edge = out[i] + l.width / 2;
+  });
+  edge = maxX + gap;
+  for (let i = labels.length - 1; i >= 0; i--) {
+    out[i] = Math.min(out[i], edge - gap - labels[i].width / 2);
+    edge = out[i] - labels[i].width / 2;
+  }
+  return out;
+}
+
 /** Drops trailing ` · ` segments until the banner fits, always keeping the first one whole. */
 export function fitBannerSegments(measure: MeasureText, text: string, maxWidth: number): string {
   const parts = text.split(' · ');

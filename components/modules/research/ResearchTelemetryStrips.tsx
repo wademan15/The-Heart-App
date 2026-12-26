@@ -278,13 +278,11 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
       <svg viewBox="0 0 360 96" className="w-full h-24 cursor-crosshair">
         <path d={fracPath} fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="3 2" />
         <path d={harmPath} fill="none" stroke="#22d3ee" strokeWidth="2" />
-        <text x={10} y={14} fontSize="8" fill="#22d3ee" fontFamily="monospace">
-          ── Periodic Harmonic ({cgsa.harmonicPeakHz.toFixed(2)} Hz)
-        </text>
-        <text x={200} y={14} fontSize="8" fill="#f59e0b" fontFamily="monospace">
-          --- 1/f^β Fractal Floor (~85% awake / ~40% NREM)
-        </text>
       </svg>
+      <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[10px]">
+        <span className="text-cyan-500">── Periodic Harmonic ({cgsa.harmonicPeakHz.toFixed(2)} Hz)</span>
+        <span className="text-amber-500">--- 1/f^β Fractal Floor (~85% awake / ~40% NREM)</span>
+      </div>
     </div>
   );
 };

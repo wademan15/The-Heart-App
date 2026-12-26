@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Droplet } from 'lucide-react';
 import type {
@@ -945,7 +946,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             : curLens === 'INTUITIVE'
               ? 'Turn on the camera or run demo mode to view your live pulse wave'
               : 'Start Camera PPG (or Demo Mode) to stream optical PPG waveform';
-      ctx.fillText(emptyMsg, cx, height - 10, Math.max(40, width - 20));
+      fillWrappedCentered(ctx, emptyMsg, cx, height - 16, Math.max(40, width - 20));
       ctx.textAlign = 'left';
       return;
     }
@@ -1245,13 +1246,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (beats.length < 2) {
       trendScaleRef.current = null;
       ctx.fillStyle = muted;
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         curLens === 'INTUITIVE'
           ? 'Your beat-by-beat pulse travel time appears after a few clean beats'
           : `Beat-to-beat ${hasPep ? 'PTT' : 'PAT'} trend appears after 2+ accepted beats`,
         width / 2,
-        height / 2 + 3
+        height / 2 + 3,
+        width - 16
       );
       ctx.textAlign = 'left';
       return;

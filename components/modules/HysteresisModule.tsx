@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCcw } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
@@ -629,7 +630,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         : plain
           ? `Learning your calm zone (${q.warmupPct}%) — sit still for ~${q.warmupRemainingSec}s`
           : `Calibrating resting HR x RMSSD baseline (${q.warmupPct}%) · ~${q.warmupRemainingSec}s`;
-      ctx.fillText(emptyMsg, padL + plotW / 2, padT + plotH / 2, Math.max(40, plotW - 16));
+      fillWrappedCentered(ctx, emptyMsg, padL + plotW / 2, padT + plotH / 2, Math.max(40, plotW - 16));
       ctx.textAlign = 'left';
       return;
     }

@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { BreathPhase, ZeroPointMetrics } from '../../types';
@@ -1418,13 +1419,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     if (hist.length < 2) {
       ctx.fillStyle = p.canvasMuted;
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         intuitive
           ? 'Stillness timeline fills in as live heartbeats arrive...'
           : 'Accumulating 1 Hz diastolic stillness timeline...',
         padL + w / 2,
-        padT + h / 2 + 3
+        padT + h / 2 + 3,
+        w - 16
       );
       ctx.textAlign = 'left';
       return;
@@ -1723,7 +1725,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.14)' : 'rgba(13, 148, 136, 0.13)';
           ctx.fillRect(x0, padT, x1 - x0, h);
           ctx.fillStyle = p.teal;
-          ctx.font = '8.5px JetBrains Mono, ui-monospace, monospace';
+          ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
           ctx.textAlign = 'center';
           if (x1 - x0 >= 18) {
             ctx.fillText('TP', (x0 + x1) / 2, padT + 9);

@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { BreathPhase, SeismicMetrics } from '../../types';
@@ -844,7 +845,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.font = cfg.isIntuitive ? '500 12px ui-sans-serif, system-ui, sans-serif' : '11px monospace';
       ctx.fillStyle = textMuted;
       ctx.textAlign = 'center';
-      ctx.fillText(
+      fillWrappedCentered(
+        ctx,
         cfg.isIntuitive
           ? 'Waiting for chest strap motion signal...'
           : 'Awaiting dorso-ventral Z-axis accelerometer stream...',
@@ -1236,7 +1238,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     // Bottom axis footer
-    ctx.font = '8.5px monospace';
+    ctx.font = '9px monospace';
     ctx.fillStyle = textMuted;
     ctx.textAlign = 'left';
     const hopSec = an.fs > 0 ? Math.max(4, an.winN >> 2) / an.fs : 0.08;

@@ -284,6 +284,34 @@ test('layoutTimelineMarks clamps edges and separates closely spaced intervals in
   assert.notEqual(marks[1].row, marks[2].row);
 });
 
+test('layoutTimelineMarks keeps every label clear of its neighbours on a phone', () => {
+  const mark = (key: string, label: string, ms: number, spread: number) => ({
+    key, label, intuitive: label, frontier: label, ms, spread, color: '#22d3ee'
+  });
+  const marks = layoutTimelineMarks(
+    [
+      mark('r', 'R-peak', 0, 0),
+      mark('qrs', 'QRS end', 92, 3),
+      mark('pep', 'Valve (PEP)', 95, 2),
+      mark('pat', 'Pulse (PAT)', 235, 6),
+      mark('torsion', 'Twist* (model)', 260, 4),
+      mark('qt', 'T end (QT)', 385, 5)
+    ],
+    450
+  );
+  const boxes = marks.map(m => {
+    const w = `${m.label} ${m.ms}+${m.spread}`.length * 6;
+    const x = (m.pctPos / 100) * 290;
+    const left = m.align === 'left' ? x : m.align === 'right' ? x - w : x - w / 2;
+    return { slot: `${m.row}${m.lane}`, left, right: left + w };
+  });
+  for (const a of boxes) {
+    for (const b of boxes) {
+      if (a !== b && a.slot === b.slot) assert.ok(a.right <= b.left || b.right <= a.left);
+    }
+  }
+});
+
 test('resolves linked central Breath Pacer from bridge snapshot or fallback props and exports CSV', () => {
   const fromBridge = resolveLinkedBreathPacer({
     bridgeSnap: { isRunning: true, orbScale: 0.65, phaseLabel: 'Exhale', rateBpm: 5.5 }

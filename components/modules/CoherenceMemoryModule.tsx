@@ -1,3 +1,4 @@
+import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Brain } from 'lucide-react';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
@@ -1310,7 +1311,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               : hasSimFeed
                 ? 'Simulation active — connect sensor to record history'
                 : 'Connect heart sensor & record 2+ snapshots to plot';
-        ctx.fillText(promptText, padL + plotW * 0.5, padT + plotH * 0.5 + 4, plotW - 16);
+        fillWrappedCentered(ctx, promptText, padL + plotW * 0.5, padT + plotH * 0.5 + 4, plotW - 16);
       }
 
       // Live right-edge telemetry marker ONLY when real hardware or simulation feed is active
