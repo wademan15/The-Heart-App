@@ -1,5 +1,6 @@
 /** Breath retention history on this device. Only sessions measured on a real strap are written. */
 import { appendCalmEntry } from './calmSessionJournal.ts';
+import { captureCosmicContext } from './cosmicContext.ts';
 import { canPersistHardwareRetention } from './pacerDsp.ts';
 import type { RetentionProgram, RetentionSession } from './retentionDsp.ts';
 
@@ -74,7 +75,8 @@ export function saveRetentionSession(
       beforeBalance: 0,
       afterBalance: 0,
       beforeHrvMs: session.baseline?.rmssd ?? 0,
-      afterHrvMs: session.closing?.rmssd ?? 0
+      afterHrvMs: session.closing?.rmssd ?? 0,
+      context: captureCosmicContext()
     });
   }
   return { saved: true, sessions };
