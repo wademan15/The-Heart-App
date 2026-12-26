@@ -386,7 +386,7 @@ function buildSections(
             ? 'NO SIGNAL'
             : !timeReady
               ? `Warming up (${rrCount}/10 beats)`
-              : `ln(RMSSD): ${fmt(metrics.vagalLogRmssd, 2)} · Bio-Age ${fmt(metrics.vagalPhysioAge, 0)}y`,
+              : `ln(RMSSD): ${fmt(metrics.vagalLogRmssd, 2)} · Bio-Age ${metrics.vagalPhysioAge > 0 ? `${fmt(metrics.vagalPhysioAge, 0)}y` : '--'}`,
           tone: isOffline || !timeReady ? 'default' : 'emerald',
           glossaryId: 'rmssd'
         },

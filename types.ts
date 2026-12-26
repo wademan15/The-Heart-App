@@ -713,7 +713,7 @@ export interface DiagnosticsMetrics {
   // === SHORT-HORIZON & HARDWARE CLOCK METADATA (Biofeedback Accuracy Upgrades) ===
   rmssd30s?: number;         // 30-beat Kamath-cleaned rolling RMSSD for reactive loops
   meanHr30s?: number;        // 30-beat Kamath-cleaned rolling HR for hysteresis parity
-  coherence60s?: number;     // 60 s short-window Welch coherence for Auto-Pace / live loops
+  coherence60s?: number;     // Same value as coherenceScore: how steady the last 60 s were
   alpha1Ready?: boolean;     // True only when DFA alpha1 actually executed on >= 64 beats
   alpha2Ready?: boolean;     // True only when DFA alpha2 actually executed on >= 150 beats
   pmdEcgRPeakMs?: number;    // Latest hardware-clocked physical R-peak timestamp (ms)

@@ -327,7 +327,7 @@ export function evaluateFocusFromDiagnostics(
       const rmssdNorm = clamp(((d.rmssd ?? 38) - 12) / 60, 0, 1);
       coherence = clamp(0.6 * rmssdNorm + 0.4 * baseCoh, 0, 1);
       stillness = clamp(0.6 + 0.4 * rmssdNorm, 0, 1);
-      summaryText = `Vagal Age ${Math.round(d.vagalPhysioAge ?? 30)} yrs`;
+      summaryText = d.vagalPhysioAge ? `Vagal Age ${Math.round(d.vagalPhysioAge)} yrs` : 'Vagal Age';
       break;
     }
     case 'neuro': {

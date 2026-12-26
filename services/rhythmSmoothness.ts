@@ -136,19 +136,6 @@ export function evaluateRhythmSmoothness(
   const zeroFraction = diffs.length > 0 ? zeroDiffs / diffs.length : 0;
   const maxStepRatio = rmssdMs > 1e-6 ? maxAbsDiff / rmssdMs : 0;
 
-  // Second-difference cusp concentration (rectified-sine bounce cusps & square-wave corners)
-  let d2SqSum = 0;
-  let d2MaxAbs = 0;
-  const d2Count = Math.max(0, diffs.length - 1);
-  for (let i = 0; i < d2Count; i++) {
-    const d2 = diffs[i + 1] - diffs[i];
-    const ad2 = Math.abs(d2);
-    d2SqSum += d2 * d2;
-    if (ad2 > d2MaxAbs) d2MaxAbs = ad2;
-  }
-  const d2Rms = d2Count > 0 ? Math.sqrt(d2SqSum / d2Count) : 0;
-  const cuspRatio = d2Rms > 1e-6 ? d2MaxAbs / d2Rms : 0;
-
   let inflectionCount = 0;
   let prevNonZero = 0;
   let totalNonZero = 0;
@@ -207,13 +194,14 @@ export function evaluateRhythmSmoothness(
 
   // Nyquist-safe fragmentation & impostor separation gate:
   // Bradycardic athletes breathing ~15-16.5/min (~2.5-3.3 beats/breath) legitimately have
-  // symmetric sinusoid transitions (dirRmsRatio <= 1.55, low plateaus, smooth cusps) -> keep smoothnessFactor = 1.
+  // symmetric sinusoid transitions (dirRmsRatio <= 1.55, low plateaus) -> keep smoothnessFactor = 1.
+  // Every rule below looks at the whole series. The size of the single sharpest corner is not a rule:
+  // in 60 to 256 ordinary beats it is always about three times the typical one.
   const isBradyNyquist =
     meanHrBpm < 53 &&
     beatsPerBreath < 4.5 &&
     dirRmsRatio <= 1.55 &&
     zeroFraction < 0.25 &&
-    cuspRatio < 2.35 &&
     !(diffLag1Autocorr < -0.35 && pas > 22 && pip > 62);
 
   let fragSeverity = 0;
@@ -245,10 +233,6 @@ export function evaluateRhythmSmoothness(
           ? clamp((maxStepRatio - 1.6) / 0.65, 0, 1)
           : 0;
       fragSeverity = Math.max(fragSeverity, zTerm, sTerm);
-    }
-    // Sharp second-difference cusps (rectified-sine half-wave flips, piecewise corners)
-    if (cuspRatio > 2.35 && meanHrBpm >= 53) {
-      fragSeverity = Math.max(fragSeverity, clamp((cuspRatio - 2.3) / 0.8, 0, 0.92));
     }
   }
 

@@ -36,6 +36,7 @@ import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/bre
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
 import { getPersonalResonanceProfile, subscribePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
+import { loadVagalProfile, vagalAgeFromLn } from '../../services/vagalAgeNorms';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { wrapCanvasText } from '../../services/canvasText';
@@ -335,6 +336,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   }, [isConnected, isSimulating, personalProfile]);
 
   const hasLiveSignal = bpm > 0 && waveform.length > 0;
+  // Same curve and profile as the Vagal Age module, so both show one number
+  const [profileSex] = useState(() => loadVagalProfile()?.sex ?? 'pooled');
+  const heartAge = vagal.physioAge > 0 ? vagalAgeFromLn(vagal.lnRmssd, profileSex).age || 0 : 0;
+
   const holistic = useMemo(
     () =>
       synthesizeHolisticState({
@@ -1273,9 +1278,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 ? 'Tall peak in the Calm Zone = deep heart-breath sync'
                 : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
           </span>
-          {vagal.physioAge > 0 && (
+          {heartAge > 0 && (
             <span className="shrink-0 ml-2">
-              {isIntuitive ? `Heart age ${Math.round(vagal.physioAge)}y` : `Age ${Math.round(vagal.physioAge)}y`}
+              {isIntuitive ? `Heart age ${Math.round(heartAge)}y` : `Age ${Math.round(heartAge)}y`}
             </span>
           )}
         </div>
@@ -2236,9 +2241,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     ? 'Tall peak in the Calm Zone = deep heart-breath sync'
                     : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
               </span>
-              {vagal.physioAge > 0 && (
+              {heartAge > 0 && (
                 <span className="shrink-0 ml-2">
-                  {isIntuitive ? `Heart age ${Math.round(vagal.physioAge)}y` : `Age ${Math.round(vagal.physioAge)}y`}
+                  {isIntuitive ? `Heart age ${Math.round(heartAge)}y` : `Age ${Math.round(heartAge)}y`}
                 </span>
               )}
             </div>

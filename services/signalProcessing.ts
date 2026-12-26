@@ -789,6 +789,16 @@ export class SpectralAnalyzer {
   }
 }
 
+/** A score about the whole rhythm (coherence, Heart age) needs a minute of beats. */
+const SCORE_WINDOW_MS = 60_000;
+
+/** The most recent beats that together span at least `ms`. */
+function lastBeats(rr: number[], ms: number): number[] {
+  let i = rr.length;
+  for (let sum = 0; i > 0 && sum < ms; ) sum += rr[--i];
+  return rr.slice(i);
+}
+
 export class VagalAnalyzer {
   static process(rawRr: number[], age: number): { metrics: VagalMetrics; visuals: VagalVisuals; nn50: number } {
     const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
@@ -866,22 +876,19 @@ export class VagalAnalyzer {
       };
     }
 
-    // Fragmentation-guarded biological interpretation (raw rmssd / lnRmssd stay exact)
+    // The age comes straight from the measured RMSSD, on the same curve as the Vagal Age module.
+    // There is none to give for a flat line, for alternating beats (their RMSSD is not vagal tone),
+    // or before a minute of beats is in.
     const sm = evaluateRhythmSmoothness(rr);
-    const effRmssd = Math.max(1, rmssd * sm.smoothnessFactor);
-    const effLn = effRmssd > 1 ? Math.log(effRmssd) : 0;
-    const vagalAgeEst = vagalAgeFromLn(effLn, 'pooled');
-    let physioAge = sm.amplitudeFactor < 0.25 ? 0 : isFinite(vagalAgeEst.age) ? vagalAgeEst.age : safeAge;
-    let zScore = sm.amplitudeFactor < 0.25 ? 0 : zScoreFor(effLn, safeAge, 'pooled');
+    const hasAge = sm.amplitudeFactor >= 0.25 && !sm.isFragmented && meanRr * rr.length >= SCORE_WINDOW_MS;
+    const physioAge = hasAge ? vagalAgeFromLn(lnRmssd, 'pooled').age || 0 : 0;
+    let zScore = sm.amplitudeFactor < 0.25 ? 0 : zScoreFor(lnRmssd, safeAge, 'pooled');
     if (!isFinite(zScore)) zScore = -3.0;
-    if (sm.isFragmented) {
-      physioAge = Math.max(physioAge, safeAge);
-      zScore = Math.min(zScore, 0);
-    }
+    if (sm.isFragmented) zScore = Math.min(zScore, 0);
     const state: VagalMetrics['state'] =
       sm.amplitudeFactor < 0.25
         ? 'CALIBRATING'
-        : zScore > 0.5 && !sm.isFragmented
+        : zScore > 0.5
           ? 'ELITE'
           : zScore > -0.5
             ? 'NORMAL'
@@ -3879,7 +3886,6 @@ export function analyzeHRV(
     noiseFloor: 0,
     respRate: 0
   };
-  let coherence60s = 0;
   let mayer: MayerWaveMetrics = { power: 0, peakFreq: 0, resonanceScore: 0 };
   let cepstrum: CepstrumMetrics = {
     gamitude: 0,
@@ -3933,16 +3939,19 @@ export function analyzeHRV(
     freqs = psdResult.freqs;
     psd = psdResult.psd;
 
-    const stationarySmoothness = evaluateRhythmSmoothness(stationaryRr);
-    spectralData = SpectralAnalyzer.analyze(psd, freqs, stationarySmoothness);
+    spectralData = SpectralAnalyzer.analyze(psd, freqs);
     mayer = MayerAnalyzer.analyze(psd, freqs);
 
-    // 60 s (240-sample @ 4 Hz) short-horizon coherence for Auto-Pace & reactive feedback
-    if (resampled4Hz.length >= 64) {
-      const shortPsd = SpectralAnalyzer.generatePSD(resampled4Hz.slice(-240), 4);
-      const shortSmooth = evaluateRhythmSmoothness(stationaryRr.slice(-64));
-      coherence60s = SpectralAnalyzer.analyze(shortPsd.psd, shortPsd.freqs, shortSmooth).coherenceScore;
-    }
+    // Coherence says how steady the rhythm is now, so it always comes from the last minute. Over the
+    // whole window it falls for two minutes after slow breathing starts, and takes five to recover.
+    const lastMinute = resampled4Hz.slice(-SCORE_WINDOW_MS / 250);
+    const now = SpectralAnalyzer.generatePSD(lastMinute.length * 250 >= SCORE_WINDOW_MS ? lastMinute : [], 4);
+    const { coherenceScore, spectralState, stateDescription, stateColor } = SpectralAnalyzer.analyze(
+      now.psd,
+      now.freqs,
+      evaluateRhythmSmoothness(lastBeats(stationaryRr, SCORE_WINDOW_MS))
+    );
+    spectralData = { ...spectralData, coherenceScore, spectralState, stateDescription, stateColor };
 
     if (isPowered('heart_dna') || isPowered('diagnostics')) {
       cepstrum = CepstrumAnalyzer.analyze(psd, 4, correctedRr);
@@ -4238,7 +4247,7 @@ export function analyzeHRV(
     rmssd: safeNum(vagal.metrics.rmssd),
     rmssd30s: safeNum(vagal30.metrics.rmssd),
     meanHr30s: safeNum(vagal30.metrics.meanHr),
-    coherence60s: safeNum(coherence60s),
+    coherence60s: safeNum(spectralData.coherenceScore),
     sdsd: safeNum(vagal.metrics.sdsd),
     nn50: vagal.nn50,
     pnn50: safeNum(vagal.metrics.pnn50),
@@ -4431,7 +4440,7 @@ export function analyzeHRV(
     lissajousLock: safeNum(lissajousLock),
     readinessContract: {
       cardiacReady: correctedRr.length >= 16,
-      spectralReady: totalPower > 0 && correctedRr.length >= 24,
+      spectralReady: totalPower > 0 && resampled4Hz.length * 250 >= SCORE_WINDOW_MS,
       nonlinearReady: alpha1Ready && correctedRr.length >= 64,
       respirationIndependent: hasAcc && (accMetrics?.mechRespRate || 0) > 0,
       somaticReady: hasAcc,
