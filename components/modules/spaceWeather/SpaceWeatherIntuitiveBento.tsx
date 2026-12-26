@@ -30,6 +30,7 @@ import {
 } from './spaceWeatherIntuitiveCanvas';
 
 export interface SpaceWeatherIntuitiveBentoProps {
+  earthStrip: React.ReactNode;
   isDarkMode: boolean;
   isHidden: boolean;
   isPowered: boolean;
@@ -87,6 +88,7 @@ const VIEW_PILLS: Array<{ id: ObservatoryView; label: string }> = [
 ];
 
 export const SpaceWeatherIntuitiveBento: React.FC<SpaceWeatherIntuitiveBentoProps> = ({
+  earthStrip,
   isDarkMode,
   isHidden,
   isPowered,
@@ -470,6 +472,8 @@ export const SpaceWeatherIntuitiveBento: React.FC<SpaceWeatherIntuitiveBentoProp
               />
             </div>
           </IntuitiveBentoCard>
+
+          {earthStrip}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
             <IntuitiveBentoCard title="MAGNETIC SKY & SOLAR WIND" isDarkMode={isDarkMode}>

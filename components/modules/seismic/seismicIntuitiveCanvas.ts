@@ -99,6 +99,9 @@ export function computeSeismicIntuitiveSummary(args: {
   } else if (opState === 'LOW_RATE') {
     tierLabel = 'Slow Sensor';
     tierTone = 'amber';
+  } else if (opState === 'NO_CLEAR_BEAT') {
+    tierLabel = 'Too Faint';
+    tierTone = 'amber';
   }
 
   let squeezeValue = '--';
@@ -192,6 +195,12 @@ export function buildSeismicIntuitiveCoaching(args: {
     return {
       tone: 'amber',
       text: 'Your motion feed is running slowly, so fine tap sharpness is soft right now.'
+    };
+  }
+  if (opState === 'NO_CLEAR_BEAT') {
+    return {
+      tone: 'amber',
+      text: 'Your heart taps are too faint to read yet. Snug the strap just under your chest, lean back and let a slow breath out.'
     };
   }
   if ((summary.valveClarityPct ?? 0) >= 75) {

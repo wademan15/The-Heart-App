@@ -463,7 +463,8 @@ export function computeHvmbMetrics(
     : clamp(131 - 0.4 * bpm, 65, 130);
 
   // Left Ventricular Ejection Time (Weissler 413 - 1.7*HR adjusted by live SCG contractility; always modeled unless AC measured)
-  const safeContract = clamp((contractility || 25) / 40, 0.1, 2.5);
+  // Push height against a typical 12 mG chest push; 0 means nothing has stood out yet
+  const safeContract = contractility > 0 ? clamp(0.65 + 0.25 * Math.log2(contractility / 12), 0.1, 2.5) : 0.625;
   const crispBonus = mech?.valveCrispness ? clamp((mech.valveCrispness - 0.5) * 14, -12, 16) : 0;
   const rawLvet = 413 - 1.7 * bpm + (safeContract - 0.7) * 18 + crispBonus;
   const lvetMs = clamp(rawLvet, 175, Math.min(370, safeRrMs * 0.62 - pepMs));

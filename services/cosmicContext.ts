@@ -5,6 +5,7 @@
  * formulas (Meeus, Astronomical Algorithms). Kp and solar wind come only from a real NOAA
  * snapshot that is still fresh. Anything without a live value is null.
  */
+import { startBeatClock } from './beatClock.ts';
 import { fetchLiveSpaceWeather, type SpaceWeatherSnapshot } from './spaceWeather.ts';
 
 export interface CosmicContext {
@@ -27,6 +28,12 @@ export interface CosmicContext {
   /** null until a location is stored, because it needs a latitude. */
   sunUp: boolean | null;
   longitudeFrom: 'timezone' | 'location';
+  /** Strongest ripple in the measured field. Set only when an Earth field instrument was open. */
+  earthPulsationMhz?: number;
+  earthPulsationNt?: number;
+  /** Coherence between the heart and the field, and the minutes it rests on. */
+  heartEarthCoherence?: number;
+  heartEarthMinutes?: number;
 }
 
 export interface SkyLocation {
@@ -196,6 +203,7 @@ let liveSnapshot: SpaceWeatherSnapshot | null = null;
 
 /** Keeps a recent NOAA snapshot in memory while a real sensor runs. Returns the stop function. */
 export function keepSpaceWeatherFresh(): () => void {
+  startBeatClock();
   let stopped = false;
   const refresh = () => {
     void fetchLiveSpaceWeather()
@@ -212,11 +220,41 @@ export function keepSpaceWeatherFresh(): () => void {
   };
 }
 
+export interface EarthFieldStamp {
+  at: number;
+  pulsationMhz: number | null;
+  pulsationNt: number | null;
+  heartCoherence: number | null;
+  heartMinutes: number | null;
+}
+
+const MAX_EARTH_AGE_MS = 5 * 60_000;
+let earthStamp: EarthFieldStamp | null = null;
+
+/** The live Earth field service leaves its newest measured values here. */
+export function noteEarthField(stamp: EarthFieldStamp | null): void {
+  earthStamp = stamp;
+}
+
+/** Measured Earth values fit to stamp at `ms`. Missing ones are left out, never null. */
+export function pickEarthField(ms: number, stamp: EarthFieldStamp | null): Partial<CosmicContext> {
+  if (!stamp || Math.abs(ms - stamp.at) > MAX_EARTH_AGE_MS) return {};
+  const out: Partial<CosmicContext> = {};
+  if (stamp.pulsationMhz !== null) out.earthPulsationMhz = round(stamp.pulsationMhz, 1);
+  if (stamp.pulsationNt !== null) out.earthPulsationNt = round(stamp.pulsationNt, 3);
+  if (stamp.heartCoherence !== null) out.heartEarthCoherence = round(stamp.heartCoherence, 3);
+  if (stamp.heartMinutes !== null) out.heartEarthMinutes = round(stamp.heartMinutes, 1);
+  return out;
+}
+
 /** The stamp for something finishing now. */
 export function captureCosmicContext(nowMs: number = Date.now()): CosmicContext {
   const loc = loadSkyLocation();
-  return getCosmicContext(nowMs, loc?.lon ?? getTimezoneLongitude(nowMs), {
-    latitudeDeg: loc?.lat ?? null,
-    snapshot: liveSnapshot
-  });
+  return {
+    ...getCosmicContext(nowMs, loc?.lon ?? getTimezoneLongitude(nowMs), {
+      latitudeDeg: loc?.lat ?? null,
+      snapshot: liveSnapshot
+    }),
+    ...pickEarthField(nowMs, earthStamp)
+  };
 }

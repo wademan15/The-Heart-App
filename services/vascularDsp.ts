@@ -22,13 +22,14 @@ export const PPG_FRESH_WINDOW_MS = 2500; // max age of optical PPG sample before
 export const BEAT_STALE_MS = 8000; // max age of beat-to-beat PTT stream before stale
 export const MIN_PHYSIOLOGICAL_PTT_MS = 40;
 export const MAX_PHYSIOLOGICAL_PTT_MS = 600;
-export const MIN_CUFF_ANCHOR_PTT_MS = 40;
-export const MAX_CUFF_ANCHOR_PTT_MS = 500;
+export const MIN_CUFF_ANCHOR_PAT_MS = 40;
+export const MAX_CUFF_ANCHOR_PAT_MS = 600;
 
 export interface CuffAnchor {
   sys: number;
   dia: number;
-  ptt: number;
+  /** Pulse arrival time when the cuff was read. Pressure is tracked on this, never on PTT. */
+  pat: number;
   ts: number;
 }
 
@@ -191,18 +192,18 @@ export function computePulseWaveVelocity(
   return pathLengthM / (transitMs / 1000);
 }
 
-export function isCuffAnchorInputValid(sys: number, dia: number, pttMs: number): boolean {
+export function isCuffAnchorInputValid(sys: number, dia: number, patMs: number): boolean {
   return (
     Number.isFinite(sys) &&
     Number.isFinite(dia) &&
-    Number.isFinite(pttMs) &&
+    Number.isFinite(patMs) &&
     sys >= 70 &&
     sys <= 220 &&
     dia >= 40 &&
     dia <= 140 &&
     sys > dia &&
-    pttMs >= MIN_CUFF_ANCHOR_PTT_MS &&
-    pttMs <= MAX_CUFF_ANCHOR_PTT_MS
+    patMs >= MIN_CUFF_ANCHOR_PAT_MS &&
+    patMs <= MAX_CUFF_ANCHOR_PAT_MS
   );
 }
 
@@ -213,7 +214,7 @@ export function getCuffAnchorAgeMs(anchor: CuffAnchor | null, nowMs: number): nu
 
 export function isCuffAnchorValid(anchor: CuffAnchor | null, nowMs: number): boolean {
   if (!anchor) return false;
-  if (!isCuffAnchorInputValid(anchor.sys, anchor.dia, anchor.ptt)) return false;
+  if (!isCuffAnchorInputValid(anchor.sys, anchor.dia, anchor.pat)) return false;
   if (!Number.isFinite(anchor.ts) || anchor.ts <= 0) return false;
   if (anchor.ts > nowMs + 60_000) return false;
   return nowMs - anchor.ts <= CAL_STALE_MS;
@@ -596,7 +597,7 @@ export function evaluateVascularGate(input: VascularGateInput): VascularGateResu
     signalOk &&
     !Boolean(input.isFrozen) &&
     goodSignalSec >= CAL_SETTLE_SEC &&
-    isCuffAnchorInputValid(calSys, calDia, ptt);
+    isCuffAnchorInputValid(calSys, calDia, pat);
 
   // Real-hardware-only persistence: never persist during simulator, disconnect, noise, staleness, or freeze.
   const canPersistHardware =

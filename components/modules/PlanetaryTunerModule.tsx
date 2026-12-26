@@ -70,6 +70,9 @@ import {
 } from './planetary/planetaryIntuitiveCanvas';
 import { PlanetaryIntuitiveBento } from './planetary/PlanetaryIntuitiveBento';
 import { PlanetaryEmpiricalBento } from './planetary/PlanetaryEmpiricalBento';
+import { EarthFieldStrip } from './planetary/EarthFieldStrip';
+import { useEarthField } from '../../hooks/useEarthField';
+import { earthDroneLevel } from '../../services/earthField';
 import { PlanetaryAudioEngine } from './planetary/planetaryAudioEngine';
 import {
   ConductorInput,
@@ -271,6 +274,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   const lens = globalLens;
   const isIntuitive = lens === 'INTUITIVE';
 
+  // Earth's field, measured now. Polled only while this instrument is open.
+  const earthField = useEarthField(!isHidden && isPowered);
+
   // View & Console state
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
   const [activeTab, setActiveTab] = useState<ConsoleTab>('LATTICE');
@@ -370,7 +376,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     kickConfig,
     audioEnabled,
     droneMuted,
-    kickMuted
+    kickMuted,
+    earthLevel: earthDroneLevel(earthField)
   };
   const metricsRef = useRef(metrics);
   metricsRef.current = metrics;
@@ -1962,6 +1969,17 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   const showOfflinePreviewToggle =
     isConnected === false && isSimulating !== true && (!summary.hasSignal || isSimulatingBpm);
 
+  const earthStrip = (
+    <EarthFieldStrip
+      field={earthField}
+      lens={lens}
+      isDarkMode={isDarkMode}
+      isHidden={isHidden}
+      isPowered={isPowered}
+      heart={isSimulating ? 'demo' : isConnected ? 'live' : 'none'}
+    />
+  );
+
   return (
     <ModuleWrapper
       id={id}
@@ -2040,6 +2058,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     >
       {isIntuitive ? (
         <PlanetaryIntuitiveBento
+          earthStrip={earthStrip}
           isDarkMode={isDarkMode}
           isHidden={isHidden}
           isPowered={isPowered}
@@ -2077,6 +2096,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         />
       ) : (
         <PlanetaryEmpiricalBento
+          earthStrip={earthStrip}
           isDarkMode={isDarkMode}
           isHidden={isHidden}
           isPowered={isPowered}

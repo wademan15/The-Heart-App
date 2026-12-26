@@ -34,6 +34,7 @@ import {
   type SeismicProvenance,
   type SeismicRawSnapshot
 } from '../../../services/seismicDsp';
+import { BEAT_STANDS_OUT_SE } from '../../../services/beatAverage';
 
 export type SeismicGainZoom = 1 | 2 | 4;
 export type SeismicViewMode = 'FOCUS' | 'LAB';
@@ -361,7 +362,10 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
       {(opState === 'WARMUP' ||
         (isConnected &&
           !isSimulating &&
-          (opState === 'SQI_GATED' || opState === 'MOTION_ARTIFACT' || opState === 'LOW_RATE'))) && (
+          (opState === 'SQI_GATED' ||
+            opState === 'MOTION_ARTIFACT' ||
+            opState === 'LOW_RATE' ||
+            opState === 'NO_CLEAR_BEAT'))) && (
         <div
           className={`rounded-lg border px-3 py-2 text-xs flex flex-col gap-1.5 ${
             opState === 'WARMUP'
@@ -387,7 +391,9 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                   ? `Motion RMS ${effectiveSnap.motionRmsMg.toFixed(0)} mG (stillness ${effectiveSnap.stillness}% < ${SEISMIC_STILLNESS_GATE}%). Fiducials suppressed.`
                   : opState === 'LOW_RATE'
                     ? `Measured ACC rate ${Math.round(effectiveSnap.fs)} Hz (Nyquist ${Math.round(effectiveSnap.nyquist)} Hz) < 100 Hz minimum for 15-45 Hz valve band.`
-                    : `Collecting >= ${SEISMIC_MIN_WARMUP_BEATS} aligned cardiac cycles (${effectiveSnap.beats}/${SEISMIC_MIN_WARMUP_BEATS}) and initial STFT frames.`}
+                    : opState === 'NO_CLEAR_BEAT'
+                      ? `Nothing in the ${effectiveSnap.beats}-beat average clears ${BEAT_STANDS_OUT_SE} standard errors. Fiducials appear once a beat does.`
+                      : `Collecting >= ${SEISMIC_MIN_WARMUP_BEATS} aligned cardiac cycles (${effectiveSnap.beats}/${SEISMIC_MIN_WARMUP_BEATS}) and initial STFT frames.`}
             </span>
           </div>
           {opState === 'WARMUP' && (
