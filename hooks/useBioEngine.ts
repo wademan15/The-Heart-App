@@ -282,7 +282,8 @@ export const useBioEngine = ({
       return;
     }
     lastEmittedRPeakMsRef.current = rPeakMs;
-    setLatestRPeak(prev => ({ time: rPeakMs, seq: (prev?.seq ?? 0) + 1 }));
+    // A 2x replay runs ahead of the wall clock, and the screen counts a beat's age from it
+    setLatestRPeak(prev => ({ time: Math.min(rPeakMs, Date.now()), seq: (prev?.seq ?? 0) + 1 }));
     pushRPeak(rPeakMs);
   }, []);
 

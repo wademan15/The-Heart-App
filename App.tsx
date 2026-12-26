@@ -14,6 +14,8 @@ import { CameraSensorCard } from './components/shared/CameraSensorCard';
 import { sanitizeHeartRate } from './services/dataSanitizer';
 import { telemetryHealth } from './services/telemetryHealth';
 import {
+  PolarAccSample,
+  PolarEcgSample,
   PolarPmdStats,
   POLAR_PMD_SERVICE,
   BLE_BATTERY_SERVICE,
@@ -21,13 +23,16 @@ import {
 } from './services/polarPmd';
 import { resetBentovCache } from './services/bentovDsp';
 import {
-  SessionFlightRecorder,
+  BEAT_GAP_MS,
   FlightReplayController,
   HeartFlightRecordingV1,
   FlightRecordingSource,
-  downloadFlightRecordingJson,
+  downloadRecording,
   parseFlightRecordingJson
 } from './services/sessionRecorder';
+import { recordingKeeper, recordingVault, type StoredRecording } from './services/recordingVault';
+import { appendAcc, appendEcg } from './services/rawSampleBuffers';
+import { formatLength } from './utils/formatLength';
 import { HeartLink, HeartLinkState } from './services/heartLink';
 import {
   computeCircadianBaselines,
@@ -344,7 +349,7 @@ export const App: React.FC = () => {
   const [showAudioSettings, setShowAudioSettings] = useState(false);
 
   // Raw Session Flight Recorder & Playback State
-  const sessionRecorderRef = useRef<SessionFlightRecorder>(new SessionFlightRecorder());
+  const sessionRecorderRef = useRef(recordingKeeper.recorder);
   const replayCtrlRef = useRef<FlightReplayController | null>(null);
   const [isRecordingSession, setIsRecordingSession] = useState(false);
   const isRecordingSessionRef = useRef(false);
@@ -522,9 +527,11 @@ export const App: React.FC = () => {
 
   // Keep screen awake during active sessions (breath pacer, live strap, recording, or pulse tap)
   useEffect(() => {
-    wakeLockManager.setActive(isPacerRunning || isConnected || isRecordingSession || isPulseTapMode);
+    // A phone that falls asleep while the strap is being looked for would never find it
+    const isLookingForStrap = btState === 'reconnecting';
+    wakeLockManager.setActive(isPacerRunning || isConnected || isLookingForStrap || isRecordingSession || isPulseTapMode);
     liveSessionGate.set('app', isPacerRunning || isConnected || isRecordingSession || isPulseTapMode); // holds reloads and updates
-  }, [isPacerRunning, isConnected, isRecordingSession, isPulseTapMode]);
+  }, [isPacerRunning, isConnected, isRecordingSession, isPulseTapMode, btState]);
 
   // A camera reading, a replay, or a strap that is still (re)connecting also counts as a live session
   useEffect(() => {
@@ -1504,7 +1511,7 @@ export const App: React.FC = () => {
           return {
               bpm,
               rrIntervals,
-              timestamp: beats.length > 0 ? timestampMs : prev.timestamp,
+              timestamp: beats.length > 0 ? Math.min(timestampMs, Date.now()) : prev.timestamp, // a 2x replay runs ahead
               rrFlagPresent,
               heartRateOnly
           };
@@ -1522,7 +1529,7 @@ export const App: React.FC = () => {
           zeroRrWarmupCountRef.current += 1;
       }
       const heartRateOnly = !hasNativeRrRef.current && zeroRrWarmupCountRef.current >= 8;
-      const isReconnectGap = rrMs.length > 0 && lastBleRrArrivalMsRef.current > 0 && timestampMs - lastBleRrArrivalMsRef.current > 12000;
+      const isReconnectGap = rrMs.length > 0 && lastBleRrArrivalMsRef.current > 0 && timestampMs - lastBleRrArrivalMsRef.current > BEAT_GAP_MS;
       if (isReconnectGap) {
           // Wipe stale Worker/Main caches and ECG/ACC rings before pushing post-gap intervals
           linkHandlersRef.current.resetEngine();
@@ -1540,6 +1547,16 @@ export const App: React.FC = () => {
           startOver: isReconnectGap
       });
   }, [applyHeartRate]);
+
+  // Raw samples reach the instruments' buffers and the engine the same way from a strap and from a replay
+  const feedEcg = useCallback((samples: PolarEcgSample[]) => {
+      appendEcg(samples, ecgBufferRef.current, rawEcgBufferRef.current);
+      linkHandlersRef.current.processEcgBatch(samples);
+  }, [ecgBufferRef, rawEcgBufferRef]);
+  const feedAcc = useCallback((samples: PolarAccSample[]) => {
+      appendAcc(samples, accBufferRef.current);
+      linkHandlersRef.current.processAccBatch(samples);
+  }, [accBufferRef]);
 
   // One HeartLink owns the strap for the life of the app. It runs a single
   // connection loop, serializes every GATT operation and attaches the
@@ -1576,30 +1593,12 @@ export const App: React.FC = () => {
           // Polar H10 PMD: 130 Hz raw ECG (preserve hwT for SparkThud & retain 10 s for Slope-Range EDR)
           onEcgBatch: samples => {
               sessionRecorderRef.current.recordEcgBatch(samples);
-              for (let i = 0; i < samples.length; i++) {
-                  const s = samples[i];
-                  rawEcgBufferRef.current.push(s.v);
-                  ecgBufferRef.current.push({ i: s.t, v: s.v, hwT: (s as any).hwT });
-              }
-              if (rawEcgBufferRef.current.length > 1400) {
-                  rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 1300);
-              }
-              if (ecgBufferRef.current.length > 1400) {
-                  ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 1300);
-              }
-              linkHandlersRef.current.processEcgBatch(samples);
+              feedEcg(samples);
           },
           // Polar H10 PMD: 200 Hz 3-axis ACC (stream continuously to worker ahead of beat eval)
           onAccBatch: samples => {
               sessionRecorderRef.current.recordAccBatch(samples);
-              for (let i = 0; i < samples.length; i++) {
-                  accBufferRef.current.push(samples[i]);
-              }
-              // Keep 1200 samples (6.0 s @ 200 Hz Polar H10) so Bentov 4.0s narrowband DFT has full resolution
-              if (accBufferRef.current.length > 1200) {
-                  accBufferRef.current.splice(0, accBufferRef.current.length - 1200);
-              }
-              linkHandlersRef.current.processAccBatch(samples);
+              feedAcc(samples);
           },
           onPmdStats: stats => {
               setPmdStats(stats);
@@ -1637,9 +1636,9 @@ export const App: React.FC = () => {
               }
               setError(status.message);
           }
-      });
+      }, { mustKeepLooking: () => isRecordingSessionRef.current });
       return heartLinkRef.current;
-  }, [rawEcgBufferRef, ecgBufferRef, accBufferRef]);
+  }, [feedEcg, feedAcc]);
 
   const disconnectBluetooth = useCallback(() => {
       heartLinkRef.current?.disconnect();
@@ -1664,7 +1663,7 @@ export const App: React.FC = () => {
   const replaySpeedRef = useRef<1 | 2>(replaySpeed);
   replaySpeedRef.current = replaySpeed;
 
-  const showSessionNotice = useCallback((msg: string) => {
+  const showSessionNotice = useCallback((msg: string, showMs = 5200) => {
       setSessionNotice(msg);
       if (sessionNoticeTimerRef.current !== null) {
           window.clearTimeout(sessionNoticeTimerRef.current);
@@ -1672,7 +1671,7 @@ export const App: React.FC = () => {
       sessionNoticeTimerRef.current = window.setTimeout(() => {
           setSessionNotice(null);
           sessionNoticeTimerRef.current = null;
-      }, 5200);
+      }, showMs);
   }, []);
 
   const dismissSessionNotice = useCallback(() => {
@@ -1704,15 +1703,37 @@ export const App: React.FC = () => {
       }
   }, []);
 
-  const startReplay = useCallback((rec: HeartFlightRecordingV1) => {
-      if (isRecordingSessionRef.current) {
-          const finished = sessionRecorderRef.current.stop(Date.now());
-          setIsRecordingSession(false);
-          setRecordingElapsedSec(0);
-          if (finished) {
-              downloadFlightRecordingJson(finished);
-          }
+  /** Ends the recording and saves its file. The copy on this device stays under Journey, Recordings. */
+  const finishRecording = useCallback(async () => {
+      const ending = recordingKeeper.stop();
+      setIsRecordingSession(false);
+      setRecordingElapsedSec(0);
+      const done = await ending;
+      if (!done) return;
+      const { rec, parts } = done;
+      if (rec.summary.hrPackets + rec.summary.ecgSamples + rec.summary.accSamples === 0) {
+          await recordingVault.remove(rec.id);
+          if (parts === 1) showSessionNotice('No signal arrived, so there was nothing to save.');
+          return;
       }
+      const filename = downloadRecording(rec, await recordingVault.pieces(rec.id));
+      showSessionNotice(
+          parts > 1
+              ? `Saved. A long recording is kept in parts: all ${parts} are under Journey, Recordings.`
+              : `Saved ${filename}, ${rec.summary.rrBeats} beats. A copy stays under Journey, Recordings.`
+      );
+  }, [showSessionNotice]);
+
+  /** Leaves the replay and brings the demo heart back if it was running before. */
+  const demoBeforeReplayRef = useRef(false);
+  const exitReplay = useCallback(() => {
+      stopReplay(true);
+      if (demoBeforeReplayRef.current) setIsSimulating(true);
+  }, [stopReplay]);
+
+  const startReplay = useCallback((rec: HeartFlightRecordingV1) => {
+      if (isRecordingSessionRef.current) void finishRecording();
+      if (!isReplayingRef.current) demoBeforeReplayRef.current = isSimulatingRef.current;
       if (isConnectedRef.current) {
           disconnectBluetooth();
       }
@@ -1742,24 +1763,17 @@ export const App: React.FC = () => {
       setPmdStats(replayPmdStats);
 
       const ctrl = new FlightReplayController(rec, {
-          onEcgBatch: samples => {
-              linkHandlersRef.current.processEcgBatch(samples);
-              if (rawEcgBufferRef.current.length > 1400) {
-                  rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 1300);
-              }
-              if (ecgBufferRef.current.length > 1400) {
-                  ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 1300);
-              }
-          },
-          onAccBatch: samples => {
-              linkHandlersRef.current.processAccBatch(samples);
-              if (accBufferRef.current.length > 1400) {
-                  accBufferRef.current.splice(0, accBufferRef.current.length - 1200);
-              }
-          },
-          onHrEvent: ev => {
+          onEcgBatch: feedEcg,
+          onAccBatch: feedAcc,
+          onHrEvent: ({ afterGap, ...ev }) => {
+              if (afterGap) linkHandlersRef.current.resetEngine();
               // Recordings from heart-rate-only straps made before December 2026 hold made-up intervals
-              applyHeartRate({ ...ev, rrMs: ev.rrFlagPresent ? ev.rrMs : [], heartRateOnly: !ev.rrFlagPresent });
+              applyHeartRate({
+                  ...ev,
+                  rrMs: ev.rrFlagPresent ? ev.rrMs : [],
+                  heartRateOnly: !ev.rrFlagPresent,
+                  startOver: afterGap
+              });
           },
           onPacerEvent: ev => {
               setResonantFreq(ev.rateBpm);
@@ -1777,7 +1791,7 @@ export const App: React.FC = () => {
           },
           onComplete: () => {
               setIsReplayPaused(true);
-              showSessionNotice('Replay complete — press Replay or scrub timeline to re-inspect');
+              showSessionNotice('The replay is over. Press play to start again, or drag the timeline.');
           }
       });
 
@@ -1789,20 +1803,11 @@ export const App: React.FC = () => {
       setReplayProgressMs(0);
       setIsReplayPaused(false);
       setIsReplaying(true);
-  }, [disconnectBluetooth, applyHeartRate, showSessionNotice, rawEcgBufferRef, ecgBufferRef, accBufferRef]);
+  }, [disconnectBluetooth, applyHeartRate, finishRecording, showSessionNotice, feedEcg, feedAcc]);
 
   const handleToggleRecordSession = useCallback(() => {
       if (isRecordingSessionRef.current) {
-          const rec = sessionRecorderRef.current.stop(Date.now());
-          setIsRecordingSession(false);
-          setRecordingElapsedSec(0);
-          if (rec) {
-              setLoadedRecording(rec);
-              setReplayDurationMs(rec.durationMs);
-              setReplayProgressMs(0);
-              const filename = downloadFlightRecordingJson(rec);
-              showSessionNotice(`Saved ${filename} (${rec.summary.rrBeats} beats, ${rec.summary.ecgSamples} ECG)`);
-          }
+          void finishRecording();
           return;
       }
 
@@ -1834,15 +1839,10 @@ export const App: React.FC = () => {
               }
             : null;
 
-      sessionRecorderRef.current.start({
-          startedAtMs: Date.now(),
-          deviceName,
-          source,
-          pmdStats: pmdStatsSnapshot
-      });
+      recordingKeeper.start({ deviceName, source, pmdStats: pmdStatsSnapshot });
       const cfg = breathConfigRef.current;
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
-      sessionRecorderRef.current.recordPacer({
+      recordingKeeper.recordPacer({
           running: isPacerRunningRef.current,
           rateBpm: curRate,
           phase: pacerStateRef.current.phase,
@@ -1855,10 +1855,10 @@ export const App: React.FC = () => {
       setRecordingElapsedSec(0);
       showSessionNotice(
           isConnectedRef.current || isSimulatingRef.current
-              ? 'Recording raw telemetry stream...'
-              : 'Recording armed — connect Polar H10 or Start Demo'
+              ? 'Recording. It is saved on this device as it runs.'
+              : 'Ready to record. It begins with the first heartbeat, so choose a signal.'
       );
-  }, [showSessionNotice, stopReplay]);
+  }, [finishRecording, showSessionNotice, stopReplay]);
 
   const handleToggleReplay = useCallback(() => {
       if (!isReplayingRef.current) {
@@ -1894,33 +1894,59 @@ export const App: React.FC = () => {
           const raw = await file.text();
           const rec = parseFlightRecordingJson(raw);
           startReplay(rec);
-          showSessionNotice(`Replaying ${file.name} (${rec.summary.rrBeats} beats)`);
+          showSessionNotice(`Replaying ${file.name}, ${rec.summary.rrBeats} beats.`);
       } catch (err: any) {
-          showSessionNotice(`Invalid recording JSON: ${err?.message || 'parse failed'}`);
+          showSessionNotice(`This file could not be replayed. ${err?.message || ''}`);
       }
   }, [startReplay, showSessionNotice]);
 
-  // Update recording elapsed seconds + auto-save if 30-min / sample cap is reached
+  const handleReplayStored = useCallback(async (rec: StoredRecording) => {
+      try {
+          startReplay(await recordingVault.load(rec));
+      } catch (err) {
+          console.error('Could not open the recording', err);
+          showSessionNotice('This recording could not be opened.');
+      }
+  }, [startReplay, showSessionNotice]);
+
+  const handleSaveStoredFile = useCallback(async (rec: StoredRecording) => {
+      try {
+          showSessionNotice(`Saved ${downloadRecording(rec, await recordingVault.pieces(rec.id))}.`);
+      } catch (err) {
+          console.error('Could not save the recording file', err);
+          showSessionNotice('This recording could not be saved as a file.');
+      }
+  }, [showSessionNotice]);
+
   useEffect(() => {
       if (!isRecordingSession) return;
-      const id = window.setInterval(() => {
-          const recorder = sessionRecorderRef.current;
-          setRecordingElapsedSec(Math.floor(recorder.getElapsedMs() / 1000));
-          if (recorder.isCapReached()) {
-              const rec = recorder.stop(Date.now());
-              setIsRecordingSession(false);
-              setRecordingElapsedSec(0);
-              if (rec) {
-                  setLoadedRecording(rec);
-                  setReplayDurationMs(rec.durationMs);
-                  setReplayProgressMs(0);
-                  const filename = downloadFlightRecordingJson(rec);
-                  showSessionNotice(`Recording reached safety cap — saved ${filename}`);
-              }
-          }
-      }, 500);
-      return () => window.clearInterval(id);
-  }, [isRecordingSession, showSessionNotice]);
+      const id = window.setInterval(() => setRecordingElapsedSec(Math.floor(recordingKeeper.elapsedMs() / 1000)), 500);
+      const flush = () => recordingKeeper.flush();
+      const askBeforeClosing = (e: BeforeUnloadEvent) => e.preventDefault();
+      document.addEventListener('visibilitychange', flush);
+      window.addEventListener('pagehide', flush);
+      window.addEventListener('beforeunload', askBeforeClosing);
+      return () => {
+          window.clearInterval(id);
+          document.removeEventListener('visibilitychange', flush);
+          window.removeEventListener('pagehide', flush);
+          window.removeEventListener('beforeunload', askBeforeClosing);
+      };
+  }, [isRecordingSession]);
+
+  // A recording whose page was closed, crashed or ran out of battery is still here: say so once
+  useEffect(() => {
+      recordingVault
+          .findCutShort()
+          .then(([latest]) => {
+              if (!latest) return;
+              showSessionNotice(
+                  `Your last recording was cut short. ${formatLength(latest.durationMs)} of it is safe under Journey, Recordings.`,
+                  20_000
+              );
+          })
+          .catch(err => console.error('Could not check for unfinished recordings', err));
+  }, [showSessionNotice]);
 
   // Drive FlightReplayController in real time while Replay is active & unpaused
   useEffect(() => {
@@ -1988,14 +2014,11 @@ export const App: React.FC = () => {
 
           let device: any;
           try {
+              // The browser's list is still open, so this helps with the choice and changes nothing else
               btChooserTimerRef.current = window.setTimeout(() => {
                   if (gen !== btConnectGenRef.current) return;
-                  if (connectingRef.current) {
-                      connectingRef.current = false;
-                      setIsConnecting(false);
-                      setError('No Bluetooth strap selected yet. If no browser popup appeared, open in Chrome or Edge (desktop/Android) or Bluefy on iOS, enable Bluetooth, moisten the strap pads, and tap Connect again.');
-                  }
-              }, 3200);
+                  setError('A strap shows up in the browser\'s list once it is worn and its pads are moist. If no list opened, tap Cancel and open the app in Chrome or Edge, or in Bluefy on iPhone.');
+              }, 12_000);
               device = await nav.bluetooth.requestDevice({
                   filters: [
                       { services: [HR_SERVICE] },
@@ -2239,7 +2262,7 @@ export const App: React.FC = () => {
           setIsPacerRunning(false);
           protocolEndsAtRef.current = null;
           setProtocolRemainingSec(null);
-          sessionRecorderRef.current.recordPacer({
+          recordingKeeper.recordPacer({
               running: false,
               rateBpm: curRate,
               phase: pacerStateRef.current.phase,
@@ -2275,7 +2298,7 @@ export const App: React.FC = () => {
               setProtocolRemainingSec(null);
           }
           setIsPacerRunning(true);
-          sessionRecorderRef.current.recordPacer({
+          recordingKeeper.recordPacer({
               running: true,
               rateBpm: curRate,
               phase: 'Inhale',
@@ -2323,7 +2346,7 @@ export const App: React.FC = () => {
               }
               setIsPacerRunning(true);
           }
-          sessionRecorderRef.current.recordPacer({
+          recordingKeeper.recordPacer({
               running: startIfStopped ? true : isPacerRunningRef.current,
               rateBpm,
               phase: startIfStopped && !isPacerRunningRef.current ? 'Inhale' : pacerStateRef.current.phase,
@@ -2371,7 +2394,7 @@ export const App: React.FC = () => {
           const cycle = 60 / clampedRate;
           const inh = Math.max(1.5, Math.round(cycle * inhaleFrac * 10) / 10);
           const exh = Math.max(1.5, Math.round((cycle - inh) * 10) / 10);
-          sessionRecorderRef.current.recordPacer({
+          recordingKeeper.recordPacer({
               running: startIfStopped ? true : Boolean(snap.isRunning),
               rateBpm: clampedRate,
               phase: pacerStateRef.current.phase,
@@ -2395,7 +2418,7 @@ export const App: React.FC = () => {
           cycleStartRef.current = Date.now();
           setIsPacerRunning(true);
       }
-      sessionRecorderRef.current.recordPacer({
+      recordingKeeper.recordPacer({
           running: willRun,
           rateBpm: clampedRate,
           phase: willRun && startIfStopped ? 'Inhale' : pacerStateRef.current.phase,
@@ -2415,7 +2438,7 @@ export const App: React.FC = () => {
       } else if (isPacerRunningRef.current) {
           setIsPacerRunning(false);
       }
-      sessionRecorderRef.current.recordPacer({
+      recordingKeeper.recordPacer({
           running: false,
           rateBpm: curRate,
           phase: pacerStateRef.current.phase,
@@ -2737,7 +2760,7 @@ export const App: React.FC = () => {
       replayDurationMs,
       replaySpeed,
       onToggleReplay: handleToggleReplay,
-      onStopReplay: () => stopReplay(true),
+      onStopReplay: exitReplay,
       onSeekReplay: handleSeekReplay,
       onToggleReplaySpeed: handleToggleReplaySpeed,
       notice: sessionNotice,
@@ -3518,7 +3541,7 @@ export const App: React.FC = () => {
               <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-24">
                 {/* BLUETOOTH / SYSTEM NOTIFICATION */}
                 {error && (() => {
-                  const isNotice = isConnected || btState === 'reconnecting';
+                  const isNotice = isConnected || isConnecting || btState === 'reconnecting';
                   return (
                     <div
                       className={`mb-5 px-4 py-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3 border ${
@@ -3689,6 +3712,8 @@ export const App: React.FC = () => {
                       isReplaying={isReplaying}
                       onToggleReplay={handleToggleReplay}
                       onLoadRecordingFile={handleLoadRecordingFile}
+                      onReplayRecording={handleReplayStored}
+                      onSaveRecordingFile={handleSaveStoredFile}
                       globalLens={globalLens}
                       primaryColor={uiConfig.primaryColor}
                       isDarkMode={isDarkMode}

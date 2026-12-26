@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HeartLink } from '../services/heartLink.ts';
-import type { HeartLinkStatus } from '../services/heartLink.ts';
+import type { HeartLinkOptions, HeartLinkStatus } from '../services/heartLink.ts';
 import { GattQueue, LinkLostError, LinkSession } from '../services/gattLink.ts';
 import {
   POLAR_PMD_SERVICE,
@@ -202,7 +202,7 @@ class FakeStrap extends Emitter {
   }
 }
 
-function harness(strap: FakeStrap) {
+function harness(strap: FakeStrap, options: HeartLinkOptions = {}) {
   const statuses: HeartLinkStatus[] = [];
   let ecgSamples = 0;
   let accSamples = 0;
@@ -221,7 +221,7 @@ function harness(strap: FakeStrap) {
       },
       onStatus: s => statuses.push(s)
     },
-    { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, disconnectSettleMs: 5, rawProbationMs: 200 }
+    { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, disconnectSettleMs: 5, rawProbationMs: 200, ...options }
   );
   return {
     link,
@@ -362,6 +362,87 @@ test('unexpected drop while streaming reconnects once; user disconnect stops eve
   assert.equal(h.last().state, 'idle');
   assert.equal(strap.connected, false);
   assert.equal(strap.connections, 2, 'no reconnect after a user disconnect');
+});
+
+/** Out of reach: every connect fails until `inReach` is true. */
+function loseStrap(strap: FakeStrap) {
+  const connect = strap.gatt.connect;
+  const reach = { inReach: false, tries: 0 };
+  strap.gatt.connect = async () => {
+    reach.tries++;
+    if (reach.inReach) return connect();
+    throw new Error('Connection attempt failed.');
+  };
+  strap.drop();
+  return reach;
+}
+
+test('a strap lost for longer than the quick retries comes back without a tap', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap, { lookEveryMs: 10, keepLookingMs: 5000, maxFlaps: 99 });
+  await h.link.connect(strap);
+  await tick(250);
+  const reach = loseStrap(strap);
+  await tick(300);
+  assert.ok(reach.tries > 6, `${reach.tries} tries, past the quick ones`);
+  assert.equal(h.last().state, 'reconnecting');
+  assert.equal(h.statuses.filter(s => s.state === 'reconnecting').length, 1, 'said once, not with every try');
+
+  const before = h.ecg();
+  reach.inReach = true;
+  for (let i = 0; i < 100 && h.ecg() === before; i++) await tick(20);
+  h.link.disconnect();
+  assert.ok(h.ecg() > before, 'the raw ECG runs again');
+  assert.ok(h.statuses.slice(-3).some(s => s.state === 'connected'));
+});
+
+test('the search ends after its time, but not while a recording needs it', async () => {
+  const strap = new FakeStrap();
+  let recording = true;
+  const h = harness(strap, { lookEveryMs: 10, keepLookingMs: 1, maxFlaps: 5, mustKeepLooking: () => recording });
+  await h.link.connect(strap);
+  await tick(250);
+  const reach = loseStrap(strap);
+  await tick(300);
+  assert.ok(reach.tries > 8);
+  assert.equal(h.last().state, 'reconnecting');
+
+  recording = false;
+  await tick(60);
+  assert.equal(h.last().state, 'failed');
+  const tries = reach.tries;
+  await tick(60);
+  assert.equal(reach.tries, tries);
+});
+
+test('choosing the strap again during the slow search tries at once', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap, { lookEveryMs: 1000, maxFlaps: 99 });
+  await h.link.connect(strap);
+  await tick(250);
+  const reach = loseStrap(strap);
+  await tick(200);
+  const tries = reach.tries;
+  reach.inReach = true;
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(reach.tries, tries + 1);
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('disconnecting ends the search at once', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap, { lookEveryMs: 10, maxFlaps: 99 });
+  await h.link.connect(strap);
+  await tick(250);
+  const reach = loseStrap(strap);
+  await tick(100);
+  h.link.disconnect();
+  const tries = reach.tries;
+  await tick(60);
+  assert.equal(h.last().state, 'idle');
+  assert.ok(reach.tries <= tries + 1);
 });
 
 test('strap that never stays up gives up cleanly instead of looping forever', async () => {

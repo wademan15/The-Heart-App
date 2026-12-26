@@ -18,10 +18,13 @@ import { computeOptimalResonance, loadCoherenceSessions } from '../../services/c
 import { getPersonalResonanceProfile } from '../../services/resonanceProfileStore';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import type { StoredRecording } from '../../services/recordingVault';
+import { formatLength } from '../../utils/formatLength';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { PatternsCard } from '../journey/PatternsCard';
 import { TrainingPathCard } from '../journey/TrainingPathCard';
+import { RecordingsCard } from './RecordingsCard';
 
 /**
  * Journey answers one question: how am I changing over time?
@@ -55,14 +58,11 @@ interface JourneyHubViewProps {
   isReplaying: boolean;
   onToggleReplay: () => void;
   onLoadRecordingFile: (file: File) => void;
+  onReplayRecording: (rec: StoredRecording) => Promise<void>;
+  onSaveRecordingFile: (rec: StoredRecording) => Promise<void>;
   globalLens: ScienceLens;
   primaryColor: string;
   isDarkMode: boolean;
-}
-
-function fmtMmSs(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(sec / 60)}:${sec % 60 < 10 ? '0' : ''}${sec % 60}`;
 }
 
 export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
@@ -82,6 +82,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
   isReplaying,
   onToggleReplay,
   onLoadRecordingFile,
+  onReplayRecording,
+  onSaveRecordingFile,
   globalLens,
   primaryColor,
   isDarkMode
@@ -253,7 +255,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
             <div className="space-y-0.5">
               <div className={`text-sm font-semibold ${titleCls}`}>Record a raw session</div>
               <p className={`text-xs leading-snug ${mutedCls}`}>
-                Saves everything your sensor sends, beat by beat, into one file you keep. Nothing leaves this device.
+                Keeps everything your sensor sends, beat by beat. It is stored as it runs, so a closed tab or an empty
+                battery costs a few seconds, not the session. Nothing leaves this device.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -272,7 +275,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                 {isRecordingSession ? (
                   <>
                     <Square size={10} fill="currentColor" />
-                    <span>{`Stop & Save ${fmtMmSs(recordingElapsedSec * 1000)}`}</span>
+                    <span>{`Stop & Save ${formatLength(recordingElapsedSec * 1000)}`}</span>
                   </>
                 ) : (
                   <>
@@ -294,11 +297,21 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
             </div>
           </div>
 
+          <RecordingsCard
+            onReplay={onReplayRecording}
+            onSaveFile={onSaveRecordingFile}
+            isReplaying={isReplaying}
+            cardCls={cardCls}
+            titleCls={titleCls}
+            mutedCls={mutedCls}
+            buttonCls={actionBtnCls}
+          />
+
           <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
             <div className="space-y-0.5">
-              <div className={`text-sm font-semibold ${titleCls}`}>Replay a recording</div>
+              <div className={`text-sm font-semibold ${titleCls}`}>Replay a file</div>
               <p className={`text-xs leading-snug ${mutedCls}`}>
-                Load a saved session and every instrument plays it back as if it were happening now.
+                Load a recording file from anywhere and every instrument plays it back as if it were happening now.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -359,7 +372,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                       {entry.protocolLabel}
                     </div>
                     <div className={`text-[11px] font-mono tabular-nums ${mutedCls}`}>
-                      {`${new Date(entry.timestamp).toLocaleString()} · ${fmtMmSs(entry.durationSec * 1000)}${entry.kind === 'retention' ? '' : ` · ${entry.cadenceBpm.toFixed(1)}/m`}`}
+                      {`${new Date(entry.timestamp).toLocaleString()} · ${formatLength(entry.durationSec * 1000)}${entry.kind === 'retention' ? '' : ` · ${entry.cadenceBpm.toFixed(1)}/m`}`}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
                       {entry.beforeBpm > 0 && entry.afterBpm > 0 && (

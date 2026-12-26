@@ -2,9 +2,12 @@ import type { BreathPhase } from '../types';
 import type { PolarAccSample, PolarEcgSample, PolarPmdStats } from './polarPmd';
 
 export const FLIGHT_RECORDING_SCHEMA = 'heart-flight-recording-v1' as const;
-export const MAX_RECORDING_DURATION_MS = 30 * 60 * 1000;
-export const MAX_ECG_SAMPLES = 250_000;
-export const MAX_ACC_SAMPLES = 380_000;
+/** One file holds at most this much. A longer session runs on into the next part. */
+export const MAX_RECORDING_DURATION_MS = 2 * 60 * 60 * 1000;
+export const MAX_ECG_SAMPLES = 1_000_000;
+export const MAX_ACC_SAMPLES = 1_600_000;
+/** How often what has arrived leaves memory for safekeeping */
+export const PIECE_MS = 5000;
 
 export type FlightRecordingSource = 'POLAR_H10_PMD' | 'BLE_HRM' | 'SIMULATOR';
 
@@ -42,8 +45,8 @@ export interface RecordedPacerEvent {
   holdOut: number;
 }
 
-export interface HeartFlightRecordingV1 {
-  schema: typeof FLIGHT_RECORDING_SCHEMA;
+/** What a recording is, without its samples */
+export interface RecordingInfo {
   recordedAtIso: string;
   startedAtMs: number;
   durationMs: number;
@@ -56,11 +59,24 @@ export interface HeartFlightRecordingV1 {
     ecgSamples: number;
     accSamples: number;
   };
+}
+
+interface RecordingStreams {
   hr: RecordedHrPacket[];
   ecg: RecordedEcgBatch[];
   acc: RecordedAccBatch[];
   pacer: RecordedPacerEvent[];
 }
+
+export interface HeartFlightRecordingV1 extends RecordingInfo, RecordingStreams {
+  schema: typeof FLIGHT_RECORDING_SCHEMA;
+}
+
+/** A few seconds of each stream as JSON list items, exactly as they stand in the file */
+export type RecordingPiece = Record<keyof RecordingStreams, string>;
+
+const STREAMS = ['hr', 'ecg', 'acc', 'pacer'] as const;
+const emptyStreams = (): RecordingStreams => ({ hr: [], ecg: [], acc: [], pacer: [] });
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 const round2 = (v: number): number => Math.round(v * 100) / 100;
@@ -101,9 +117,17 @@ function sanitizePmdStats(raw: unknown): PolarPmdStats | null {
   };
 }
 
+export interface RecordingStart {
+  startedAtMs?: number;
+  deviceName: string;
+  source: FlightRecordingSource;
+  pmdStats: PolarPmdStats | null;
+}
+
 /**
- * Pure session flight recorder capturing raw PMD ECG (130 Hz), ACC (200 Hz),
- * BLE 0x2A37 HR/RR packets, and breath pacer transitions with strict caps.
+ * Captures raw PMD ECG (130 Hz), ACC (200 Hz), BLE 0x2A37 HR/RR packets and breath pacer changes.
+ * It holds only the last few seconds: every `PIECE_MS` of incoming data goes to `onPiece`. Arriving
+ * data sets the pace, not a timer, because browsers slow the timers of a hidden page.
  */
 export class SessionFlightRecorder {
   private recording = false;
@@ -111,10 +135,11 @@ export class SessionFlightRecorder {
   private deviceName = 'No Sensor';
   private source: FlightRecordingSource = 'BLE_HRM';
   private pmdStats: PolarPmdStats | null = null;
-  private hr: RecordedHrPacket[] = [];
-  private ecg: RecordedEcgBatch[] = [];
-  private acc: RecordedAccBatch[] = [];
-  private pacer: RecordedPacerEvent[] = [];
+  private held = emptyStreams();
+  private onPiece: (piece: RecordingPiece) => void = () => {};
+  private lastPieceMs = 0;
+  private lastEventDt = 0;
+  private hrPackets = 0;
   private rrBeats = 0;
   private ecgSamples = 0;
   private accSamples = 0;
@@ -123,12 +148,7 @@ export class SessionFlightRecorder {
     return this.recording;
   }
 
-  public start(meta: {
-    startedAtMs?: number;
-    deviceName: string;
-    source: FlightRecordingSource;
-    pmdStats: PolarPmdStats | null;
-  }): void {
+  public start(meta: RecordingStart, onPiece: (piece: RecordingPiece) => void): void {
     const startMs =
       typeof meta.startedAtMs === 'number' && Number.isFinite(meta.startedAtMs)
         ? meta.startedAtMs
@@ -138,13 +158,30 @@ export class SessionFlightRecorder {
     this.deviceName = (meta.deviceName || 'Heart Sensor').slice(0, 80);
     this.source = meta.source;
     this.pmdStats = sanitizePmdStats(meta.pmdStats);
-    this.hr = [];
-    this.ecg = [];
-    this.acc = [];
-    this.pacer = [];
+    this.held = emptyStreams();
+    this.onPiece = onPiece;
+    this.lastPieceMs = startMs;
+    this.lastEventDt = 0;
+    this.hrPackets = 0;
     this.rrBeats = 0;
     this.ecgSamples = 0;
     this.accSamples = 0;
+  }
+
+  private keep<K extends keyof RecordingStreams>(stream: K, item: RecordingStreams[K][number], nowMs: number): void {
+    (this.held[stream] as RecordingStreams[K][number][]).push(item);
+    this.lastEventDt = Math.max(this.lastEventDt, item.dt);
+    if (nowMs - this.lastPieceMs >= PIECE_MS) this.flush(nowMs);
+  }
+
+  /** Hands over whatever is still in memory. */
+  public flush(nowMs = Date.now()): void {
+    if (!this.recording) return;
+    const held = this.held;
+    this.held = emptyStreams();
+    this.lastPieceMs = nowMs;
+    const items = (list: unknown[]) => JSON.stringify(list).slice(1, -1);
+    this.onPiece({ hr: items(held.hr), ecg: items(held.ecg), acc: items(held.acc), pacer: items(held.pacer) });
   }
 
   public updatePmdStats(stats: PolarPmdStats | null): void {
@@ -179,7 +216,6 @@ export class SessionFlightRecorder {
     rrFlagPresent: boolean;
   }): void {
     if (!this.recording) return;
-    if (this.getElapsedMs() > MAX_RECORDING_DURATION_MS) return;
     const rawT =
       typeof pkt.timestampMs === 'number' && Number.isFinite(pkt.timestampMs)
         ? pkt.timestampMs
@@ -193,13 +229,9 @@ export class SessionFlightRecorder {
         rrMs.push(round2(rr));
       }
     }
+    this.hrPackets += 1;
     this.rrBeats += rrMs.length;
-    this.hr.push({
-      dt,
-      bpm,
-      rrMs,
-      rrFlagPresent: Boolean(pkt.rrFlagPresent)
-    });
+    this.keep('hr', { dt, bpm, rrMs, rrFlagPresent: Boolean(pkt.rrFlagPresent) }, rawT);
   }
 
   public recordEcgBatch(samples: readonly PolarEcgSample[], arrivalMs = Date.now()): void {
@@ -228,7 +260,7 @@ export class SessionFlightRecorder {
     }
     if (t.length === 0) return;
     this.ecgSamples += t.length;
-    this.ecg.push(hasHwT ? { dt, t, v, hwT } : { dt, t, v });
+    this.keep('ecg', hasHwT ? { dt, t, v, hwT } : { dt, t, v }, arrivalMs);
   }
 
   public recordAccBatch(samples: readonly PolarAccSample[], arrivalMs = Date.now()): void {
@@ -269,58 +301,87 @@ export class SessionFlightRecorder {
     }
     if (t.length === 0) return;
     this.accSamples += t.length;
-    this.acc.push(hasHwT ? { dt, t, x, y, z, hwT } : { dt, t, x, y, z });
+    this.keep('acc', hasHwT ? { dt, t, x, y, z, hwT } : { dt, t, x, y, z }, arrivalMs);
   }
 
   public recordPacer(ev: Omit<RecordedPacerEvent, 'dt'>, nowMs = Date.now()): void {
     if (!this.recording) return;
-    this.pacer.push({
-      dt: clampDt(nowMs - this.startedAtMs),
-      running: Boolean(ev.running),
-      rateBpm: Number.isFinite(ev.rateBpm) ? round2(ev.rateBpm) : 6,
-      phase: ev.phase,
-      inhale: Number.isFinite(ev.inhale) ? round2(ev.inhale) : 4.2,
-      holdIn: Number.isFinite(ev.holdIn) ? round2(ev.holdIn) : 0,
-      exhale: Number.isFinite(ev.exhale) ? round2(ev.exhale) : 5.8,
-      holdOut: Number.isFinite(ev.holdOut) ? round2(ev.holdOut) : 0
-    });
+    this.keep(
+      'pacer',
+      {
+        dt: clampDt(nowMs - this.startedAtMs),
+        running: Boolean(ev.running),
+        rateBpm: Number.isFinite(ev.rateBpm) ? round2(ev.rateBpm) : 6,
+        phase: ev.phase,
+        inhale: Number.isFinite(ev.inhale) ? round2(ev.inhale) : 4.2,
+        holdIn: Number.isFinite(ev.holdIn) ? round2(ev.holdIn) : 0,
+        exhale: Number.isFinite(ev.exhale) ? round2(ev.exhale) : 5.8,
+        holdOut: Number.isFinite(ev.holdOut) ? round2(ev.holdOut) : 0
+      },
+      nowMs
+    );
   }
 
-  public stop(endedAtMs = Date.now()): HeartFlightRecordingV1 | null {
-    if (!this.recording) return null;
-    this.recording = false;
-    const maxEventDt = Math.max(
-      this.hr.length > 0 ? this.hr[this.hr.length - 1].dt : 0,
-      this.ecg.length > 0 ? this.ecg[this.ecg.length - 1].dt : 0,
-      this.acc.length > 0 ? this.acc[this.acc.length - 1].dt : 0,
-      this.pacer.length > 0 ? this.pacer[this.pacer.length - 1].dt : 0
-    );
-    const durationMs = Math.max(100, Math.min(MAX_RECORDING_DURATION_MS + 60_000, round1(Math.max(endedAtMs - this.startedAtMs, maxEventDt))));
-
+  /** The recording so far */
+  public info(nowMs = Date.now()): RecordingInfo {
+    const lengthMs = Math.max(nowMs - this.startedAtMs, this.lastEventDt);
     return {
-      schema: FLIGHT_RECORDING_SCHEMA,
       recordedAtIso: new Date(this.startedAtMs).toISOString(),
       startedAtMs: Math.round(this.startedAtMs),
-      durationMs,
+      durationMs: Math.max(100, Math.min(MAX_RECORDING_DURATION_MS + 60_000, round1(lengthMs))),
       deviceName: this.deviceName,
       source: this.source,
       pmdStats: this.pmdStats,
       summary: {
-        hrPackets: this.hr.length,
+        hrPackets: this.hrPackets,
         rrBeats: this.rrBeats,
         ecgSamples: this.ecgSamples,
         accSamples: this.accSamples
-      },
-      hr: this.hr,
-      ecg: this.ecg,
-      acc: this.acc,
-      pacer: this.pacer
+      }
     };
+  }
+
+  /** Hands over the last piece and ends the recording. */
+  public stop(endedAtMs = Date.now()): RecordingInfo | null {
+    if (!this.recording) return null;
+    this.flush(endedAtMs);
+    this.recording = false;
+    return this.info(endedAtMs);
   }
 }
 
-export function serializeFlightRecording(rec: HeartFlightRecordingV1): string {
-  return JSON.stringify(rec);
+/** The recording file as a list of texts to join, so a long one never has to exist as one giant string. */
+export function recordingFileParts(info: RecordingInfo, pieces: readonly RecordingPiece[]): string[] {
+  const { recordedAtIso, startedAtMs, durationMs, deviceName, source, pmdStats, summary } = info;
+  const head = { schema: FLIGHT_RECORDING_SCHEMA, recordedAtIso, startedAtMs, durationMs, deviceName, source, pmdStats, summary };
+  const parts = [JSON.stringify(head).slice(0, -1)];
+  for (const stream of STREAMS) {
+    parts.push(`,"${stream}":[`);
+    let first = true;
+    for (const piece of pieces) {
+      if (!piece[stream]) continue;
+      if (!first) parts.push(',');
+      parts.push(piece[stream]);
+      first = false;
+    }
+    parts.push(']');
+  }
+  parts.push('}');
+  return parts;
+}
+
+/** Puts the pieces of a stored recording back together for replay. */
+export function joinRecording(info: RecordingInfo, pieces: readonly RecordingPiece[]): HeartFlightRecordingV1 {
+  const streams = emptyStreams();
+  for (const piece of pieces) {
+    for (const stream of STREAMS) {
+      const items = JSON.parse(`[${piece[stream]}]`) as { dt: number }[];
+      for (const item of items) (streams[stream] as { dt: number }[]).push(item);
+    }
+  }
+  for (const stream of STREAMS) (streams[stream] as { dt: number }[]).sort((a, b) => a.dt - b.dt);
+  const { recordedAtIso, startedAtMs, durationMs, deviceName, source, pmdStats, summary } = info;
+  return { schema: FLIGHT_RECORDING_SCHEMA, recordedAtIso, startedAtMs, durationMs, deviceName, source, pmdStats, summary, ...streams };
 }
 
 const VALID_PHASES = new Set<BreathPhase>(['Inhale', 'Hold (Full)', 'Exhale', 'Hold (Empty)']);
@@ -505,30 +566,33 @@ export function parseFlightRecordingJson(raw: string): HeartFlightRecordingV1 {
   };
 }
 
-export function buildRecordingFilename(rec: HeartFlightRecordingV1): string {
+export function buildRecordingFilename(rec: Pick<RecordingInfo, 'startedAtMs'>): string {
   const d = new Date(Number.isFinite(rec.startedAtMs) ? rec.startedAtMs : Date.now());
   const pad = (n: number) => String(n).padStart(2, '0');
   return `heart-session-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.json`;
 }
 
-export function downloadFlightRecordingJson(rec: HeartFlightRecordingV1): string {
-  const filename = buildRecordingFilename(rec);
-  if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
-    const blob = new Blob([serializeFlightRecording(rec)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }
+/** Saves the recording file to the person's downloads and returns its name. */
+export function downloadRecording(info: RecordingInfo, pieces: readonly RecordingPiece[]): string {
+  const filename = buildRecordingFilename(info);
+  const blob = new Blob(recordingFileParts(info, pieces), { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return filename;
 }
 
+/** Beats further apart than this belong to separate stretches: nothing is measured across the gap. */
+export const BEAT_GAP_MS = 12_000;
+
 export interface FlightReplayCallbacks {
-  onHrEvent: (ev: { bpm: number; rrMs: number[]; timestampMs: number; rrFlagPresent: boolean }) => void;
+  /** `afterGap` marks the first beats after the sensor had been silent for longer than `BEAT_GAP_MS`. */
+  onHrEvent: (ev: { bpm: number; rrMs: number[]; timestampMs: number; rrFlagPresent: boolean; afterGap: boolean }) => void;
   onEcgBatch: (samples: PolarEcgSample[]) => void;
   onAccBatch: (samples: PolarAccSample[]) => void;
   onPacerEvent?: (ev: RecordedPacerEvent) => void;
@@ -537,9 +601,9 @@ export interface FlightReplayCallbacks {
 }
 
 /**
- * Deterministic tick-driven playback controller for `HeartFlightRecordingV1`.
- * Maps recorded relative timestamps monotonically onto live host wall-clock time
- * while preserving original onboard Polar crystal `hwT` timestamps.
+ * Tick-driven playback of a `HeartFlightRecordingV1`. Samples keep the recording's own spacing at every
+ * speed, so a QT interval or a beat measures the same at 2x as live. Their clock follows the wall clock,
+ * runs ahead of it at 2x, never falls behind it and never runs backwards. `hwT` passes through untouched.
  */
 export class FlightReplayController {
   public readonly recording: HeartFlightRecordingV1;
@@ -552,6 +616,8 @@ export class FlightReplayController {
   private speed: 1 | 2 = 1;
   private playing = false;
   private lastStepWallMs = 0;
+  private clockMs = 0;
+  private lastBeatDt = -1;
 
   constructor(recording: HeartFlightRecordingV1, callbacks: FlightReplayCallbacks) {
     this.recording = recording;
@@ -594,6 +660,7 @@ export class FlightReplayController {
     this.ecgIdx = lowerBoundByDt(this.recording.ecg, clamped);
     this.accIdx = lowerBoundByDt(this.recording.acc, clamped);
     this.pacerIdx = lowerBoundByDt(this.recording.pacer, clamped);
+    this.lastBeatDt = -1;
     this.cb.onResetAnchor?.();
     // Apply the most recent pacer state at or before targetMs on seek
     if (this.pacerIdx > 0 && this.cb.onPacerEvent) {
@@ -608,7 +675,9 @@ export class FlightReplayController {
     this.lastStepWallMs = wallNowMs;
     const boundedDelta = Math.max(0, Math.min(250, rawDelta)) * this.speed;
     const nextPlayhead = Math.min(this.recording.durationMs, this.playheadMs + boundedDelta);
+    this.clockMs = Math.max(this.clockMs + (nextPlayhead - this.playheadMs), wallNowMs);
     this.playheadMs = nextPlayhead;
+    const clockAt = (recordedMs: number) => this.clockMs - (nextPlayhead - recordedMs);
 
     const rec = this.recording;
 
@@ -621,7 +690,7 @@ export class FlightReplayController {
       const b = rec.ecg[this.ecgIdx];
       const out: PolarEcgSample[] = new Array(b.t.length);
       for (let i = 0; i < b.t.length; i++) {
-        const t = wallNowMs - (nextPlayhead - b.t[i]);
+        const t = clockAt(b.t[i]);
         const hwRaw = b.hwT ? b.hwT[i] : undefined;
         out[i] =
           typeof hwRaw === 'number' && Number.isFinite(hwRaw)
@@ -636,7 +705,7 @@ export class FlightReplayController {
       const b = rec.acc[this.accIdx];
       const out: PolarAccSample[] = new Array(b.t.length);
       for (let i = 0; i < b.t.length; i++) {
-        const t = wallNowMs - (nextPlayhead - b.t[i]);
+        const t = clockAt(b.t[i]);
         const hwRaw = b.hwT ? b.hwT[i] : undefined;
         out[i] =
           typeof hwRaw === 'number' && Number.isFinite(hwRaw)
@@ -649,12 +718,15 @@ export class FlightReplayController {
 
     while (this.hrIdx < rec.hr.length && rec.hr[this.hrIdx].dt <= nextPlayhead) {
       const pkt = rec.hr[this.hrIdx];
+      const hasBeats = pkt.rrMs.length > 0;
       this.cb.onHrEvent({
         bpm: pkt.bpm,
         rrMs: pkt.rrMs,
-        timestampMs: wallNowMs - (nextPlayhead - pkt.dt),
-        rrFlagPresent: pkt.rrFlagPresent
+        timestampMs: clockAt(pkt.dt),
+        rrFlagPresent: pkt.rrFlagPresent,
+        afterGap: hasBeats && this.lastBeatDt >= 0 && pkt.dt - this.lastBeatDt > BEAT_GAP_MS
       });
+      if (hasBeats) this.lastBeatDt = pkt.dt;
       this.hrIdx++;
     }
 

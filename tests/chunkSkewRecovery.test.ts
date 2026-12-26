@@ -90,6 +90,20 @@ test('attemptChunkSkewReload deduplicates concurrent failures and enforces 15s c
   assert.equal(reloadCalls, 2);
 });
 
+test('a new build never reloads the page during a live session', () => {
+  resetChunkReloadStateForTests();
+  let reloadCalls = 0;
+  let live = true;
+  const opts = { storage: makeMemoryStorage(), now: 900_000, reload: () => void reloadCalls++, isLive: () => live };
+
+  assert.equal(attemptChunkSkewReload(opts), false, 'the module shield offers the reload instead');
+  assert.equal(reloadCalls, 0);
+
+  live = false;
+  assert.equal(attemptChunkSkewReload(opts), true);
+  assert.equal(reloadCalls, 1);
+});
+
 test('installChunkSkewHandler intercepts vite:preloadError, prevents default, and reloads once', () => {
   resetChunkReloadStateForTests();
   const storage = makeMemoryStorage();
