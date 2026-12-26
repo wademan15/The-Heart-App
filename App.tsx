@@ -1251,7 +1251,20 @@ export const App: React.FC = () => {
       const DT_SEC = 1 / SIM_FS;
       const DT_MS = 1000 / SIM_FS;
       const DT_ACC_MS = 5.0; // 200 Hz ACC stream matching Polar H10 PMD rate
-      if (!simulatorRef.current) simulatorRef.current = new BioSimEngine(SIM_FS, simPreset);
+      if (!simulatorRef.current) {
+          simulatorRef.current = new BioSimEngine(SIM_FS, simPreset);
+          if (rrBufferRef.current.length === 0) {
+              // The demo opens with two minutes behind it, so its scores are there from the first beat
+              const rrIntervals = simulatorRef.current.warmUp(120);
+              rrBufferRef.current = rrIntervals;
+              setHrmData({
+                  bpm: Math.round(60000 / rrIntervals[rrIntervals.length - 1]),
+                  rrIntervals,
+                  timestamp: Date.now(),
+                  rrFlagPresent: true
+              });
+          }
+      }
       let prevPhase = -Math.PI;
       let lastBeatMs = 0;
       let simClockMs = Date.now();

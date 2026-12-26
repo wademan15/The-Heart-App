@@ -1013,31 +1013,43 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const ddfaVal = ddfa?.ready ? ddfa.alphaT : diagnostics.alpha1Ready ? diagnostics.alpha1 : null;
   const ddfaNorm = ddfaVal !== null ? Math.max(0, Math.min(1, (ddfaVal - 0.3) / 1.1)) : 0;
   const ddfaStroke =
-    ddfa?.hrvtZone === 'AEROBIC_BELOW_VT1'
+    ddfa?.hrvtZone === 'AEROBIC_BELOW_VT1' || ddfa?.hrvtZone === 'RESTING'
       ? '#2dd4bf'
       : ddfa?.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
         ? '#fb7185'
         : ddfa?.hrvtZone === 'TRANSITION_VT1_VT2' || ddfa?.hrvtZone === 'RIGID_OVERLOAD'
           ? '#f59e0b'
           : '#64748b';
+  const isAtRest = ddfa?.hrvtZone === 'RESTING';
+  const effortPct = Math.round(diagnostics.effortPct ?? 0);
   const plainEffortLabel = !ddfa?.ready
     ? 'Measuring...'
-    : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
-      ? 'Restorative'
-      : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
-        ? 'Moderate Effort'
-        : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
-          ? 'High Strain'
-          : 'Tight Control';
+    : isAtRest
+      ? 'At Rest'
+      : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
+        ? 'Easy Effort'
+        : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
+          ? 'Moderate Effort'
+          : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
+            ? 'High Strain'
+            : 'Tight Control';
   const plainEffortSub = !ddfa?.ready
     ? 'Needs ~30s of beats'
-    : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
-      ? 'Easy recovery zone'
-      : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
-        ? 'Active body load'
-        : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
-          ? 'Ease up to recover'
-          : 'Soften your breathing';
+    : isAtRest
+      ? `${effortPct}% of your top heart rate`
+      : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
+        ? 'You can keep this up'
+        : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
+          ? 'Active body load'
+          : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
+            ? 'Ease up to recover'
+            : 'Soften your breathing';
+
+  // LF/HF needs two minutes of beats and breathing above 9 a minute, or the breath sits in the slow band
+  const isLfHfReadable =
+    spectral.lfHfRatio > 0 &&
+    !diagnostics.dynamicHrvGuardrails?.rsaInLfContaminated &&
+    (diagnostics.sanitizerReport?.validNnBeats ?? 0) * diagnostics.meanRr >= 120_000;
 
   const hrc = diagnostics.hrCorrectedHrv;
   const shownRmssd = useHrCorrected && hrc?.ready ? hrc.correctedRmssd : vagal.rmssd;
@@ -1282,7 +1294,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 : `Harmonic ${cgsa.harmonicPowerPct.toFixed(0)}% · 1/f Fractal ${cgsa.fractalPowerPct.toFixed(0)}% (b=${cgsa.spectralBeta.toFixed(2)})`
               : isIntuitive
                 ? 'Tall peak in the Calm Zone = deep heart-breath sync'
-                : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
+                : `LF/HF ${isLfHfReadable ? spectral.lfHfRatio.toFixed(2) : '--'}`}
           </span>
           {heartAge > 0 && (
             <span className="shrink-0 ml-2">
@@ -1381,7 +1393,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 stroke={ddfaStroke}
                 strokeWidth="5.5"
                 strokeLinecap="round"
-                strokeDasharray={`${(ddfaNorm * 138.2).toFixed(1)} 138.2`}
+                strokeDasharray={`${((isIntuitive ? effortPct / 100 : ddfaNorm) * 138.2).toFixed(1)} 138.2`}
                 transform="rotate(-90 29 29)"
               />
               <text
@@ -1393,7 +1405,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 fontFamily="monospace"
                 fill={ddfaStroke}
               >
-                {ddfaVal !== null ? (isIntuitive ? `${Math.round(ddfaNorm * 100)}` : ddfaVal.toFixed(2)) : '--'}
+                {isIntuitive ? (effortPct > 0 ? `${effortPct}%` : '--') : ddfaVal !== null ? ddfaVal.toFixed(2) : '--'}
               </text>
             </svg>
           </div>
@@ -1401,7 +1413,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             {isIntuitive
               ? ddfa?.pemOverexertionRisk
                 ? 'Take a slow breath break'
-                : 'Sustainable pace'
+                : isAtRest
+                  ? 'Fills up as you move'
+                  : 'Sustainable pace'
               : `Order DFA-2 · <VT1 ${ddfa?.ready ? `${ddfa.belowVt1Pct.toFixed(0)}%` : '--'}`}
           </div>
         </div>
@@ -1413,7 +1427,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
             </span>
             {!isIntuitive && prsa?.dcClinicalAlert && (
-              <span className="text-[9px] font-mono text-rose-400">DC &lt;= 7</span>
+              <span className="text-[9px] font-mono text-rose-400">DC &lt;= 4.5</span>
             )}
           </div>
           <div className="space-y-2">
@@ -2246,7 +2260,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     : `Harmonic ${cgsa.harmonicPowerPct.toFixed(0)}% · 1/f Fractal ${cgsa.fractalPowerPct.toFixed(0)}% (b=${cgsa.spectralBeta.toFixed(2)})`
                   : isIntuitive
                     ? 'Tall peak in the Calm Zone = deep heart-breath sync'
-                    : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
+                    : `LF/HF ${isLfHfReadable ? spectral.lfHfRatio.toFixed(2) : '--'}`}
               </span>
               {heartAge > 0 && (
                 <span className="shrink-0 ml-2">
@@ -2345,7 +2359,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     stroke={ddfaStroke}
                     strokeWidth="5.5"
                     strokeLinecap="round"
-                    strokeDasharray={`${(ddfaNorm * 138.2).toFixed(1)} 138.2`}
+                    strokeDasharray={`${((isIntuitive ? effortPct / 100 : ddfaNorm) * 138.2).toFixed(1)} 138.2`}
                     transform="rotate(-90 29 29)"
                   />
                   <text
@@ -2357,7 +2371,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     fontFamily="monospace"
                     fill={ddfaStroke}
                   >
-                    {ddfaVal !== null ? (isIntuitive ? `${Math.round(ddfaNorm * 100)}` : ddfaVal.toFixed(2)) : '--'}
+                    {isIntuitive ? (effortPct > 0 ? `${effortPct}%` : '--') : ddfaVal !== null ? ddfaVal.toFixed(2) : '--'}
                   </text>
                 </svg>
               </div>
@@ -2365,7 +2379,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 {isIntuitive
                   ? ddfa?.pemOverexertionRisk
                     ? 'Take a slow breath break'
-                    : 'Sustainable pace'
+                    : isAtRest
+                      ? 'Fills up as you move'
+                      : 'Sustainable pace'
                   : `Order DFA-2 · <VT1 ${ddfa?.ready ? `${ddfa.belowVt1Pct.toFixed(0)}%` : '--'}`}
               </div>
             </div>
@@ -2377,7 +2393,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
                 </span>
                 {!isIntuitive && prsa?.dcClinicalAlert && (
-                  <span className="text-[9px] font-mono text-rose-400">DC &lt;= 7</span>
+                  <span className="text-[9px] font-mono text-rose-400">DC &lt;= 4.5</span>
                 )}
               </div>
               <div className="space-y-2">

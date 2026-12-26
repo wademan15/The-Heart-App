@@ -86,8 +86,8 @@ test('Track 1B/1C: HDIG Point-Process BAND and Short-Term PRSA DC/AC clinical al
   assert.ok(prsaHealthy.dcMs > 7, `Healthy oscillatory RR should have DC > 7 ms, got ${prsaHealthy.dcMs}`);
   assert.equal(prsaHealthy.dcClinicalAlert, false);
 
-  // Flat rigid tachogram should trip both DC <= 7 ms and AC >= -7 ms clinical alerts
-  const flatRr = Array.from({ length: 80 }, (_, i) => 700 + (i % 2 === 0 ? 1.5 : -1.5));
+  // Flat rigid tachogram should trip both DC <= 4.5 ms and AC >= -4.5 ms clinical alerts
+  const flatRr = Array.from({ length: 160 }, (_, i) => 700 + (i % 2 === 0 ? 1.5 : -1.5));
   const prsaRigid = computeShortTermPrsa(flatRr);
   assert.equal(prsaRigid.ready, true);
   assert.equal(prsaRigid.dcClinicalAlert, true);

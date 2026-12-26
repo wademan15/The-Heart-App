@@ -46,12 +46,12 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
             {prsa?.ready && prsa.dcClinicalAlert && (
               <span className="px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-rose-400">
-                PRSA DC &lt;= 7 ms
+                PRSA DC &lt;= 4.5 ms
               </span>
             )}
             {prsa?.ready && prsa.acClinicalAlert && (
               <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-400">
-                PRSA AC &gt;= -7 ms
+                PRSA AC &gt;= -4.5 ms
               </span>
             )}
             {hrf?.ready && hrf.paradoxFlag && (

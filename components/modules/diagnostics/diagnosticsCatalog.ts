@@ -41,10 +41,10 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
     'readiness',
     'ANS Readiness Score',
     'Signal Integrity',
-    'A 0–100 summary of how recovered and ready your nervous system looks right now.',
-    'Combines short-term fractal scaling (DFA α₁), vagal tone (ln RMSSD) and artifact load into a single composite index.',
-    'Higher is better. Treat it as a trend against your own baseline, not an absolute grade.',
-    'R = f(α₁, ln RMSSD, artifact%)'
+    'How recovered your nervous system looks right now, against people your age. The middle person reads 73.',
+    'ln RMSSD as a z-score against the age norm, passed through a normal curve. Held while beats are irregular.',
+    '60 and up is recovered, 35 to 60 is the middle of the range, below 35 is low for your age. Your own trend says the most.',
+    'R = 100 × Φ(0.6 + 0.75 × z(ln RMSSD, age))'
   ),
   def(
     'sdsd',
@@ -560,7 +560,7 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
 export const FRONTIER_COPY: Record<string, string> = {
   sqi: 'Carrier fidelity gate: clean electromagnetic/RR contact is required before reading frontier models',
   artifact_rate: 'Fraction of raw beats reconstructed before fractal and attractor invariants are evaluated',
-  readiness: 'Composite autonomic reserve integrating 1/f scaling and vagal depth',
+  readiness: 'Vagal reserve against the norm for your age',
   rmssd: 'Vagal carrier depth feeding the converging-wave (syntropic) estimate',
   sdnn: 'Total phase-space span available to autonomic self-organization',
   dc: 'PRSA vagal braking impulse driving asymmetric time-irreversibility',

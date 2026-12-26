@@ -744,8 +744,12 @@ export function screenPreSanitizedRhythm(
   const r2 = acf(2);
   const r3 = acf(3);
 
-  const bigeminyDetected = rawRmssd > 45 && r1 < -0.58 && r2 > 0.42;
-  const trigeminyDetected = rawRmssd > 45 && r3 > 0.42 && r1 < -0.25;
+  // A slow heart with two or three beats to a breath repeats every two or three beats as well. Early
+  // beats move the interval by far more: about 20% of it for mild trigeminy, against under 13% for
+  // even a very strong breathing swing.
+  const isLargeJump = rawRmssd > 45 && cvRmssd > 0.13;
+  const bigeminyDetected = isLargeJump && r1 < -0.58 && r2 > 0.42;
+  const trigeminyDetected = isLargeJump && r3 > 0.42 && r1 < -0.25;
   const bigeminyScore = clamp(Math.max(0, -r1 * 0.5 + Math.max(r2, r3) * 0.5), 0, 1);
 
   const rawN = Math.max(1, rawRr.length);
@@ -754,9 +758,12 @@ export function screenPreSanitizedRhythm(
 
   // AFib-like random irregularity: high beat-to-beat inflection rate (>= 0.60, white-noise limit = 0.667)
   // combined with elevated normalized RMSSD dispersion (cvRmssd >= 0.085) and absence of bigeminal lock
+  // or of any repeat over the next few beats, which breathing leaves and AFib does not
+  const repeats = Math.max(r2, r3, acf(4)) > 0.35;
   const afibLike =
     n >= 30 &&
     !bigeminyDetected &&
+    !repeats &&
     turningPointRatio >= 0.60 &&
     cvRmssd >= 0.085;
 

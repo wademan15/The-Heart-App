@@ -172,7 +172,7 @@ export function resolveDistributionProvenance(
 
 /** Canonical Baevsky SI zone classification (Baevsky & Chernikova 2017). */
 export function classifyBaevskyZone(si: number, hasData: boolean): BaevskyMetrics['zone'] {
-  if (!hasData || !Number.isFinite(si)) return 'READY';
+  if (!hasData || !(si > 0)) return 'READY'; // no spread at all is a stuck signal, not an athlete
   if (si > 150) return 'STRESS';
   if (si > 100) return 'LOAD';
   if (si < 50) return 'ATHLETE';

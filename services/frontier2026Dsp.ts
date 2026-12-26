@@ -243,6 +243,8 @@ export function computeDdfa(
     detrendOrder?: 1 | 2;
     respRateBpm?: number;
     pacerActive?: boolean;
+    /** Effort zones come from exercise tests. At rest the same alpha says nothing about strain. */
+    exercising?: boolean;
   } = {}
 ): DdfaMetrics {
   const detrendOrder: 1 | 2 = options.detrendOrder ?? 2;
@@ -332,11 +334,16 @@ export function computeDdfa(
     capped[mLen - 1].alpha < 0.75 &&
     capped[mLen - 2].alpha < 0.75 &&
     capped[mLen - 3].alpha < 0.75;
-  const pemOverexertionRisk = !slowBreathingActive && (lastThreeBelow || (mLen >= 4 && belowVt1Pct >= 60));
+  const exercising = options.exercising ?? true;
+  const pemOverexertionRisk =
+    exercising && !slowBreathingActive && (lastThreeBelow || (mLen >= 4 && belowVt1Pct >= 60));
 
   let hrvtZone: DdfaMetrics['hrvtZone'] = 'AEROBIC_BELOW_VT1';
   let zoneSuppressedByPacing = false;
-  if (alphaT > 1.25) {
+  if (!exercising) {
+    hrvtZone = 'RESTING';
+    zoneSuppressedByPacing = slowBreathingActive && alphaT > 1.25;
+  } else if (alphaT > 1.25) {
     if (slowBreathingActive) {
       // Coherent 0.08-0.10 Hz RSA naturally elevates short-scale alpha(t) > 1.25; never mislabel as RIGID_OVERLOAD
       hrvtZone = 'AEROBIC_BELOW_VT1';

@@ -90,7 +90,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       description: "Pairs bivariate Berntson-Cacioppo autonomic geometry with Kiviniemi saturation-free V_index, beat-aligned 3-channel Gaussian O-Information/PID, multi-lag Poincare HRVF, and Bellavere S/L sympathetic withdrawal.",
       equation: "DC = (X[0]+X[1]−X[−1]−X[−2])/4 · cRMSSD = 100·RMSSD/meanRR · Omega = 0.5·ln(|R_XYZ|/(|R_XY||R_XZ||R_YZ|))",
       variables: [
-        { label: "PRSA DC/AC", value: "Deceleration/Acceleration Capacity (clinical watch: DC <= 7 ms)" },
+        { label: "PRSA DC/AC", value: "Deceleration/Acceleration Capacity (low: DC <= 4.5 ms)" },
         { label: "HDIG BAND", value: "Instantaneous point-process Vagal & Sympathetic autonomic drive" },
         { label: "Costa HRF", value: "PIP, IALS, PSS, PAS fragmentation & high-RMSSD paradox detection" }
       ]

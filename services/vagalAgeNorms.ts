@@ -94,6 +94,16 @@ export function zScoreFor(lnRmssd: number, age: number, sex: VagalSex = 'pooled'
   return (lnRmssd - expectedLnRmssd(age, sex)) / LN_RMSSD_SD;
 }
 
+/**
+ * Vagal reserve against people of the same age, 0-100: the median person reads 73, one SD below reads
+ * 44 and two below reads 18. It uses RMSSD as measured. Correcting it for heart rate would cancel the
+ * very change that stress makes: a faster heart with less variation.
+ */
+export function vagalReservePct(rmssdMs: number, age: number): number {
+  if (!(rmssdMs > 0)) return 0;
+  return 100 * normCdf(0.6 + 0.75 * zScoreFor(Math.log(Math.max(1.5, rmssdMs)), age));
+}
+
 export function percentileFromZ(z: number): number {
   return Math.max(0.5, Math.min(99.5, normCdf(z) * 100));
 }

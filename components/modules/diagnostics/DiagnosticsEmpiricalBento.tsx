@@ -700,8 +700,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
 
               <MetricReadout
                 label={plain ? 'Recovery & Confidence' : 'ANS Readiness · C-GRASP'}
-                value={isOffline || !warmup.timeDomainReady ? '--' : fmt(snapMetrics.readinessScore, 0)}
-                unit={isOffline || !warmup.timeDomainReady ? undefined : '/100'}
+                value={isOffline || !(snapMetrics.readinessScore > 0) ? '--' : fmt(snapMetrics.readinessScore, 0)}
+                unit={isOffline || !(snapMetrics.readinessScore > 0) ? undefined : '/100'}
                 provenance={kpiProvenance('readiness', 'MODEL')}
                 sublabel={
                   isOffline
@@ -1211,7 +1211,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                         {plain ? 'Short-Term Brake & Gas (PRSA)' : 'Short-Term PRSA (2-5 min)'}
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>DC (Alert &lt;= 7 ms)</span>
+                        <span className={mutedCls}>DC (Alert &lt;= 4.5 ms)</span>
                         <span
                           className={`font-semibold ${
                             snapMetrics.shortTermPrsa?.dcClinicalAlert
@@ -1227,7 +1227,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                         </span>
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>AC (Alert &gt;= -7 ms)</span>
+                        <span className={mutedCls}>AC (Alert &gt;= -4.5 ms)</span>
                         <span
                           className={`font-semibold ${
                             snapMetrics.shortTermPrsa?.acClinicalAlert

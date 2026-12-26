@@ -687,8 +687,58 @@ export function saveCimvaBaseline(b: CimvaPersonalBaseline | null): void {
 }
 
 /**
+ * Critical slowing down: the rhythm holds on to each change for longer, so its lag-1 memory and its
+ * spread both rise. Measured on the recent half of the window against the earlier half, after removing
+ * slow drift (Dakos et al. 2012), because a heart that is speeding up or settling also gains memory.
+ * A rise that comes from a wave, such as starting to breathe slowly, swings back within a few beats
+ * and is not slowing.
+ */
+function measureSlowing(rr: number[]): { memory: number; memoryRiseZ: number; spreadRise: number } {
+  const n = rr.length;
+  const half = n >> 1;
+  const none = { memory: 0, memoryRiseZ: 0, spreadRise: 1 };
+  if (half < 40) return none;
+  const sigma = 12;
+  const residual = rr.map((v, i) => {
+    let sum = 0;
+    let weight = 0;
+    for (let k = Math.max(0, i - 3 * sigma); k <= Math.min(n - 1, i + 3 * sigma); k++) {
+      const w = Math.exp(-0.5 * ((k - i) / sigma) ** 2);
+      sum += w * rr[k];
+      weight += w;
+    }
+    return v - sum / weight;
+  });
+  const before = residual.slice(0, half);
+  const recent = residual.slice(half);
+  const spreadBefore = variance(before);
+  if (!(spreadBefore > 1)) return none;
+
+  const m = mean(recent);
+  const autocorr = (lag: number) => {
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < recent.length; i++) {
+      den += (recent[i] - m) ** 2;
+      if (i + lag < recent.length) num += (recent[i] - m) * (recent[i + lag] - m);
+    }
+    return den > 1e-9 ? num / den : 0;
+  };
+  const isWave = [3, 4, 5, 6, 7, 8].some((lag) => autocorr(lag) < -0.3);
+  if (isWave) return none;
+
+  const toZ = (r: number) => Math.atanh(clamp(r, -0.99, 0.99));
+  const memory = lag1Autocorr(recent);
+  return {
+    memory,
+    memoryRiseZ: (toZ(memory) - toZ(lag1Autocorr(before))) / Math.sqrt(1 / (recent.length - 3) + 1 / (half - 3)),
+    spreadRise: variance(recent) / spreadBefore
+  };
+}
+
+/**
  * Rolling CIMVA (Continuous Individualized Multiorgan Variability Analysis) engine.
- * Tracks 10-minute rolling windows stepped every 2 minutes (with early warm-up snapshots
+ * Tracks rolling windows of up to 10 minutes stepped every 2 minutes (with early warm-up snapshots
  * on shorter streams so users see live dynamics immediately), measuring Critical Slowing Down:
  *  - Rising lag-1 autocorrelation
  *  - Variance / skewness shifts
@@ -829,28 +879,25 @@ export class CimvaCsdEngine {
       this.lastStepTs = nowMs;
     }
 
-    // Compute shifts relative to personal baseline (if saved) or first half of current window
-    let refVar = varVal;
-    let refSkew = skewVal;
-    let refAc = ac1;
+    // Shifts are read against the personal baseline if one is saved, otherwise the second half of the
+    // window against the first
+    let now = { variance: varVal, skewness: skewVal };
+    let ref = now;
     let personalRmssdDeltaPct: number | null = null;
     let personalAcDeltaPct: number | null = null;
 
     if (baseline) {
-      refVar = Math.max(1, baseline.variance);
-      refSkew = baseline.skewness;
-      refAc = baseline.lag1Ac;
+      ref = baseline;
       personalRmssdDeltaPct = ((rmssd - baseline.rmssd) / Math.max(1, baseline.rmssd)) * 100;
       personalAcDeltaPct = ((ac1 - baseline.lag1Ac) / Math.max(0.1, Math.abs(baseline.lag1Ac))) * 100;
     } else if (win.length >= 40) {
-      const half = win.slice(0, win.length >> 1);
-      refVar = Math.max(1, variance(half));
-      refSkew = skewness(half);
-      refAc = lag1Autocorr(half);
+      const half = win.length >> 1;
+      ref = { variance: variance(win.slice(0, half)), skewness: skewness(win.slice(0, half)) };
+      now = { variance: variance(win.slice(half)), skewness: skewness(win.slice(half)) };
     }
 
-    const varianceShiftPct = clamp(((varVal - refVar) / Math.max(1, refVar)) * 100, -100, 300);
-    const skewnessShift = skewVal - refSkew;
+    const varianceShiftPct = clamp(((now.variance - ref.variance) / Math.max(1, ref.variance)) * 100, -100, 300);
+    const skewnessShift = now.skewness - ref.skewness;
 
     // Post-perturbation recovery rate (return rate toward mean after > 1.2 SD excursions)
     // Anchored to Weber's RMSSD >= 35.5 ms fast-recovery physiological split
@@ -872,24 +919,22 @@ export class CimvaCsdEngine {
       100
     );
 
-    // Critical Slowing Down composite risk: rising lag-1 AC + variance surge + skewness/flickering + slow recovery.
-    // Smooth periodic coherent resonant breathing (isCoherentPeriodicRsa) is healthy vagal pacing, not CSD.
-    let csdScore = 0;
-    if (!isCoherentPeriodicRsa) {
-      if (ac1 > 0.78 && ac1 - refAc > 0.08) csdScore += 2;
-      else if (ac1 > 0.72) csdScore += 1;
-      if (varianceShiftPct > 35) csdScore += 1;
-      if (Math.abs(skewnessShift) > 0.45) csdScore += 1;
-      if (flickeringIndex > 45) csdScore += 1;
-      if (!weberFastRecovery && postPerturbationRecoveryRate < 42) csdScore += 1;
-    }
-
-    const csdRiskLevel: CimvaCsdMetrics['csdRiskLevel'] =
-      csdScore >= 4 ? 'TIPPING_RISK' : csdScore >= 2 ? 'EARLY_WARNING' : 'STABLE';
+    const slowing = measureSlowing(win);
+    const isSlowing = !isCoherentPeriodicRsa && slowing.memoryRiseZ > 3 && slowing.spreadRise > 1.35;
+    const supportingSigns =
+      Number(slowing.memory > 0.78) +
+      Number(Math.abs(skewnessShift) > 0.45) +
+      Number(flickeringIndex > 45) +
+      Number(!weberFastRecovery && postPerturbationRecoveryRate < 42);
+    const csdRiskLevel: CimvaCsdMetrics['csdRiskLevel'] = !isSlowing
+      ? 'STABLE'
+      : supportingSigns >= 2
+        ? 'TIPPING_RISK'
+        : 'EARLY_WARNING';
 
     return {
       ready: true,
-      windowMinutes: 10,
+      windowMinutes: Math.round((mRr * win.length) / 6000) / 10,
       stepMinutes: 2,
       lag1Autocorr: ac1,
       varianceShiftPct,

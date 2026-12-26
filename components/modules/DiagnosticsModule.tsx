@@ -315,8 +315,8 @@ function buildSections(
         {
           key: 'readiness',
           label: 'ANS Readiness Score',
-          val: hrvVal(fmt(metrics.readinessScore, 0)),
-          unit: timeReady ? '/100' : undefined,
+          val: metrics.readinessScore > 0 ? hrvVal(fmt(metrics.readinessScore, 0)) : '--',
+          unit: timeReady && metrics.readinessScore > 0 ? '/100' : undefined,
           isWarmup: !isOffline && !timeReady,
           desc: isOffline
             ? 'NO SIGNAL'

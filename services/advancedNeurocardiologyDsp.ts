@@ -5,7 +5,7 @@
  *  - Track 1: Dong's Intersection of Confidence Intervals (ICI) adaptive lag-window precision TFD
  *             with automatic TFPF pre-filtering at SNR <= 0 dB; History-Dependent Inverse Gaussian
  *             (HDIG) point-process adaptive filtering + BAND sympathetic/vagal decomposition;
- *             short-term PRSA Deceleration/Acceleration Capacity (DC <= 7 ms, AC >= -7 ms alerts);
+ *             short-term PRSA Deceleration/Acceleration Capacity (DC <= 4.5 ms, AC >= -4.5 ms alerts);
  *             step-frequency locomotion artifact detection.
  *  - Track 2: Kamath Type A/B-gated Costa Heart Rate Fragmentation (PIP, IALS, PSS, PAS + HRF/RMSSD
  *             paradox flag); Multiscale Heart Rate Asymmetry (Porta PI%, Guzik GI%, Ehlers EI across
@@ -618,9 +618,12 @@ export function computeHdigPointProcess(
   };
 }
 
+const PRSA_LOW_CAPACITY_MS = 4.5;
+const PRSA_ALERT_MIN_BEATS = 120;
+
 /**
  * TRACK 1C: Short-Term PRSA (Deceleration & Acceleration Capacity) for 2-5 min resting segments.
- * Clinical cutoffs: DC <= 7 ms (impaired vagal deceleration capacity), AC >= -7 ms (blunted acceleration).
+ * Low deceleration capacity is DC <= 4.5 ms (Bauer et al. 2006), read from at least 120 beats.
  */
 export function computeShortTermPrsa(rrMs: ArrayLike<number>, halfWin = 12): ShortTermPrsaMetrics {
   const n = rrMs.length;
@@ -694,8 +697,8 @@ export function computeShortTermPrsa(rrMs: ArrayLike<number>, halfWin = 12): Sho
     ready,
     dcMs: dec.cap,
     acMs: acc.cap,
-    dcClinicalAlert: ready && dec.cap <= 7.0,
-    acClinicalAlert: ready && acc.cap >= -7.0,
+    dcClinicalAlert: ready && n >= PRSA_ALERT_MIN_BEATS && dec.cap <= PRSA_LOW_CAPACITY_MS,
+    acClinicalAlert: ready && n >= PRSA_ALERT_MIN_BEATS && acc.cap >= -PRSA_LOW_CAPACITY_MS,
     anchorCount: decAnchors.length + accAnchors.length,
     windowBeats: n,
     prsaCurve: dec.curve
@@ -775,7 +778,12 @@ export function computeKamathGatedHrf(
   cleanNnMs: ArrayLike<number>,
   rmssdMs: number,
   hfPowerMs2: number,
-  sanitizerCounts: { typeACount?: number; typeBCount?: number; validEpochPct?: number } = {}
+  sanitizerCounts: {
+    typeACount?: number;
+    typeBCount?: number;
+    validEpochPct?: number;
+    turnsAreBreaths?: boolean;
+  } = {}
 ): CostaHrfMetrics {
   const n = cleanNnMs.length;
   if (n < 40) {
@@ -905,7 +913,9 @@ export function computeKamathGatedHrf(
   // Note: At normal 50-65 BPM & 13-16 breaths/min (~4 beats/breath = length-2 inspiration & expiration runs),
   // physiological PSS (< 3 beats) naturally spans 55-82% while PIP stays ~45-55% and PAS stays <12%.
   const highVagalAppearance = rmssdMs >= 42 || hfPowerMs2 >= 400;
-  const highFragmentation = pip >= 60 || pas >= 24 || (pss >= 78 && pip >= 58);
+  // Few beats per breath makes PIP and PSS high by itself, so then only alternation (PAS) counts.
+  const highFragmentation =
+    pas >= 24 || (!sanitizerCounts.turnsAreBreaths && (pip >= 60 || (pss >= 78 && pip >= 58)));
   const paradoxFlag = highVagalAppearance && highFragmentation;
   const paradoxReason = paradoxFlag
     ? `HRF Paradox: RMSSD ${rmssdMs.toFixed(0)} ms appears elevated while PIP (${pip.toFixed(1)}%) / PAS (${pas.toFixed(1)}%) indicates erratic sinoatrial fragmentation rather than smooth respiratory vagal modulation.`
