@@ -5,6 +5,8 @@ import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
 import { KpPatternReadout } from '../journey/KpPatternReadout';
+import { useEarthField } from '../../hooks/useEarthField';
+import { EarthFieldStrip } from './planetary/EarthFieldStrip';
 import { SpaceWeatherIntuitiveBento } from './spaceWeather/SpaceWeatherIntuitiveBento';
 import { SpaceWeatherEmpiricalBento } from './spaceWeather/SpaceWeatherEmpiricalBento';
 import {
@@ -351,6 +353,12 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
 
   const [scenario, setScenario] = useState<SpaceWeatherScenario>('LIVE_NOAA');
   const [snapshot, setSnapshot] = useState<SpaceWeatherSnapshot | null>(null);
+  // The ground station's own reading, beside NOAA's planet-wide index. Never shown in a pretend scenario.
+  const showEarthField = scenario === 'LIVE_NOAA';
+  const earthField = useEarthField(showEarthField && !isHidden && isPowered);
+  const earthStrip = showEarthField ? (
+    <EarthFieldStrip field={earthField} lens={lens} isDarkMode={isDarkMode} isHidden={isHidden} isPowered={isPowered} />
+  ) : null;
   const isInitialLiveCheck = scenario === 'LIVE_NOAA' && snapshot === null;
   const [loading, setLoading] = useState(false);
   const [schumannBedOn, setSchumannBedOn] = useState<boolean>(() => spaceWeatherAudio.isActive());
@@ -1099,6 +1107,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
     >
       {isIntuitive ? (
         <SpaceWeatherIntuitiveBento
+          earthStrip={earthStrip}
           isDarkMode={isDarkMode}
           isHidden={isHidden}
           isPowered={isPowered}
@@ -1145,6 +1154,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
         />
       ) : (
         <SpaceWeatherEmpiricalBento
+          earthStrip={earthStrip}
           isDarkMode={isDarkMode}
           isHidden={isHidden}
           isPowered={isPowered}

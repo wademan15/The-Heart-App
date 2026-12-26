@@ -39,6 +39,8 @@ export interface ConductorInput {
   audioEnabled: boolean;
   droneMuted: boolean;
   kickMuted: boolean;
+  /** Level of the Earth notes, 0 to 1, from the measured size of the field's strongest ripple. */
+  earthLevel?: number;
 }
 
 /** Slow (~1 Hz or immediate state transition) summary pushed to React so text never flickers. */
@@ -379,14 +381,18 @@ export class PlanetaryConductor {
     // --- Audio parameter updates (only on change; silence cleanly during SQI gate / stale) ---
     if (audioLive) {
       const effectiveWinner = !canLock || input.droneMuted ? null : this.winnerId;
-      const gateVol = effectiveWinner ? input.volumes[effectiveWinner] ?? 0.5 : 0;
+      const isEarth = LATTICE_CHANNELS.find(c => c.id === effectiveWinner)?.type === 'EARTH';
+      const gateVol = effectiveWinner
+        ? (input.volumes[effectiveWinner] ?? 0.5) * (isEarth ? input.earthLevel ?? 1 : 1)
+        : 0;
       const sig = `${effectiveWinner}|${gateVol}|${input.attackTime}|${input.releaseTime}`;
       if (sig !== this.gateSignature) {
         this.gateSignature = sig;
         if (!canLock) {
           this.engine.silenceAllVoices();
         } else {
-          this.engine.updateVoiceGates(effectiveWinner, input.volumes, input.attackTime, input.releaseTime);
+          const volumes = effectiveWinner ? { ...input.volumes, [effectiveWinner]: gateVol } : input.volumes;
+          this.engine.updateVoiceGates(effectiveWinner, volumes, input.attackTime, input.releaseTime);
         }
       }
       const a = this.lastAperture;
