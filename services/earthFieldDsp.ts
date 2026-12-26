@@ -34,7 +34,7 @@ export interface Pulsation {
 
 export interface EarthPulsations {
   bands: Pulsation[];
-  /** The ripple that stands out most, or null in a still field. */
+  /** The largest ripple that stands out from its surroundings, or null in a still field. */
   strongest: Pulsation | null;
 }
 
@@ -107,13 +107,15 @@ export function findPulsations(nT: readonly (number | null)[], periodSec: number
     fftRadix2(re, im);
     const df = 1 / (nfft * periodSec);
     const power = (k: number) => re[k] * re[k] + im[k] * im[k];
-    // Judged against its own neighbourhood (half an octave each way), because the quiet spectrum
+    // Judged against its own neighbourhood (half an octave each way, and always wider than one ripple), because the quiet spectrum
     // falls steeply and then flattens into sensor noise.
+    const reach = Math.round(5 / band.windowSec / df);
     const around = (k: number) => {
       const xs: number[] = [];
-      const to = Math.min(nfft / 2 - 1, Math.round(k * Math.SQRT2));
-      const step = Math.max(1, Math.floor((to - k / Math.SQRT2) / 64));
-      for (let j = Math.max(1, Math.round(k / Math.SQRT2)); j <= to; j += step) xs.push(power(j));
+      const from = Math.max(1, Math.min(Math.round(k / Math.SQRT2), k - reach));
+      const to = Math.min(nfft / 2 - 1, Math.max(Math.round(k * Math.SQRT2), k + reach));
+      const step = Math.max(1, Math.floor((to - from) / 64));
+      for (let j = from; j <= to; j += step) xs.push(power(j));
       return median(xs);
     };
     const kLo = Math.ceil(band.lo / df);
@@ -140,9 +142,9 @@ export function findPulsations(nT: readonly (number | null)[], periodSec: number
     });
   }
   let strongest: Pulsation | null = null;
-  for (const b of bands) {
-    if (b.nT >= MIN_RIPPLE_NT && (!strongest || b.prominence > strongest.prominence)) strongest = b;
-  }
+  const real = bands.filter(b => b.nT >= MIN_RIPPLE_NT);
+  const clear = real.filter(b => b.prominence >= 1);
+  for (const b of clear.length > 0 ? clear : real) if (!strongest || b.nT > strongest.nT) strongest = b;
   return { bands, strongest };
 }
 
