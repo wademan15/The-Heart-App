@@ -53,6 +53,7 @@ import {
   type PracticeContextTag,
   type SessionDurationSec
 } from './services/calmSessionJournal';
+import { publishLiveHeart } from './services/liveHeart';
 import { captureCosmicContext, keepSpaceWeatherFresh } from './services/cosmicContext';
 import { SweetSpotWizardModal } from './components/modules/CalmRetentionWidgets';
 import { palmHaptics } from './services/palmHaptics';
@@ -907,6 +908,9 @@ export const App: React.FC = () => {
       });
       return Math.round(summary.holisticScore || 0);
   };
+  // Live beats for the daily reading. Demo and replay publish no source.
+  const liveHeartSource = isConnected && !isSimulating && !isReplaying && hrmData.rrFlagPresent ? 'hardware' : null;
+  useEffect(() => publishLiveHeart({ source: liveHeartSource, bpm: hrmData.bpm, rrIntervals: hrmData.rrIntervals, rrAt: hrmData.timestamp, isPaced: isPacerRunning, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 6) }), [liveHeartSource, hrmData, isPacerRunning]);
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
   const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
