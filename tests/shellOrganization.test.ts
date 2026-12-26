@@ -193,3 +193,9 @@ test('Cards from feature work sit in their slots: Journey Progress and You Sound
   assert.ok(heartbeat > 0 && tones > heartbeat && voice > tones, 'Training tones sit with the other sound switches');
   assert.match(you, /<InstallAppCard \/>/);
 });
+
+test('Search clears and takes the focus in the commit that opens it, so no typed key is lost', () => {
+  const palette = readRepoFile('components/shell/CommandPalette.tsx');
+  assert.match(palette, /useLayoutEffect\(\(\) => \{\s+if \(!isOpen\) return;\s+setQuery\(''\);\s+setSelectedIdx\(0\);\s+inputRef\.current\?\.focus\(\);/);
+  assert.doesNotMatch(palette, /setTimeout\(\(\) => inputRef\.current\?\.focus\(\)/);
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2, Palette } from 'lucide-react';
 import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG } from '../../config/moduleCatalog';
 import { HEART_THEMES, THEME_CATEGORIES } from '../../config/themes';
@@ -74,12 +74,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIdx(0);
-      window.setTimeout(() => inputRef.current?.focus(), 20);
-    }
+  // Clear and focus in the same commit that opens search. Done later (a timer or a passive effect),
+  // a busy page loses the first typed keys or adds them to the last search, and phones only raise
+  // the keyboard when the focus happens inside the tap.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    setQuery('');
+    setSelectedIdx(0);
+    inputRef.current?.focus();
   }, [isOpen]);
 
   // Escape closes search wherever the focus is. The listener exists only while search is open.
