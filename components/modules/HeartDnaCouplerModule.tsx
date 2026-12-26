@@ -1404,9 +1404,16 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     ctx.font = '9px monospace';
     ctx.textAlign = 'center';
     const xTicks = width < 320 ? [0.1, 0.25, 0.4] : [0.05, 0.1, 0.2, 0.3, 0.4, 0.5];
+    let lastTickRight = -Infinity;
     for (let i = 0; i < xTicks.length; i++) {
       const f = xTicks[i];
-      ctx.fillText(isPlain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}Hz`, freqToX(f), height - 7);
+      const label = isPlain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}Hz`;
+      const x = freqToX(f);
+      const half = ctx.measureText(label).width / 2;
+      // A label that would touch the one before it is left out.
+      if (x - half < lastTickRight + 4) continue;
+      ctx.fillText(label, x, height - 7);
+      lastTickRight = x + half;
     }
     ctx.textAlign = 'left';
   }, []);

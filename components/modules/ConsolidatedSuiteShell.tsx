@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef } from 'react';
+import React, { useContext } from 'react';
 import { EmbeddedInSuiteContext, ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import { GlobalLensContext, LensText, pickLens } from '../shared/lens';
 
@@ -73,17 +73,6 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
   const resolvedTab = tabs.find(t => t.id === activeTabId) || tabs[0];
   const isTabFocusedInOverlay = Boolean(resolvedTab && focusedModuleId === resolvedTab.id);
 
-  // Keep the open tab in view inside the one-row tab strip on phones.
-  const tabListRef = useRef<HTMLDivElement>(null);
-  const resolvedTabId = resolvedTab?.id;
-  useEffect(() => {
-    const list = tabListRef.current;
-    const el = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (!list || !el) return;
-    const target = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
-    list.scrollTo({ left: Math.max(0, target), behavior: 'auto' });
-  }, [resolvedTabId]);
-
   const resolveLabel = (v: string | LensText) =>
     typeof v === 'string' ? v : pickLens(globalLens, v);
 
@@ -112,12 +101,11 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
       <div className="flex flex-col gap-3 min-w-0">
         {topBanner && <div className="min-w-0">{topBanner}</div>}
 
-        {/* Suite Tab Bar */}
+        {/* Suite Tab Bar: every instrument stays in sight, so tabs wrap and never scroll sideways */}
         <div
-          ref={tabListRef}
           role="tablist"
           aria-label={typeof title === 'string' ? title : title.empirical}
-          className={`relative flex flex-nowrap sm:flex-wrap items-center gap-1.5 pb-2 border-b overflow-x-auto sm:overflow-visible no-scrollbar ${
+          className={`flex flex-wrap items-center gap-1.5 pb-2 border-b ${
             isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
         >
@@ -130,7 +118,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectTab(tab.id)}
-                className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 sm:max-w-full ${
+                className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 max-w-full ${
                   active
                     ? isDarkMode
                       ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
