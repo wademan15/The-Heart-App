@@ -6,6 +6,82 @@ export interface OpticalRoiSample {
     invertedPpg: number;
     redness: number;
     avgRed: number;
+    avgGreen: number;
+    avgBlue: number;
+}
+
+export type OpticalClock = 'frame' | 'arrival';
+
+/** One camera frame, reduced to its centre colour and its own capture time. */
+export interface OpticalFrame {
+    /** Frame time in epoch ms. Comes from the video's own clock, so main-thread delay never shifts it. */
+    frameMs: number;
+    clock: OpticalClock;
+    /** Changes whenever the time base restarts. Never measure an interval across two epochs. */
+    epoch: number;
+    avgRed: number;
+    avgGreen: number;
+    avgBlue: number;
+    redness: number;
+}
+
+type OpticalFrameListener = (frame: OpticalFrame) => void;
+const frameListeners = new Set<OpticalFrameListener>();
+
+export function subscribeOpticalFrames(fn: OpticalFrameListener): () => void {
+    frameListeners.add(fn);
+    return () => {
+        frameListeners.delete(fn);
+    };
+}
+
+let runtimePolicy: (() => boolean) | null = null;
+
+/** While the policy returns true, the camera stays on past its normal 45 s stop. */
+export function setOpticalRuntimePolicy(fn: (() => boolean) | null): void {
+    runtimePolicy = fn;
+}
+
+export const OPTICAL_RUNTIME_STEP_MS = 45_000;
+export const PHONE_SOURCE_MAX_RUNTIME_MS = 20 * 60_000;
+
+const CLOCK_TOLERANCE_MS = 400;
+const CLOCK_DRIFT_FRAMES = 12;
+const CLOCK_MAX_RESTARTS = 3;
+
+/**
+ * Maps a video's media time to epoch ms with one fixed offset. If the media clock stalls or
+ * jumps for good it restarts the time base, and after repeated failures it uses arrival time.
+ */
+export class FrameClock {
+    epoch = 0;
+    clock: OpticalClock = 'frame';
+    private offset: number | null = null;
+    private strayFrames = 0;
+    private restarts = 0;
+
+    stamp(mediaTimeSec: number | undefined, arrivalEpochMs: number): number {
+        if (this.clock === 'arrival') return arrivalEpochMs;
+        if (typeof mediaTimeSec !== 'number' || !Number.isFinite(mediaTimeSec)) {
+            this.clock = 'arrival';
+            this.epoch++;
+            return arrivalEpochMs;
+        }
+        const mediaMs = mediaTimeSec * 1000;
+        if (this.offset === null) this.offset = arrivalEpochMs - mediaMs;
+        if (Math.abs(arrivalEpochMs - mediaMs - this.offset) <= CLOCK_TOLERANCE_MS) {
+            this.strayFrames = 0;
+        } else if (++this.strayFrames >= CLOCK_DRIFT_FRAMES) {
+            this.strayFrames = 0;
+            this.epoch++;
+            if (++this.restarts > CLOCK_MAX_RESTARTS) {
+                this.clock = 'arrival';
+                return arrivalEpochMs;
+            }
+            this.offset = arrivalEpochMs - mediaMs;
+        }
+        return mediaMs + this.offset;
+    }
 }
 
 /**
@@ -39,7 +115,7 @@ export function extractOpticalRoiPpg(rgbaData: ArrayLike<number>): OpticalRoiSam
     // lowering transmitted/reflected red intensity; invert so systolic peaks point upward.
     // Preserve low-DC lens-uncovered gate (<10 raw red maps near 0).
     const invertedPpg = avgRed < 10 ? avgRed : Math.max(0.1, 255 - avgRed);
-    return { invertedPpg, redness, avgRed };
+    return { invertedPpg, redness, avgRed, avgGreen, avgBlue };
 }
 
 export class OpticalGate {
@@ -59,7 +135,7 @@ export class OpticalGate {
     private rvfcId: number | null = null;
 
     private autoStopTimer: ReturnType<typeof setTimeout> | null = null;
-    private readonly MAX_RUNTIME_MS = 45000;
+    private frameClock = new FrameClock();
     private onAutoStop: (() => void) | null = null;
     private startToken = 0;
 
@@ -83,7 +159,12 @@ export class OpticalGate {
         this.videoEl.setAttribute('autoplay', '');
         this.videoEl.setAttribute('muted', '');
         this.videoEl.setAttribute('playsinline', '');
-        this.videoEl.style.display = 'none';
+        this.videoEl.muted = true;
+        this.videoEl.playsInline = true;
+        this.videoEl.setAttribute('aria-hidden', 'true');
+        // Kept rendered at 1px: a display:none video can stop delivering frames on iPhone.
+        this.videoEl.style.cssText =
+            'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none;';
         document.body.appendChild(this.videoEl);
     }
 
@@ -136,13 +217,11 @@ export class OpticalGate {
 
             this.isActive = true;
             this.lastVideoTime = -1;
+            const previousEpoch = this.frameClock.epoch;
+            this.frameClock = new FrameClock();
+            this.frameClock.epoch = previousEpoch + 1;
             this.scheduleNextFrame();
-
-            if (this.autoStopTimer) clearTimeout(this.autoStopTimer);
-            this.autoStopTimer = setTimeout(() => {
-                this.stop();
-                if (this.onAutoStop) this.onAutoStop();
-            }, this.MAX_RUNTIME_MS);
+            this.armAutoStop(Date.now());
 
         } catch (e) {
             if (acquiredStream) {
@@ -158,6 +237,18 @@ export class OpticalGate {
             console.error("Optical Gate Access Denied.", e);
             throw e;
         }
+    }
+
+    private armAutoStop(startedAtMs: number) {
+        if (this.autoStopTimer) clearTimeout(this.autoStopTimer);
+        this.autoStopTimer = setTimeout(() => {
+            if (runtimePolicy?.() && Date.now() - startedAtMs < PHONE_SOURCE_MAX_RUNTIME_MS) {
+                this.armAutoStop(startedAtMs);
+                return;
+            }
+            this.stop();
+            if (this.onAutoStop) this.onAutoStop();
+        }, OPTICAL_RUNTIME_STEP_MS);
     }
 
     async stop() {
@@ -210,9 +301,9 @@ export class OpticalGate {
         if (!this.isActive) return;
         const vidAny = this.videoEl as any;
         if (typeof vidAny.requestVideoFrameCallback === 'function') {
-            this.rvfcId = vidAny.requestVideoFrameCallback((_now: number, meta?: { mediaTime?: number }) => {
+            this.rvfcId = vidAny.requestVideoFrameCallback((now: number, meta?: { mediaTime?: number }) => {
                 this.rvfcId = null;
-                this.sampleCurrentFrame(meta?.mediaTime);
+                this.sampleCurrentFrame(meta?.mediaTime, now);
                 this.scheduleNextFrame();
             });
         } else {
@@ -224,7 +315,7 @@ export class OpticalGate {
         }
     }
 
-    private sampleCurrentFrame(mediaTime?: number) {
+    private sampleCurrentFrame(mediaTime?: number, arrivalPerfMs: number = performance.now()) {
         if (!this.isActive || !this.ctx || this.videoEl.readyState < 2) return;
 
         // Deduplicate repeated video frames when display refresh (60-120 Hz) exceeds camera fps (30 fps)
@@ -239,7 +330,11 @@ export class OpticalGate {
         const rx = Math.floor((this.processingWidth - roiSize) / 2);
         const ry = Math.floor((this.processingHeight - roiSize) / 2);
         const imgData = this.ctx.getImageData(rx, ry, roiSize, roiSize);
-        const { invertedPpg, redness } = extractOpticalRoiPpg(imgData.data);
+        const { invertedPpg, redness, avgRed, avgGreen, avgBlue } = extractOpticalRoiPpg(imgData.data);
         this.onSample(invertedPpg, Date.now(), redness);
+
+        const frameMs = this.frameClock.stamp(mediaTime, performance.timeOrigin + arrivalPerfMs);
+        const { clock, epoch } = this.frameClock;
+        frameListeners.forEach(fn => fn({ frameMs, clock, epoch, avgRed, avgGreen, avgBlue, redness }));
     }
 }

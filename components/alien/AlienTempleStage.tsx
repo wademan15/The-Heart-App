@@ -48,6 +48,7 @@ import {
   type AlienAudioMixerConfig,
   type SoundscapeLoadingState
 } from '../../services/alienAudioEngine';
+import { getPhoneHeartKind, getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
   appendCoherenceSession,
@@ -1577,9 +1578,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 ? 'border-emerald-400/45 bg-emerald-950/90 text-emerald-200'
                 : 'border-cyan-400/35 bg-[#040814]/[0.90] text-cyan-200/90 hover:bg-cyan-500/15 hover:border-cyan-300/60'
             }`}
-            title={props.isConnected ? 'Polar H10 connected live' : 'Connect Polar H10 Bluetooth sensor'}
+            title={props.isConnected ? `${getPhoneHeartLabel() ?? 'Polar H10'} connected live` : 'Connect Polar H10 Bluetooth sensor'}
           >
-            {props.isConnected ? 'H10 Live' : 'H10'}
+            {props.isConnected ? (getPhoneHeartKind() ? 'Camera Live' : 'H10 Live') : 'H10'}
           </button>
 
           {!props.isConnected && (

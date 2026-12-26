@@ -18,6 +18,7 @@ import {
   computeRhythmPath,
   getDaily3DSpotlight,
   getTimeOfDaySuggestion,
+  isMeasuredSource,
   updateCalmEntryMeta,
   type CalmPracticeEntry,
   type HowIFeelTag,
@@ -182,7 +183,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           <span className="text-sm font-semibold">Session Complete</span>
           <span
             className={`px-2 py-0.5 rounded-full border text-[10.5px] font-medium ${
-              entry.source === 'hardware'
+              isMeasuredSource(entry.source)
                 ? isDarkMode
                   ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
                   : 'border-emerald-500 bg-emerald-100 text-emerald-900'
@@ -193,6 +194,8 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           >
             {entry.source === 'hardware'
               ? 'Saved to Private Calm Journal'
+              : entry.source === 'camera'
+                ? 'Saved · Fingertip camera'
               : entry.source === 'demo'
                 ? 'Demo Preview · Saved Locally'
                 : 'Saved Locally'}

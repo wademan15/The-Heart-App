@@ -611,7 +611,7 @@ export const BentovIntuitiveBento: React.FC<BentovIntuitiveBentoProps> = ({
               <IntuitiveSensorFallbackCard
                 badgeLabel="Chest Motion Sensor Needed"
                 title="Chest Pulse Echo needs chest motion sensing"
-                description="Your connected strap sends heartbeat timing without chest vibration data, so the echo wave stays paused instead of guessing. Connect a Polar H10 chest strap or switch on Demo Mode to explore."
+                description="Your connected sensor sends heartbeat timing without chest vibration data, so the echo wave stays paused instead of guessing. Connect a Polar H10 chest strap or switch on Demo Mode to explore."
                 isDarkMode={isDarkMode}
               />
             ) : (

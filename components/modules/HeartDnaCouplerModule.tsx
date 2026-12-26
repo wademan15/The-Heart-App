@@ -12,6 +12,7 @@ import {
   smoothGaussian1D,
   traceMonotoneSpline
 } from '../../services/superfluidSpectrum';
+import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import {
   GlobalLensContext,
   MetricProvenance
@@ -2021,7 +2022,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
   const sourceBadgeLabel =
     sourceTag === 'POLAR_H10_LIVE'
-      ? copy.sourceLive
+      ? getPhoneHeartLabel() ?? copy.sourceLive
       : sourceTag === 'SIMULATOR'
         ? copy.sourceSim
         : copy.sourceUnverified;

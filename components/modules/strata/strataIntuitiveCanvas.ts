@@ -6,7 +6,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 export interface StrataPuritySummary {
   heartbeatPurityPct: number | null;
   muscleStillnessPct: number | null;
-  tierLabel: 'Pure Signal' | 'Clear Signal' | 'Tense Muscles' | 'Beat-Timing Strap' | 'Warming Up' | 'Standby';
+  tierLabel: 'Pure Signal' | 'Clear Signal' | 'Tense Muscles' | 'Beat-Timing Sensor' | 'Warming Up' | 'Standby';
   tierTone: 'teal' | 'sky' | 'amber';
   statusLine: string;
 }
@@ -27,9 +27,9 @@ export function computeStrataPuritySummary(input: StrataPurityInput): StrataPuri
     return {
       heartbeatPurityPct: null,
       muscleStillnessPct: null,
-      tierLabel: 'Beat-Timing Strap',
+      tierLabel: 'Beat-Timing Sensor',
       tierTone: 'amber',
-      statusLine: 'Your strap sends beat timing only — connect a Polar H10 chest strap to separate signal layers.'
+      statusLine: 'This sensor sends beat timing only — connect a Polar H10 chest strap to separate signal layers.'
     };
   }
 

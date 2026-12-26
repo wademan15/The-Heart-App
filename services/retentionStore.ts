@@ -1,5 +1,6 @@
 /** Breath retention history on this device. Only sessions measured on a real strap are written. */
 import { appendCalmEntry } from './calmSessionJournal.ts';
+import { getPhoneHeartKind } from './phoneHeartSource.ts';
 import { captureCosmicContext } from './cosmicContext.ts';
 import { canPersistHardwareRetention } from './pacerDsp.ts';
 import type { RetentionProgram, RetentionSession } from './retentionDsp.ts';
@@ -69,7 +70,7 @@ export function saveRetentionSession(
       protocolId: `retention_${session.program.toLowerCase()}`,
       protocolLabel: `Breath Hold: ${RETENTION_PROGRAM_LABEL[session.program]}`,
       cadenceBpm: 0,
-      source: 'hardware',
+      source: getPhoneHeartKind() ?? 'hardware',
       beforeBpm: session.baseline?.hr ?? 0,
       afterBpm: session.closing?.hr ?? 0,
       beforeBalance: 0,

@@ -4,7 +4,7 @@ export interface LoopIntuitiveSummary {
   loopMatchPct: number | null;
   steadyBeatPct: number | null;
   opennessPct: number | null;
-  tierLabel: 'Tight Match' | 'Building' | 'Watch Shape' | 'Beat-Timing Strap' | 'Adjust Strap' | 'Standby';
+  tierLabel: 'Tight Match' | 'Building' | 'Watch Shape' | 'Beat-Timing Sensor' | 'Adjust Strap' | 'Standby';
   tierTone: 'teal' | 'sky' | 'amber';
   statusLine: string;
 }
@@ -31,9 +31,9 @@ export function computeLoopIntuitiveSummary(input: LoopIntuitiveInput): LoopIntu
       loopMatchPct: null,
       steadyBeatPct: null,
       opennessPct: null,
-      tierLabel: 'Beat-Timing Strap',
+      tierLabel: 'Beat-Timing Sensor',
       tierTone: 'amber',
-      statusLine: 'Your strap sends beat timing only — connect a Polar H10 chest strap to draw each heartbeat loop.'
+      statusLine: 'This sensor sends beat timing only — connect a Polar H10 chest strap to draw each heartbeat loop.'
     };
   }
 

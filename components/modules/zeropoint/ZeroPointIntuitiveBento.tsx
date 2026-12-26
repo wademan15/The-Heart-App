@@ -321,7 +321,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
             <IntuitiveSensorFallbackCard
               badgeLabel="Full Heart Wave Needed"
               title="Rest Stillness needs a Polar H10 chest strap"
-              description="Your connected strap sends beat timing only, so the quiet pause between beats stays paused instead of guessing. Connect a Polar H10 strap (or enable Demo Mode) to explore your Stillness Pond."
+              description="Your connected sensor sends beat timing only, so the quiet pause between beats stays paused instead of guessing. Connect a Polar H10 strap (or enable Demo Mode) to explore your Stillness Pond."
               isDarkMode={isDarkMode}
             />
           ) : (

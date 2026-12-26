@@ -99,7 +99,7 @@ test('computeAlternansSteadinessSummary returns null for ACQUIRING, RR-only, and
     respAliasingAtRisk: false
   });
   assert.equal(rrOnly.steadinessPct, null);
-  assert.equal(rrOnly.tierLabel, 'Beat-Timing Strap');
+  assert.equal(rrOnly.tierLabel, 'Beat-Timing Sensor');
 
   const gated = computeAlternansSteadinessSummary({
     gateOpen: true,

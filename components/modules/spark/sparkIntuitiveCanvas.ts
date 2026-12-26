@@ -152,7 +152,7 @@ export function buildSparkIntuitiveCoaching(args: {
     if (gate.sourceMode === 'BLE_HRM_RR_ONLY') {
       return {
         tone: 'amber',
-        text: 'Your strap sends beat timing only — connect a Polar H10 chest strap to measure the spark-to-beat delay.'
+        text: 'This sensor sends beat timing only — connect a Polar H10 chest strap to measure the spark-to-beat delay.'
       };
     }
     if (gate.sourceMode === 'ECG_ONLY') {

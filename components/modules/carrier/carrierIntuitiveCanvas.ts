@@ -2,7 +2,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 
 export interface CarrierIntuitiveSummary {
   clarityPct: number | null;
-  tierLabel: 'Locked Clear' | 'Steady Signal' | 'Warming Up' | 'Adjust Strap' | 'Beat-Timing Strap' | 'Standby';
+  tierLabel: 'Locked Clear' | 'Steady Signal' | 'Warming Up' | 'Adjust Strap' | 'Beat-Timing Sensor' | 'Standby';
   tierTone: 'teal' | 'sky' | 'amber';
   statusLine: string;
 }
@@ -36,9 +36,9 @@ export function computeCarrierIntuitiveSummary(input: CarrierIntuitiveInput): Ca
   if (input.opState === 'NO_ECG') {
     return {
       clarityPct: null,
-      tierLabel: 'Beat-Timing Strap',
+      tierLabel: 'Beat-Timing Sensor',
       tierTone: 'amber',
-      statusLine: 'Your strap sends beat timing only — connect a Polar H10 chest strap to read the breath envelope.'
+      statusLine: 'This sensor sends beat timing only — connect a Polar H10 chest strap to read the breath envelope.'
     };
   }
 

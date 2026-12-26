@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { HRMData } from '../types';
 import { circleLink } from '../services/circleLink';
+import { getPhoneHeartKind } from '../services/phoneHeartSource';
 
 /**
  * Hands this device's own beats to the heart circle from every screen, so a circle
@@ -16,7 +17,7 @@ export function useCircleBridge(params: {
   const { hrmData, coherenceScore, isDemo, isConnected } = params;
   useEffect(() => {
     circleLink.publishSelf({
-      source: isDemo ? 'demo' : isConnected ? 'strap' : 'none',
+      source: isDemo ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'strap' : 'none',
       bpm: Number.isFinite(hrmData.bpm) ? Math.max(0, Math.min(260, hrmData.bpm)) : 0,
       coherence01: Number.isFinite(coherenceScore) ? Math.max(0, Math.min(1, coherenceScore / 100)) : 0,
       rrIntervals: hrmData.rrIntervals,

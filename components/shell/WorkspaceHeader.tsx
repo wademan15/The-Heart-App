@@ -471,7 +471,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const signalState = { isConnected, isConnecting, btState, isCameraActive, isPulseTapMode, isSimulating };
   const signalSource = resolveActiveSignalSource(signalState);
   const strapBusy = isStrapBusy(signalState);
-  const signalLabel = isConnected
+  const signalLabel = signalSource === 'strap'
     ? 'H10 Live'
     : btState === 'reconnecting'
       ? 'Reconnecting...'

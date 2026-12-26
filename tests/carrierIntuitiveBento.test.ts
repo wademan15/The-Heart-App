@@ -47,7 +47,7 @@ test('computeCarrierIntuitiveSummary returns null during warmup, NO_ECG, and SQI
     deltaMv: null
   });
   assert.equal(noEcg.clarityPct, null);
-  assert.equal(noEcg.tierLabel, 'Beat-Timing Strap');
+  assert.equal(noEcg.tierLabel, 'Beat-Timing Sensor');
 
   const gated = computeCarrierIntuitiveSummary({
     opState: 'SQI_GATED',

@@ -80,6 +80,7 @@
 ## 6. Guarded Regression Suites
 
 - [tests/realH10Replay.test.ts](../tests/realH10Replay.test.ts) — Real Polar H10 recordings (rest, sleep, run, poor contact) replayed through the strap path and the shipped worker.
+- [tests/cameraPulse.test.ts](../tests/cameraPulse.test.ts) & [tests/phoneHeartSource.test.ts](../tests/phoneHeartSource.test.ts) — Fingertip camera beats: timed on the video frame clock, dropped rather than filled in, delivered as BLE heart-rate packets. `isConnected` may mean camera; ask `getPhoneHeartKind()`. The camera never supplies ECG or chest motion.
 - [tests/fullRepoDspVerification.test.ts](../tests/fullRepoDspVerification.test.ts) — Stages 1–4 end-to-end polar protocol, HRF/spectral/resonance, 3D orientation/SCG, and nonlinear/distributional invariants.
 - [tests/polarEcgUpgrade.test.ts](../tests/polarEcgUpgrade.test.ts) & [tests/polarH10AccuracyUpgrade.test.ts](../tests/polarH10AccuracyUpgrade.test.ts) — Packet-1 anchoring, PMD bit-unpacking, QRS polarity, SQI gating, and HRV estimators.
 - [tests/seismicDsp.test.ts](../tests/seismicDsp.test.ts) & [tests/bentovDsp.test.ts](../tests/bentovDsp.test.ts) — SCG valve detection, Weissler LVET windows, and Bentov thoracic resonance.
