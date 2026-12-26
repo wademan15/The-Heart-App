@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
+import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../config/instrumentMap.ts';
 
 /**
  * Shell organization contract: every control has one home.
@@ -56,4 +58,67 @@ test('Recording, loading and replay have one home: Journey > Recordings plus the
 test('Journey never shows a default breathing rate as a personal sweet spot', () => {
   const journey = readRepoFile('components/shell/JourneyHubView.tsx');
   assert.match(journey, /optimalRec\.hasEnoughData/);
+});
+
+test('Signal sources have one home: the header Signal menu', () => {
+  const header = readRepoFile('components/shell/WorkspaceHeader.tsx');
+  const menu = readRepoFile('components/shell/SignalMenu.tsx');
+  const rail = readRepoFile('components/shell/InstrumentRail.tsx');
+  const you = readRepoFile('components/shell/YouHubView.tsx');
+
+  assert.match(header, /<SignalMenuContent/);
+  assert.match(header, /data-testid="signal-menu-button"/);
+  for (const source of ['strap', 'camera', 'tap', 'demo']) {
+    assert.match(menu, new RegExp(`id: '${source}'`), `Signal menu must offer the ${source} source`);
+  }
+  assert.match(menu, /'bluetooth' in navigator/, 'Signal menu must say what works where Web Bluetooth is missing');
+
+  for (const [name, source] of [
+    ['InstrumentRail', rail],
+    ['YouHubView', you]
+  ] as const) {
+    for (const prop of ['onConnectBluetooth', 'onToggleSim', 'onToggleCamera', 'onTogglePulseTap', 'onDisconnect']) {
+      assert.doesNotMatch(source, new RegExp(prop), `${name} must not switch signal sources (${prop})`);
+    }
+  }
+});
+
+test('The sidebar is a pure instrument map: no settings, no workspaces', () => {
+  const rail = readRepoFile('components/shell/InstrumentRail.tsx');
+  for (const banned of [
+    'WORKSPACE_PRESETS',
+    'onToggleDayNight',
+    'onChangeGlobalLens',
+    'onToggleRecordSession',
+    'onTogglePacer',
+    'VoiceCustomizerPanel',
+    'HeartbeatSoundEditor',
+    'onOpenThemeGallery'
+  ]) {
+    assert.doesNotMatch(rail, new RegExp(banned), `InstrumentRail must not contain ${banned}`);
+  }
+  assert.match(rail, /INSTRUMENT_MAP/);
+});
+
+test('Header keeps live essentials only; lens, day or night and mute are not duplicated in You', () => {
+  const header = readRepoFile('components/shell/WorkspaceHeader.tsx');
+  const you = readRepoFile('components/shell/YouHubView.tsx');
+  assert.doesNotMatch(header, /HEART_THEMES/, 'Theme picking lives in You > Look, not the header');
+  assert.doesNotMatch(you, /onToggleDayNight|onChangeGlobalLens|setMasterMuted/);
+  assert.match(you, /export type YouSubTab = 'sound' \| 'look' \| 'guide';/);
+});
+
+test('Instrument map is truthful: every catalog instrument sits in exactly one Lab suite', () => {
+  const seen = new Map<string, number>();
+  for (const suite of INSTRUMENT_MAP) {
+    assert.notEqual(suite.id, 'holistic_dashboard', 'The Home console is the Home tab, not a Lab suite');
+    assert.ok(suite.instruments.length > 0, `${suite.id} must hold instruments`);
+    for (const inst of suite.instruments) seen.set(inst.id, (seen.get(inst.id) ?? 0) + 1);
+  }
+  for (const m of MODULE_CATALOG) {
+    assert.equal(seen.get(m.id), 1, `${m.id} must appear in exactly one suite of the instrument map`);
+  }
+  assert.equal(LAB_SUITE_COUNT, INSTRUMENT_MAP.length);
+  assert.equal(LAB_INSTRUMENT_COUNT, [...seen.values()].reduce((a, b) => a + b, 0));
+  assert.ok(LAB_INSTRUMENT_COUNT >= MODULE_CATALOG.length);
 });

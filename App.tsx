@@ -99,7 +99,7 @@ import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
 import { AppFooterNav, type FooterTabId } from './components/shell/AppFooterNav';
 import { LabHubView, type LabSubView } from './components/shell/LabHubView';
 import { JourneyHubView, type JourneySubTab } from './components/shell/JourneyHubView';
-import { YouHubView } from './components/shell/YouHubView';
+import { YouHubView, type YouSubTab } from './components/shell/YouHubView';
 import { ALIEN_CHAMBERS, type AlienChamberId } from './components/alien/alienTypes';
 
 const EMPTY_WAVEFORM: { i: number; v: number }[] = [];
@@ -381,6 +381,7 @@ export const App: React.FC = () => {
   const [selectedLabSuiteId, setSelectedLabSuiteId] = useState<ConsolidatedSuiteId | null>(null);
   const [labSubView, setLabSubView] = useState<LabSubView>('suites');
   const [journeySection, setJourneySection] = useState<JourneySubTab>('progress');
+  const [youSection, setYouSection] = useState<YouSubTab>('sound');
   const [experienceDoor, setExperienceDoor] = useState<ExperienceDoor>(initialPrefs.door);
   const [activeProtocol, setActiveProtocol] = useState<QuickBreathProtocolId>(initialPrefs.activeProtocol);
   const [showDeepMetrics, setShowDeepMetrics] = useState<boolean>(initialPrefs.showDeepMetrics);
@@ -2639,6 +2640,14 @@ export const App: React.FC = () => {
     </div>
   );
 
+  const handleTogglePulseTap = useCallback(() => {
+      setIsPulseTapMode(v => {
+          const next = !v;
+          if (!next) setPulseTapBpm(null);
+          return next;
+      });
+  }, []);
+
   // One strip for everything live and global: recording, replay and short notices.
   const sessionStripProps: SessionStripProps = {
       isDarkMode,
@@ -3269,27 +3278,28 @@ export const App: React.FC = () => {
             {/* STICKY MISSION-CONTROL HEADER (hidden in full-bleed Alien Temple void) */}
             {footerTab !== 'alien' && (
             <WorkspaceHeader
-              activeLayoutId={activeLayoutId}
               onSelectLayout={handleSelectLayout}
               activeTab={footerTab}
               onSelectTab={handleSelectFooterTab}
-              onSelectTheme={handleSelectTheme}
               isConnected={isConnected}
               isConnecting={isConnecting}
               btState={btState}
-              isSimulating={isSimulating}
-              simPreset={simPreset}
-              onSelectSimPreset={setSimPreset}
               onConnectBluetooth={connectBluetooth}
               onCancelConnect={cancelBluetoothConnect}
-              pulseTapBpm={isPulseTapMode ? pulseTapBpm : null}
               onDisconnect={() => {
                 setIsConnected(false);
                 setIsSimulating(false);
                 resetSession();
               }}
+              isCameraActive={isOpticalGateActive}
+              onToggleCamera={toggleOpticalGate}
+              isPulseTapMode={isPulseTapMode}
+              onTogglePulseTap={handleTogglePulseTap}
+              pulseTapBpm={isPulseTapMode ? pulseTapBpm : null}
+              isSimulating={isSimulating}
+              simPreset={simPreset}
+              onSelectSimPreset={setSimPreset}
               onToggleSim={handleToggleSim}
-              pmdStats={pmdStats}
               bpm={hrmData.bpm}
               coherenceScore={spectralMetrics.coherenceScore}
               coherenceReady={
@@ -3297,31 +3307,14 @@ export const App: React.FC = () => {
                   ? diagnosticsMetrics.readinessContract.spectralReady
                   : spectralMetrics.totalPower > 0
               }
-              rmssd={vagalMetrics.rmssd}
-              vagalReady={
-                diagnosticsMetrics.readinessContract
-                  ? diagnosticsMetrics.readinessContract.cardiacReady
-                  : vagalMetrics.state !== 'CALIBRATING'
-              }
               globalLens={globalLens}
               onChangeGlobalLens={handleChangeGlobalLens}
-              gridMode={gridMode}
-              onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
               themeMode={themeMode}
               onToggleDayNight={handleToggleDayNight}
               railOpen={railOpen}
               onToggleRail={() => setRailOpen(o => !o)}
-              onOpenSearch={() => setSearchOpen(true)}
-              onExportSessionPng={handleExportSessionPng}
-              onToggleStyleEditor={toggleStyleEditor}
               onCloseStyleEditor={() => setShowStyleEditor(false)}
-              onOpenThemeGallery={() => {
-                setShowStyleEditor(false);
-                setShowThemeGallery(true);
-              }}
               activeThemeId={activeThemeId}
-              showStyleEditor={showStyleEditor}
-              onOpenGuide={() => openModuleInfo('info')}
               primaryColor={uiConfig.primaryColor}
               isDarkMode={isDarkMode}
               breathConfig={breathConfig}
@@ -3368,62 +3361,16 @@ export const App: React.FC = () => {
                     setRailOpen(false);
                   }
                 }}
-                activeModuleIds={moduleOrder}
-                suiteActiveTabs={suiteActiveTabs}
-                poweredModules={poweredModules}
                 onJumpToModule={handleJumpToModule}
-                onFocusModule={handleFocusModule}
-                activeLayoutId={activeLayoutId}
-                onSelectLayout={handleSelectLayout}
-                isConnected={isConnected}
-                isSimulating={isSimulating}
-                simPreset={simPreset}
-                onSelectSimPreset={setSimPreset}
-                onToggleSim={handleToggleSim}
-                onOpenSearch={() => setSearchOpen(true)}
-                onConnectBluetooth={handleConnectBluetooth}
-                isCameraActive={isOpticalGateActive}
-                onToggleCamera={toggleOpticalGate}
-                isPulseTapMode={isPulseTapMode}
-                onTogglePulseTap={() => setIsPulseTapMode(v => {
-                  const next = !v;
-                  if (!next) setPulseTapBpm(null);
-                  return next;
-                })}
-                gridMode={gridMode}
-                onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
+                currentSuiteId={footerTab === 'lab' ? selectedLabSuiteId : null}
+                currentInstrumentId={
+                  footerTab === 'lab' && selectedLabSuiteId && selectedLabSuiteId !== 'holistic_dashboard'
+                    ? suiteActiveTabs[selectedLabSuiteId]
+                    : null
+                }
                 globalLens={globalLens}
-                onChangeGlobalLens={handleChangeGlobalLens}
-                themeMode={themeMode}
-                onToggleDayNight={handleToggleDayNight}
-                onExportSessionPng={handleExportSessionPng}
-                onToggleStyleEditor={toggleStyleEditor}
-                onOpenThemeGallery={() => {
-                  setShowStyleEditor(false);
-                  setShowThemeGallery(true);
-                }}
-                activeThemeId={activeThemeId}
-                onOpenGuide={() => openModuleInfo('info')}
                 primaryColor={uiConfig.primaryColor}
                 isDarkMode={isDarkMode}
-                breathConfig={breathConfig}
-                isPacerRunning={isPacerRunning}
-                onTogglePacer={togglePacer}
-                onSetPacerRate={setGlobalPacerRate}
-                isRecordingSession={isRecordingSession}
-                recordingElapsedSec={recordingElapsedSec}
-                onToggleRecordSession={handleToggleRecordSession}
-                hasLoadedRecording={Boolean(loadedRecording)}
-                isReplaying={isReplaying}
-                isReplayPaused={isReplayPaused}
-                replayProgressMs={replayProgressMs}
-                replayDurationMs={replayDurationMs}
-                replaySpeed={replaySpeed}
-                onToggleReplay={handleToggleReplay}
-                onStopReplay={() => stopReplay(true)}
-                onSeekReplay={handleSeekReplay}
-                onToggleReplaySpeed={handleToggleReplaySpeed}
-                onLoadRecordingFile={handleLoadRecordingFile}
               />
               )}
 
@@ -3667,37 +3614,16 @@ export const App: React.FC = () => {
 
                   {footerTab === 'you' && (
                     <YouHubView
-                      themeMode={themeMode}
-                      onToggleDayNight={handleToggleDayNight}
+                      section={youSection}
+                      onChangeSection={setYouSection}
                       activeThemeId={activeThemeId}
                       onSelectTheme={handleSelectTheme}
                       onOpenThemeGallery={() => {
                         setShowStyleEditor(false);
                         setShowThemeGallery(true);
                       }}
-                      onOpenStyleEditor={toggleStyleEditor}
+                      onToggleStyleEditor={toggleStyleEditor}
                       globalLens={globalLens}
-                      onChangeGlobalLens={handleChangeGlobalLens}
-                      isConnected={isConnected}
-                      isConnecting={isConnecting}
-                      onConnectBluetooth={connectBluetooth}
-                      onDisconnect={() => {
-                        setIsConnected(false);
-                        setIsSimulating(false);
-                        resetSession();
-                      }}
-                      isCameraActive={isOpticalGateActive}
-                      onToggleCamera={toggleOpticalGate}
-                      isPulseTapMode={isPulseTapMode}
-                      onTogglePulseTap={() => setIsPulseTapMode(v => {
-                        const next = !v;
-                        if (!next) setPulseTapBpm(null);
-                        return next;
-                      })}
-                      isSimulating={isSimulating}
-                      simPreset={simPreset}
-                      onSelectSimPreset={setSimPreset}
-                      onToggleSim={handleToggleSim}
                       palmHapticsEnabled={palmHapticsEnabled}
                       onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
                       onOpenGuide={() => openModuleInfo('info')}
