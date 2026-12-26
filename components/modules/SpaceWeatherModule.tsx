@@ -4,6 +4,7 @@ import type { AlphaMetrics, BreathPhase, SpectralMetrics } from '../../types';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
+import { KpPatternReadout } from '../journey/KpPatternReadout';
 import { SpaceWeatherIntuitiveBento } from './spaceWeather/SpaceWeatherIntuitiveBento';
 import { SpaceWeatherEmpiricalBento } from './spaceWeather/SpaceWeatherEmpiricalBento';
 import {
@@ -1211,6 +1212,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
           subTextCls={subTextCls}
         />
       )}
+      <KpPatternReadout isDarkMode={isDarkMode} />
         </ModuleWrapper>
   );
 };

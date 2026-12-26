@@ -18,12 +18,14 @@ import {
   computeRhythmPath,
   getDaily3DSpotlight,
   getTimeOfDaySuggestion,
+  updateCalmEntryMeta,
   type CalmPracticeEntry,
   type HowIFeelTag,
   type PracticeContextTag
 } from '../../services/calmSessionJournal';
 import type { QuickBreathProtocolId } from '../../services/workspacePrefs';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import { SessionTagRow } from '../journey/SessionTagRow';
 import { savePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 
 export interface CalmMomentumStripProps {
@@ -281,6 +283,12 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           </button>
         ))}
       </div>
+
+      <SessionTagRow
+        tags={journal.find(e => e.id === entry.id)?.tags}
+        onChange={tags => updateCalmEntryMeta(entry.id, { tags })}
+        isDarkMode={isDarkMode}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className={`text-[11px] ${mutedCls}`}>
