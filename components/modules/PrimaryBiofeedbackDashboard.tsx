@@ -1276,7 +1276,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
         </div>
         <div
-          className={`px-3 py-1.5 border-t text-[10px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
+          className={`px-3 py-1.5 border-t text-[10px] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
             isDarkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-200 text-slate-600'
           }`}
         >
@@ -1402,7 +1402,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </text>
             </svg>
           </div>
-          <div className={`text-[10px] font-mono ${mutedText}`}>
+          <div className={`text-[10px] ${mutedText}`}>
             {isIntuitive
               ? ddfa?.pemOverexertionRisk
                 ? 'Take a slow breath break'
@@ -1491,7 +1491,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </div>
             </div>
           </div>
-          <div className={`text-[10px] font-mono flex justify-between ${mutedText}`}>
+          <div className={`text-[10px] flex justify-between ${mutedText}`}>
             <span>
               {isIntuitive
                 ? holistic.ready
@@ -1715,7 +1715,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <Sparkles size={13} style={{ color: displayAccentHex }} />
               {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
             </span>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
               <span
                 className="px-2 py-0.5 rounded-md border font-semibold"
                 style={{
@@ -1863,7 +1863,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       }}
       icon={<HeartPulse size={16} />}
       headerContent={
-        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+        <div className="flex items-center gap-2 text-xs tabular-nums">
           <span
             className="px-2 py-0.5 rounded-md border text-[11px] font-semibold"
             style={{
@@ -2087,7 +2087,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       onSetPacerRate(c, true, 0.42);
                     }}
                     title="Use your personal best breathing pace from saved sessions"
-                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-mono whitespace-nowrap inline-flex items-center transition-colors ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] whitespace-nowrap inline-flex items-center transition-colors ${
                       isDarkMode
                         ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
                         : 'border-teal-400 bg-teal-50 text-teal-800 hover:bg-teal-100'
@@ -2159,7 +2159,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <Sparkles size={13} style={{ color: displayAccentHex }} />
                 {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
               </span>
-              <span className={`text-[10px] font-mono ${mutedText}`}>
+              <span className={`text-[10px] ${mutedText}`}>
                 {pacerActive
                   ? isIntuitive
                     ? 'Guided Breathing'
@@ -2292,7 +2292,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
             </div>
             <div
-              className={`px-3 py-1.5 border-t text-[10px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
+              className={`px-3 py-1.5 border-t text-[10px] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
                 isDarkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-200 text-slate-600'
               }`}
             >
@@ -2418,7 +2418,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   </text>
                 </svg>
               </div>
-              <div className={`text-[10px] font-mono ${mutedText}`}>
+              <div className={`text-[10px] ${mutedText}`}>
                 {isIntuitive
                   ? ddfa?.pemOverexertionRisk
                     ? 'Take a slow breath break'
@@ -2507,7 +2507,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   </div>
                 </div>
               </div>
-              <div className={`text-[10px] font-mono flex justify-between ${mutedText}`}>
+              <div className={`text-[10px] flex justify-between ${mutedText}`}>
                 <span>
                   {isIntuitive
                     ? holistic.ready
