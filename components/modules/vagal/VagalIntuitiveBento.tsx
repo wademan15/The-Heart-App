@@ -546,7 +546,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
       {/* Main 2-Column 30J Bento Grid */}
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Bento Card: Live Heart & Breath Orb + Labeled Exhale Drop Bar */}
-        <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 min-w-0 ${cardSurface}`}>
+        <div data-intuitive-bento-card="true" className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 min-w-0 ${cardSurface}`}>
           <div className="flex flex-col gap-0.5 min-w-0">
             <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
               Live Heart & Breath
