@@ -9,6 +9,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   buildPulseIntuitiveCoachingLine,
@@ -118,6 +119,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
   });
   const bpm = useShownHeartRate(bpmNow) ?? 0;
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const isTouch = useCoarsePointer();
 
   const summary = useCalmReadout(computePulseIntuitiveSummary({
     bpm,
@@ -346,7 +348,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
         <div className="flex flex-col gap-3.5 min-w-0">
           <IntuitiveBentoCard
             title="Live Beat-by-Beat Pulse Wave"
-            caption="Hover anywhere on the wave to inspect individual heartbeats."
+            caption={`${isTouch ? 'Touch' : 'Hover'} anywhere on the wave to inspect individual heartbeats.`}
             rightHeader={
               <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${subtleText}`}>
                 {isFrozen ? 'Paused' : `${windowBeats} beats`}
@@ -356,6 +358,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
           >
             <div
               className={`w-full h-[196px] sm:h-[212px] rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
+              onPointerDown={onPlotPointerMove}
               onPointerMove={onPlotPointerMove}
               onPointerLeave={onPlotPointerLeave}
             >

@@ -35,6 +35,7 @@ interface EcgIntuitiveBentoProps {
   sqiGated: boolean;
   isStale: boolean;
   isRrOnlyStrap: boolean;
+  isCameraMode?: boolean;
   qualityLevel: 'GOOD' | 'FAIR' | 'POOR' | 'WARMING_UP' | 'STALE' | 'NO_SIGNAL';
   noiseUv: number;
   liveHr: number | null;
@@ -89,6 +90,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
   sqiGated,
   isStale,
   isRrOnlyStrap,
+  isCameraMode = false,
   qualityLevel,
   noiseUv: noiseUvNow,
   liveHr: liveHrNow,
@@ -153,6 +155,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
     isStale,
     isFrozen,
     isRrOnlyStrap,
+    isCameraMode,
     qualityLevel,
     noiseUv,
     liveHr,
@@ -162,6 +165,8 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
 
   const coaching = buildEcgIntuitiveCoachingLine({
     isRrOnlyStrap,
+    isCameraMode,
+    liveHr,
     isFrozen,
     dtMs,
     caliperRate,

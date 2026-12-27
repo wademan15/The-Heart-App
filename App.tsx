@@ -66,6 +66,11 @@ import {
   type SessionDurationSec
 } from './services/calmSessionJournal';
 import { publishLiveHeart } from './services/liveHeart';
+import {
+  HEART_RATE_STALE_MS,
+  isHeartRateStale,
+  nextDropoutBeatMark
+} from './services/heartRateStaleness';
 import { StrapHeartRate } from './services/strapHeartRate';
 import { noteBeat } from './services/beatGlow';
 import { trainingEngine } from './services/coherenceTraining';
@@ -888,6 +893,41 @@ export const App: React.FC = () => {
   // Training levels: how the heart follows the guide, once a second while a guided breath runs. Replay counts as demo.
   const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
   useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBeats: () => (isReplaying && replaySpeed !== 1 ? null : timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences)) }));
+
+  // Stale heart-rate dimming after strap dropout or prolonged beat silence (never during demo, replay, or cleared values)
+  const [hrDropoutBeatAtMs, setHrDropoutBeatAtMs] = useState<number | null>(null);
+  const [hrTimedOut, setHrTimedOut] = useState(false);
+  useEffect(() => {
+    setHrDropoutBeatAtMs(prev =>
+      nextDropoutBeatMark(prev, {
+        bpm: hrmData.bpm,
+        lastBeatAtMs: hrmData.timestamp,
+        isConnected,
+        btState,
+        isSimulating,
+        isReplaying,
+        isPulseTapMode
+      })
+    );
+  }, [hrmData.bpm, hrmData.timestamp, isConnected, btState, isSimulating, isReplaying, isPulseTapMode]);
+  useEffect(() => {
+    setHrTimedOut(false);
+    if (hrmData.bpm <= 0 || hrmData.timestamp <= 0 || isSimulating || isReplaying || isPulseTapMode) return;
+    const remainingMs = Math.max(0, HEART_RATE_STALE_MS - (Date.now() - hrmData.timestamp)) + 50;
+    const id = window.setTimeout(() => setHrTimedOut(true), remainingMs);
+    return () => window.clearTimeout(id);
+  }, [hrmData.bpm, hrmData.timestamp, isSimulating, isReplaying, isPulseTapMode]);
+  const isHrStale = isHeartRateStale({
+    bpm: hrmData.bpm,
+    lastBeatAtMs: hrmData.timestamp,
+    nowMs: hrTimedOut ? Date.now() : hrmData.timestamp,
+    isConnected,
+    btState,
+    isSimulating,
+    isReplaying,
+    isPulseTapMode,
+    dropoutBeatAtMs: hrDropoutBeatAtMs
+  });
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
   const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
@@ -2866,6 +2906,8 @@ export const App: React.FC = () => {
             onOpenSuite={handleOpenSuite}
             isConnected={isConnected}
             isSimulating={isSimulating || isReplaying}
+            isReplaying={isReplaying}
+            isHrStale={isHrStale}
             epochRejected={epochRejected}
             artifactRate={artifactRate}
             experienceDoor={experienceDoor}
@@ -3053,7 +3095,7 @@ export const App: React.FC = () => {
       case 'sonic': return <SonicMirrorModule key={id} onAnalysis={setVoiceMetrics} diagnostics={safeDiagnostics} isConnected={isConnected} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating || isReplaying} simPreset={simPreset} rrCount={hrmData.rrIntervals.length} rrIntervals={hrmData.rrIntervals} bpm={hrmData.bpm} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} diagnostics={safeDiagnostics} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={isPacerRunning ? resonantFreq : undefined} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
-      case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating || isReplaying} bpm={hrmData.bpm} diagnostics={safeDiagnostics} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />;
+      case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating || isReplaying} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} isCameraActive={isOpticalGateActive} diagnostics={safeDiagnostics} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} onOpenBreathPacer={handleOpenBreathPacer} onOpenPulse={handleOpenPulse} {...commonProps} />;
       case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} takensInfoFlow={safeDiagnostics.takensInfoFlow} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={!hrmData.heartRateOnly} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} diagnostics={safeDiagnostics} rrIntervals={hrmData.rrIntervals} onSetTuningSystem={setTuningSystem} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} isSimulating={isSimulating || isReplaying} isConnected={isConnected} hasNativeRr={!hrmData.heartRateOnly} epochRejected={epochRejected} artifactRate={artifactRate} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
@@ -3435,6 +3477,8 @@ export const App: React.FC = () => {
               onTogglePulseTap={handleTogglePulseTap}
               pulseTapBpm={isPulseTapMode ? pulseTapBpm : null}
               isSimulating={isSimulating}
+              isReplaying={isReplaying}
+              isHrStale={isHrStale}
               simPreset={simPreset}
               onSelectSimPreset={setSimPreset}
               onToggleSim={handleToggleSim}

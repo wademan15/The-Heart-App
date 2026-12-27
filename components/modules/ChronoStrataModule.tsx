@@ -1869,7 +1869,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                               : 'Awaiting raw ECG stream (Polar H10 PMD 130 Hz or ODE simulator).'}
                   </span>
                   <span className={`text-[10px] font-mono ${subtle}`}>
-                    {plain ? 'Hover the live chart anytime to inspect each layer' : '60 fps Haar multiresolution stage'}
+                    {plain ? 'Point at or touch the live chart to inspect each layer' : '60 fps Haar multiresolution stage'}
                   </span>
                 </div>
               )}

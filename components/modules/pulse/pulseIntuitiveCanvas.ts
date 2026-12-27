@@ -53,7 +53,7 @@ export function buildPulseIntuitiveCoachingLine(input: {
   if (input.isFrozen) {
     return {
       tone: 'sky',
-      text: 'Pulse wave paused — hover the curve to inspect individual beats, or tap Resume.'
+      text: 'Pulse wave paused. Point at or touch the curve to inspect individual beats, or tap Resume.'
     };
   }
   if (input.signalNoisy) {

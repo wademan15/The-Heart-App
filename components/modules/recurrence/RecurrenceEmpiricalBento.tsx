@@ -22,6 +22,7 @@ import {
 import { RQA_SURROGATE_COUNT, type RqaResult, type RqaSettings, type SurrogateResult } from '../../../services/rqaEngine';
 import { RECURRENCE_TRAPPING_THRESHOLD, type RecurrenceEnrichment, type RecurrenceHardwareBaseline, type RecurrenceQualityState } from '../../../services/recurrenceDsp';
 import { readableInk } from '../../../services/themeRuntime';
+import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 
 export type RecurrenceEmpiricalFilter = 'ALL' | 'DET' | 'LAM';
 
@@ -151,6 +152,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
   onTrendDraw
 }) => {
   const panelCls = isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200';
+  const isTouch = useCoarsePointer();
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const detAccent = isDarkMode ? '#22d3ee' : '#0e7490';
   const lamAccent = isDarkMode ? '#fbbf24' : '#b45309';
@@ -357,7 +359,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
         {hoverInfo
           ? `i=${hoverInfo.i + 1}, j=${hoverInfo.j + 1} (lag ${hoverInfo.lagBeats}) · RRi ${hoverInfo.rrI.toFixed(0)} ms, RRj ${hoverInfo.rrJ.toFixed(0)} ms · dist ${hoverInfo.d.toFixed(0)} ${hoverInfo.d <= result.eps ? '<=' : '>'} eps ${result.eps.toFixed(0)} · ${hoverInfo.clsName}`
           : result.ok
-            ? 'Hover or tap a cell to inspect the embedded vector pair.'
+            ? `${isTouch ? 'Touch' : 'Hover or tap'} a cell to inspect the embedded vector pair.`
             : ''}
       </div>
 

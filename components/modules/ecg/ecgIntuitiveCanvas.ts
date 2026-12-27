@@ -8,6 +8,7 @@ export interface EcgIntuitiveSummaryInput {
   isStale: boolean;
   isFrozen: boolean;
   isRrOnlyStrap: boolean;
+  isCameraMode?: boolean;
   qualityLevel: 'GOOD' | 'FAIR' | 'POOR' | 'WARMING_UP' | 'STALE' | 'NO_SIGNAL';
   noiseUv: number;
   liveHr: number | null;
@@ -45,6 +46,7 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
     isStale,
     isFrozen,
     isRrOnlyStrap,
+    isCameraMode = false,
     qualityLevel,
     noiseUv,
     liveHr,
@@ -52,7 +54,7 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
   } = input;
 
   const canScoreClarity =
-    hasFreshEcg && !isWarmingUp && !isStale && !isRrOnlyStrap && qualityLevel !== 'NO_SIGNAL';
+    hasFreshEcg && !isWarmingUp && !isStale && !isRrOnlyStrap && !isCameraMode && qualityLevel !== 'NO_SIGNAL';
 
   let signalClarityPct: number | null = null;
   if (canScoreClarity) {
@@ -63,7 +65,10 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
   }
 
   let rhythmSteadinessPct: number | null = null;
-  if (hasFreshEcg && !isWarmingUp && !isStale && !sqiGated && !isRrOnlyStrap && rrIntervalsMs && rrIntervalsMs.length >= 4) {
+  const canScoreSteadiness =
+    (hasFreshEcg && !isWarmingUp && !isStale && !sqiGated && !isRrOnlyStrap) ||
+    (isCameraMode && !sqiGated);
+  if (canScoreSteadiness && rrIntervalsMs && rrIntervalsMs.length >= 4) {
     const stats = computeIqr(rrIntervalsMs);
     if (stats) {
       rhythmSteadinessPct = clamp(
@@ -76,15 +81,17 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
 
   const statusLabel = isFrozen
     ? 'Paused'
-    : isRrOnlyStrap
-      ? 'Beat-Timing Sensor'
-      : !hasFreshEcg || isStale
-        ? 'Waiting'
-        : isWarmingUp
-          ? 'Warming Up'
-          : sqiGated || qualityLevel === 'POOR'
-            ? 'Adjust Strap'
-            : 'Clear Trace';
+    : isCameraMode
+      ? 'Camera Beats'
+      : isRrOnlyStrap
+        ? 'Beat-Timing Sensor'
+        : !hasFreshEcg || isStale
+          ? 'Waiting'
+          : isWarmingUp
+            ? 'Warming Up'
+            : sqiGated || qualityLevel === 'POOR'
+              ? 'Adjust Strap'
+              : 'Clear Trace';
 
   const paceLabel =
     liveHr === null || !Number.isFinite(liveHr) || liveHr <= 0
@@ -105,6 +112,8 @@ export function computeEcgIntuitiveSummary(input: EcgIntuitiveSummaryInput): Ecg
 
 export function buildEcgIntuitiveCoachingLine(input: {
   isRrOnlyStrap: boolean;
+  isCameraMode?: boolean;
+  liveHr?: number | null;
   isFrozen: boolean;
   dtMs: number | null;
   caliperRate: number | null;
@@ -124,7 +133,16 @@ export function buildEcgIntuitiveCoachingLine(input: {
   if (input.isFrozen) {
     return {
       tone: 'sky',
-      text: 'Trace paused — tap any two points on the wave to measure the time between beats, or drag the bar below to scroll back.'
+      text: 'Trace paused. Tap any two points on the wave to measure the time between beats, or drag the bar below to scroll back.'
+    };
+  }
+  if (input.isCameraMode) {
+    const hasSpeed = typeof input.liveHr === 'number' && Number.isFinite(input.liveHr) && input.liveHr > 0;
+    return {
+      tone: 'sky',
+      text: hasSpeed
+        ? 'Fingertip camera gives your heart speed and steadiness. Only the electrical trace needs a chest strap.'
+        : 'Fingertip camera will show your heart speed and steadiness once beats lock in. Only the electrical trace needs a chest strap.'
     };
   }
   if (input.isRrOnlyStrap) {

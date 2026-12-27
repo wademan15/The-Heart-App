@@ -7,6 +7,7 @@ import {
   type TrainingZone,
   type ZoneThresholds
 } from '../../../services/coherenceTraining';
+import { resolveTrainingDemoStatusText } from '../../../services/signalLabels';
 
 export { useTrainingState };
 
@@ -18,10 +19,11 @@ const zoneRange = (zone: TrainingZone, t: ZoneThresholds): string =>
 interface TrainingMeterProps {
   isDarkMode: boolean;
   isIntuitive: boolean;
+  isReplaying?: boolean;
 }
 
 /** Calm three-zone bar for the running breath session, with the training level and today's goal. */
-export const TrainingMeter: React.FC<TrainingMeterProps> = ({ isDarkMode, isIntuitive }) => {
+export const TrainingMeter: React.FC<TrainingMeterProps> = ({ isDarkMode, isIntuitive, isReplaying = false }) => {
   const s = useTrainingState();
   const muted = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strong = isDarkMode ? 'text-slate-100' : 'text-slate-900';
@@ -43,9 +45,7 @@ export const TrainingMeter: React.FC<TrainingMeterProps> = ({ isDarkMode, isIntu
           ? 'Guide lock needs 45 s of guided beats.'
           : 'Count paused: no valid signal.'
       : s.isDemo
-        ? isIntuitive
-          ? 'Demo run. Your own heart moves the level.'
-          : 'Demo signal: level and history unchanged.'
+        ? resolveTrainingDemoStatusText(isReplaying, isIntuitive)
         : isIntuitive
           ? `Today ${formatZoneTime(s.todayHighSec)} of ${s.targetMin}:00 in sync`
           : `Today ${formatZoneTime(s.todayHighSec)} / ${s.targetMin}:00 high-zone`;

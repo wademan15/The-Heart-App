@@ -302,7 +302,7 @@ export const SyntropyWaveEmpiricalBento: React.FC<SyntropyWaveEmpiricalBentoProp
           <span className={mutedText}>
             {hoveredPoint
               ? `${new Date(hoveredPoint.t).toLocaleTimeString()} · Syntropy ${hoveredPoint.syn.toFixed(0)}% · Net ${fmtNet(Math.round(hoveredPoint.net))} · ${regimeLabels[hoveredPoint.regime]}`
-              : '30-Min Smoothed Session Trend (hover to inspect)'}
+              : '30-Min Smoothed Session Trend (point or touch to inspect)'}
           </span>
           {trendStats.sampleCount >= 2 && trendStats.meanSyn !== null && (
             <span className={`tabular-nums ${mutedText}`}>

@@ -12,6 +12,7 @@ import { CanvasDrawContext } from '../shared/CanvasStage';
 import { GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { PpgWindow, readPpgWindow } from '../../services/ppgBus';
+import { getPhoneHeartKind } from '../../services/phoneHeartSource';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { vascularTransitAudio } from '../../services/vascularAudio';
@@ -249,13 +250,17 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   const isIntuitive = lens === 'INTUITIVE';
   const copy = LENS_COPY[lens];
 
-  // Derive hardware vs simulator provenance safely even before App.tsx passes explicit flags
+  // Derive hardware vs simulator provenance safely even before App.tsx passes explicit flags.
+  // Camera-only beats set isConnected=true with getPhoneHeartKind()==='camera', so check strap explicitly.
   const telemetrySource = diagnostics?.telemetry?.source;
   const effectiveSimulating = Boolean(isSimulating) || telemetrySource === 'SIMULATOR';
   const effectiveConnected =
     isConnected !== undefined
       ? isConnected
       : telemetrySource === 'POLAR_H10_PMD' || telemetrySource === 'BLE_HRM';
+  const hasStrap = Boolean(
+    !effectiveSimulating && effectiveConnected && getPhoneHeartKind() !== 'camera'
+  );
 
   const effectiveEpochRejected =
     Boolean(epochRejected) || Boolean(sanitizerReport?.epochRejected);
@@ -387,7 +392,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   const dia = frozen ? frozen.dia : rawDia;
   const displayBeats = frozen ? frozen.beats : liveBeats;
 
-  const isHardwareMode = effectiveConnected && !effectiveSimulating;
+  const isHardwareMode = hasStrap && !effectiveSimulating;
   const activeAnchor = isHardwareMode ? storedAnchor : demoAnchor;
   const activeReadings = isHardwareMode ? storedReadings : demoReadings;
 
@@ -407,7 +412,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         anchor: activeAnchor,
         nowMs: nowClockMs,
         isCameraActive,
-        isConnected: effectiveConnected,
+        isConnected: hasStrap,
         isSimulating: effectiveSimulating,
         epochRejected: effectiveEpochRejected,
         artifactRate: effectiveArtifactRateProp,
@@ -432,7 +437,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       activeAnchor,
       nowClockMs,
       isCameraActive,
-      effectiveConnected,
+      hasStrap,
       effectiveSimulating,
       effectiveEpochRejected,
       effectiveArtifactRateProp,
@@ -850,6 +855,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   // --- 60 fps Live PPG Scope Renderer --------------------------------------
   const scopeDrawStateRef = useRef({
     isCameraActive,
+    hasStrap,
     isDarkMode,
     cameraState,
     lens,
@@ -860,6 +866,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   });
   scopeDrawStateRef.current = {
     isCameraActive,
+    hasStrap,
     isDarkMode,
     cameraState,
     lens,
@@ -882,6 +889,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   const handleScopeDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const {
       isCameraActive: camOn,
+      hasStrap: strapOn,
       isDarkMode: dark,
       cameraState: camState,
       lens: curLens,
@@ -936,13 +944,21 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           ? curLens === 'INTUITIVE'
             ? 'Camera flash cooling down (45 s safety limit)'
             : 'Torch thermal cooldown active (45 s limit)'
-          : camOn
+          : camOn && !strapOn && !sim
             ? curLens === 'INTUITIVE'
-              ? 'Cover the back camera and flash gently with one fingertip'
-              : 'Cover rear camera and LED gently with fingertip (do not press hard)'
-            : curLens === 'INTUITIVE'
-              ? 'Turn on the camera or run demo mode to view your live pulse wave'
-              : 'Start Camera PPG (or Demo Mode) to stream optical PPG waveform';
+              ? 'Camera is on. Connect your chest strap too and rest a fingertip lightly on the lens'
+              : 'Camera active. Connect Polar H10 chest strap for R-peak timing and cover lens lightly'
+            : camOn
+              ? curLens === 'INTUITIVE'
+                ? 'Cover the back camera and flash gently with one fingertip'
+                : 'Cover rear camera and LED gently with fingertip (do not press hard)'
+              : strapOn
+                ? curLens === 'INTUITIVE'
+                  ? 'Chest strap is live. Tap Use Fingertip Camera to view your fingertip pulse wave'
+                  : 'Chest strap live. Start Camera PPG to stream optical PPG waveform'
+                : curLens === 'INTUITIVE'
+                  ? 'Connect your chest strap and tap Use Fingertip Camera (or Demo) to measure pulse travel'
+                  : 'Connect chest strap and start Camera PPG (or Demo Mode) to stream optical PPG';
       fillWrappedCentered(ctx, emptyMsg, cx, height - 16, Math.max(40, width - 20));
       ctx.textAlign = 'left';
       return;
@@ -1471,14 +1487,29 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         ? 'Camera flash cooling down (45 s heat limit)'
         : 'Torch Thermal Cooldown (45 s auto-stop)';
     }
+    if (!effectiveSimulating && isCameraActive && !hasStrap) {
+      return isIntuitive
+        ? 'Camera active. Connect chest strap to time pulse travel'
+        : 'Camera PPG active · Connect chest strap for ECG R-peak timing';
+    }
+    if (!effectiveSimulating && !isCameraActive && !hasStrap && gate.stage === 'STANDBY') {
+      return isIntuitive
+        ? 'Connect chest strap and tap Use Fingertip Camera'
+        : 'Awaiting chest strap and optical PPG camera';
+    }
+    if (!effectiveSimulating && !isCameraActive && hasStrap && gate.stage === 'STANDBY') {
+      return isIntuitive
+        ? 'Chest strap live. Tap Use Fingertip Camera to measure'
+        : 'Chest strap live · Start Camera PPG to measure PAT/PTT';
+    }
     if (gate.stage === 'STALE') {
       return isIntuitive
-        ? 'Pulse feed paused — waiting for fresh optical signal'
-        : 'Optical/beat stream stale — readouts & persistence paused';
+        ? 'Pulse feed paused. Waiting for fresh optical signal'
+        : 'Optical/beat stream stale · readouts & persistence paused';
     }
     if (gate.stage === 'NOISY') {
       return isIntuitive
-        ? `Signal noisy (clarity ${Math.round(sqi)}%) — hold fingertip still`
+        ? `Signal noisy (clarity ${Math.round(sqi)}%). Hold fingertip still`
         : `SQI gate active · SQI ${Math.round(sqi)}% · Artifacts ${Math.round(gate.effectiveArtifactRate * 100)}%`;
     }
     if (gate.stage === 'WARMUP') {
@@ -1493,16 +1524,17 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     }
     return `SQI ${Math.round(sqi)}% · PI ${perfusion.toFixed(1)}% · ${
       pepMeasured ? `R-AO ${Math.round(pep)} ms (SCG)` : 'R-AO Unmeasured (PAT Proxy)'
-    } · ${effectiveSimulating ? 'SIMULATED MODEL' : effectiveConnected ? 'LIVE HARDWARE' : 'NO STRAP'}${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;
+    } · ${effectiveSimulating ? 'SIMULATED MODEL' : hasStrap ? 'LIVE HARDWARE' : 'NO STRAP'}${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;
   }, [
     gate,
     isIntuitive,
+    isCameraActive,
+    hasStrap,
     sqi,
     pepMeasured,
     pep,
     perfusion,
     effectiveSimulating,
-    effectiveConnected,
     rejectedPct
   ]);
 
@@ -1511,6 +1543,23 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       return isIntuitive
         ? 'Let the camera flash cool for a moment before starting another reading.'
         : 'Camera torch reached the 45-second thermal guard; allow LED cooldown before restarting optical PPG.';
+    }
+    if (!effectiveSimulating && isCameraActive && !hasStrap) {
+      return isIntuitive
+        ? 'Camera is on. Connect your chest strap too so we can time each pulse from your heart to your fingertip.'
+        : 'Camera PPG is active, but a chest strap is also needed to mark ECG R-peaks and time pulse travel.';
+    }
+    if (gate.stage === 'STANDBY') {
+      if (!effectiveSimulating && !hasStrap) {
+        return isIntuitive
+          ? 'Connect a chest strap and tap Use Fingertip Camera to measure pulse travel.'
+          : 'Connect a Polar H10 chest strap and start Camera PPG to time pulse travel from your heart to your fingertip.';
+      }
+      if (!effectiveSimulating && hasStrap) {
+        return isIntuitive
+          ? 'Chest strap is live. Tap Use Fingertip Camera and rest one fingertip lightly over the rear lens and flash.'
+          : 'Chest strap connected. Start Camera PPG and place one fingertip lightly over the rear lens and flash.';
+      }
     }
     if (gate.stage === 'STANDBY' || gate.stage === 'ACQUIRING') {
       return isIntuitive
@@ -1545,7 +1594,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     return isIntuitive
       ? 'Your pulse speed is steady near your starting baseline. Slow, longer exhales gently relax arterial tone.'
       : `Relative ${pepMeasured ? 'PTT' : 'PAT'} is stable near baseline. Without a same-session cuff anchor, track relative ms shift rather than mmHg.`;
-  }, [gate, isIntuitive, primaryDeltaMs, pepMeasured]);
+  }, [gate, isIntuitive, effectiveSimulating, isCameraActive, hasStrap, primaryDeltaMs, pepMeasured]);
 
   const headerValue = gate.thermalCooling
     ? 'Cooldown'
@@ -1594,9 +1643,12 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         primaryDeltaMs,
         pwv,
         sys,
-        dia
+        dia,
+        isCameraActive,
+        hasStrap,
+        isSimulating: effectiveSimulating
       }),
-    [gate, sqi, perfusion, primaryTransitMs, primaryDeltaMs, pwv, sys, dia]
+    [gate, sqi, perfusion, primaryTransitMs, primaryDeltaMs, pwv, sys, dia, isCameraActive, hasStrap, effectiveSimulating]
   );
 
   return (
@@ -1665,6 +1717,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           sys={sys}
           dia={dia}
           isCameraActive={isCameraActive}
+          hasStrap={hasStrap}
           effectiveSimulating={effectiveSimulating}
           isFrozen={isFrozen}
           pacerRunning={Boolean(linkedPacer?.running)}
@@ -1735,7 +1788,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           gate={gate}
           statusLine={statusLine}
           effectiveSimulating={effectiveSimulating}
-          effectiveConnected={effectiveConnected}
+          effectiveConnected={hasStrap}
           chestRespBpm={chestRespBpm}
           audioNotice={audioNotice}
           steps={copy.steps}
