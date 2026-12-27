@@ -6,6 +6,7 @@
  * `node --experimental-strip-types --test`.
  */
 import type { TunerOperationalEval } from '../../../services/tunerDsp.ts';
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type PlanetaryMoodFamily = 'EARTH' | 'COSMIC' | 'FLOW' | 'INSIGHT';
 export type PlanetaryIntuitiveStageMode = 'rings' | 'drift';
@@ -228,38 +229,37 @@ export function drawPlanetaryAlignmentDialCanvas(
   height: number,
   opts: PlanetaryDialDrawOptions
 ): void {
+  const c = getChartColors();
   ctx.clearRect(0, 0, width, height);
 
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.max(44, Math.min(width, height) * 0.41);
   const trackWidth = Math.max(8, radius * 0.145);
+  const innerR = radius - trackWidth * 1.2;
 
-  const trackColor = opts.isDarkMode ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.10)';
   const accentColor =
     opts.tierTone === 'teal'
-      ? opts.isDarkMode ? '#22d3ee' : '#0891b2'
+      ? c.heart
       : opts.tierTone === 'sky'
-        ? opts.isDarkMode ? '#38bdf8' : '#0284c7'
-        : opts.tierTone === 'amber'
-          ? opts.isDarkMode ? '#fbbf24' : '#d97706'
-          : opts.isDarkMode ? '#64748b' : '#94a3b8';
+        ? c.heartSoft
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attention
+          : c.muted;
 
-  const breath = opts.ready ? 0.5 + 0.5 * Math.sin(opts.phaseSec * 1.4) : 0;
-
-  // Faint orbital outer ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + trackWidth * 0.8 + breath * 3, 0, Math.PI * 2);
-  ctx.strokeStyle = opts.isDarkMode
-    ? `rgba(34, 211, 238, ${(0.08 + breath * 0.10).toFixed(3)})`
-    : `rgba(8, 145, 178, ${(0.07 + breath * 0.08).toFixed(3)})`;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  const labelColor =
+    opts.tierTone === 'teal'
+      ? c.heartText
+      : opts.tierTone === 'sky'
+        ? c.heartSoftText
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attentionText
+          : c.muted;
 
   // Background track
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = trackColor;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -276,25 +276,15 @@ export function drawPlanetaryAlignmentDialCanvas(
     ctx.stroke();
   }
 
-  // Concentric inner orbital ring
-  const innerR = radius - trackWidth * 1.2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-  ctx.strokeStyle = opts.isDarkMode ? 'rgba(56, 189, 248, 0.14)' : 'rgba(2, 132, 199, 0.12)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 4]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
   // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(radius * 0.52), 'number', 700);
   ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
-  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = opts.pct !== null ? c.muted : labelColor;
+  setChartFont(ctx, Math.max(10, Math.round(radius * 0.115)), 'body', 600);
   ctx.fillText(
     opts.pct !== null ? 'ALIGNMENT' : opts.moodLabel.toUpperCase(),
     cx,

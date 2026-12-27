@@ -62,33 +62,33 @@ export const HEADROOM_SCALER = 0.12;
 
 export const LATTICE_META: Record<
   Exclude<LatticeType, 'HEART'>,
-  { label: string; band: string; color: string; defaultBeat: number; auditoryNote: string }
+  { label: string; band: string; tone: 'heart' | 'heartSoft' | 'breath' | 'neutral'; defaultBeat: number; auditoryNote: string }
 > = {
   EARTH: {
     label: 'Earth Schumann',
     band: 'Theta 7.83 Hz (Binaural <=30 Hz)',
-    color: '#2dd4bf',
+    tone: 'heart',
     defaultBeat: 7.83,
     auditoryNote: 'True hard-panned stereo binaural beat on <=440 Hz carrier (bypasses shared reverb).'
   },
   COSMIC: {
     label: 'Cosmic Fifths',
     band: 'Delta 1.57 Hz (Binaural <=30 Hz)',
-    color: '#a855f7',
+    tone: 'heartSoft',
     defaultBeat: 1.566,
     auditoryNote: 'True hard-panned stereo binaural beat on <=440 Hz carrier (within superior olivary phase-lock limit).'
   },
   FLOW: {
     label: 'Golden Flow (Phi)',
     band: 'Alpha 9.96 Hz (Binaural <=30 Hz)',
-    color: '#f59e0b',
+    tone: 'breath',
     defaultBeat: 9.96,
     auditoryNote: 'True hard-panned stereo binaural beat on <=440 Hz carrier (requires headphones).'
   },
   INSIGHT: {
     label: 'Harmonic Overtones',
     band: 'Gamma 39.15 Hz (Isochronic AM >30 Hz)',
-    color: '#38bdf8',
+    tone: 'neutral',
     defaultBeat: 39.15,
     auditoryNote: 'Uses gentle monaural/isochronic AM above 30 Hz because human binaural phase-locking rolls off above ~30 Hz.'
   }

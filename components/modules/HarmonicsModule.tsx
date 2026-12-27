@@ -41,6 +41,8 @@ import {
   snapToTemperamentHeld
 } from '../../services/harmonicsDsp';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { BreathPhase, DiagnosticsMetrics, HarmonicMetrics, TuningSystem } from '../../types';
 import {
   buildHarmonicsIntuitiveCoaching,
@@ -97,18 +99,6 @@ const TUNING_OPTIONS: { id: TuningSystem; label: string }[] = [
 
 const GUIDED_BREATH_BPM = 6.0;
 const GUIDED_INHALE_FRAC = 0.42;
-
-const TIER_COLORS_DARK = [
-  { hex: '#06b6d4', r: 6, g: 182, b: 212 },
-  { hex: '#10b981', r: 16, g: 185, b: 129 },
-  { hex: '#f59e0b', r: 245, g: 158, b: 11 }
-] as const;
-
-const TIER_COLORS_LIGHT = [
-  { hex: '#0891b2', r: 8, g: 145, b: 178 },
-  { hex: '#059669', r: 5, g: 150, b: 105 },
-  { hex: '#d97706', r: 217, g: 119, b: 6 }
-] as const;
 
 interface HarmonicsLensCopy {
   subtitle: string;
@@ -296,6 +286,7 @@ export const HarmonicsModule: React.FC<Props> = ({
   const { id, isMinimized } = wrapperProps;
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const isIntuitive = globalLens === 'INTUITIVE';
@@ -410,9 +401,6 @@ export const HarmonicsModule: React.FC<Props> = ({
     toP: 1,
     toQ: 1,
     mix: 1,
-    r: 6,
-    g: 182,
-    b: 212,
     alpha: 0.18,
     breathOrb: 0.5
   });
@@ -615,30 +603,14 @@ export const HarmonicsModule: React.FC<Props> = ({
     [stats, provenance, tier]
   );
 
-  const palette = isDarkMode ? TIER_COLORS_DARK : TIER_COLORS_LIGHT;
   const accentColor =
-    opState === 'STANDBY'
-      ? '#64748b'
-      : opState === 'WARMUP'
-        ? isDarkMode
-          ? '#38bdf8'
-          : '#0284c7'
-        : opState === 'STALE' || opState === 'SQI_GATED' || opState === 'RIGID_FLAT_RR'
-          ? isDarkMode
-            ? '#f59e0b'
-            : '#d97706'
-          : palette[tier].hex;
-
-  const accentRgb =
-    opState === 'STALE' || opState === 'SQI_GATED' || opState === 'RIGID_FLAT_RR'
-      ? isDarkMode
-        ? { r: 245, g: 158, b: 11 }
-        : { r: 217, g: 119, b: 6 }
-      : opState === 'WARMUP'
-        ? isDarkMode
-          ? { r: 56, g: 189, b: 248 }
-          : { r: 2, g: 132, b: 199 }
-        : palette[tier];
+    opState === 'STANDBY' || opState === 'WARMUP'
+      ? chart.muted
+      : opState === 'STALE' || opState === 'SQI_GATED' || opState === 'RIGID_FLAT_RR'
+        ? chart.attention
+        : tier === 2
+          ? chart.heart
+          : chart.heartSoft;
 
   // The drone's root is the heart rate over several breaths. Following each beat, or a rate that still
   // swings with the breath, gave it another note with every breath. No note is made up without a heart.
@@ -824,9 +796,7 @@ export const HarmonicsModule: React.FC<Props> = ({
   // ---------- Refs for zero-allocation 60 fps CanvasStage loops ----------
   const orbitRef = useRef({
     pair: lissajousPair(intervalCents),
-    r: accentRgb.r,
-    g: accentRgb.g,
-    b: accentRgb.b,
+    tier,
     isDarkMode,
     isIntuitive,
     opState,
@@ -835,9 +805,7 @@ export const HarmonicsModule: React.FC<Props> = ({
   });
   orbitRef.current = {
     pair: stats.dominant?.ratioPair ?? lissajousPair(intervalCents),
-    r: accentRgb.r,
-    g: accentRgb.g,
-    b: accentRgb.b,
+    tier,
     isDarkMode,
     isIntuitive,
     opState,
@@ -847,12 +815,12 @@ export const HarmonicsModule: React.FC<Props> = ({
 
   // ---------- 60 fps Fluid Lissajous Phase Orbit ----------
   const drawInterferometer = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const c = getChartColors();
     const snap = orbitRef.current;
-    const dark = snap.isDarkMode;
     if (snap.isIntuitive) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = dark ? '#050811' : '#f8fafc';
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -861,7 +829,7 @@ export const HarmonicsModule: React.FC<Props> = ({
     const radius = Math.min(width, height) * 0.36;
 
     // Crosshair & reference circle
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.10)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -888,9 +856,6 @@ export const HarmonicsModule: React.FC<Props> = ({
       snap.opState === 'STANDBY' || snap.opState === 'STALE' ? 0.04 : 0.14;
     a.phase += dt * rotSpeed;
 
-    a.r = glide(a.r, snap.r, 2.2, dt);
-    a.g = glide(a.g, snap.g, 2.2, dt);
-    a.b = glide(a.b, snap.b, 2.2, dt);
     const targetAlpha =
       snap.opState === 'STANDBY'
         ? 0.16
@@ -905,7 +870,7 @@ export const HarmonicsModule: React.FC<Props> = ({
     if (snap.linkedBreathScale !== null) {
       a.breathOrb = glide(a.breathOrb, snap.linkedBreathScale, 6.0, dt);
       const breathR = radius * (0.86 + 0.22 * a.breathOrb);
-      ctx.strokeStyle = dark ? 'rgba(167,139,250,0.34)' : 'rgba(124,58,237,0.32)';
+      ctx.strokeStyle = fade(c.breath, 0.45);
       ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -914,9 +879,14 @@ export const HarmonicsModule: React.FC<Props> = ({
       ctx.setLineDash([]);
     }
 
-    const rr = Math.round(a.r);
-    const gg = Math.round(a.g);
-    const bb = Math.round(a.b);
+    const figureColor =
+      snap.opState === 'STANDBY' || snap.opState === 'WARMUP'
+        ? c.muted
+        : snap.opState === 'STALE' || snap.opState === 'SQI_GATED' || snap.opState === 'RIGID_FLAT_RR'
+          ? c.attention
+          : snap.tier === 2
+            ? c.heart
+            : c.heartSoft;
 
     const drawFigure = (p: number, q: number, alpha: number) => {
       if (alpha < 0.01) return;
@@ -932,11 +902,11 @@ export const HarmonicsModule: React.FC<Props> = ({
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       // Soft optical bloom
-      ctx.strokeStyle = `rgba(${rr},${gg},${bb},${(alpha * (dark ? 0.22 : 0.14)).toFixed(3)})`;
+      ctx.strokeStyle = fade(figureColor, alpha * (c.isDark ? 0.22 : 0.14));
       ctx.lineWidth = 5;
       ctx.stroke();
       // Crisp core orbit
-      ctx.strokeStyle = `rgba(${rr},${gg},${bb},${alpha.toFixed(3)})`;
+      ctx.strokeStyle = fade(figureColor, alpha);
       ctx.lineWidth = 1.75;
       ctx.stroke();
     };
@@ -946,9 +916,9 @@ export const HarmonicsModule: React.FC<Props> = ({
     drawFigure(a.toP, a.toQ, a.alpha * ease);
 
     if (!snap.isIntuitive) {
-      ctx.font = '10px ui-monospace, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'left';
-      ctx.fillStyle = dark ? 'rgba(148,163,184,0.82)' : 'rgba(51,65,85,0.88)';
+      ctx.fillStyle = c.muted;
       ctx.fillText(
         snap.opState === 'STANDBY' ? '1:1' : `${a.toP}:${a.toQ}`,
         10,
@@ -957,8 +927,9 @@ export const HarmonicsModule: React.FC<Props> = ({
     }
 
     if (snap.linkedBreathScale !== null) {
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'right';
-      ctx.fillStyle = dark ? 'rgba(196,181,253,0.85)' : 'rgba(109,40,217,0.85)';
+      ctx.fillStyle = c.breathText;
       const rateLabel =
         snap.linkedBreathRateBpm !== null ? ` · ${snap.linkedBreathRateBpm.toFixed(1)}/m` : '';
       ctx.fillText(
@@ -1007,10 +978,10 @@ export const HarmonicsModule: React.FC<Props> = ({
   }, []);
 
   const drawHistogram = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const c = getChartColors();
     const {
       centHist: hist,
       tuning: curTuning,
-      isDarkMode: dark,
       nValid,
       isIntuitive: intu
     } = histRenderRef.current;
@@ -1020,7 +991,7 @@ export const HarmonicsModule: React.FC<Props> = ({
     if (intu) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = dark ? '#050811' : '#f8fafc';
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -1031,17 +1002,17 @@ export const HarmonicsModule: React.FC<Props> = ({
     const w = Math.max(1, width - padL - padR);
     const h = Math.max(1, height - padT - padB);
     const baseY = padT + h;
-    const xOf = (c: number) => padL + ((c + range) / (2 * range)) * w;
+    const xOf = (centsVal: number) => padL + ((centsVal + range) / (2 * range)) * w;
 
     // Cached scale degree guides (mirrored for slowing/speeding)
-    ctx.font = '9px ui-monospace, monospace';
+    setChartFont(ctx, 10, intu ? 'body' : 'number', 500);
     ctx.textAlign = 'center';
     for (let i = 0; i < hist.degreesInRange.length; i++) {
       const d = hist.degreesInRange[i];
       const signs = d.cents === 0 ? [1] : [-1, 1];
       for (let sIdx = 0; sIdx < signs.length; sIdx++) {
         const x = xOf(signs[sIdx] * d.cents);
-        ctx.strokeStyle = dark ? 'rgba(245,158,11,0.30)' : 'rgba(180,83,9,0.34)';
+        ctx.strokeStyle = fade(c.neutral, 0.45);
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1049,7 +1020,7 @@ export const HarmonicsModule: React.FC<Props> = ({
         ctx.lineTo(x, baseY);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = dark ? 'rgba(251,191,36,0.82)' : 'rgba(146,64,14,0.92)';
+        ctx.fillStyle = c.muted;
         if (intu) {
           if (d.cents === 0) ctx.fillText('In Tune', x, padT - 4);
         } else {
@@ -1078,25 +1049,15 @@ export const HarmonicsModule: React.FC<Props> = ({
         const bh = (v / ceil) * h;
         const center = hist.grid[i];
         const isHovered = hoverBinRef.current === i;
-        ctx.fillStyle = center >= 0
-          ? isHovered
-            ? dark
-              ? 'rgba(52,211,153,0.45)'
-              : 'rgba(5,150,105,0.38)'
-            : dark
-              ? 'rgba(16,185,129,0.22)'
-              : 'rgba(5,150,105,0.20)'
-          : isHovered
-            ? dark
-              ? 'rgba(34,211,238,0.45)'
-              : 'rgba(8,145,178,0.38)'
-            : dark
-              ? 'rgba(6,182,212,0.22)'
-              : 'rgba(8,145,178,0.20)';
+        const barColor = center >= 0 ? c.heart : c.heartSoft;
+        ctx.fillStyle = fade(
+          barColor,
+          isHovered ? (c.isDark ? 0.45 : 0.38) : c.isDark ? 0.22 : 0.20
+        );
         ctx.fillRect(padL + i * bw + 0.5, baseY - bh, Math.max(1, bw - 1), bh);
       }
 
-      // Superfluid monotone spline envelope clipped cleanly at 0 c (cyan left / emerald right)
+      // Superfluid monotone spline envelope clipped cleanly at 0 c (quicker left / slower right)
       for (let i = 0; i < nBins; i++) {
         fl.xs[i] = xOf(hist.grid[i]);
         fl.ys[i] = baseY - (Math.max(0, fl.bins.values[i] ?? 0) / ceil) * h;
@@ -1117,7 +1078,7 @@ export const HarmonicsModule: React.FC<Props> = ({
         const grad = ctx.createLinearGradient(0, padT, 0, baseY);
         grad.addColorStop(0, fillTop);
         grad.addColorStop(0.75, fillMid);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, fade(strokeHex, 0));
         ctx.beginPath();
         ctx.moveTo(fl.xs[0], baseY);
         traceMonotoneSpline(ctx, fl.xs, fl.ys, nBins, true);
@@ -1131,7 +1092,7 @@ export const HarmonicsModule: React.FC<Props> = ({
         ctx.strokeStyle = strokeHex;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.globalAlpha = dark ? 0.22 : 0.14;
+        ctx.globalAlpha = c.isDark ? 0.22 : 0.14;
         ctx.lineWidth = 5;
         ctx.stroke();
         ctx.globalAlpha = 1;
@@ -1143,16 +1104,16 @@ export const HarmonicsModule: React.FC<Props> = ({
       drawHalf(
         padL,
         Math.max(0, xZero - padL),
-        dark ? '#22d3ee' : '#0891b2',
-        dark ? 'rgba(34,211,238,0.30)' : 'rgba(8,145,178,0.22)',
-        dark ? 'rgba(34,211,238,0.08)' : 'rgba(8,145,178,0.06)'
+        c.heartSoft,
+        fade(c.heartSoft, c.isDark ? 0.30 : 0.22),
+        fade(c.heartSoft, c.isDark ? 0.08 : 0.06)
       );
       drawHalf(
         xZero,
         Math.max(0, padL + w - xZero),
-        dark ? '#34d399' : '#059669',
-        dark ? 'rgba(52,211,153,0.30)' : 'rgba(5,150,105,0.22)',
-        dark ? 'rgba(52,211,153,0.08)' : 'rgba(5,150,105,0.06)'
+        c.heart,
+        fade(c.heart, c.isDark ? 0.30 : 0.22),
+        fade(c.heart, c.isDark ? 0.08 : 0.06)
       );
 
       // Interactive hover inspection badge
@@ -1160,7 +1121,7 @@ export const HarmonicsModule: React.FC<Props> = ({
         const info = inspectHistogramBin(hoverBinRef.current, hist, curTuning);
         if (info) {
           const hx = xOf(info.centerCents);
-          ctx.strokeStyle = dark ? 'rgba(226,232,240,0.45)' : 'rgba(30,41,59,0.45)';
+          ctx.strokeStyle = c.cursor;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(hx, padT);
@@ -1171,16 +1132,16 @@ export const HarmonicsModule: React.FC<Props> = ({
           const label = intu
             ? `${info.nearestDegree.name} · ${info.pct.toFixed(0)}% of steps`
             : `${sign}${info.loCents}..${sign}${info.hiCents}c · ${info.count} (${info.pct.toFixed(0)}%) · ${info.nearestDegree.short}`;
-          ctx.font = '10px ui-monospace, monospace';
+          setChartFont(ctx, 10, intu ? 'body' : 'number', 500);
           const tw = ctx.measureText(label).width + 12;
           const bx = Math.max(padL + 2, Math.min(width - padR - tw - 2, hx - tw / 2));
           const by = padT + 2;
-          ctx.fillStyle = dark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.94)';
-          ctx.strokeStyle = dark ? 'rgba(100,116,139,0.5)' : 'rgba(148,163,184,0.7)';
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
           ctx.lineWidth = 1;
           ctx.fillRect(bx, by, tw, 17);
           ctx.strokeRect(bx, by, tw, 17);
-          ctx.fillStyle = dark ? '#f1f5f9' : '#0f172a';
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, bx + 6, by + 12);
         }
@@ -1188,15 +1149,15 @@ export const HarmonicsModule: React.FC<Props> = ({
     }
 
     // Bottom axis & labels
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.30)' : 'rgba(71,85,105,0.32)';
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, baseY + 0.5);
     ctx.lineTo(padL + w, baseY + 0.5);
     ctx.stroke();
 
-    ctx.font = '9px ui-monospace, monospace';
-    ctx.fillStyle = dark ? 'rgba(148,163,184,0.82)' : 'rgba(51,65,85,0.88)';
+    setChartFont(ctx, 10, intu ? 'body' : 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'left';
     ctx.fillText(intu ? 'Quicker beats' : `-${range}c quicker`, padL, height - 6);
     ctx.textAlign = 'right';
@@ -1205,7 +1166,8 @@ export const HarmonicsModule: React.FC<Props> = ({
     ctx.fillText(intu ? `${nValid} beats` : `n=${nValid}`, padL + w / 2, height - 6);
 
     if (hist.totalPlotted === 0) {
-      ctx.fillStyle = dark ? 'rgba(148,163,184,0.7)' : 'rgba(71,85,105,0.75)';
+      setChartFont(ctx, 11, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.fillText(intu ? 'Waiting for beats' : 'No valid beats yet', padL + w / 2, padT + h / 2);
     }
   }, []);

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import { DualLensPanel, MetricReadout, type ScienceLens } from '../../shared/DualLensCard';
+import { useChartColors } from '../../../hooks/useChartColors';
 import {
   ActionSegmentedControl,
   ActionToggleButton,
@@ -174,6 +175,7 @@ export interface PlanetaryEmpiricalBentoProps {
 
 export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (props) => {
   const { isDarkMode, isHidden, isPowered, lens, opEval, provenance } = props;
+  const chart = useChartColors();
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const heading = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const lensLabel = lens === 'CLASSICAL' ? 'Empirical' : 'Frontier';
@@ -260,7 +262,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               onClick={props.onToggleAudio}
               icon={props.audioEnabled && !props.masterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
               label={props.masterMuted ? 'Master Muted' : props.audioEnabled ? 'Sound On' : 'Sound Off'}
-              accent={props.masterMuted ? 'rose' : 'cyan'}
+              accent="cyan"
               isDarkMode={isDarkMode}
               title={
                 props.masterMuted
@@ -275,7 +277,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               onClick={props.onToggleDroneMuted}
               icon={<Waves size={12} />}
               label={props.droneMuted ? 'Drone Muted' : 'Drone'}
-              accent={props.droneMuted ? 'rose' : 'cyan'}
+              accent="cyan"
               isDarkMode={isDarkMode}
               title="Toggle binaural/AM lattice drone"
             />
@@ -284,7 +286,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               onClick={props.onToggleKickMuted}
               icon={<Drum size={12} />}
               label={props.kickMuted ? 'Kick Muted' : 'Kick'}
-              accent={props.kickMuted ? 'rose' : 'cyan'}
+              accent="cyan"
               isDarkMode={isDarkMode}
               title="Toggle cardiac kick trigger"
             />
@@ -293,7 +295,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               <select
                 value={props.fadeMinutes}
                 onChange={e => props.onChangeFadeMinutes(Number(e.target.value) as 0 | 5 | 10 | 20)}
-                className={`h-8 sm:h-7 rounded-lg border px-1.5 text-[11px] font-mono ${
+                className={`h-8 sm:h-7 rounded-lg border px-1.5 text-[11px] ${
                   isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-300 text-slate-900'
                 }`}
                 aria-label="Session fade-out timer"
@@ -322,7 +324,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
             {props.audioNotice || 'Global AudioArbiter master mute is active — all oscillators stay stopped and AudioContext suspended.'}
           </span>
           {props.audioNotice && (
-            <button type="button" onClick={props.onDismissAudioNotice} className="text-[10px] font-mono underline shrink-0">
+            <button type="button" onClick={props.onDismissAudioNotice} className="text-[10px] underline shrink-0">
               Dismiss
             </button>
           )}
@@ -340,7 +342,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               if (found) props.onApplyPreset(found);
             }}
             aria-label="Master synth sound patch"
-            className={`flex-1 min-w-[140px] rounded-lg border px-2.5 py-1.5 text-xs font-mono ${
+            className={`flex-1 min-w-[140px] rounded-lg border px-2.5 py-1.5 text-xs ${
               isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-900'
             }`}
           >
@@ -366,7 +368,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               type="button"
               onClick={() => props.onDeleteMasterPreset(props.activePresetId)}
               className={`p-1.5 rounded-lg border shrink-0 ${
-                isDarkMode ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10' : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                isDarkMode ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10' : 'border-amber-300 text-amber-700 hover:bg-amber-50'
               }`}
               title="Delete synth sound patch"
               aria-label="Delete synth sound patch"
@@ -383,11 +385,11 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               props.isSimulatingBpm
                 ? isDarkMode
-                  ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                  : 'border-rose-400 bg-rose-50 text-rose-800'
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                  : 'border-amber-400 bg-amber-50 text-amber-800'
                 : isDarkMode
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                  : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                  ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+                  : 'border-teal-400 bg-teal-50 text-teal-800'
             }`}
           >
             <Power size={12} />
@@ -401,7 +403,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               min={40}
               max={100}
               step={0.1}
-              accentColor={props.isSimulatingBpm ? '#fb7185' : '#10b981'}
+              accentColor={props.isSimulatingBpm ? chart.attention : chart.heart}
               disabled={!props.isSimulatingBpm}
               isDarkMode={isDarkMode}
               onChange={props.onChangeLocalBpm}
@@ -411,7 +413,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
-        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[10px] ${props.sourceBadge.cls}`}>
+        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] ${props.sourceBadge.cls}`}>
           {props.sourceBadge.label}
         </span>
         <span className={`inline-flex items-center gap-1.5 leading-snug break-words ${subtle}`}>
@@ -445,13 +447,14 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
         <div className="space-y-3 min-w-0">
           <div
             className={`h-64 w-full rounded-lg border overflow-hidden cursor-pointer ${
-              isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
+              isDarkMode ? 'border-slate-800' : 'border-slate-200'
             }`}
             onClick={props.handleStageClick}
             onPointerMove={props.handleStageMove}
             onPointerLeave={props.handleStageLeave}
           >
             <CanvasStage
+              themed
               onDraw={props.drawLattice}
               isMinimized={isHidden}
               isPowered={isPowered}
@@ -461,8 +464,8 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           </div>
 
           <div
-            className={`rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
-              isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-white'
+            className={`heart-bento-card rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
+              isDarkMode ? 'border-slate-800' : 'border-slate-200'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-0.5">
@@ -471,7 +474,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
                   ? 'Beat-to-Beat Cardiac Exciter vs. Harmonic Lock Corridors · 60 s'
                   : 'Cardiac Oscillator Trajectory Across Cavity Lock Bands · 60 s'}
               </span>
-              <span className={`text-[10px] font-mono ${subtle}`}>
+              <span className={`text-[10px] ${subtle}`}>
                 {props.isSimulatingBpm ? 'Manual model line' : props.rrDriven ? `${props.cleanRrCount} clean NN beats` : 'Live HR feed'}
               </span>
             </div>
@@ -481,6 +484,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               onPointerLeave={props.handleTraceLeave}
             >
               <CanvasStage
+                themed
                 onDraw={props.drawExciterTrace}
                 isMinimized={isHidden}
                 isPowered={isPowered}
@@ -495,15 +499,15 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
       {props.viewMode === 'LAB' && (
         <div className="space-y-3 min-w-0">
           <div
-            className={`rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
-              isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-white'
+            className={`heart-bento-card rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
+              isDarkMode ? 'border-slate-800' : 'border-slate-200'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-0.5">
               <span className={`font-semibold leading-snug break-words ${heading}`}>
                 Cardiac Harmonic Comb (n = 1..8) vs. Log-Frequency Cavity Lattice (6.5–60 Hz)
               </span>
-              <span className={`text-[10px] font-mono ${subtle}`}>EXPLORATORY · Point or touch to probe</span>
+              <span className={`text-[10px] ${subtle}`}>EXPLORATORY · Point or touch to probe</span>
             </div>
             <div
               className="h-52 w-full rounded-md overflow-hidden cursor-crosshair"
@@ -511,6 +515,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               onPointerLeave={props.handleSpecLeave}
             >
               <CanvasStage
+                themed
                 onDraw={props.drawLabSpectrum}
                 isMinimized={isHidden}
                 isPowered={isPowered}
@@ -529,7 +534,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               <span className={`font-semibold ${heading}`}>
                 Audible Modes · Carrier Folding &amp; Entrainment Routing
               </span>
-              <span className={`text-[10px] font-mono ${subtle}`}>
+              <span className={`text-[10px] ${subtle}`}>
                 {props.labChannelRows.length} active · carrier cap &lt;= 440 Hz
               </span>
             </div>
@@ -538,11 +543,12 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {props.labChannelRows.map(row => {
-                  const color = LATTICE_META[row.ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+                  const tone = LATTICE_META[row.ch.type as Exclude<LatticeType, 'HEART'>]?.tone ?? 'heart';
+                  const color = chart[tone];
                   return (
                     <div
                       key={row.ch.id}
-                      className={`rounded-md border px-2.5 py-1.5 text-[11px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 min-w-0 ${
+                      className={`rounded-md border px-2.5 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 min-w-0 ${
                         row.isWinner
                           ? isDarkMode
                             ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-200'
@@ -555,9 +561,9 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
                       <span className="inline-flex items-center gap-1.5 min-w-0">
                         <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />
                         <span className="font-semibold">{row.ch.name}</span>
-                        <span className={subtle}>{row.ch.freq.toFixed(2)} Hz</span>
+                        <span className={`font-mono tabular-nums ${subtle}`}>{row.ch.freq.toFixed(2)} Hz</span>
                       </span>
-                      <span className="text-[10px] tabular-nums shrink-0">
+                      <span className="font-mono text-[10px] tabular-nums shrink-0">
                         fc {row.carrierHz.toFixed(0)} Hz · {row.routing} ({row.beatHz.toFixed(1)} Hz)
                         {opEval.canLock && row.order >= 1 && row.order <= MAX_LOCK_HARMONIC
                           ? ` · n=${row.order} (${row.qualPct}%)`
@@ -595,7 +601,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
                 : 'No active exciter'
           }
           provenance={provenance.exciterProvenance}
-          accentColor={props.isSimulatingBpm ? '#fb7185' : '#10b981'}
+          accentColor={props.isSimulatingBpm ? chart.attention : chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -614,7 +620,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
                     : 'No low-order lock (n <= 8)'
           }
           provenance="EXPLORATORY"
-          accentColor="#38bdf8"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -627,7 +633,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               : 'Textbook cavity constants (7.83 Hz base)'
           }
           provenance="EXPLORATORY"
-          accentColor="#2dd4bf"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
       </div>
@@ -658,7 +664,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
         </p>
 
         {props.selectedRing && (
-          <p className={`text-[11px] font-mono leading-snug break-words ${heading}`}>
+          <p className={`text-[11px] leading-snug break-words ${heading}`}>
             {props.selectedRing.name} · {props.selectedRing.freq.toFixed(2)} Hz ·{' '}
             {LATTICE_META[props.selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
             {opEval.canLock &&
@@ -681,9 +687,9 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           }`}
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <Wind size={12} className={`shrink-0 ${props.linkedPacerRunning ? 'text-violet-700 dark:text-violet-400' : subtle}`} />
+            <Wind size={12} className={`shrink-0 ${props.linkedPacerRunning ? 'text-sky-700 dark:text-sky-400' : subtle}`} />
             {props.linkedPacerRunning ? (
-              <span className={`font-mono leading-snug break-words ${isDarkMode ? 'text-violet-300' : 'text-violet-800'}`}>
+              <span className={`leading-snug break-words ${isDarkMode ? 'text-sky-300' : 'text-sky-800'}`}>
                 Linked Breath Pacer
                 {props.linkedPacerRateBpm ? ` · ${props.linkedPacerRateBpm.toFixed(1)}/min` : ''}
                 {props.linkedPacerPhaseLabel ? ` · ${props.linkedPacerPhaseLabel}` : ''}
@@ -714,7 +720,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
                   type="button"
                   onClick={props.onStartUnifiedPacer}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap ${
-                    isDarkMode ? 'border-violet-500/45 bg-violet-500/15 text-violet-300 hover:border-violet-400' : 'border-violet-400 bg-violet-50 text-violet-800 hover:bg-violet-100'
+                    isDarkMode ? 'border-sky-500/45 bg-sky-500/15 text-sky-300 hover:border-sky-400' : 'border-sky-400 bg-sky-50 text-sky-800 hover:bg-sky-100'
                   }`}
                 >
                   <Wind size={11} />
@@ -723,7 +729,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               )
             )}
             {props.onOpenBreathPacer && (
-              <button type="button" onClick={props.onOpenBreathPacer} className={`text-[10px] font-mono underline whitespace-nowrap ${subtle}`}>
+              <button type="button" onClick={props.onOpenBreathPacer} className={`text-[10px] underline whitespace-nowrap ${subtle}`}>
                 Breath Studio
               </button>
             )}
@@ -731,22 +737,22 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
         </div>
 
         <div
-          className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums min-w-0 ${
+          className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] min-w-0 ${
             isDarkMode ? 'border-slate-800/80 text-slate-400' : 'border-slate-200 text-slate-600'
           }`}
         >
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
             <span>
-              Streak <strong className={heading}>{props.fmtDuration(props.lockStreakSec)}</strong>
+              Streak <strong className={`font-mono tabular-nums ${heading}`}>{props.fmtDuration(props.lockStreakSec)}</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Session Best <strong className={heading}>{props.fmtDuration(props.sessionBestStreakSec)}</strong>
+              Session Best <strong className={`font-mono tabular-nums ${heading}`}>{props.fmtDuration(props.sessionBestStreakSec)}</strong>
             </span>
             <span aria-hidden="true">·</span>
             <span>
               HW Best{' '}
-              <strong className={heading}>
+              <strong className={`font-mono tabular-nums ${heading}`}>
                 {props.records.bestLockStreakSec > 0 ? props.fmtDuration(props.records.bestLockStreakSec) : '--'}
               </strong>
             </span>
@@ -754,7 +760,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  HW Total <strong className={heading}>{(props.records.totalLockedSec / 60).toFixed(1)}m</strong>
+                  HW Total <strong className={`font-mono tabular-nums ${heading}`}>{(props.records.totalLockedSec / 60).toFixed(1)}m</strong>
                   {props.mostLockedChannel ? ` (${props.mostLockedChannel.name})` : ''}
                 </span>
               </>

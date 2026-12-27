@@ -10,8 +10,8 @@ const MODULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../c
 
 /** Files whose pictures follow the theme. Add each suite here once it is converted. */
 const THEMED = [
-  /^(Ecg|Pulse|Alternans|CardiacLoop|CarrierWave|ChronoStrata|VagalDynamics|AutonomicCompass|FragmentationLens|Hysteresis|VagalAge|NeuroCapacitance|Mayer|ResonanceTuner|SpectralCoherence|CardioPulmonaryLock|BreathStudio|Resilience|Poincare|DistributionTopology|Lorenz|Recurrence|SyntropyWave|Seismic|SparkThud|VascularTransit|BiomechanicalField|ZeroPoint)Module\.tsx$/,
-  /^(ecg|pulse|alternans|loop|carrier|strata|vagal|compass|lens|hysteresis|vagalAge|neuro|reflex|mayer|resonance|spectral|cardiopulmonary|pacer|resilience|poincare|distribution|lorenz|recurrence|syntropy_wave|seismic|spark|vascular|biomechanical|zeropoint)[\\/]/,
+  /^(Ecg|Pulse|Alternans|CardiacLoop|CarrierWave|ChronoStrata|VagalDynamics|AutonomicCompass|FragmentationLens|Hysteresis|VagalAge|NeuroCapacitance|Mayer|ResonanceTuner|SpectralCoherence|CardioPulmonaryLock|BreathStudio|Resilience|Poincare|DistributionTopology|Lorenz|Recurrence|SyntropyWave|Seismic|SparkThud|VascularTransit|BiomechanicalField|ZeroPoint|SonicMirror|Harmonics|PlanetaryTuner)Module\.tsx$/,
+  /^(ecg|pulse|alternans|loop|carrier|strata|vagal|compass|lens|hysteresis|vagalAge|neuro|reflex|mayer|resonance|spectral|cardiopulmonary|pacer|resilience|poincare|distribution|lorenz|recurrence|syntropy_wave|seismic|spark|vascular|biomechanical|zeropoint|sonic|harmonics|planetary)[\\/]/,
   /ProvocativeReflexBattery\.tsx$/
 ];
 

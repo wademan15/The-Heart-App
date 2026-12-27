@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from 'react';
+import { getChartColors, setChartFont } from '../../../services/chartColors';
 import type { EarthFieldSnapshot } from '../../../services/earthField';
 import { MIN_COUPLING_SEC } from '../../../services/earthFieldDsp';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
@@ -24,6 +25,8 @@ const ago = (sec: number) => (sec < 90 ? `${sec} seconds ago` : `${Math.round(se
 const size = (nT: number) => (nT >= 10 ? nT.toFixed(0) : nT >= 1 ? nT.toFixed(1) : nT.toFixed(2));
 
 function drawTrace({ ctx, width, height }: CanvasDrawContext, field: EarthFieldSnapshot, dark: boolean): void {
+  void dark;
+  const c = getChartColors();
   ctx.clearRect(0, 0, width, height);
   const { nT, periodSec } = field;
   const first = Math.max(0, nT.length - Math.floor(TRACE_SEC / periodSec) - 1);
@@ -36,7 +39,6 @@ function drawTrace({ ctx, width, height }: CanvasDrawContext, field: EarthFieldS
     if (v > max) max = v;
   }
   if (!Number.isFinite(min)) return;
-  const text = dark ? '#94a3b8' : '#475569';
   const top = 20;
   const bottom = height - 20;
   const left = 8;
@@ -46,7 +48,7 @@ function drawTrace({ ctx, width, height }: CanvasDrawContext, field: EarthFieldS
   const y = (v: number) => (top + bottom) / 2 - ((v - mid) / span) * (bottom - top);
   const x = (i: number) => right - (((nT.length - 1 - i) * periodSec) / TRACE_SEC) * (right - left);
 
-  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.12)';
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   for (const m of [30, 20, 10, 0]) {
     const gx = Math.round(right - (m / 30) * (right - left)) + 0.5;
@@ -56,7 +58,7 @@ function drawTrace({ ctx, width, height }: CanvasDrawContext, field: EarthFieldS
     ctx.stroke();
   }
 
-  ctx.strokeStyle = dark ? '#22d3ee' : '#0284c7';
+  ctx.strokeStyle = c.heartSoft;
   ctx.lineWidth = 1.5;
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -73,13 +75,15 @@ function drawTrace({ ctx, width, height }: CanvasDrawContext, field: EarthFieldS
   }
   ctx.stroke();
 
-  ctx.fillStyle = text;
-  ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   ctx.fillText(`${size(max - min)} nT from low to high`, left, 13);
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillText('30 min ago', left, height - 6);
   ctx.textAlign = 'right';
+  setChartFont(ctx, 10, 'body', 500);
   ctx.fillText(field.source === 'GOES_1M' ? 'newest reading' : 'now', right, height - 6);
 }
 
@@ -191,6 +195,7 @@ export const EarthFieldStrip: React.FC<Props> = ({ field, lens, isDarkMode, isHi
         <div className={`grid grid-cols-1 gap-3 min-w-0 ${heart ? 'md:grid-cols-[1fr_minmax(220px,300px)]' : ''}`}>
           <div className={`h-[132px] w-full relative rounded-xl border overflow-hidden ${innerSurface}`}>
             <CanvasStage
+              themed
               mode="ondemand"
               redrawKey={`${field.source}-${field.startSec}-${field.nT.length}-${isDarkMode}`}
               onDraw={onDraw}

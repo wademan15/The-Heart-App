@@ -1,4 +1,6 @@
 import { fillWrappedCentered } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mic2
@@ -395,6 +397,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const isIntuitive = globalLens === 'INTUITIVE';
   const lens: 'INTUITIVE' | 'CLASSICAL' = isIntuitive ? 'INTUITIVE' : 'CLASSICAL';
@@ -1080,63 +1083,6 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   }, [hums, targetHz, sqi.effectiveIsConnected, sqi.effectiveIsSimulating]);
 
   // ------------------------------------------------------------------
-  // Dark + Light high-contrast canvas palette
-  // ------------------------------------------------------------------
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.11)',
-            gridStrong: 'rgba(148,163,184,0.22)',
-            muted: '#64748b',
-            label: '#94a3b8',
-            vagalFill: 'rgba(45, 212, 191, 0.10)',
-            vagalText: '#2dd4bf',
-            targetActive: '#fbbf24',
-            targetIdle: 'rgba(245, 158, 11, 0.65)',
-            specFillTop: 'rgba(52, 211, 153, 0.30)',
-            specFillBot: 'rgba(16, 185, 129, 0.03)',
-            specStroke: 'rgba(52, 211, 153, 0.78)',
-            envStroke: 'rgba(196, 181, 253, 0.90)',
-            envText: '#c4b5fd',
-            lock: '#10b981',
-            lockBand: 'rgba(16, 185, 129, 0.13)',
-            lockGlow: 'rgba(16, 185, 129, 0.30)',
-            pitch: '#2dd4bf',
-            clip: '#fb7185',
-            exhaleTint: 'rgba(16, 185, 129, 0.07)',
-            probeBg: 'rgba(15, 23, 42, 0.94)',
-            probeBorder: 'rgba(148, 163, 184, 0.35)',
-            probeText: '#e2e8f0'
-          }
-        : {
-            grid: 'rgba(15,23,42,0.09)',
-            gridStrong: 'rgba(15,23,42,0.20)',
-            muted: '#64748b',
-            label: '#475569',
-            vagalFill: 'rgba(13, 148, 136, 0.10)',
-            vagalText: '#0f766e',
-            targetActive: '#b45309',
-            targetIdle: 'rgba(180, 83, 9, 0.68)',
-            specFillTop: 'rgba(5, 150, 105, 0.24)',
-            specFillBot: 'rgba(5, 150, 105, 0.02)',
-            specStroke: 'rgba(5, 150, 105, 0.80)',
-            envStroke: 'rgba(109, 40, 217, 0.85)',
-            envText: '#6d28d9',
-            lock: '#059669',
-            lockBand: 'rgba(5, 150, 105, 0.12)',
-            lockGlow: 'rgba(5, 150, 105, 0.25)',
-            pitch: '#0d9488',
-            clip: '#e11d48',
-            exhaleTint: 'rgba(5, 150, 105, 0.07)',
-            probeBg: 'rgba(255, 255, 255, 0.96)',
-            probeBorder: 'rgba(15, 23, 42, 0.22)',
-            probeText: '#0f172a'
-          },
-    [isDarkMode]
-  );
-
-  // ------------------------------------------------------------------
   // 60 fps Superfluid Drawing Callbacks
   // ------------------------------------------------------------------
   const drawRef = useRef({
@@ -1146,8 +1092,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     isHumPlaying,
     isIntuitive,
     isFrozen,
-    copy,
-    pal
+    copy
   });
   drawRef.current = {
     isMicActive,
@@ -1156,19 +1101,18 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     isHumPlaying,
     isIntuitive,
     isFrozen,
-    copy,
-    pal
+    copy
   };
 
   const drawSpectrum = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const c = getChartColors();
     const {
       isMicActive: active,
       targetHz: tgt,
       isHumPlaying: humOn,
       isIntuitive: intu,
       isFrozen: frozen,
-      copy: cpy,
-      pal: p
+      copy: cpy
     } = drawRef.current;
     const live = liveRef.current;
     const sf = specFluidRef.current;
@@ -1191,25 +1135,26 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     // Vagal hum resonance corridor (100-150 Hz)
     const x100 = plotXOfHz(SONIC_VAGAL_BAND_MIN_HZ, padL, plotW);
     const x150 = plotXOfHz(SONIC_VAGAL_BAND_MAX_HZ, padL, plotW);
-    ctx.fillStyle = p.vagalFill;
+    ctx.fillStyle = c.zoneFill;
     ctx.fillRect(x100, padT, x150 - x100, plotH);
 
     // Top labels with collision guard for narrow mobile cards
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body', 500);
     const rightTxt = cpy.targetLabel(tgt);
     const rightW = ctx.measureText(rightTxt).width;
     const leftTxt = cpy.vagalZoneLabel;
     const leftW = ctx.measureText(leftTxt).width;
     if (x100 + 2 + leftW + 10 < width - padR - rightW) {
-      ctx.fillStyle = p.vagalText;
+      ctx.fillStyle = c.zoneText;
       ctx.textAlign = 'left';
       ctx.fillText(leftTxt, x100 + 2, padT - 6);
     }
 
     // Vertical log-frequency gridlines
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
-    ctx.fillStyle = p.label;
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     for (const hz of [100, 200, 500, 1000, 2000, 4000]) {
       const x = plotXOfHz(hz, padL, plotW);
@@ -1225,15 +1170,16 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     const xT = plotXOfHz(tgt, padL, plotW);
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = humOn ? p.targetActive : p.targetIdle;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = humOn ? c.neutral : fade(c.neutral, 0.65);
+    ctx.lineWidth = humOn ? 1.75 : 1.25;
     ctx.beginPath();
     ctx.moveTo(xT, padT);
     ctx.lineTo(xT, padT + plotH);
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = p.targetActive;
+    setChartFont(ctx, 10, 'body', 500);
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'right';
     ctx.fillText(rightTxt, width - padR, padT - 6);
     ctx.textAlign = 'left';
@@ -1244,8 +1190,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       sf.f0 = 0;
       sf.f1 = 0;
       sf.f2 = 0;
-      ctx.fillStyle = p.muted;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       fillWrappedCentered(ctx, cpy.idleSpectrumMsg, width / 2, padT + plotH / 2, Math.max(40, width - 24));
       ctx.textAlign = 'left';
@@ -1253,8 +1199,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     }
 
     if (live.micWarmingUp) {
-      ctx.fillStyle = p.vagalText;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(cpy.warmupSpectrumMsg, width / 2, padT + plotH / 2);
       ctx.textAlign = 'left';
@@ -1278,8 +1224,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
 
     // Soft vertical gradient fill under smoothed Superfluid vocal spectrum
     const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, p.specFillTop);
-    grad.addColorStop(1, p.specFillBot);
+    grad.addColorStop(0, fade(c.heart, c.isDark ? 0.30 : 0.24));
+    grad.addColorStop(1, fade(c.heart, 0.02));
 
     ctx.beginPath();
     ctx.moveTo(padL, padT + plotH);
@@ -1292,7 +1238,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     // Crisp hairline top edge along monotone spline
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, ENVELOPE_POINTS);
-    ctx.strokeStyle = live.clipping ? p.clip : p.specStroke;
+    ctx.strokeStyle = live.clipping ? c.attention : fade(c.heart, 0.80);
     ctx.lineWidth = 1.35;
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1313,7 +1259,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       }
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, ENVELOPE_POINTS);
-      ctx.strokeStyle = p.envStroke;
+      ctx.strokeStyle = fade(c.heartSoft, 0.90);
       ctx.lineWidth = 1.6;
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -1323,8 +1269,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         sf.f2 = live.f2 > 0 ? (sf.f2 > 0 ? glide(sf.f2, live.f2, 6, stepDt) : live.f2) : 0;
       }
 
-      ctx.fillStyle = p.envText;
-      ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       let lastLabelRight = -Infinity;
       for (const [name, f] of [
         ['F1', sf.f1],
@@ -1332,8 +1277,10 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ] as const) {
         if (f > ENVELOPE_MIN_HZ && f < ENVELOPE_MAX_HZ) {
           const x = plotXOfHz(f, padL, plotW);
+          ctx.fillStyle = c.heartSoft;
           ctx.fillRect(x - 0.75, padT + plotH - 10, 1.5, 10);
           if (!intu) {
+            ctx.fillStyle = c.heartSoftText;
             const lbl = `${name} ${Math.round(f)}`;
             const lw = ctx.measureText(lbl).width;
             const lx = Math.min(width - padR - lw, x + 3);
@@ -1351,7 +1298,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       sf.f0 = live.f0 > 0 ? (sf.f0 > 0 ? glide(sf.f0, live.f0, 10, stepDt) : live.f0) : 0;
     }
     if (sf.f0 > 0) {
-      ctx.fillStyle = live.clipping ? p.clip : live.locked ? p.lock : p.pitch;
+      ctx.fillStyle = live.clipping ? c.attention : c.heart;
       for (let h = 1; h <= 8; h++) {
         const hz = sf.f0 * h;
         if (hz > ENVELOPE_MAX_HZ) break;
@@ -1372,7 +1319,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
 
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = p.gridStrong;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx, padT);
@@ -1380,7 +1327,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = p.pitch;
+      ctx.fillStyle = c.heart;
       ctx.beginPath();
       ctx.arc(hx, hy, 3, 0, Math.PI * 2);
       ctx.fill();
@@ -1395,29 +1342,29 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       const probeTxt = intu
         ? `${Math.round(hoverHz)} Hz`
         : `${hoverHz >= 1000 ? `${(hoverHz / 1000).toFixed(2)} kHz` : `${Math.round(hoverHz)} Hz`} · ${hoverDb.toFixed(0)} dBFS${harmonicTag}`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(probeTxt).width + 10;
       const bx = hx + tw + 10 > width - padR ? Math.max(padL, hx - tw - 6) : hx + 6;
       const by = padT + 4;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(bx, by, tw, 18, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = p.probeText;
+      ctx.fillStyle = c.ink;
       ctx.fillText(probeTxt, bx + 5, by + 12.5);
     }
   }, []);
 
   const drawTrace = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const c = getChartColors();
     const {
       isMicActive: active,
       isIntuitive: intu,
       isFrozen: frozen,
-      copy: cpy,
-      pal: p
+      copy: cpy
     } = drawRef.current;
     const live = liveRef.current;
     const tf = traceFluidRef.current;
@@ -1430,43 +1377,44 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     const plotW = Math.max(10, width - padL - padR);
     const plotH = Math.max(10, height - padT - padB);
     const RANGE = 150;
-    const yOf = (c: number) =>
-      padT + plotH / 2 - (Math.max(-RANGE, Math.min(RANGE, c)) / RANGE) * (plotH / 2);
+    const yOf = (centsVal: number) =>
+      padT + plotH / 2 - (Math.max(-RANGE, Math.min(RANGE, centsVal)) / RANGE) * (plotH / 2);
 
     // Subtle background tint when unified Breath Pacer is in EXHALE phase
     if (isExhalePacedRef.current) {
-      ctx.fillStyle = p.exhaleTint;
+      ctx.fillStyle = fade(c.breath, 0.08);
       ctx.fillRect(padL, padT, plotW, plotH);
     }
 
     // +/-25c lock corridor band
-    ctx.fillStyle = p.lockBand;
+    ctx.fillStyle = fade(c.heart, 0.12);
     ctx.fillRect(padL, yOf(LOCK_CENTS), plotW, yOf(-LOCK_CENTS) - yOf(LOCK_CENTS));
 
     // Horizontal reference gridlines
-    ctx.strokeStyle = p.gridStrong;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
-    ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = p.label;
+    setChartFont(ctx, 10, intu ? 'body' : 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
-    for (const c of [100, 0, -100]) {
-      const y = yOf(c);
+    for (const centsTick of [100, 0, -100]) {
+      const y = yOf(centsTick);
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
       const lbl = intu
-        ? c === 0
+        ? centsTick === 0
           ? 'on'
-          : c > 0
+          : centsTick > 0
             ? 'high'
             : 'low'
-        : c === 0
+        : centsTick === 0
           ? '0c'
-          : fmtCents(c);
+          : fmtCents(centsTick);
       ctx.fillText(lbl, padL - 5, y + 3);
     }
 
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.fillText(cpy.traceLeftLabel, padL, height - 3);
     ctx.textAlign = 'right';
@@ -1496,11 +1444,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     ctx.lineCap = 'round';
     for (let s = 0; s < segments.length; s++) {
       const seg = segments[s];
-      ctx.strokeStyle = live.clipping
-        ? p.clip
-        : seg.inLockFraction >= 0.7 || live.locked
-          ? p.lock
-          : p.pitch;
+      ctx.strokeStyle = live.clipping ? c.attention : c.heart;
       ctx.beginPath();
       if (seg.length === 1) {
         ctx.arc(seg.xs[0], seg.ys[0], 1.8, 0, Math.PI * 2);
@@ -1522,20 +1466,20 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       const cx = padL + plotW;
       const cy = yOf(tf.liveCents);
       if (tf.lockGlow > 0.05) {
-        ctx.fillStyle = p.lockGlow;
+        ctx.fillStyle = fade(c.heart, 0.28);
         ctx.beginPath();
         ctx.arc(cx, cy, 4 + tf.lockGlow * 5, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = live.clipping ? p.clip : live.locked ? p.lock : p.pitch;
+      ctx.fillStyle = live.clipping ? c.attention : c.heart;
       ctx.beginPath();
       ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
       ctx.fill();
     } else if (live.gated) {
       tf.liveCentsPrimed = false;
-      ctx.fillStyle = p.targetActive;
+      ctx.fillStyle = c.attentionText;
       ctx.textAlign = 'center';
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(cpy.traceGatedMsg, padL + plotW / 2, padT + 13);
       ctx.textAlign = 'left';
     } else {
@@ -1561,7 +1505,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
 
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = p.gridStrong;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx, padT);
@@ -1572,7 +1516,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       const ageSec = Math.max(0, (now - hoverT) / 1000);
       if (nearest) {
         const py = yOf(nearest.c);
-        ctx.fillStyle = Math.abs(nearest.c) <= LOCK_CENTS ? p.lock : p.pitch;
+        ctx.fillStyle = c.heart;
         ctx.beginPath();
         ctx.arc(hx, py, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -1582,18 +1526,18 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           ? `-${ageSec.toFixed(1)}s · ${Math.abs(nearest.c) <= LOCK_CENTS ? 'on note' : nearest.c > 0 ? 'high' : 'low'}`
           : `-${ageSec.toFixed(1)}s · ${fmtCents(nearest.c)}`
         : `-${ageSec.toFixed(1)}s · unvoiced`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(probeTxt).width + 10;
       const bx = hx + tw + 10 > width - padR ? Math.max(padL, hx - tw - 6) : hx + 6;
       const by = padT + 2;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(bx, by, tw, 17, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = p.probeText;
+      ctx.fillStyle = c.ink;
       ctx.fillText(probeTxt, bx + 5, by + 12);
     }
   }, []);
@@ -1697,14 +1641,12 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
               : 'Mic Idle';
 
   const headerAccent = d.clipping
-    ? '#fb7185'
-    : d.locked
-      ? '#10b981'
-      : voiced
-        ? '#2dd4bf'
-        : isHumPlaying
-          ? '#f59e0b'
-          : '#94a3b8';
+    ? chart.attentionText
+    : d.locked || voiced
+      ? chart.heartText
+      : isHumPlaying
+        ? chart.heartSoftText
+        : chart.muted;
 
   const humButtonLabel = isIntuitive
     ? isHumPlaying
@@ -1875,7 +1817,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         intuitive: LENS_COPY.INTUITIVE.subtitle,
         empirical: LENS_COPY.CLASSICAL.subtitle
       }}
-      icon={<Mic2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
+      icon={<Mic2 className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1920,7 +1862,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         />
       }
       coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
-      coachingAccentColor={d.clipping ? '#fb7185' : d.locked ? '#10b981' : '#2dd4bf'}
+      coachingAccentColor={d.clipping ? chart.attentionText : chart.heartText}
       coachingCue={isIntuitive ? undefined : coachingCue}
     >
       {isIntuitive ? (

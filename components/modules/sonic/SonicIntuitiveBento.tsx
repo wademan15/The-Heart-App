@@ -132,8 +132,8 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
                 isMicActive
                   ? isDarkMode
-                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 hover:bg-emerald-500/30'
-                    : 'bg-emerald-600 text-white border border-emerald-700 hover:bg-emerald-700'
+                    ? 'bg-teal-500/20 text-teal-200 border border-teal-400/50 hover:bg-teal-500/30'
+                    : 'bg-teal-600 text-white border border-teal-700 hover:bg-teal-700'
                   : isDarkMode
                     ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
                     : 'bg-teal-600 hover:bg-teal-700 text-white'
@@ -150,8 +150,8 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap ${
                   pacerActive
                     ? isDarkMode
-                      ? 'bg-rose-500/15 border-rose-500/45 text-rose-200 hover:bg-rose-500/25'
-                      : 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                      ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 hover:bg-cyan-500/25'
+                      : 'bg-cyan-50 border-cyan-300 text-cyan-800 hover:bg-cyan-100'
                     : isDarkMode
                       ? 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-teal-500/50'
                       : 'bg-white border-slate-300 text-slate-800 hover:border-teal-500'
@@ -226,8 +226,8 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 headphones
                   ? isDarkMode
-                    ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
-                    : 'bg-violet-100 border-violet-400 text-violet-900'
+                    ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                    : 'bg-cyan-100 border-cyan-400 text-cyan-900'
                   : isDarkMode
                     ? 'bg-slate-900 border-slate-700/80 text-slate-300 hover:text-white'
                     : 'bg-white border-slate-300 text-slate-700 hover:text-slate-950'
@@ -297,6 +297,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
         >
           <div className="h-[184px] sm:h-[200px] w-full relative">
             <CanvasStage
+              themed
               mode={summary.activeHum && !isFrozen ? 'continuous' : 'ondemand'}
               redrawKey={`${summary.humCalmPct}-${summary.tierLabel}-${targetHz}-${isDarkMode}-${isFrozen}`}
               maxFps={60}
@@ -354,7 +355,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
             title={stageMode === 'trail' ? '20-SECOND HUM PITCH TRAIL' : 'LIVE VOICE HARMONICS'}
             caption={
               stageMode === 'trail'
-                ? 'Keep your humming line inside the soft emerald On Note band as you exhale.'
+                ? 'Keep your humming line inside the On Note band as you exhale.'
                 : 'Your live voice wave highlighting the calming low-hum zone and target note.'
             }
             rightHeader={
@@ -371,6 +372,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
                 className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
               >
                 <CanvasStage
+                  themed
                   mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
                   redrawKey={`trail-${redrawKey}`}
                   maxFps={60}
@@ -387,6 +389,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
                 className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
               >
                 <CanvasStage
+                  themed
                   mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
                   redrawKey={`wave-${redrawKey}`}
                   maxFps={60}
@@ -420,8 +423,8 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
       {/* Collapsible Recent Hums (Hidden when empty, collapsed by default) */}
       {hums.length > 0 && (
         <div
-          className={`rounded-2xl border min-w-0 ${
-            isDarkMode ? 'bg-[#0b1220]/95 border-slate-800/85' : 'bg-white border-slate-200/95 shadow-xs'
+          className={`rounded-2xl border min-w-0 heart-bento-card ${
+            isDarkMode ? 'border-slate-800/85' : 'border-slate-200/95 shadow-xs'
           }`}
         >
           <button

@@ -29,6 +29,7 @@ import {
   ActionToggleButton,
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export interface SonicEmpiricalCopy {
   traceCaption: (hz: number) => string;
@@ -186,6 +187,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
   hoverTick,
   fmtCents
 }) => {
+  const chart = useChartColors();
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
       <ModuleActionStrip
@@ -193,7 +195,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           <>
             <ActionToggleButton
               active={isMicActive}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               disabled={isRequestingMic}
               onClick={onToggleMic}
@@ -217,7 +219,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
             />
             <ActionToggleButton
               active={headphones}
-              accent="violet"
+              accent="cyan"
               isDarkMode={isDarkMode}
               onClick={onToggleHeadphones}
               icon={headphones ? <Headphones size={12} /> : <Speaker size={12} />}
@@ -251,10 +253,10 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
 
       {micError && (
         <div
-          className={`text-xs font-mono rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
+          className={`text-xs rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
             isDarkMode
-              ? 'text-rose-300 bg-rose-950/35 border-rose-500/35'
-              : 'text-rose-800 bg-rose-50 border-rose-300'
+              ? 'text-amber-300 bg-amber-950/35 border-amber-500/35'
+              : 'text-amber-800 bg-amber-50 border-amber-300'
           }`}
         >
           <AlertTriangle size={14} className="shrink-0 mt-0.5" />
@@ -264,7 +266,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
 
       {audioNotice && (
         <div
-          className={`text-xs font-mono rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
+          className={`text-xs rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
             isDarkMode
               ? 'text-amber-300 bg-amber-950/30 border-amber-500/35'
               : 'text-amber-900 bg-amber-50 border-amber-300'
@@ -279,11 +281,11 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
         <div
           className={`text-xs rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
             isDarkMode
-              ? 'text-rose-200 bg-rose-950/35 border-rose-500/40'
-              : 'text-rose-900 bg-rose-50 border-rose-300'
+              ? 'text-amber-200 bg-amber-950/35 border-amber-500/40'
+              : 'text-amber-900 bg-amber-50 border-amber-300'
           }`}
         >
-          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-700 dark:text-rose-400" />
+          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
           <span>{copy.clippingBanner}</span>
         </div>
       )}
@@ -306,10 +308,11 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
         onMouseMove={handleSpecMove}
         onMouseLeave={handleSpecLeave}
         className={`w-full h-44 rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
       >
         <CanvasStage
+          themed
           mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
           redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}-${lens}-${isFrozen}-${d.micWarmingUp}-${hoverTick}`}
           maxFps={60}
@@ -324,7 +327,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
           <div
-            className={`text-[10px] font-mono uppercase tracking-wider break-words ${
+            className={`text-[10px] uppercase tracking-wider break-words ${
               isDarkMode ? 'text-slate-400' : 'text-slate-600'
             }`}
           >
@@ -344,10 +347,11 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           onMouseMove={handleTraceMove}
           onMouseLeave={handleTraceLeave}
           className={`w-full h-32 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+            isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
         >
           <CanvasStage
+            themed
             mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
             redrawKey={`${isMicActive}-${targetHz}-${isDarkMode}-${lens}-${isFrozen}-${isExhalePaced}-${hoverTick}`}
             maxFps={60}
@@ -364,8 +368,8 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
         className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 min-w-0 ${
           isExhalePaced
             ? isDarkMode
-              ? 'bg-emerald-950/25 border-emerald-500/40'
-              : 'bg-emerald-50/80 border-emerald-300'
+              ? 'bg-teal-950/25 border-teal-500/40'
+              : 'bg-teal-50/80 border-teal-300'
             : isDarkMode
               ? 'bg-slate-900/40 border-slate-800/85'
               : 'bg-slate-50 border-slate-200'
@@ -378,8 +382,8 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
               className={
                 isExhalePaced
                   ? isDarkMode
-                    ? 'text-emerald-400 shrink-0'
-                    : 'text-emerald-600 shrink-0'
+                    ? 'text-teal-400 shrink-0'
+                    : 'text-teal-600 shrink-0'
                   : isDarkMode
                     ? 'text-slate-400 shrink-0'
                     : 'text-slate-500 shrink-0'
@@ -395,11 +399,11 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
             )}
             {pacerActive && (
               <span
-                className={`font-mono text-[10px] font-semibold ${
+                className={`text-[10px] font-semibold ${
                   isExhalePaced
                     ? isDarkMode
-                      ? 'text-emerald-300'
-                      : 'text-emerald-700'
+                      ? 'text-teal-300'
+                      : 'text-teal-700'
                     : isDarkMode
                       ? 'text-cyan-300'
                       : 'text-cyan-700'
@@ -415,7 +419,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
                 className="h-full rounded-full transition-[width] duration-150"
                 style={{
                   width: `${Math.round(Math.max(0, Math.min(1, pacerProgress)) * 100)}%`,
-                  backgroundColor: isExhalePaced ? '#10b981' : '#38bdf8'
+                  backgroundColor: isExhalePaced ? chart.heart : chart.breath
                 }}
               />
             </div>
@@ -425,7 +429,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           {canControlPacer && (
             <ActionToggleButton
               active={pacerActive}
-              accent={pacerActive ? 'rose' : 'emerald'}
+              accent="cyan"
               isDarkMode={isDarkMode}
               onClick={onToggleExhalePacer}
               icon={pacerActive ? <Square size={10} fill="currentColor" /> : <Play size={11} />}
@@ -459,7 +463,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
                 ? `${fmtCents(d.cents)} vs ${targetHz} Hz`
                 : `Target ${targetHz} Hz`
           }
-          accentColor={d.clipping ? '#fb7185' : d.locked ? '#10b981' : '#2dd4bf'}
+          accentColor={d.clipping ? chart.attentionText : chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -468,7 +472,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           unit="s"
           provenance="MEASURED"
           sublabel={d.locked ? 'Locked' : `Within +/-${LOCK_CENTS}c for ${SONIC_LOCK_HOLD_MS / 1000} s to lock`}
-          accentColor={d.locked ? '#10b981' : undefined}
+          accentColor={d.locked ? chart.heartText : undefined}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -483,7 +487,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           unit="/100"
           provenance="MODEL"
           sublabel={d.liveSteadiness !== null ? 'Live (last 2 s)' : lastHum ? 'Last logged hum' : 'Hum >= 2 s to score'}
-          accentColor={isDarkMode ? '#34d399' : '#059669'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -521,32 +525,32 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           unit="Hz"
           provenance="MODEL"
           sublabel={voiced && d.formantReady ? `"${vowel}" (12th-order LPC)` : 'Vocal-tract LPC resonances'}
-          accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
       </div>
 
       {/* Cysarz Rhythmic Vocalization Sync + Pagani Guard */}
       <div
-        className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums min-w-0 ${
+        className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums min-w-0 ${
           isDarkMode ? 'bg-slate-900/45 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
         }`}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           <span className="break-words">
-            <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>{copy.syncTitle}:</strong>{' '}
+            <strong className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>{copy.syncTitle}:</strong>{' '}
             {cysarzSyncDisplay}
           </span>
           <span
-            className={`text-[9.5px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+            className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
               sqi.effectiveIsSimulating
                 ? isDarkMode
                   ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
                   : 'border-cyan-300 bg-cyan-50 text-cyan-800'
                 : sqi.effectiveIsConnected
                   ? isDarkMode
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
+                    : 'border-teal-300 bg-teal-50 text-teal-800'
                   : isDarkMode
                     ? 'border-slate-700 bg-slate-800/60 text-slate-400'
                     : 'border-slate-300 bg-white text-slate-600'
@@ -564,7 +568,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
           type="button"
           onClick={onToggleSpeechGuard}
           aria-pressed={speechTagActive}
-          className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors shrink-0 ${
+          className={`px-2.5 py-1 rounded-md border text-[11px] transition-colors shrink-0 ${
             speechTagActive
               ? isDarkMode
                 ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
@@ -582,7 +586,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
       <div className={`rounded-xl border min-w-0 ${isDarkMode ? 'border-slate-800/80 bg-slate-900/30' : 'border-slate-200 bg-white'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-            <span className={`text-[11px] font-mono uppercase tracking-wider ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+            <span className={`text-[11px] uppercase tracking-wider ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
               {copy.logTitle}
             </span>
             {sessionStats.count > 0 && (
@@ -597,8 +601,8 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
               <span
                 className={`inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded border ${
                   isDarkMode
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
+                    : 'border-teal-300 bg-teal-50 text-teal-800'
                 }`}
                 title="All-time records saved only during connected hardware sessions (non-simulated)"
               >
@@ -613,7 +617,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
                 <button
                   type="button"
                   onClick={onExportCsv}
-                  className={`h-6 px-2 inline-flex items-center gap-1 rounded border text-[10px] font-mono transition-colors ${
+                  className={`h-6 px-2 inline-flex items-center gap-1 rounded border text-[10px] transition-colors ${
                     isDarkMode
                       ? 'border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
                       : 'border-slate-300 text-slate-700 hover:text-slate-950 hover:border-slate-400'
@@ -640,14 +644,14 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
         </div>
 
         {!sqi.canPersistHardware && (
-          <div className="px-3 pb-2 text-[10px] font-mono text-slate-500">{copy.demoPrNote}</div>
+          <div className="px-3 pb-2 text-[10px] text-slate-500">{copy.demoPrNote}</div>
         )}
 
         {hums.length === 0 ? (
           <div className={`px-3 pb-3 text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{copy.logEmpty}</div>
         ) : (
           <div className="overflow-x-auto px-3 pb-2.5">
-            <table className={`w-full text-[11px] font-mono tabular-nums ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+            <table className={`w-full text-[11px] tabular-nums ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
               <thead className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
                 <tr className="text-left">
                   <th className="py-1 pr-2 font-normal whitespace-nowrap">#</th>
@@ -660,7 +664,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
                   <th className="py-1 pr-2 font-normal whitespace-nowrap">Score</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="font-mono">
                 {hums.map(h => (
                   <tr
                     key={h.id}
@@ -673,7 +677,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
                     <td className="py-1 pr-2 whitespace-nowrap">{Math.round(h.lockFraction * 100)}%</td>
                     <td className="py-1 pr-2 whitespace-nowrap">+/-{h.centsSd.toFixed(0)}c</td>
                     <td className="py-1 pr-2 whitespace-nowrap">{h.hnr.toFixed(1)} dB</td>
-                    <td className={`py-1 pr-2 font-semibold whitespace-nowrap ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                    <td className={`py-1 pr-2 font-semibold whitespace-nowrap ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                       {Math.round(h.steadiness)}
                     </td>
                   </tr>
@@ -687,7 +691,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
       <DualLensPanel
         laymanTitle="How Steady and Soothing Does Your Hum Sound?"
         laymanBody="A slow, relaxed low hum gently vibrates your throat and chest on a long breath out, helping calm your nervous system. Using your microphone, this mirror tracks whether your hum stays steady on one note and sounds smooth rather than tense or breathy."
-        laymanTakeaway="Intuitive cue: Follow a slow exhale and keep your hum relaxed and smooth inside the green target band."
+        laymanTakeaway="Intuitive cue: Follow a slow exhale and keep your hum relaxed and smooth inside the target band."
         classicalTitle="Laryngeal Vagal Afferents & Voice Perturbation"
         classicalBody="Humming on a long exhale slows breathing and vibrates tissue innervated by the vagus nerve (recurrent and superior laryngeal branches). f0 is tracked with the YIN estimator; local jitter and shimmer measure cycle-to-cycle variation in glottal period and peak amplitude; HNR compares periodic to aperiodic energy. Steady, low-jitter phonation reflects relaxed vocal-fold tension. Formants F1/F2 are vocal-tract resonances estimated by 12th-order linear prediction (LPC)."
         classicalFormula="Jitter = mean|Ti - Ti-1| / mean T * 100%   |   HNR = 10*log10( r / (1 - r) ) dB"

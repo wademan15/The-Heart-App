@@ -16,6 +16,7 @@ import {
   type HarmonicsProvenance
 } from '../../../services/harmonicsDsp.ts';
 import type { TuningSystem } from '../../../types.ts';
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type HarmonicsIntuitiveStageMode = 'orbit' | 'steps';
 export type HarmonicsCoachingTone = 'teal' | 'amber' | 'slate' | 'sky' | 'rose' | 'neutral';
@@ -266,38 +267,37 @@ export function drawHarmonicsSweetnessDialCanvas(
   height: number,
   opts: HarmonicsDialDrawOptions
 ): void {
+  const c = getChartColors();
   ctx.clearRect(0, 0, width, height);
 
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.max(44, Math.min(width, height) * 0.41);
   const trackWidth = Math.max(8, radius * 0.145);
+  const innerR = radius - trackWidth * 1.18;
 
-  const trackColor = opts.isDarkMode ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.10)';
   const accentColor =
     opts.tierTone === 'teal'
-      ? opts.isDarkMode ? '#34d399' : '#059669'
+      ? c.heart
       : opts.tierTone === 'sky'
-        ? opts.isDarkMode ? '#38bdf8' : '#0284c7'
-        : opts.tierTone === 'amber'
-          ? opts.isDarkMode ? '#fbbf24' : '#d97706'
-          : opts.isDarkMode ? '#64748b' : '#94a3b8';
+        ? c.heartSoft
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attention
+          : c.muted;
 
-  const breath = opts.ready ? 0.5 + 0.5 * Math.sin(opts.phaseSec * 1.6) : 0;
-
-  // Soft outer harmonic ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius + trackWidth * 0.72 + breath * 3, 0, Math.PI * 2);
-  ctx.strokeStyle = opts.isDarkMode
-    ? `rgba(52, 211, 153, ${(0.07 + breath * 0.09).toFixed(3)})`
-    : `rgba(5, 150, 105, ${(0.07 + breath * 0.08).toFixed(3)})`;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  const labelAccent =
+    opts.tierTone === 'teal'
+      ? c.heartText
+      : opts.tierTone === 'sky'
+        ? c.heartSoftText
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attentionText
+          : c.muted;
 
   // Track
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = trackColor;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -314,23 +314,15 @@ export function drawHarmonicsSweetnessDialCanvas(
     ctx.stroke();
   }
 
-  // Inner faint chord ring
-  const innerR = radius - trackWidth * 1.18;
-  ctx.beginPath();
-  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-  ctx.strokeStyle = opts.isDarkMode ? 'rgba(52, 211, 153, 0.14)' : 'rgba(5, 150, 105, 0.12)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
   // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(radius * 0.52), 'number', 700);
   ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
-  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = opts.pct !== null ? c.muted : labelAccent;
+  setChartFont(ctx, Math.max(10, Math.round(radius * 0.115)), 'body', 600);
   ctx.fillText(
     opts.pct !== null ? 'SWEETNESS' : 'TUNING IN',
     cx,

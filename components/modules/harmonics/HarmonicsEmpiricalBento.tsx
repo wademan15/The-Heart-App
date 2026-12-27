@@ -28,6 +28,7 @@ import {
 } from '../../shared/ModuleTemplatePrimitives';
 import { CgsaSeparationPanel } from '../research/ResearchTelemetryStrips';
 import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export interface HarmonicsEmpiricalCopy {
   temperamentLabel: string;
@@ -113,6 +114,7 @@ export interface HarmonicsEmpiricalBentoProps {
 
 export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (props) => {
   const { isDarkMode, isHidden, isPowered, stats, provenance, opState, isSettled, copy, rootInfo, records } = props;
+  const chart = useChartColors();
   const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strongText = isDarkMode ? 'text-slate-200' : 'text-slate-800';
   const cardSurface = isDarkMode ? 'bg-slate-900/45 border-slate-800' : 'bg-slate-50/90 border-slate-200';
@@ -148,7 +150,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
           }`}
         >
           <span className="leading-snug break-words">{props.audioNotice}</span>
-          <button type="button" onClick={props.onDismissAudioNotice} className={`text-[10px] font-mono shrink-0 hover:underline ${subtleText}`}>
+          <button type="button" onClick={props.onDismissAudioNotice} className={`text-[10px] shrink-0 hover:underline ${subtleText}`}>
             Dismiss
           </button>
         </div>
@@ -164,7 +166,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
               id={`${props.id}-tuning`}
               value={props.tuning}
               onChange={e => props.onSetTuningSystem(e.target.value as TuningSystem)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-mono max-w-full min-w-0 ${
+              className={`rounded-lg border px-2.5 py-1.5 text-xs max-w-full min-w-0 ${
                 isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
               }`}
             >
@@ -192,7 +194,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
                 onClick={props.onToggleLinkedPacer}
                 icon={<Wind size={12} />}
                 label={props.linkedPacerActive ? copy.pacerStop : copy.pacerStart}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Links directly to the app's single central Breath Pacer"
               />
@@ -202,7 +204,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
                 active={false}
                 onClick={props.onOpenBreathPacer}
                 label={copy.pacerStudio}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -211,7 +213,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
               onClick={props.onToggleAudio}
               icon={props.isAudioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
               label={props.isAudioActive ? copy.audioOn : copy.audioOff}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               title={
                 props.isMasterMuted
@@ -226,7 +228,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
       />
 
       {props.isAudioActive && (
-        <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${cardSurface}`}>
+        <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${cardSurface}`}>
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className={subtleText}>Drone gain (x master)</span>
             <input
@@ -237,16 +239,16 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
               value={props.volume}
               onChange={e => props.onChangeVolume(parseFloat(e.target.value))}
               aria-label="Drone volume"
-              className="w-24 accent-emerald-500 cursor-pointer"
+              className="w-24 accent-teal-500 cursor-pointer"
             />
-            <span className={`tabular-nums ${strongText}`}>{Math.round((props.volume / 0.8) * 100)}%</span>
+            <span className={`font-mono tabular-nums ${strongText}`}>{Math.round((props.volume / 0.8) * 100)}%</span>
           </div>
           <label className={`flex items-center gap-1.5 cursor-pointer select-none ${strongText}`}>
             <input
               type="checkbox"
               checked={props.pluckOn}
               onChange={props.onTogglePluck}
-              className="accent-emerald-500"
+              className="accent-teal-500"
             />
             <span>{copy.pluckLabel}</span>
           </label>
@@ -267,8 +269,9 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
         </div>
       )}
 
-      <div className={`h-56 w-full rounded-lg border overflow-hidden relative ${isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'}`}>
+      <div className={`h-56 w-full rounded-lg border overflow-hidden relative ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
         <CanvasStage
+          themed
           onDraw={props.drawInterferometer}
           mode="continuous"
           isMinimized={isHidden}
@@ -279,7 +282,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
         {(opState === 'STANDBY' || opState === 'STALE') && (
           <div className="absolute inset-0 flex items-center justify-center px-4 text-center pointer-events-none">
             <span
-              className={`text-xs font-mono px-2.5 py-1 rounded-md border ${
+              className={`text-xs px-2.5 py-1 rounded-md border ${
                 isDarkMode ? 'bg-slate-950/80 border-slate-800 text-slate-400' : 'bg-white/90 border-slate-200 text-slate-600'
               }`}
             >
@@ -290,7 +293,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
         {props.isFrozen && (
           <div className="absolute top-2 right-2 pointer-events-none">
             <span
-              className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+              className={`text-[10px] px-2 py-0.5 rounded border ${
                 isDarkMode ? 'bg-amber-950/80 border-amber-500/40 text-amber-300' : 'bg-amber-50 border-amber-400 text-amber-800'
               }`}
             >
@@ -303,7 +306,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
       {stats.isRigidFlatRr && provenance.isFresh && !provenance.signalNoisy && (
         <div
           role="status"
-          className={`rounded-lg border px-3 py-2 text-[11px] font-mono leading-relaxed break-words ${
+          className={`rounded-lg border px-3 py-2 text-[11px] leading-relaxed break-words ${
             isDarkMode ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-amber-400 bg-amber-50 text-amber-900'
           }`}
         >
@@ -312,11 +315,11 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
       )}
 
       <div className={`rounded-lg border p-3 ${cardSurface}`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-mono mb-2 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] mb-2 min-w-0">
           <span className={`leading-snug break-words ${subtleText}`}>
             {`${copy.devPrefix} ${last && !last.isArtifact ? last.degree.name : copy.devFallback}`}
           </span>
-          <span className={`font-semibold tabular-nums shrink-0 ${strongText}`}>
+          <span className={`font-mono font-semibold tabular-nums shrink-0 ${strongText}`}>
             {!last || !provenance.isFresh
               ? '--'
               : last.isArtifact
@@ -326,7 +329,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
           </span>
         </div>
         <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-          <div className="absolute top-0 bottom-0 bg-emerald-500/25 rounded" style={{ left: '40%', width: '20%' }} />
+          <div className="absolute top-0 bottom-0 bg-teal-500/25 rounded" style={{ left: '40%', width: '20%' }} />
           <div className={`absolute top-0 bottom-0 left-1/2 w-px ${isDarkMode ? 'bg-slate-400/70' : 'bg-slate-500/70'}`} />
           {last && !last.isArtifact && provenance.isFresh && (
             <div
@@ -401,7 +404,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
           }
           provenance={provenance.consonanceProvenance}
           tooltip={copy.tooltips.lock}
-          accentColor={stats.isRigidFlatRr ? (isDarkMode ? '#f59e0b' : '#d97706') : undefined}
+          accentColor={stats.isRigidFlatRr ? chart.attentionText : undefined}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -434,11 +437,11 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
 
       <div className={`rounded-lg border p-3 space-y-3 ${cardSurface}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-          <span className={`text-[11px] font-mono leading-snug break-words ${subtleText}`}>{copy.histTitle}</span>
+          <span className={`text-[11px] leading-snug break-words ${subtleText}`}>{copy.histTitle}</span>
           <button
             type="button"
             onClick={props.onResetSession}
-            className={`inline-flex items-center gap-1 text-[11px] font-mono shrink-0 transition-colors ${
+            className={`inline-flex items-center gap-1 text-[11px] shrink-0 transition-colors ${
               isDarkMode ? 'text-slate-400 hover:text-slate-100' : 'text-slate-600 hover:text-slate-950'
             }`}
             title="Clear session history"
@@ -453,6 +456,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
           onPointerLeave={props.handleHistPointerLeave}
         >
           <CanvasStage
+            themed
             onDraw={props.drawHistogram}
             mode="continuous"
             maxFps={60}
@@ -463,21 +467,21 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
         </div>
 
         <div>
-          <div className={`text-[11px] font-mono mb-1.5 ${subtleText}`}>{copy.timeTitle}</div>
+          <div className={`text-[11px] mb-1.5 ${subtleText}`}>{copy.timeTitle}</div>
           {stats.occupancyList.length === 0 ? (
             <div className={`text-[11px] font-mono ${subtleText}`}>--</div>
           ) : (
             <div className="space-y-1.5">
               {stats.occupancyList.map(o => (
-                <div key={o.name} className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-[11px] font-mono min-w-0">
+                <div key={o.name} className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-[11px] min-w-0">
                   <span className={`min-w-[8rem] leading-snug break-words ${strongText}`}>{o.name}</span>
                   <div className={`flex-1 min-w-[4rem] h-1.5 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                     <div
-                      className={`h-full rounded-full ${isDarkMode ? 'bg-emerald-500/75' : 'bg-emerald-600/80'}`}
+                      className={`h-full rounded-full ${isDarkMode ? 'bg-teal-500/75' : 'bg-teal-600/80'}`}
                       style={{ width: `${o.pct}%`, transition: 'width 650ms ease-out' }}
                     />
                   </div>
-                  <span className={`w-10 text-right tabular-nums shrink-0 ${subtleText}`}>{o.pct.toFixed(0)}%</span>
+                  <span className={`w-10 text-right font-mono tabular-nums shrink-0 ${subtleText}`}>{o.pct.toFixed(0)}%</span>
                 </div>
               ))}
             </div>
@@ -485,7 +489,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
         </div>
 
         <div
-          className={`pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
+          className={`pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
             isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'
           }`}
         >
@@ -497,13 +501,13 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
             {props.hasAnyRecord ? (
               <>
                 <span className={subtleText}>
-                  Best Consonance: <strong className={`tabular-nums ${strongText}`}>{records.bestConsonancePct}%</strong>
+                  Best Consonance: <strong className={`font-mono tabular-nums ${strongText}`}>{records.bestConsonancePct}%</strong>
                 </span>
                 <span className={subtleText}>
-                  Lock Streak: <strong className={`tabular-nums ${strongText}`}>{records.longestPureLockBeats} beats</strong>
+                  Lock Streak: <strong className={`font-mono tabular-nums ${strongText}`}>{records.longestPureLockBeats} beats</strong>
                 </span>
                 <span className={subtleText}>
-                  Clean Total: <strong className={`tabular-nums ${strongText}`}>{records.totalCleanBeats}</strong>
+                  Clean Total: <strong className={`font-mono tabular-nums ${strongText}`}>{records.totalCleanBeats}</strong>
                 </span>
               </>
             ) : (
@@ -517,8 +521,8 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
               className={`text-[10px] px-1.5 py-0.5 rounded border ${
                 provenance.isHardwareVerified
                   ? isDarkMode
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : 'border-emerald-500/50 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
+                    : 'border-teal-500/50 bg-teal-50 text-teal-800'
                   : isDarkMode
                     ? 'border-slate-700 bg-slate-900 text-slate-400'
                     : 'border-slate-300 bg-white text-slate-600'

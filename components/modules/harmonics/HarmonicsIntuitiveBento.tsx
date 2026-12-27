@@ -102,8 +102,8 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
     : 'inline-flex flex-wrap max-w-full items-center gap-0.5 rounded-xl border border-slate-300 bg-slate-100 p-0.5';
 
   const activePillClass = isDarkMode
-    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
-    : 'bg-white text-emerald-800 border border-emerald-400/70 shadow-2xs';
+    ? 'bg-teal-500/20 text-teal-200 border border-teal-500/40'
+    : 'bg-white text-teal-800 border border-teal-400/70 shadow-2xs';
 
   const idlePillClass = isDarkMode
     ? 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -124,11 +124,11 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 isAudioActive
                   ? isDarkMode
-                    ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/55 hover:bg-emerald-500/30'
-                    : 'bg-emerald-600 text-white border border-emerald-700 hover:bg-emerald-700'
+                    ? 'bg-teal-500/20 text-teal-100 border border-teal-400/55 hover:bg-teal-500/30'
+                    : 'bg-teal-600 text-white border border-teal-700 hover:bg-teal-700'
                   : isDarkMode
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                    : 'bg-teal-600 hover:bg-teal-700 text-white'
               }`}
             >
               {isAudioActive ? <Volume2 size={13} /> : <VolumeX size={13} />}
@@ -142,11 +142,11 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap ${
                   linkedPacerActive
                     ? isDarkMode
-                      ? 'bg-rose-500/15 border-rose-500/45 text-rose-200 hover:bg-rose-500/25'
-                      : 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                      ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200 hover:bg-cyan-500/25'
+                      : 'bg-cyan-50 border-cyan-300 text-cyan-800 hover:bg-cyan-100'
                     : isDarkMode
-                      ? 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-emerald-500/50'
-                      : 'bg-white border-slate-300 text-slate-800 hover:border-emerald-500'
+                      ? 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-teal-500/50'
+                      : 'bg-white border-slate-300 text-slate-800 hover:border-teal-500'
                 }`}
               >
                 {linkedPacerActive ? <Square size={10} fill="currentColor" /> : <Wind size={12} />}
@@ -235,8 +235,8 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
 
       {isAudioActive && (
         <div
-          className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-            isDarkMode ? 'bg-[#0b1220]/95 border-slate-800/85' : 'bg-white border-slate-200/95'
+          className={`rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs heart-bento-card ${
+            isDarkMode ? 'border-slate-800/85' : 'border-slate-200/95'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -249,7 +249,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
               value={volume}
               onChange={e => onChangeVolume(parseFloat(e.target.value))}
               aria-label="Heart music volume"
-              className="w-28 accent-emerald-500 cursor-pointer"
+              className="w-28 accent-teal-500 cursor-pointer"
             />
             <span className={`font-semibold tabular-nums ${headingText}`}>
               {Math.round((volume / 0.8) * 100)}%
@@ -277,8 +277,8 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
               className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
                 summary.tierTone === 'teal'
                   ? isDarkMode
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                    : 'border-emerald-500/60 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/40 bg-teal-500/15 text-teal-200'
+                    : 'border-teal-500/60 bg-teal-50 text-teal-800'
                   : summary.tierTone === 'amber'
                     ? isDarkMode
                       ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
@@ -299,6 +299,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
         >
           <div className="h-[184px] sm:h-[200px] w-full relative">
             <CanvasStage
+              themed
               mode={summary.ready && !isFrozen ? 'continuous' : 'ondemand'}
               redrawKey={`${summary.musicSweetnessPct}-${summary.tierLabel}-${isDarkMode}-${isFrozen}`}
               maxFps={60}
@@ -318,7 +319,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
               <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
                   className={`h-full rounded-full transition-[width] duration-300 ${
-                    isDarkMode ? 'bg-emerald-400' : 'bg-emerald-600'
+                    isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                   }`}
                   style={{ width: `${summary.inTuneStepsPct}%` }}
                 />
@@ -373,6 +374,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                 <>
                   <div className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden ${innerSurface}`}>
                     <CanvasStage
+                      themed
                       onDraw={drawInterferometer}
                       mode="continuous"
                       isMinimized={isHidden}
@@ -384,7 +386,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                   <div className="pt-1 flex flex-col gap-1">
                     <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                       <div
-                        className="absolute top-0 bottom-0 bg-emerald-500/25 rounded"
+                        className="absolute top-0 bottom-0 bg-teal-500/25 rounded"
                         style={{ left: '40%', width: '20%' }}
                       />
                       <div
@@ -395,7 +397,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                       {summary.ready && (
                         <div
                           className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 ${
-                            isDarkMode ? 'bg-emerald-400 border-white' : 'bg-emerald-600 border-slate-900'
+                            isDarkMode ? 'bg-teal-400 border-white' : 'bg-teal-600 border-slate-900'
                           }`}
                           style={{ left: `${needlePct}%`, transition: 'left 450ms ease-out' }}
                         />
@@ -415,6 +417,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                   className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
                 >
                   <CanvasStage
+                    themed
                     onDraw={drawHistogram}
                     mode="continuous"
                     maxFps={60}
