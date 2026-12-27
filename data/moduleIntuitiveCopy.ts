@@ -312,7 +312,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       target: 'Breathing smoothly in step with your 10-second wave',
       steps: [
         'Start the breathing guide near 5 seconds in and 5 seconds out.',
-        'Watch the sky heart line and violet breath curve rise and fall together.',
+        'Watch the solid heart line and the dashed breath curve rise and fall together.',
         'Use Find My Pace to test several slow rhythms and save your best one.'
       ]
     }

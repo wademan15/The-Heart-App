@@ -6,6 +6,7 @@
  */
 
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { MbdCplMetrics } from '../../../types.ts';
 import type { SpectralSummary } from '../../../services/spectralWelch.ts';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives.tsx';
@@ -234,8 +235,9 @@ export function drawRhythmEqualizerDial(params: {
   eq: RhythmEqualizerState;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, dt, anim, eq, isDarkMode } = params;
+  const { ctx, width, height, dt, anim, eq, isDarkMode: _isDarkMode } = params;
   ctx.clearRect(0, 0, width, height);
+  const c = getChartColors();
 
   const cx = width / 2;
   const cy = height / 2 - 2;
@@ -255,23 +257,15 @@ export function drawRhythmEqualizerDial(params: {
     anim.fast = glide(anim.fast, eq.fastBreathPct, 4.0, dt);
   }
 
-  const trackCol = isDarkMode ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.11)';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#d97706';
-  const slate = isDarkMode ? '#64748b' : '#94a3b8';
-  const inkStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const inkSub = isDarkMode ? '#94a3b8' : '#475569';
-
   const ringCol =
     eq.statusLabel === 'In Rhythm'
-      ? teal
+      ? c.heart
       : eq.statusLabel === 'Paused'
-        ? amber
-        : sky;
+        ? c.attention
+        : c.breath;
 
   // Background ring
-  ctx.strokeStyle = trackCol;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = 7;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -291,11 +285,8 @@ export function drawRhythmEqualizerDial(params: {
 
   // Soft interior tint
   const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r - 6);
-  grad.addColorStop(
-    0,
-    isDarkMode ? 'rgba(45,212,191,0.12)' : 'rgba(13,148,136,0.08)'
-  );
-  grad.addColorStop(1, 'rgba(45,212,191,0)');
+  grad.addColorStop(0, fade(c.heart, c.isDark ? 0.12 : 0.08));
+  grad.addColorStop(1, fade(c.heart, 0));
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(cx, cy, r - 6, 0, Math.PI * 2);
@@ -304,13 +295,13 @@ export function drawRhythmEqualizerDial(params: {
   // Big percentage readout
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = inkStrong;
-  ctx.font = '700 30px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 30, 'number', 700);
   const mainTxt = eq.coherencePct !== null ? `${Math.round(eq.coherencePct)}%` : '--';
   ctx.fillText(mainTxt, cx, cy - 22);
 
-  ctx.fillStyle = inkSub;
-  ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(eq.statusLabel === 'Paused' ? 'PAUSED' : 'CALM WAVE SHARE', cx, cy - 2);
 
   // 3 mini equalizer bars inside the lower half of the dial
@@ -319,22 +310,22 @@ export function drawRhythmEqualizerDial(params: {
   const barBaseY = cy + 44;
   const barMaxH = 34;
   const bars = [
-    { val: anim.slow, col: slate, lbl: 'Slow' },
-    { val: anim.calm, col: teal, lbl: 'Calm' },
-    { val: anim.fast, col: sky, lbl: 'Fast' }
+    { val: anim.slow, col: c.muted, lbl: 'Slow' },
+    { val: anim.calm, col: c.heart, lbl: 'Calm' },
+    { val: anim.fast, col: c.breath, lbl: 'Fast' }
   ];
   const totalW = bars.length * barW + (bars.length - 1) * barGap;
   const startX = cx - totalW / 2;
 
   bars.forEach((b, idx) => {
     const x = startX + idx * (barW + barGap);
-    ctx.fillStyle = trackCol;
+    ctx.fillStyle = c.track;
     ctx.fillRect(x, barBaseY - barMaxH, barW, barMaxH);
     const bh = Math.max(3, (clamp(b.val, 0, 100) / 100) * barMaxH);
     ctx.fillStyle = b.col;
     ctx.fillRect(x, barBaseY - bh, barW, bh);
-    ctx.fillStyle = inkSub;
-    ctx.font = '600 9px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 600);
     ctx.fillText(b.lbl, x + barW / 2, barBaseY + 10);
   });
 }
@@ -393,10 +384,11 @@ export function drawCoherenceMountainCanvas(params: {
     mbdCpl,
     logY,
     signalNoisy,
-    isDarkMode
+    isDarkMode: _isDarkMode
   } = params;
 
   ctx.clearRect(0, 0, width, height);
+  const c = getChartColors();
 
   const padL = 14;
   const padR = 14;
@@ -409,18 +401,12 @@ export function drawCoherenceMountainCanvas(params: {
   const xOfWpm = (wpm: number) =>
     padL + ((clamp(wpm, MOUNTAIN_MIN_WPM, MOUNTAIN_MAX_WPM) - MOUNTAIN_MIN_WPM) / (MOUNTAIN_MAX_WPM - MOUNTAIN_MIN_WPM)) * plotW;
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const inkSub = isDarkMode ? '#94a3b8' : '#475569';
-  const inkStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const gridCol = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.09)';
-
   // Highlighted Calm Sweet Spot band (4.5 - 7.5 waves/min)
   const sx0 = xOfWpm(SWEET_SPOT_MIN_WPM);
   const sx1 = xOfWpm(SWEET_SPOT_MAX_WPM);
-  ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.10)' : 'rgba(13,148,136,0.08)';
+  ctx.fillStyle = c.zoneFill;
   ctx.fillRect(sx0, padT, sx1 - sx0, plotH);
-  ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.32)' : 'rgba(13,148,136,0.28)';
+  ctx.strokeStyle = fade(c.zoneText, c.isDark ? 0.40 : 0.32);
   ctx.setLineDash([3, 4]);
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -431,24 +417,24 @@ export function drawCoherenceMountainCanvas(params: {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.fillStyle = teal;
-  ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.zoneText;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'center';
   ctx.fillText('Calm Zone', (sx0 + sx1) / 2, padT - 7);
 
   // Subtle X-axis guide
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.beginPath();
   ctx.moveTo(padL, baseY);
   ctx.lineTo(padL + plotW, baseY);
   ctx.stroke();
 
   const ticks = [3, 6, 9, 12, 15, 18];
-  ctx.fillStyle = inkSub;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   for (const t of ticks) {
     const tx = xOfWpm(t);
-    ctx.strokeStyle = gridCol;
+    ctx.strokeStyle = c.grid;
     ctx.beginPath();
     ctx.moveTo(tx, padT);
     ctx.lineTo(tx, baseY);
@@ -505,7 +491,7 @@ export function drawCoherenceMountainCanvas(params: {
       gYs[i] = baseY - (gVals[i] / gMax) * (plotH * 0.88);
     }
     ctx.save();
-    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.35)';
+    ctx.strokeStyle = fade(c.neutral, c.isDark ? 0.55 : 0.48);
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -525,22 +511,20 @@ export function drawCoherenceMountainCanvas(params: {
   }
 
   if (!hasEnergy) {
-    ctx.fillStyle = inkSub;
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(signalNoisy ? 'Paused while signal settles...' : 'Gathering heart rhythm wave...', padL + plotW / 2, padT + plotH / 2);
     return;
   }
 
-  const lineCol = inSweetSpot ? teal : sky;
+  const lineCol = inSweetSpot ? c.heart : c.breath;
   const fillGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-  if (inSweetSpot) {
-    fillGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.42)' : 'rgba(13,148,136,0.28)');
-    fillGrad.addColorStop(1, 'rgba(45,212,191,0.03)');
-  } else {
-    fillGrad.addColorStop(0, isDarkMode ? 'rgba(56,189,248,0.38)' : 'rgba(2,132,199,0.24)');
-    fillGrad.addColorStop(1, 'rgba(56,189,248,0.03)');
-  }
+  fillGrad.addColorStop(
+    0,
+    fade(lineCol, inSweetSpot ? (c.isDark ? 0.42 : 0.28) : c.isDark ? 0.36 : 0.24)
+  );
+  fillGrad.addColorStop(1, fade(lineCol, 0.03));
 
   ctx.beginPath();
   ctx.moveTo(xs[0], baseY);
@@ -553,7 +537,7 @@ export function drawCoherenceMountainCanvas(params: {
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, ys, MOUNTAIN_BINS);
   ctx.strokeStyle = lineCol;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = inSweetSpot ? 2.5 : 2.1;
   ctx.stroke();
 
   // Peak beacon
@@ -571,13 +555,13 @@ export function drawCoherenceMountainCanvas(params: {
     ctx.beginPath();
     ctx.arc(px, py, 4.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = isDarkMode ? '#0b1220' : '#ffffff';
+    ctx.strokeStyle = c.surface;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     const lbl = `${peakWavesPerMin.toFixed(1)}/min`;
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = inkStrong;
+    setChartFont(ctx, 10, 'number', 600);
+    ctx.fillStyle = c.ink;
     ctx.textAlign = px > padL + plotW - 60 ? 'right' : px < padL + 60 ? 'left' : 'center';
     ctx.fillText(lbl, px, Math.max(padT + 10, py - 10));
   }

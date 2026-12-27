@@ -19,6 +19,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../../shared/DualLensCard';
 import { ActionSegmentedControl, ActionToggleButton } from '../../shared/ModuleTemplatePrimitives';
 import { useChartColors } from '../../../hooks/useChartColors';
+import { aboutAge, formatAge } from './ageText';
 import {
   NORM_MAX_AGE,
   NORM_MIN_AGE,
@@ -184,13 +185,6 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
   const infoBanner = isDarkMode
     ? 'border-cyan-500/35 bg-cyan-950/25 text-cyan-200'
     : 'border-cyan-300 bg-cyan-50 text-cyan-900';
-
-  const fmtAgeBound = (age: number, bound: 'below' | 'above' | null) => {
-    if (!Number.isFinite(age)) return '--';
-    if (bound === 'below') return `<${NORM_MIN_AGE}`;
-    if (bound === 'above') return `>${NORM_MAX_AGE}`;
-    return `${Math.round(age)}`;
-  };
 
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
@@ -454,9 +448,9 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
         {!capture && lastResultId && latest?.id === lastResultId && (
           <div className={`text-[11px] leading-snug break-words ${textSubtle}`}>
             {t(
-              `Saved ~${ageStr}y.`,
-              `Saved: ${latest.rmssd.toFixed(0)} ms, vagal age ~${ageStr}y, quality ${Math.round(latest.quality)}/100${latest.pacedBreathing ? ' · tagged paced breathing' : ''}.`,
-              `Anchored: ${latest.rmssd.toFixed(0)} ms (bio-time ~${ageStr}y, Q${Math.round(latest.quality)})${latest.pacedBreathing ? ' · paced' : ''}.`
+              `Saved ${aboutAge(ageStr, 'y')}.`,
+              `Saved: ${latest.rmssd.toFixed(0)} ms, vagal age ${aboutAge(ageStr, 'y')}, quality ${Math.round(latest.quality)}/100${latest.pacedBreathing ? ' · tagged paced breathing' : ''}.`,
+              `Anchored: ${latest.rmssd.toFixed(0)} ms (bio-time ${aboutAge(ageStr, 'y')}, Q${Math.round(latest.quality)})${latest.pacedBreathing ? ' · paced' : ''}.`
             )}
           </div>
         )}
@@ -571,7 +565,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
             readiness.signalNoisy
               ? 'Paused (SQI gate)'
               : ghostAge && Number.isFinite(ghostAge.age) && hasLiveSignal
-                ? `${isSimulating ? 'sim' : 'live'} ~${fmtAgeBound(ghostAge.age, ghostAge.bound)}y`
+                ? `${isSimulating ? 'sim' : 'live'} ${aboutAge(formatAge(ghostAge.age, ghostAge.bound), 'y')}`
                 : readiness.code === 'WARMING_UP'
                   ? `Warming up (${Math.round(readiness.warmupSec)}/${VAGAL_WARMUP_SEC}s)`
                   : 'Awaiting beats'
@@ -766,7 +760,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 ml-auto">
                       <span className={textHeading}>{entry.rmssd.toFixed(0)}ms</span>
                       <span className="font-semibold" style={{ color }}>
-                        ~{str}y
+                        {aboutAge(str, 'y')}
                       </span>
                       <span className={textMuted}>{Math.round(entry.meanHr)}bpm</span>
                       <span className={textMuted}>Q{Math.round(entry.quality)}</span>

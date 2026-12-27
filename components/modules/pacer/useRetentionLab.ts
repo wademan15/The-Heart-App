@@ -39,7 +39,6 @@ export interface RetentionOrbView {
   phase: RetentionPhase;
   label: string;
   scale: number;
-  accentHex: string;
   countdown: string;
   caption: string;
   frac: number;
@@ -330,7 +329,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
           phase: 'IDLE',
           label: 'Ready',
           scale: 0.45,
-          accentHex: '#f97316',
           countdown: isRounds ? `${cfg.rounds} x ${cfg.chargeBreaths}` : cfg.bestFullSec > 0 ? '8 holds' : '1 hold',
           caption: isRounds
             ? plain
@@ -358,7 +356,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: eng.phase === 'CLOSING' ? (plain ? 'Rest' : 'Closing rest') : plain ? 'Breathe easy' : 'Rest',
             scale: 0.5 + 0.12 * Math.sin((el * 2 * Math.PI) / 10),
-            accentHex: '#14b8a6',
             countdown: formatHoldTime(Math.ceil(left)),
             caption: eng.phase === 'CLOSING' ? 'Lie still, breathe normally' : `Next: ${count.toLowerCase()}`,
             audioPhase: 'IDLE'
@@ -368,7 +365,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: plain ? 'Breathe in' : 'Charge in',
             scale: 0.32 + ease(p) * 0.68,
-            accentHex: '#06b6d4',
             countdown: breaths,
             caption: count,
             frac: eng.breath / Math.max(1, eng.config.chargeBreaths),
@@ -379,7 +375,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: 'Let go',
             scale: 0.36 + ease(1 - p) * 0.64,
-            accentHex: '#10b981',
             countdown: breaths,
             caption: count,
             frac: eng.breath / Math.max(1, eng.config.chargeBreaths),
@@ -391,7 +386,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: plain ? 'Breathe in' : eng.phase === 'INHALE' ? 'Full inhale' : 'Recovery inhale',
             scale: 0.3 + ease(p) * 0.7,
-            accentHex: '#06b6d4',
             countdown: `${left.toFixed(1)} s`,
             caption: 'Fill all the way up',
             audioPhase: 'RECOVERY_IN'
@@ -401,7 +395,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: cur.lung === 'empty' ? 'Empty hold' : 'Full hold',
             scale: cur.lung === 'empty' ? 0.55 : 1,
-            accentHex: '#a855f7',
             countdown: cur.charge || eng.plan.length === 1 ? formatHoldTime(el) : formatHoldTime(Math.ceil(left)),
             caption: 'Breathe any time, then tap',
             audioPhase: cur.lung === 'empty' ? 'RETENTION' : 'HOLD_FULL'
@@ -411,7 +404,6 @@ export function useRetentionLab(options: RetentionLabOptions) {
             ...base,
             label: plain ? 'Full hold' : 'Recovery hold',
             scale: 1,
-            accentHex: '#f59e0b',
             countdown: `${Math.ceil(left)} s`,
             caption: 'Then let it all go',
             audioPhase: 'RECOVERY_HOLD'

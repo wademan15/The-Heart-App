@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { CanvasStage, CanvasDrawContext } from '../../shared/CanvasStage';
 import { detrend, rrToInstantHr } from '../../../services/mayerDsp';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors';
 
 export interface MayerDeckHistoryPoint {
   t: number;
@@ -143,46 +144,6 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   const tunerHoverRef = useRef<number | null>(null);
   const sparkHoverRef = useRef<number | null>(null);
 
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.14)',
-            gridStrong: 'rgba(148,163,184,0.28)',
-            text: '#94a3b8',
-            textStrong: '#e2e8f0',
-            lock: '#10b981',
-            lockSoft: 'rgba(16,185,129,0.16)',
-            wave: '#38bdf8',
-            waveSoft: 'rgba(56,189,248,0.18)',
-            amber: '#fbbf24',
-            amberSoft: 'rgba(251,191,36,0.16)',
-            violet: '#a78bfa',
-            violetSoft: 'rgba(167,139,250,0.20)',
-            track: 'rgba(30,41,59,0.9)',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.35)'
-          }
-        : {
-            grid: 'rgba(15,23,42,0.10)',
-            gridStrong: 'rgba(15,23,42,0.24)',
-            text: '#64748b',
-            textStrong: '#0f172a',
-            lock: '#059669',
-            lockSoft: 'rgba(5,150,105,0.13)',
-            wave: '#0284c7',
-            waveSoft: 'rgba(2,132,199,0.14)',
-            amber: '#d97706',
-            amberSoft: 'rgba(217,119,6,0.13)',
-            violet: '#7c3aed',
-            violetSoft: 'rgba(124,58,237,0.15)',
-            track: 'rgba(226,232,240,0.9)',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.2)'
-          },
-    [isDarkMode]
-  );
-
   // =========================================================================
   // BAY 1: Polar Phase-Lock & Coupled Lissajous Scope
   // Visualizes Lock Score %, Q sharpness, Mayer Band Power, and HR↔Breath Phase
@@ -190,6 +151,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   const drawPolarScope = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const st = liveRef.current;
       const a = animRef.current;
       const alpha = 1 - Math.exp(-Math.min(0.1, dt) * 6.5);
@@ -218,12 +180,12 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, rInner, -Math.PI / 2 - Math.PI / 6, -Math.PI / 2 + Math.PI / 6);
       ctx.closePath();
-      ctx.fillStyle = st.locked ? pal.lockSoft : pal.amberSoft;
+      ctx.fillStyle = st.locked ? fade(c.heart, c.isDark ? 0.18 : 0.14) : c.zoneFill;
       ctx.fill();
       ctx.restore();
 
       // 2. Concentric reticle rings & cardinal crosshairs
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       [0.36, 0.68, 1.0].forEach(frac => {
         ctx.beginPath();
@@ -238,11 +200,11 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.stroke();
 
       // Cardinal phase labels
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = st.locked ? pal.lock : pal.text;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = st.locked ? c.heartText : c.muted;
       ctx.textAlign = 'center';
       ctx.fillText('0°', cx, cy - rOuter - 5);
-      ctx.fillStyle = pal.text;
+      ctx.fillStyle = c.muted;
       ctx.fillText('180°', cx, cy + rOuter + 12);
       ctx.textAlign = 'left';
       ctx.fillText('+90°', cx + rOuter + 4, cy + 3);
@@ -250,7 +212,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.fillText('-90°', cx - rOuter - 4, cy + 3);
 
       // 3. Outer Lock Score Gauge Ring (starts at top, clockwise 0..100%)
-      ctx.strokeStyle = pal.track;
+      ctx.strokeStyle = c.track;
       ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
@@ -258,8 +220,8 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
       const lockFrac = clamp(a.lock / 100, 0, 1);
       if (lockFrac > 0.005) {
-        ctx.strokeStyle = st.locked ? pal.lock : a.lock >= 45 ? pal.amber : pal.wave;
-        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = st.locked ? c.heart : a.lock >= 45 ? c.heartSoft : c.muted;
+        ctx.lineWidth = st.locked ? 5 : 4.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.arc(cx, cy, rOuter, -Math.PI / 2, -Math.PI / 2 + lockFrac * Math.PI * 2);
@@ -269,7 +231,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
       // Tick mark at 60% lock threshold on outer ring
       const thAngle = -Math.PI / 2 + 0.6 * Math.PI * 2;
-      ctx.strokeStyle = pal.textStrong;
+      ctx.strokeStyle = c.ink;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(thAngle) * (rOuter - 4), cy + Math.sin(thAngle) * (rOuter - 4));
@@ -331,10 +293,10 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
         if (pts.length >= 3) {
           for (let i = 1; i < pts.length; i++) {
-            const fade = i / pts.length;
-            ctx.strokeStyle = st.locked ? pal.lock : useBreathAxis ? pal.violet : pal.wave;
-            ctx.globalAlpha = 0.08 + fade * fade * 0.65;
-            ctx.lineWidth = 1.2 + fade * 1.1;
+            const trailFrac = i / pts.length;
+            ctx.strokeStyle = st.locked ? c.heart : useBreathAxis ? c.breath : c.heart;
+            ctx.globalAlpha = st.locked ? 0.12 + trailFrac * trailFrac * 0.76 : 0.08 + trailFrac * trailFrac * 0.56;
+            ctx.lineWidth = (st.locked ? 1.4 : 1.15) + trailFrac * 1.1;
             ctx.beginPath();
             ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
             ctx.lineTo(pts[i].x, pts[i].y);
@@ -344,7 +306,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
           // Leading comet head
           const head = pts[pts.length - 1];
-          ctx.fillStyle = st.locked ? pal.lock : pal.wave;
+          ctx.fillStyle = c.heart;
           ctx.beginPath();
           ctx.arc(head.x, head.y, 3.2, 0, Math.PI * 2);
           ctx.fill();
@@ -356,7 +318,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       const qTight = clamp(a.q / 6, 0.15, 1);
       const breathRipple = Math.sin(a.pulsePhase) * (1 - qTight) * 3.5;
       ctx.save();
-      ctx.strokeStyle = st.locked ? pal.lock : pal.amber;
+      ctx.strokeStyle = st.locked ? c.heart : c.neutral;
       ctx.globalAlpha = 0.25 + qTight * 0.45;
       ctx.lineWidth = 1 + (1 - qTight) * 2.2;
       ctx.setLineDash([3, 3]);
@@ -372,25 +334,25 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const tipY = cy + Math.sin(needleAngle) * (rInner - 4);
         const inZone = Math.abs(st.phaseDeg) <= 30;
 
-        ctx.strokeStyle = inZone ? pal.lock : pal.amber;
-        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = inZone ? c.heart : c.neutral;
+        ctx.lineWidth = inZone ? 2.4 : 1.8;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(tipX, tipY);
         ctx.stroke();
 
-        ctx.fillStyle = inZone ? pal.lock : pal.amber;
+        ctx.fillStyle = inZone ? c.heart : c.neutral;
         ctx.beginPath();
         ctx.arc(tipX, tipY, 3.6, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.beginPath();
         ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     },
-    [pal, waveRef, waveTimeRef, breathBufRef]
+    [waveRef, waveTimeRef, breathBufRef]
   );
 
   // =========================================================================
@@ -402,6 +364,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   const drawFrequencyTuner = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const st = liveRef.current;
       const a = animRef.current;
       const alpha = 1 - Math.exp(-Math.min(0.1, dt) * 6.5);
@@ -444,10 +407,10 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       const hiDelta = st.bandBounds[1] - st.targetHz;
       const xLo = xOfDelta(loDelta);
       const xHi = xOfDelta(hiDelta);
-      ctx.fillStyle = isInTune || st.isPeakInBand ? pal.lockSoft : pal.amberSoft;
+      ctx.fillStyle = isInTune || st.isPeakInBand ? fade(c.heart, c.isDark ? 0.16 : 0.12) : c.zoneFill;
       ctx.fillRect(xLo, bandTop, Math.max(2, xHi - xLo), bandH);
 
-      ctx.strokeStyle = isInTune || st.isPeakInBand ? pal.lock : pal.amber;
+      ctx.strokeStyle = isInTune || st.isPeakInBand ? c.heart : c.zoneText;
       ctx.globalAlpha = 0.5;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -461,7 +424,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       // Center 0 target reticle + tuning notch diamond
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = isInTune ? pal.lock : pal.amber;
+      ctx.strokeStyle = isInTune ? c.heart : c.neutral;
       ctx.globalAlpha = isInTune ? 0.9 : 0.65;
       ctx.lineWidth = isInTune ? 1.5 : 1.1;
       ctx.beginPath();
@@ -469,7 +432,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.lineTo(xZero, railY + 7);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = isInTune ? pal.lock : pal.amber;
+      ctx.fillStyle = isInTune ? c.heart : c.neutral;
       ctx.beginPath();
       ctx.moveTo(xZero, bandTop - 5);
       ctx.lineTo(xZero + 3.5, bandTop - 1);
@@ -480,17 +443,17 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.restore();
 
       // 2. Live Detuning Status Header inside top band
-      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 600);
       ctx.textAlign = 'center';
       if (!hasPeak) {
-        ctx.fillStyle = pal.text;
+        ctx.fillStyle = c.muted;
         ctx.fillText(st.plain ? 'Waiting for heartbeat rhythm…' : 'Awaiting dominant HRV peak…', xZero, 15);
       } else {
         const bpmDelta = rawDetuneHz * 60;
         const mhzDelta = rawDetuneHz * 1000;
         const sign = rawDetuneHz >= 0 ? '+' : '';
         if (inDeadCenter && st.isPeakInBand) {
-          ctx.fillStyle = pal.lock;
+          ctx.fillStyle = c.heartText;
           ctx.fillText(
             st.plain
               ? `● ON TARGET · ${(st.targetHz * 60).toFixed(1)}/m`
@@ -499,7 +462,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             15
           );
         } else if (st.isPeakInBand) {
-          ctx.fillStyle = pal.lock;
+          ctx.fillStyle = c.heartText;
           ctx.fillText(
             st.plain
               ? `● In zone · ${bpmDelta > 0 ? 'slightly fast' : 'slightly slow'} (${sign}${bpmDelta.toFixed(1)}/m)`
@@ -508,7 +471,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             15
           );
         } else {
-          ctx.fillStyle = pal.amber;
+          ctx.fillStyle = c.muted;
           const dir =
             rawDetuneHz > 0
               ? st.plain
@@ -528,14 +491,14 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       }
 
       // 3. Calibrated Center-Zero Vernier Ruler Ticks
-      ctx.strokeStyle = pal.gridStrong;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(padL, railY);
       ctx.lineTo(padL + w, railY);
       ctx.stroke();
 
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'center';
       for (let step = -10; step <= 10; step++) {
         const df = step * 0.005; // 5 mHz = 0.3 breaths/min minor ticks
@@ -543,14 +506,14 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const isZero = step === 0;
         const isMajor = step % 4 === 0; // ±0.02, ±0.04 Hz (±1.2, ±2.4/m)
         const isMid = step % 2 === 0;
-        ctx.strokeStyle = isZero ? (isInTune ? pal.lock : pal.amber) : isMajor ? pal.gridStrong : pal.grid;
+        ctx.strokeStyle = isZero ? (isInTune ? c.heart : c.neutral) : isMajor ? c.gridStrong : c.grid;
         ctx.lineWidth = isZero ? 1.5 : 1;
         ctx.beginPath();
         ctx.moveTo(x, railY);
         ctx.lineTo(x, railY + (isZero ? 8 : isMajor ? 6 : isMid ? 4 : 2.5));
         ctx.stroke();
         if (isZero || isMajor) {
-          ctx.fillStyle = isZero ? (isInTune ? pal.lock : pal.amber) : pal.text;
+          ctx.fillStyle = isZero ? (isInTune ? c.heartText : c.ink) : c.muted;
           const lbl = isZero
             ? '0'
             : st.plain
@@ -561,7 +524,8 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       }
 
       // Bottom axis legend
-      ctx.fillStyle = pal.text;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText(st.plain ? '◀ slower (-3/m)' : '◀ -50 mHz (-3/m)', padL, height - 4);
       ctx.textAlign = 'right';
@@ -573,18 +537,18 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const px = xOfDelta(clampedDetune);
         const offScaleLeft = rawDetuneHz < -DETUNE_MAX_HZ;
         const offScaleRight = rawDetuneHz > DETUNE_MAX_HZ;
-        const needleColor = st.isPeakInBand ? pal.lock : pal.wave;
+        const needleColor = c.heart;
 
         // Luminous detuning fill bar from Center 0 -> Heart Peak
         const barMidY = bandTop + bandH * 0.56;
         const barH = 7;
         ctx.save();
         if (st.isPeakInBand) {
-          ctx.shadowColor = pal.lock;
+          ctx.shadowColor = c.heart;
           ctx.shadowBlur = isInTune ? 10 : 5;
         }
         ctx.fillStyle = needleColor;
-        ctx.globalAlpha = st.isPeakInBand ? 0.34 : 0.22;
+        ctx.globalAlpha = st.isPeakInBand ? 0.36 : 0.20;
         ctx.fillRect(Math.min(xZero, px), barMidY - barH / 2, Math.max(2, Math.abs(px - xZero)), barH);
         ctx.restore();
 
@@ -594,7 +558,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const calHi = xOfDelta(clampedDetune + fwhmHz / 2);
         const calY = bandTop + bandH * 0.24;
         ctx.save();
-        ctx.strokeStyle = needleColor;
+        ctx.strokeStyle = c.neutral;
         ctx.globalAlpha = st.isPeakInBand ? 0.85 : 0.55;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -610,11 +574,12 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         // Heart Peak Strobe Needle
         ctx.save();
         if (st.isPeakInBand) {
-          ctx.shadowColor = pal.lock;
+          ctx.shadowColor = c.heart;
           ctx.shadowBlur = isInTune ? 12 : 6;
         }
         ctx.strokeStyle = needleColor;
-        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = st.isPeakInBand ? 1 : 0.72;
+        ctx.lineWidth = st.isPeakInBand ? 2.6 : 2.0;
         ctx.beginPath();
         ctx.moveTo(px, bandTop + 2);
         ctx.lineTo(px, railY);
@@ -635,7 +600,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
           ctx.arc(px, barMidY, 4.2, 0, Math.PI * 2);
           ctx.fill();
           if (isInTune) {
-            ctx.fillStyle = isDarkMode ? '#ecfdf5' : '#ffffff';
+            ctx.fillStyle = c.surface;
             ctx.beginPath();
             ctx.arc(px, barMidY, 1.8, 0, Math.PI * 2);
             ctx.fill();
@@ -654,13 +619,15 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         if (hasPeak) {
           const px = xOfDelta(clamp(a.detuneHz, -DETUNE_MAX_HZ, DETUNE_MAX_HZ));
           ctx.save();
-          ctx.strokeStyle = coupled ? pal.lock : pal.violet;
+          ctx.strokeStyle = coupled ? c.heart : c.breath;
           if (coupled) {
-            ctx.shadowColor = pal.lock;
+            ctx.shadowColor = c.heart;
             ctx.shadowBlur = 8;
+          } else {
+            ctx.setLineDash([3, 3]);
           }
-          ctx.lineWidth = 2.2;
-          ctx.globalAlpha = coupled ? 0.9 : 0.72;
+          ctx.lineWidth = coupled ? 2.4 : 1.6;
+          ctx.globalAlpha = coupled ? 0.92 : 0.72;
           ctx.beginPath();
           ctx.moveTo(Math.min(px, bx), railY - 1);
           ctx.lineTo(Math.max(px, bx), railY - 1);
@@ -669,7 +636,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         }
 
         ctx.save();
-        ctx.fillStyle = coupled ? pal.lock : pal.violet;
+        ctx.fillStyle = c.breath;
         ctx.beginPath();
         ctx.moveTo(bx, by - 5.5);
         ctx.lineTo(bx + 5, by);
@@ -687,7 +654,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const absHz = Math.max(0.01, st.targetHz + df);
         const px = xOfDelta(df);
         ctx.save();
-        ctx.strokeStyle = pal.gridStrong;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, bandTop - 2);
@@ -695,23 +662,24 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
+        setChartFont(ctx, 10, 'number', 500);
         const sign = df >= 0 ? '+' : '';
         const label = st.plain
           ? `${sign}${(df * 60).toFixed(1)}/m (${(absHz * 60).toFixed(1)}/m)`
           : `${sign}${(df * 1000).toFixed(0)} mHz · ${absHz.toFixed(3)} Hz (${(absHz * 60).toFixed(1)}/m)`;
         const tw = ctx.measureText(label).width + 10;
         const bx = clamp(px - tw / 2, padL, padL + w - tw);
-        ctx.fillStyle = pal.probeBg;
-        ctx.strokeStyle = pal.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, 2, tw, 16);
         ctx.strokeRect(bx, 2, tw, 16);
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 5, 13);
         ctx.restore();
       }
     },
-    [pal, isDarkMode]
+    []
   );
 
   // =========================================================================
@@ -721,6 +689,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   const drawAmplitudeAndEnergy = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const st = liveRef.current;
       const a = animRef.current;
       const alpha = 1 - Math.exp(-Math.min(0.1, dt) * 6.5);
@@ -737,22 +706,23 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       const barY = 18;
       const barH = 12;
 
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = pal.text;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText(st.plain ? 'Heart-Rate Swing' : 'HR Swing Amplitude', padL, 11);
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'right';
-      ctx.fillStyle = st.locked ? pal.lock : pal.wave;
+      ctx.fillStyle = st.locked ? c.heartText : c.heartSoftText;
       ctx.fillText(st.swing > 0 ? `${st.swing.toFixed(1)} bpm` : '--', padL + w, 11);
 
-      ctx.fillStyle = pal.track;
+      ctx.fillStyle = c.track;
       ctx.fillRect(padL, barY, w, barH);
 
       const swingFillW = clamp(a.swing / maxSwingScale, 0, 1) * w;
       if (swingFillW > 0.5) {
         const grad = ctx.createLinearGradient(padL, 0, padL + w, 0);
-        grad.addColorStop(0, pal.wave);
-        grad.addColorStop(1, pal.lock);
+        grad.addColorStop(0, fade(c.heart, 0.55));
+        grad.addColorStop(1, c.heart);
         ctx.fillStyle = grad;
         ctx.fillRect(padL, barY, swingFillW, barH);
       }
@@ -761,7 +731,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       [6, 12, 20].forEach(mark => {
         if (mark >= maxSwingScale) return;
         const mx = padL + (mark / maxSwingScale) * w;
-        ctx.strokeStyle = isDarkMode ? 'rgba(15,23,42,0.55)' : 'rgba(255,255,255,0.8)';
+        ctx.strokeStyle = fade(c.surface, 0.72);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(mx, barY);
@@ -772,7 +742,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       // Personal Best ghost marker
       if (st.bestSwingBpm > 2) {
         const pbX = padL + clamp(st.bestSwingBpm / maxSwingScale, 0, 1) * w;
-        ctx.strokeStyle = pal.amber;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(pbX, barY - 2);
@@ -783,11 +753,13 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       // Section B: Logarithmic Mayer Band Power VU Meter (middle 30%)
       const vuY = 50;
       const vuH = 10;
-      ctx.fillStyle = pal.text;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText(st.plain ? 'Wave Energy (log)' : 'Mayer Power (log ms²)', padL, 43);
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'right';
-      ctx.fillStyle = pal.amber;
+      ctx.fillStyle = c.heartText;
       ctx.fillText(st.power > 0 ? `${Math.round(st.power).toLocaleString()} ms²` : '--', padL + w, 43);
 
       const segs = 24;
@@ -799,11 +771,11 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         const lit = i < litSegs;
         ctx.fillStyle = lit
           ? i >= segs * 0.72
-            ? pal.lock
+            ? c.heart
             : i >= segs * 0.35
-            ? pal.amber
-            : pal.wave
-          : pal.track;
+            ? fade(c.heart, 0.72)
+            : fade(c.heart, 0.45)
+          : c.track;
         ctx.fillRect(sx, vuY, Math.max(1, segW), vuH);
       }
 
@@ -812,7 +784,8 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       const sparkBot = height - 10;
       const sparkH = Math.max(18, sparkBot - sparkTop);
 
-      ctx.fillStyle = pal.text;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText('2m trend · swing & lock', padL, sparkTop - 3);
 
@@ -831,7 +804,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
         }
         ctx.lineTo(padL + w, sparkBot);
         ctx.closePath();
-        ctx.fillStyle = pal.lockSoft;
+        ctx.fillStyle = fade(c.heart, c.isDark ? 0.16 : 0.13);
         ctx.fill();
 
         // Swing stroke
@@ -842,7 +815,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = pal.wave;
+        ctx.strokeStyle = c.heart;
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
@@ -853,41 +826,43 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
           const pt = hist[idx];
           if (pt) {
             const px = padL + (idx / (hist.length - 1)) * w;
-            ctx.strokeStyle = pal.gridStrong;
+            ctx.strokeStyle = c.cursor;
             ctx.beginPath();
             ctx.moveTo(px, sparkTop);
             ctx.lineTo(px, sparkBot);
             ctx.stroke();
 
+            setChartFont(ctx, 10, 'number', 500);
             const label = `${pt.swingBpm.toFixed(1)} bpm · lock ${pt.score.toFixed(0)}%`;
             const tw = ctx.measureText(label).width + 8;
             const bx = clamp(px - tw / 2, padL, padL + w - tw);
-            ctx.fillStyle = pal.probeBg;
-            ctx.strokeStyle = pal.probeBorder;
+            ctx.fillStyle = c.tipBg;
+            ctx.strokeStyle = c.tipBorder;
             ctx.fillRect(bx, sparkTop, tw, 14);
             ctx.strokeRect(bx, sparkTop, tw, 14);
-            ctx.fillStyle = pal.textStrong;
+            ctx.fillStyle = c.ink;
             ctx.textAlign = 'left';
             ctx.fillText(label, bx + 4, sparkTop + 10);
           }
         }
       } else {
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.grid;
         ctx.beginPath();
         ctx.moveTo(padL, sparkBot);
         ctx.lineTo(padL + w, sparkBot);
         ctx.stroke();
-        ctx.fillStyle = pal.text;
+        setChartFont(ctx, 10, 'body', 500);
+        ctx.fillStyle = c.muted;
         ctx.textAlign = 'right';
         ctx.fillText('collecting…', padL + w, sparkTop + sparkH / 2 + 3);
       }
     },
-    [pal, isDarkMode, historyRef]
+    [historyRef]
   );
 
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-500';
   const heading = isDarkMode ? 'text-slate-200' : 'text-slate-800';
-  const borderClass = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
+  const borderClass = isDarkMode ? 'border-slate-800 heart-bento-card' : 'border-slate-200 heart-bento-card';
   const dividerClass = isDarkMode ? 'divide-slate-800/80' : 'divide-slate-200/90';
 
   const bandLabel = `${bandBounds[0].toFixed(2)}–${bandBounds[1].toFixed(2)} Hz`;
@@ -922,7 +897,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             </span>
             <span
               className={`text-[10px] font-mono tabular-nums ${
-                locked ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle
+                locked ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle
               }`}
             >
               {hasData ? `${locked ? '● Locked' : '○ Open'} · ${lock.toFixed(0)}%` : '○ Waiting'}
@@ -931,6 +906,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
           <div className="h-36 w-full">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={30}
               onDraw={drawPolarScope}
@@ -946,7 +922,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
               {isWarmingUp ? ` · ${warmupLeftSec}s cal` : ` · ${welchSegments} seg`}
             </span>
             <span>
-              Phase <strong className={phaseDeg !== null && Math.abs(phaseDeg) <= 30 ? 'text-emerald-700 dark:text-emerald-500' : heading}>{phaseReadout}</strong>
+              Phase <strong className={phaseDeg !== null && Math.abs(phaseDeg) <= 30 ? 'text-teal-700 dark:text-teal-500' : heading}>{phaseReadout}</strong>
             </span>
           </div>
         </div>
@@ -960,7 +936,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             >
               {plain ? 'Resonance Tuning Gauge' : 'Resonance Detuning Vernier'}
             </span>
-            <span className={`text-[10px] font-mono tabular-nums ${isPeakInBand ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
+            <span className={`text-[10px] font-mono tabular-nums ${isPeakInBand ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle}`}>
               {detuneHeaderLabel}
             </span>
           </div>
@@ -977,6 +953,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             }}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={drawFrequencyTuner}
@@ -988,9 +965,9 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
           <div className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
-              <span className={isPeakInBand ? 'text-emerald-700 dark:text-emerald-500' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>● Heart</span>
+              <span className={isPeakInBand ? 'text-teal-700 dark:text-teal-500' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>● Heart</span>
               {' · '}
-              <span className={isDarkMode ? 'text-violet-400' : 'text-violet-700'}>
+              <span className={isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
                 ◆ {breathBpm > 0 ? `${breathBpm.toFixed(1)}/m${breathSource === 'CHEST_ACC' ? ' (chest)' : ''}` : 'Free'}
               </span>
             </span>
@@ -1023,6 +1000,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             }}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={30}
               onDraw={drawAmplitudeAndEnergy}

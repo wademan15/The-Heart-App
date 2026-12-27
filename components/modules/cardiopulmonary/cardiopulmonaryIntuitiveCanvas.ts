@@ -6,6 +6,7 @@
  */
 
 import { glide } from '../../../services/superfluidSpectrum.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { OrbitFrameCache } from '../../../services/cardiopulmonaryDsp.ts';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives.tsx';
 
@@ -135,6 +136,12 @@ export function buildCardiopulmonaryIntuitiveCoachingLine(params: {
       text: `In Step (${summary.syncPct}%) — your breathing and heartbeat are tracing one steady, repeating loop.`
     };
   }
+  if (summary.syncPct >= lockThreshold) {
+    return {
+      tone: 'sky',
+      text: `Already at ${summary.syncPct}%. Keep this gentle rhythm and the loop will settle in step.`
+    };
+  }
   if (summary.syncPct >= lockThreshold - 12) {
     return {
       tone: 'sky',
@@ -163,29 +170,31 @@ export function drawBreathHeartSyncDial(params: {
   signalNoisy: boolean;
   isFrozen: boolean;
   isDarkMode: boolean;
+  atGoal?: boolean;
 }): void {
   const {
     ctx,
     width,
     height,
     dt,
-    elapsed,
+    elapsed: _elapsed,
     anim,
     syncPct,
     lockThreshold,
     locked,
-    breathBpm,
+    breathBpm: _breathBpm,
     signalNoisy,
     isFrozen,
-    isDarkMode
+    isDarkMode: _isDarkMode,
+    atGoal = false
   } = params;
 
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width / 2;
   const cy = height / 2;
   const rOuter = Math.max(54, Math.min(width, height) / 2 - 14);
-  const rInner = rOuter - 16;
 
   const targetSync = syncPct ?? 0;
   if (!anim.primed) {
@@ -195,32 +204,27 @@ export function drawBreathHeartSyncDial(params: {
     anim.sync = glide(anim.sync, targetSync, 3.8, dt);
   }
 
-  const paceHz = breathBpm && breathBpm >= 3 && breathBpm <= 30 ? breathBpm / 60 : 0.1;
-  if (!isFrozen) {
-    anim.breathAngle += dt * Math.PI * 2 * paceHz;
-  }
-
-  const trackCol = isDarkMode ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.11)';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const violet = isDarkMode ? '#a78bfa' : '#7c3aed';
-  const amber = isDarkMode ? '#fbbf24' : '#d97706';
-  const inkStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const inkSub = isDarkMode ? '#94a3b8' : '#475569';
-
-  const mainCol = signalNoisy ? amber : locked ? teal : sky;
+  const mainCol = signalNoisy
+    ? c.attention
+    : syncPct === null
+      ? c.muted
+      : atGoal
+        ? c.goal
+        : syncPct >= 50
+          ? c.heart
+          : c.attention;
 
   // Outer sync track
   ctx.lineWidth = 6.5;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = trackCol;
+  ctx.strokeStyle = c.track;
   ctx.beginPath();
   ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
   ctx.stroke();
 
   // Goal tick mark on outer ring
   const goalAng = -Math.PI / 2 + clamp(lockThreshold / 100, 0, 1) * Math.PI * 2;
-  ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.75)' : 'rgba(217,119,6,0.75)';
+  ctx.strokeStyle = c.neutral;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(cx + Math.cos(goalAng) * (rOuter - 8), cy + Math.sin(goalAng) * (rOuter - 8));
@@ -238,39 +242,15 @@ export function drawBreathHeartSyncDial(params: {
     ctx.stroke();
   }
 
-  // Concentric breath & heart orbiting markers
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.09)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const bx = cx + Math.cos(anim.breathAngle - Math.PI / 2) * rInner;
-  const by = cy + Math.sin(anim.breathAngle - Math.PI / 2) * rInner;
-  // Heart marker trails smoothly when unaligned and overlaps breath marker when locked
-  const offsetRad = locked ? 0.06 * Math.sin(elapsed * 2) : 0.72 * (1 - frac);
-  const hx = cx + Math.cos(anim.breathAngle - Math.PI / 2 - offsetRad) * rInner;
-  const hy = cy + Math.sin(anim.breathAngle - Math.PI / 2 - offsetRad) * rInner;
-
-  ctx.fillStyle = violet;
-  ctx.beginPath();
-  ctx.arc(bx, by, 5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = mainCol;
-  ctx.beginPath();
-  ctx.arc(hx, hy, 5, 0, Math.PI * 2);
-  ctx.fill();
-
   // Center readout
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = inkStrong;
-  ctx.font = '700 30px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 30, 'number', 700);
   ctx.fillText(syncPct !== null ? `${Math.round(syncPct)}%` : '--', cx, cy - 8);
 
-  ctx.fillStyle = inkSub;
-  ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 11, 'body', 600);
   ctx.fillText(
     signalNoisy ? 'Paused' : syncPct === null ? 'Warming up' : locked ? 'In Step' : 'Aligning',
     cx,
@@ -291,23 +271,30 @@ export function drawIntuitiveBreathHeartLoop(params: {
   signalNoisy: boolean;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, dt, elapsed, anim, orbit, locked, isFrozen, signalNoisy, isDarkMode } = params;
+  const {
+    ctx,
+    width,
+    height,
+    dt,
+    elapsed: _elapsed,
+    anim,
+    orbit,
+    locked,
+    isFrozen,
+    signalNoisy,
+    isDarkMode: _isDarkMode
+  } = params;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padT = 18;
   const padB = 26;
   const cx = width / 2;
   const cy = padT + (height - padT - padB) / 2;
   const radius = Math.max(36, Math.min(width - 56, height - padT - padB) * 0.46);
 
-  const gridCol = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const inkSub = isDarkMode ? '#94a3b8' : '#475569';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#d97706';
-
   // Soft crosshair axes
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx - radius - 10, cy);
@@ -317,7 +304,7 @@ export function drawIntuitiveBreathHeartLoop(params: {
   ctx.stroke();
 
   // Reference circle
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.setLineDash([3, 4]);
   ctx.beginPath();
   ctx.arc(cx, cy, radius * 0.85, 0, Math.PI * 2);
@@ -325,8 +312,8 @@ export function drawIntuitiveBreathHeartLoop(params: {
   ctx.setLineDash([]);
 
   // Plain axis labels
-  ctx.fillStyle = inkSub;
-  ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'center';
   ctx.fillText('Breathe Out  --  Breathe In', cx, height - 8);
   ctx.textAlign = 'left';
@@ -334,8 +321,8 @@ export function drawIntuitiveBreathHeartLoop(params: {
   ctx.fillText('Slower heart', cx + 8, height - padB - 2);
 
   if (orbit.count < 4 || signalNoisy) {
-    ctx.fillStyle = inkSub;
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       signalNoisy ? 'Paused while signal settles...' : 'Gathering breathing loop...',
@@ -345,13 +332,16 @@ export function drawIntuitiveBreathHeartLoop(params: {
     return;
   }
 
-  const loopCol = signalNoisy ? amber : locked ? teal : sky;
+  const loopCol = signalNoisy ? c.attention : c.heart;
   const px = (v: number) => cx + v * radius;
   const py = (v: number) => cy - v * radius;
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const cnt = orbit.count;
+  const baseWidth = locked ? 1.65 : 1.35;
+  const tipWidth = locked ? 2.35 : 1.85;
+  const maxAlpha = locked ? 0.90 : 0.76;
   for (let i = 1; i < cnt; i++) {
     const prog = i / cnt;
     const x0 = px(orbit.xNorm[i - 1]);
@@ -363,15 +353,13 @@ export function drawIntuitiveBreathHeartLoop(params: {
     const prevX = i > 1 ? (px(orbit.xNorm[i - 2]) + x0) * 0.5 : x0;
     const prevY = i > 1 ? (py(orbit.yNorm[i - 2]) + y0) * 0.5 : y0;
 
-    ctx.globalAlpha = 0.08 + prog * prog * 0.82;
-    ctx.strokeStyle = loopCol;
-    ctx.lineWidth = 1.4 + prog * 2.0;
+    ctx.strokeStyle = fade(loopCol, 0.08 + prog * prog * maxAlpha);
+    ctx.lineWidth = baseWidth + prog * tipWidth;
     ctx.beginPath();
     ctx.moveTo(prevX, prevY);
     ctx.quadraticCurveTo(x0, y0, mx, my);
     ctx.stroke();
   }
-  ctx.globalAlpha = 1;
 
   const tx = px(orbit.xNorm[cnt - 1]);
   const ty = py(orbit.yNorm[cnt - 1]);
@@ -384,12 +372,11 @@ export function drawIntuitiveBreathHeartLoop(params: {
     anim.headY = glide(anim.headY, ty, 6.5, dt);
   }
 
-  ctx.fillStyle = loopCol;
-  ctx.globalAlpha = 0.24;
+  ctx.fillStyle = fade(loopCol, locked ? 0.28 : 0.20);
   ctx.beginPath();
-  ctx.arc(anim.headX, anim.headY, 8 + 1.4 * Math.sin(elapsed * 3.0), 0, Math.PI * 2);
+  ctx.arc(anim.headX, anim.headY, locked ? 8.5 : 7.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.fillStyle = loopCol;
   ctx.beginPath();
   ctx.arc(anim.headX, anim.headY, 4.5, 0, Math.PI * 2);
   ctx.fill();
