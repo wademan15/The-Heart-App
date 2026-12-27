@@ -458,10 +458,11 @@ test('fillLiveWindow, LUTs, record merging guard, and CSV export behave cleanly'
   assert.ok(csv.includes('LIVE_POLAR_H10_ACC,ECG_GATED,74,88,92,44,292,96,0.329,61'));
 });
 
-/** Feeds `sampleAt` through the analyzer like the screen does and returns every reading after the first 25 s. */
+/** Feeds `sampleAt` through the analyzer like the screen does and returns every reading after `fromMs`. */
 function readingsOver(
   seconds: number,
-  sampleAt: (tMs: number) => { x: number; y: number; z: number; rPeak: boolean }
+  sampleAt: (tMs: number) => { x: number; y: number; z: number; rPeak: boolean },
+  fromMs = 25_000
 ): SeismicRawSnapshot[] {
   const start = 1_730_000_000_000;
   const an = new SeismicAnalyzer();
@@ -477,7 +478,7 @@ function readingsOver(
     an.ingest(batch);
     an.updateSpectrogram(1);
     const snap = an.updateEnsemble('ECG_GATED', rPeaks.filter(r => r > start + tMs - 32_000));
-    if (tMs > 25_000) out.push(snap);
+    if (tMs > fromMs) out.push(snap);
     batch = [];
   }
   return out;
@@ -487,7 +488,7 @@ const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
 const middle = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1];
 
 /** A minute of a demo heart with its ECG, seen by the analyzer every half second. */
-function demoReadings(preset: keyof typeof SIM_PRESET_PROFILES, seed: number): SeismicRawSnapshot[] {
+function demoReadings(preset: keyof typeof SIM_PRESET_PROFILES, seed: number, fromMs?: number): SeismicRawSnapshot[] {
   return withSeed(seed, () => {
     const heart = new BioSimEngine(200, preset);
     let phase = 0;
@@ -496,7 +497,7 @@ function demoReadings(preset: keyof typeof SIM_PRESET_PROFILES, seed: number): S
       const rPeak = phase < 0 && s.phase >= 0 && phase > -1.5;
       phase = s.phase;
       return { ...s.acc, rPeak };
-    });
+    }, fromMs);
   });
 }
 
@@ -541,6 +542,19 @@ test('the mitral valve is timed at its own tap, not at the edge of the search', 
     return { x: 0.02, y: 0.99, z: tap, rPeak: tMs % 960 === 0 };
   });
   assert.ok(alone.every(s => s.markers.ao !== null && s.markers.mc === null && s.ivctMs === null));
+});
+
+test('tap sharpness is right from the first beats on, and nothing is shown before them', () => {
+  for (const preset of ['RESONANCE_FLOW', 'VAGAL_RECOVERY', 'SYMPATHETIC_SURGE'] as const) {
+    const snaps = demoReadings(preset, 5, 0);
+    const known = snaps.filter(s => s.ensemble !== null);
+    assert.ok(snaps.indexOf(known[0]) <= 13, `${preset}: first beat shape after ${snaps.indexOf(known[0]) / 2} s`);
+    // A sway on another axis is no beat: only the ECG's own beats count while it runs
+    assert.ok(known.every(s => s.ecgGatedReady && s.beats >= 4), preset);
+    const sharp = known.map(s => 100 * s.valveIndex);
+    const early = sharp.slice(0, 20);
+    assert.ok(Math.min(...early) > middle(sharp) - 15, `${preset}: ${early.map(v => v.toFixed(0))} then ${middle(sharp)}`);
+  }
 });
 
 test('a valve that was clearly found needs less proof to stay, at the same spot only', () => {

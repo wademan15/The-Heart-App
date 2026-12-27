@@ -622,7 +622,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 sm:shrink-0">
           <span className={`text-[10px] uppercase ${faintText}`}>PEP/LVET Ratio</span>
           <span
             className={`font-semibold ${

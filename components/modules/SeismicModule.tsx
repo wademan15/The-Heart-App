@@ -11,7 +11,7 @@ import {
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { SeismicIntuitiveBento } from './seismic/SeismicIntuitiveBento';
 import { SeismicEmpiricalBento, SeismicGainZoom, SeismicNoticeBanner, SeismicViewMode } from './seismic/SeismicEmpiricalBento';
-import { computeSeismicIntuitiveSummary } from './seismic/seismicIntuitiveCanvas';
+import { clarityOf, computeSeismicIntuitiveSummary } from './seismic/seismicIntuitiveCanvas';
 import {
   SpectrumFluid,
   glide,
@@ -622,6 +622,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           nextSnap.hasData &&
           nextEval.opState !== 'SQI_GATED' &&
           nextEval.opState !== 'STALE' &&
+          nextEval.opState !== 'WARMUP' &&
           nowWall - lastHistoryPushMsRef.current >= 2000
         ) {
           lastHistoryPushMsRef.current = nowWall;
@@ -719,6 +720,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       pepLvetRatio: effectiveSnap.pepLvetRatio,
       valvePct: Math.round(effectiveSnap.valveIndex * 100),
       consistency: effectiveSnap.consistency,
+      stillness: effectiveSnap.stillness,
       bpm: effectiveSnap.bpm,
       detectionMode: effectiveSnap.detectionMode,
       capturedAt: Date.now()
@@ -731,7 +733,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       saveSeismicRecords(updated, true);
       flashNotice(
         isIntuitive ? 'Resting baseline saved' : 'Hardware Resting Baseline Saved',
-        `Polar H10 baseline recorded (${nextBaseline.valvePct}% clarity${nextBaseline.lvetMs ? `, LVET ${nextBaseline.lvetMs} ms` : ''}).`,
+        isIntuitive
+          ? `Your calm reference: ${clarityOf(nextBaseline.valvePct, nextBaseline.consistency, nextBaseline.stillness)}% clarity${nextBaseline.lvetMs ? `, squeeze time ${nextBaseline.lvetMs} ms` : ''}.`
+          : `Polar H10 baseline recorded (VBR ${nextBaseline.valvePct}%${nextBaseline.lvetMs ? `, LVET ${nextBaseline.lvetMs} ms` : ''}).`,
         'emerald'
       );
     } else {
@@ -1575,7 +1579,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const valvePct = Math.round(effectiveSnap.valveIndex * 100);
   const fiducialsValid = evaluation.fiducialsValid;
   const showValveValue =
-    effectiveSnap.hasData && effectiveSnap.bandSupported && effectiveSnap.valveReady && opState !== 'NO_CLEAR_BEAT';
+    effectiveSnap.hasData &&
+    effectiveSnap.bandSupported &&
+    effectiveSnap.valveReady &&
+    opState !== 'WARMUP' &&
+    opState !== 'NO_CLEAR_BEAT';
   const showStillValue = effectiveSnap.hasData && opState !== 'STALE';
   const showConsValue = Boolean(effectiveSnap.ensemble) && opState !== 'STALE';
 
