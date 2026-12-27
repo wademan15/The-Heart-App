@@ -15,7 +15,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 | Goal reached | `waveSparkHex` | Molten gold |
 | Needs attention | `warmthHex` | Not used |
 
-- **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached.
+- **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached. The one exception is the theme's own wave gradient (`waveStops`), which Home's wave uses as approved.
 - **Red never means "heart".** A normal pulse is not drawn as an alarm.
 - **Clean top.** One line: name, one live value, audio, guide, info, full screen. The live picture is next. Settings and extra numbers sit below it.
 - **One set of parts.** Cards, wells, buttons, segmented controls and sliders come from `components/shared/ModuleTemplatePrimitives.tsx` and the `heart-*` classes in `index.css`.
