@@ -27,6 +27,8 @@ import {
   FlightReplayController,
   HeartFlightRecordingV1,
   FlightRecordingSource,
+  buildRecordingFilename,
+  downloadFile,
   downloadRecording,
   parseFlightRecordingJson
 } from './services/sessionRecorder';
@@ -2037,6 +2039,44 @@ export const App: React.FC = () => {
       }
   }, [showSessionNotice]);
 
+  const handleSaveStoredReport = useCallback(async (rec: StoredRecording) => {
+      try {
+          const [{ buildEcgReport }, full] = await Promise.all([
+              import('./services/ecgReport'),
+              recordingVault.load(rec)
+          ]);
+          const pdf = buildEcgReport(full);
+          if (!pdf) {
+              showSessionNotice('This recording has no ECG trace for a report.');
+              return;
+          }
+          const filename = downloadFile([pdf], 'application/pdf', buildRecordingFilename(rec, 'pdf'));
+          showSessionNotice(`Saved ${filename}.`);
+      } catch (err) {
+          console.error('Could not save the ECG report', err);
+          showSessionNotice('This recording could not be saved as a report.');
+      }
+  }, [showSessionNotice]);
+
+  const handleSaveStoredEdf = useCallback(async (rec: StoredRecording) => {
+      try {
+          const [{ buildEdf }, full] = await Promise.all([
+              import('./services/edfExport'),
+              recordingVault.load(rec)
+          ]);
+          const edf = buildEdf(full);
+          if (!edf) {
+              showSessionNotice('This recording has no ECG trace to export.');
+              return;
+          }
+          const filename = downloadFile([edf], 'application/octet-stream', buildRecordingFilename(rec, 'edf'));
+          showSessionNotice(`Saved ${filename}.`);
+      } catch (err) {
+          console.error('Could not save the EDF+ file', err);
+          showSessionNotice('This recording could not be saved as an EDF+ file.');
+      }
+  }, [showSessionNotice]);
+
   useEffect(() => {
       if (!isRecordingSession) return;
       const id = window.setInterval(() => setRecordingElapsedSec(Math.floor(recordingKeeper.elapsedMs() / 1000)), 500);
@@ -3857,6 +3897,8 @@ export const App: React.FC = () => {
                       onToggleReplay={handleToggleReplay}
                       onLoadRecordingFile={handleLoadRecordingFile}
                       onReplayRecording={handleReplayStored}
+                      onSaveRecordingReport={handleSaveStoredReport}
+                      onSaveRecordingEdf={handleSaveStoredEdf}
                       onSaveRecordingFile={handleSaveStoredFile}
                       globalLens={globalLens}
                       primaryColor={uiConfig.primaryColor}

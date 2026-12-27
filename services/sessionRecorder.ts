@@ -566,16 +566,15 @@ export function parseFlightRecordingJson(raw: string): HeartFlightRecordingV1 {
   };
 }
 
-export function buildRecordingFilename(rec: Pick<RecordingInfo, 'startedAtMs'>): string {
+export function buildRecordingFilename(rec: Pick<RecordingInfo, 'startedAtMs'>, ext = 'json'): string {
   const d = new Date(Number.isFinite(rec.startedAtMs) ? rec.startedAtMs : Date.now());
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `heart-session-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.json`;
+  return `heart-session-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
 }
 
-/** Saves the recording file to the person's downloads and returns its name. */
-export function downloadRecording(info: RecordingInfo, pieces: readonly RecordingPiece[]): string {
-  const filename = buildRecordingFilename(info);
-  const blob = new Blob(recordingFileParts(info, pieces), { type: 'application/json;charset=utf-8' });
+/** Triggers a browser download from raw blob parts and returns the file name. */
+export function downloadFile(parts: BlobPart[], type: string, filename: string): string {
+  const blob = new Blob(parts, { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -585,6 +584,15 @@ export function downloadRecording(info: RecordingInfo, pieces: readonly Recordin
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return filename;
+}
+
+/** Saves the recording file to the person's downloads and returns its name. */
+export function downloadRecording(info: RecordingInfo, pieces: readonly RecordingPiece[]): string {
+  return downloadFile(
+    recordingFileParts(info, pieces),
+    'application/json;charset=utf-8',
+    buildRecordingFilename(info)
+  );
 }
 
 /** After a gap this long the ECG and motion start afresh. The beats are kept up to `KEEP_BEATS_MS` (timedBeats.ts). */
