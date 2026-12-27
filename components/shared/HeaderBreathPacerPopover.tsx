@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useMasterMute } from '../../hooks/useSettled';
 import { useSessionVoice, useTrainingProgram } from '../../hooks/useSessionVoice';
 import {
   Bell,
+  ChevronDown,
   Compass,
   Play,
   Sliders,
@@ -18,8 +19,11 @@ import {
 import type { BellType, BreathAudioConfig, BreathPhase, NoiseColor } from '../../types';
 import { NOISE_PROFILES } from '../../services/breathAudioEngine';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { sessionVoice } from '../../services/sessionVoice';
 import { programStep } from '../../services/trainingProgram';
+import { VOICES } from '../../services/voiceCatalog';
+import { VoicePicker } from './VoiceCustomizerPanel';
 import type { SessionDurationSec } from '../../services/calmSessionJournal';
 import { didPopoverActionStartSession, type PopoverBreathAction } from '../../services/guidedSessionUi';
 
@@ -176,6 +180,10 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
   onSessionStart
 }) => {
   const voiceState = useSessionVoice();
+  const [showVoices, setShowVoices] = useState(false);
+  const [voiceId, setVoiceId] = useState(() => sensoryCueEngine.getConfig().voiceId);
+  useEffect(() => sensoryCueEngine.subscribe(cfg => setVoiceId(cfg.voiceId)), []);
+  const voiceName = (VOICES.find(v => v.id === voiceId) ?? VOICES[0]).name;
   const programState = useTrainingProgram();
   const [masterMuted] = useMasterMute();
   const nextProgramStep =
@@ -558,6 +566,26 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
             {voiceState.on ? 'On' : 'Off'}
           </span>
         </button>
+      )}
+
+      {/* Which of the five voices speaks, shown once the guide is on */}
+      {voiceState.available && voiceState.on && (
+        <div className={`rounded-xl border px-3 ${subCardCls}`}>
+          <button
+            type="button"
+            aria-expanded={showVoices}
+            onClick={() => setShowVoices(v => !v)}
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          >
+            <span className="text-xs font-medium">{`Voice: ${voiceName}`}</span>
+            <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${showVoices ? 'rotate-180' : ''}`} />
+          </button>
+          {showVoices && (
+            <div className="pb-3">
+              <VoicePicker isDarkMode={isDarkMode} />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Next four-week program session row above Patterns */}

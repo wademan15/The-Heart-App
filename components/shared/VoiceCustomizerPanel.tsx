@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   Play,
   Square,
@@ -28,11 +28,9 @@ type OfflineSaveStatus =
   | { kind: 'done' }
   | { kind: 'partial'; failed: number };
 
-export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
-  isDarkMode = true,
-  compact = false,
-  showEnableToggle = false
-}) => {
+/** The five voices with a sample each, and a button that keeps the chosen one on this device. */
+export const VoicePicker: React.FC<{ isDarkMode: boolean }> = ({ isDarkMode }) => {
+  const headingId = useId();
   const [cfg, setCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [isSpeaking, setIsSpeaking] = useState<boolean>(() => sensoryCueEngine.isSpeaking());
   const [previewVoiceId, setPreviewVoiceId] = useState<VoiceId | null>(null);
@@ -47,25 +45,17 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
   }, []);
 
   useEffect(() => sensoryCueEngine.subscribe(setCfg), []);
-  useEffect(() => {
-    return sensoryCueEngine.subscribeSpeaking(speaking => {
-      setIsSpeaking(speaking);
-      if (!speaking) setPreviewVoiceId(null);
-    });
-  }, []);
+  useEffect(
+    () =>
+      sensoryCueEngine.subscribeSpeaking(speaking => {
+        setIsSpeaking(speaking);
+        if (!speaking) setPreviewVoiceId(null);
+      }),
+    []
+  );
 
   const activeVoice = VOICES.find(v => v.id === cfg.voiceId) ?? VOICES[0];
-  const effectiveVoiceVolPct = Math.round(cfg.masterVolume * cfg.voiceVolume * 100);
   const saveStatus: OfflineSaveStatus = saveStatusByVoice[cfg.voiceId] ?? { kind: 'idle' };
-
-  const handleToggleHeaderPreview = () => {
-    if (isSpeaking) {
-      sensoryCueEngine.cancelSpeech();
-    } else {
-      setPreviewVoiceId(cfg.voiceId);
-      sensoryCueEngine.previewVoice(cfg.voiceId);
-    }
-  };
 
   const handleSelectVoice = (voiceId: VoiceId) => {
     sensoryCueEngine.updateConfig({ voiceId });
@@ -104,6 +94,196 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
       ...prev,
       [targetVoice]: failed === 0 ? { kind: 'done' } : { kind: 'partial', failed }
     }));
+  };
+
+  const labelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const borderCls = isDarkMode ? 'border-slate-800/90' : 'border-slate-200';
+
+  return (
+    <div className="space-y-2.5">
+      {/* Five Recorded Voices Radio Group */}
+      <div>
+        <div
+          id={headingId}
+          className="sr-only"
+        >
+          Voice
+        </div>
+        <div
+          role="radiogroup"
+          aria-labelledby={headingId}
+          className="space-y-1.5"
+        >
+          {VOICES.map(voice => {
+            const selected = cfg.voiceId === voice.id;
+            const samplePlaying = isSpeaking && previewVoiceId === voice.id;
+            return (
+              <div
+                key={voice.id}
+                className={`min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition-colors ${
+                  selected
+                    ? isDarkMode
+                      ? 'border-amber-500/55 bg-amber-500/15 text-amber-100'
+                      : 'border-amber-500 bg-amber-50 text-amber-950'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/55 text-slate-200 hover:border-slate-700'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <label className="flex-1 min-w-0 flex items-center gap-2.5 cursor-pointer py-0.5">
+                  <input
+                    type="radio"
+                    name={headingId}
+                    value={voice.id}
+                    checked={selected}
+                    onChange={() => handleSelectVoice(voice.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                      selected
+                        ? isDarkMode
+                          ? 'border-amber-400 bg-amber-400/20'
+                          : 'border-amber-600 bg-amber-100'
+                        : isDarkMode
+                          ? 'border-slate-600 bg-slate-900'
+                          : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {selected && (
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          isDarkMode ? 'bg-amber-300' : 'bg-amber-600'
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold leading-tight">{voice.name}</span>
+                    <span
+                      className={`block text-[11px] leading-snug mt-0.5 ${
+                        selected
+                          ? isDarkMode
+                            ? 'text-amber-200/80'
+                            : 'text-amber-900/80'
+                          : labelCls
+                      }`}
+                    >
+                      {voice.description}
+                    </span>
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => handleSampleVoice(voice.id)}
+                  aria-label={samplePlaying ? `Stop ${voice.name} sample` : `Play ${voice.name} sample`}
+                  className={`h-8 w-8 inline-flex items-center justify-center rounded-md border shrink-0 transition-colors ${
+                    samplePlaying
+                      ? 'border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-600'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-300'
+                  }`}
+                >
+                  {samplePlaying ? (
+                    <Square size={10} fill="currentColor" />
+                  ) : (
+                    <Play size={11} fill="currentColor" />
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Offline Download for Selected Voice */}
+      <div className={`pt-2 border-t space-y-1.5 ${borderCls}`}>
+        <button
+          type="button"
+          onClick={handleSaveOffline}
+          disabled={saveStatus.kind === 'saving' || saveStatus.kind === 'done'}
+          className={`w-full min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${
+            saveStatus.kind === 'done'
+              ? isDarkMode
+                ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+                : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+              : isDarkMode
+                ? 'border-slate-700 bg-slate-900/75 text-slate-200 hover:text-white hover:border-slate-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:text-slate-950 hover:border-slate-400'
+          }`}
+        >
+          {saveStatus.kind === 'done' ? (
+            <>
+              <Check size={13} />
+              <span>{activeVoice.name} saved for offline use</span>
+            </>
+          ) : saveStatus.kind === 'saving' ? (
+            <>
+              <Download size={13} />
+              <span className="tabular-nums">
+                Saving {activeVoice.name}... {saveStatus.done} / {saveStatus.total}
+              </span>
+            </>
+          ) : saveStatus.kind === 'partial' ? (
+            <>
+              <Download size={13} />
+              <span>
+                {saveStatus.failed} clip{saveStatus.failed === 1 ? '' : 's'} missed — retry offline save
+              </span>
+            </>
+          ) : (
+            <>
+              <Download size={13} />
+              <span>Save this voice for offline use</span>
+            </>
+          )}
+        </button>
+
+        {saveStatus.kind === 'saving' && saveStatus.total > 0 && (
+          <div
+            role="progressbar"
+            aria-valuenow={saveStatus.done}
+            aria-valuemin={0}
+            aria-valuemax={saveStatus.total}
+            aria-label={`Saving ${activeVoice.name} for offline use`}
+            className={`w-full h-1.5 rounded-full overflow-hidden ${
+              isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
+            }`}
+          >
+            <div
+              className="h-full bg-amber-400 transition-all duration-150"
+              style={{ width: `${Math.round((saveStatus.done / saveStatus.total) * 100)}%` }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
+  isDarkMode = true,
+  compact = false,
+  showEnableToggle = false
+}) => {
+  const [cfg, setCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(() => sensoryCueEngine.isSpeaking());
+
+  useEffect(() => sensoryCueEngine.subscribe(setCfg), []);
+  useEffect(() => sensoryCueEngine.subscribeSpeaking(setIsSpeaking), []);
+
+  const activeVoice = VOICES.find(v => v.id === cfg.voiceId) ?? VOICES[0];
+  const effectiveVoiceVolPct = Math.round(cfg.masterVolume * cfg.voiceVolume * 100);
+
+  const handleToggleHeaderPreview = () => {
+    if (isSpeaking) {
+      sensoryCueEngine.cancelSpeech();
+    } else {
+      sensoryCueEngine.previewVoice(cfg.voiceId);
+    }
   };
 
   const labelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -192,103 +372,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
         </button>
       )}
 
-      {/* Five Recorded Voices Radio Group */}
-      <div>
-        <div
-          id="voice-picker-heading"
-          className={`text-[10px] font-mono uppercase tracking-wider mb-1.5 ${labelCls}`}
-        >
-          Voice
-        </div>
-        <div
-          role="radiogroup"
-          aria-labelledby="voice-picker-heading"
-          className="space-y-1.5"
-        >
-          {VOICES.map(voice => {
-            const selected = cfg.voiceId === voice.id;
-            const samplePlaying = isSpeaking && previewVoiceId === voice.id;
-            return (
-              <div
-                key={voice.id}
-                className={`min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition-colors ${
-                  selected
-                    ? isDarkMode
-                      ? 'border-amber-500/55 bg-amber-500/15 text-amber-100'
-                      : 'border-amber-500 bg-amber-50 text-amber-950'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/55 text-slate-200 hover:border-slate-700'
-                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
-                }`}
-              >
-                <label className="flex-1 min-w-0 flex items-center gap-2.5 cursor-pointer py-0.5">
-                  <input
-                    type="radio"
-                    name="heart-voice-choice"
-                    value={voice.id}
-                    checked={selected}
-                    onChange={() => handleSelectVoice(voice.id)}
-                    className="sr-only"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
-                      selected
-                        ? isDarkMode
-                          ? 'border-amber-400 bg-amber-400/20'
-                          : 'border-amber-600 bg-amber-100'
-                        : isDarkMode
-                          ? 'border-slate-600 bg-slate-900'
-                          : 'border-slate-300 bg-white'
-                    }`}
-                  >
-                    {selected && (
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          isDarkMode ? 'bg-amber-300' : 'bg-amber-600'
-                        }`}
-                      />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-semibold leading-tight">{voice.name}</span>
-                    <span
-                      className={`block text-[11px] leading-snug mt-0.5 ${
-                        selected
-                          ? isDarkMode
-                            ? 'text-amber-200/80'
-                            : 'text-amber-900/80'
-                          : labelCls
-                      }`}
-                    >
-                      {voice.description}
-                    </span>
-                  </span>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => handleSampleVoice(voice.id)}
-                  aria-label={samplePlaying ? `Stop ${voice.name} sample` : `Play ${voice.name} sample`}
-                  className={`h-8 w-8 inline-flex items-center justify-center rounded-md border shrink-0 transition-colors ${
-                    samplePlaying
-                      ? 'border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                      : isDarkMode
-                        ? 'border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-600'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-300'
-                  }`}
-                >
-                  {samplePlaying ? (
-                    <Square size={10} fill="currentColor" />
-                  ) : (
-                    <Play size={11} fill="currentColor" />
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <VoicePicker isDarkMode={isDarkMode} />
 
       {/* Voice Volume Balance */}
       <div className={`pt-2 border-t ${borderCls}`}>
@@ -341,67 +425,6 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
         </button>
       </div>
 
-      {/* Offline Download for Selected Voice */}
-      <div className={`pt-2 border-t space-y-1.5 ${borderCls}`}>
-        <button
-          type="button"
-          onClick={handleSaveOffline}
-          disabled={saveStatus.kind === 'saving' || saveStatus.kind === 'done'}
-          className={`w-full min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${
-            saveStatus.kind === 'done'
-              ? isDarkMode
-                ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
-                : 'border-emerald-500 bg-emerald-50 text-emerald-800'
-              : isDarkMode
-                ? 'border-slate-700 bg-slate-900/75 text-slate-200 hover:text-white hover:border-slate-600'
-                : 'border-slate-300 bg-white text-slate-800 hover:text-slate-950 hover:border-slate-400'
-          }`}
-        >
-          {saveStatus.kind === 'done' ? (
-            <>
-              <Check size={13} />
-              <span>{activeVoice.name} saved for offline use</span>
-            </>
-          ) : saveStatus.kind === 'saving' ? (
-            <>
-              <Download size={13} />
-              <span className="tabular-nums">
-                Saving {activeVoice.name}... {saveStatus.done} / {saveStatus.total}
-              </span>
-            </>
-          ) : saveStatus.kind === 'partial' ? (
-            <>
-              <Download size={13} />
-              <span>
-                {saveStatus.failed} clip{saveStatus.failed === 1 ? '' : 's'} missed — retry offline save
-              </span>
-            </>
-          ) : (
-            <>
-              <Download size={13} />
-              <span>Save this voice for offline use</span>
-            </>
-          )}
-        </button>
-
-        {saveStatus.kind === 'saving' && saveStatus.total > 0 && (
-          <div
-            role="progressbar"
-            aria-valuenow={saveStatus.done}
-            aria-valuemin={0}
-            aria-valuemax={saveStatus.total}
-            aria-label={`Saving ${activeVoice.name} for offline use`}
-            className={`w-full h-1.5 rounded-full overflow-hidden ${
-              isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-            }`}
-          >
-            <div
-              className="h-full bg-amber-400 transition-all duration-150"
-              style={{ width: `${Math.round((saveStatus.done / saveStatus.total) * 100)}%` }}
-            />
-          </div>
-        )}
-      </div>
     </div>
   );
 };
