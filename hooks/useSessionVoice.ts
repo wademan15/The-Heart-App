@@ -3,6 +3,7 @@ import type { BreathPhase } from '../types';
 import { trainingEngine } from '../services/coherenceTraining';
 import { sessionVoice, type SessionVoiceState } from '../services/sessionVoice';
 import { trainingProgram, type ProgramState } from '../services/trainingProgram';
+import { voicePlayer } from '../services/voicePlayer';
 
 const LOST_AFTER_MS = 5000;
 
@@ -25,7 +26,7 @@ export function useTrainingProgram(): ProgramState {
 
 /**
  * Mount once in App: feeds the spoken guide every 100 ms while a standard session runs,
- * and unlocks mobile speech synthesis on the first user tap while the spoken guide is on.
+ * and unlocks mobile audio playback on the first user tap while the spoken guide is on.
  */
 export function useSessionVoiceFeed(
   read: () => SessionVoiceFeedInput,
@@ -37,22 +38,14 @@ export function useSessionVoiceFeed(
   const voiceState = useSessionVoice();
   const unlockedRef = useRef(false);
 
-  // Mobile browsers only allow speechSynthesis after a direct user tap.
+  // Mobile browsers only allow Web Audio playback after a direct user tap.
   useEffect(() => {
     if (!voiceState.on || !voiceState.available || unlockedRef.current || typeof window === 'undefined') {
       return;
     }
     const unlock = () => {
       unlockedRef.current = true;
-      try {
-        if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
-          const silent = new SpeechSynthesisUtterance('');
-          silent.volume = 0;
-          window.speechSynthesis.speak(silent);
-        }
-      } catch {
-        // Ignore blocked speech unlock
-      }
+      voicePlayer.resume();
     };
     window.addEventListener('click', unlock, { once: true, capture: true });
     return () => {

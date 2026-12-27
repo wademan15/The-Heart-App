@@ -1,9 +1,21 @@
 import { audioArbiter } from './audioArbiter.ts';
 import { sensoryCueEngine } from './sensoryCueEngine.ts';
+import {
+  ALL_ZONE_LINES,
+  CLOSING_CUE_LINE,
+  DEFAULT_OPENING,
+  DEFAULT_TIPS,
+  LOST_SIGNAL_LINE,
+  PHASE_WORDS,
+  SPOKEN_GUIDE_ON_LINE,
+  ZONE_LINES,
+  numberToWords,
+  type VoiceZone
+} from './sessionVoiceData.ts';
 import type { BreathPhase } from '../types.ts';
 import type { ProgramVoiceLevel } from './trainingProgram.ts';
 
-export type VoiceZone = 'low' | 'mid' | 'high';
+export { DEFAULT_OPENING, DEFAULT_TIPS, numberToWords, type VoiceZone };
 
 export interface VoiceHeartInput {
   measured: boolean;
@@ -51,14 +63,6 @@ export interface SessionVoiceBeginOptions {
 }
 
 export const SESSION_VOICE_STORAGE_KEY = 'heartapp_session_voice_v1';
-export const DEFAULT_OPENING = 'Settle in, and follow the breath.';
-
-export const DEFAULT_TIPS: readonly string[] = [
-  'Let your shoulders drop and your jaw rest loose.',
-  'Breathe in through your nose and let the belly stay soft.',
-  'Keep each breath light and easy, with no need to fill up.',
-  'When your mind drifts, gently bring it back to the breath.'
-];
 
 const INITIAL_WORD_CYCLES: Record<ProgramVoiceLevel, number> = {
   full: 6,
@@ -81,82 +85,24 @@ const POST_LINE_WORD_CYCLES: Record<ProgramVoiceLevel, number> = {
 const MIN_WORD_PHASE_SEC = 1.2;
 const SPEECH_WATCHDOG_MS = 12_000;
 const SOUNDSCAPE_DUCK_SCALE = 0.45;
-const LOST_SIGNAL_LINE = 'Your heart signal is faint. Check that the sensor sits snug on your skin.';
-const CLOSING_CUE_LINE = 'Three more breaths.';
 
-const ZONE_LINES: Record<VoiceZone, readonly string[]> = {
-  high: [
-    'Your heart is moving with your breath. Stay right there.',
-    'Heart and breath are moving together now. Keep it easy.',
-    'Your heart is in step with your breathing. Nothing to change.',
-    'Your heart is following the breath. Let it carry on.'
-  ],
-  low: [
-    'Let the breath get smaller and softer. There is nothing to push.',
-    'Ease your shoulders and let the exhale take its time.',
-    'No need to force the rhythm. Just settle into a gentle breath.',
-    'Soften your belly and let each breath stay light and unhurried.'
-  ],
-  mid: [
-    'Part of your heart rhythm is following the breath. Keep going.',
-    'Stay with the pace. Let the exhale stay smooth and even.',
-    'Your heart is partly with the breath. Keep it relaxed.'
-  ]
-};
-
-const ONES_WORDS = [
-  'zero',
-  'one',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
-  'thirteen',
-  'fourteen',
-  'fifteen',
-  'sixteen',
-  'seventeen',
-  'eighteen',
-  'nineteen'
-];
-
-const TENS_WORDS = ['', '', 'twenty', 'thirty', 'forty', 'fifty'];
-
-export function numberToWords(n: number): string {
-  const v = Math.max(0, Math.round(n));
-  if (v < 20) return ONES_WORDS[v];
-  if (v < 60) {
-    const tens = Math.floor(v / 10);
-    const ones = v % 10;
-    return ones === 0 ? TENS_WORDS[tens] : `${TENS_WORDS[tens]}-${ONES_WORDS[ones]}`;
-  }
-  return String(v);
-}
-
-function durationToWords(totalSec: number): string {
+function durationToDigits(totalSec: number): string {
   const s = Math.max(0, Math.round(totalSec));
   const mins = Math.floor(s / 60);
   const secs = s % 60;
   if (mins === 0) {
-    return `${numberToWords(secs)} ${secs === 1 ? 'second' : 'seconds'}`;
+    return `${secs} ${secs === 1 ? 'second' : 'seconds'}`;
   }
-  const minPart = `${numberToWords(mins)} ${mins === 1 ? 'minute' : 'minutes'}`;
+  const minPart = `${mins} ${mins === 1 ? 'minute' : 'minutes'}`;
   if (secs === 0) return minPart;
-  const secPart = `${numberToWords(secs)} ${secs === 1 ? 'second' : 'seconds'}`;
+  const secPart = `${secs} ${secs === 1 ? 'second' : 'seconds'}`;
   return `${minPart} and ${secPart}`;
 }
 
 export function closingLine(input: { durationSec: number; highSec: number | null }): string {
-  const first = `That is ${durationToWords(input.durationSec)}.`;
+  const first = `That is ${durationToDigits(input.durationSec)}.`;
   if (typeof input.highSec === 'number' && Number.isFinite(input.highSec) && input.highSec >= 5) {
-    return `${first} Your heart moved with your breath for ${durationToWords(input.highSec)}.`;
+    return `${first} Your heart moved with your breath for ${durationToDigits(input.highSec)}.`;
   }
   return first;
 }
@@ -309,8 +255,8 @@ function saveVoicePref(on: boolean): void {
   }
 }
 
-function hasSpeechSynthesis(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+function isBrowserEnv(): boolean {
+  return typeof window !== 'undefined';
 }
 
 export class SessionVoice {
@@ -320,9 +266,9 @@ export class SessionVoice {
   private caption: string | null = null;
   private title: string | null = null;
   private claimed = false;
+  private sessionPreloadLines: readonly string[] = [];
 
   private ownSpeaking = false;
-  private awaitingStart = false;
   private speechStartedAtMs = 0;
   private speechWatchdog: ReturnType<typeof setTimeout> | null = null;
 
@@ -353,18 +299,14 @@ export class SessionVoice {
     });
 
     sensoryCueEngine.subscribeSpeaking(speaking => {
-      if (speaking) {
-        if (this.ownSpeaking) {
-          this.awaitingStart = false;
-        }
-      } else if (this.ownSpeaking && !this.awaitingStart) {
+      if (!speaking && this.ownSpeaking) {
         this.finishOwnSpeechTracking();
       }
     });
   }
 
   isAvailable(): boolean {
-    return hasSpeechSynthesis();
+    return isBrowserEnv();
   }
 
   isOn(): boolean {
@@ -381,8 +323,15 @@ export class SessionVoice {
         sensoryCueEngine.updateConfig({ voiceEnabled: true });
       }
       this.publish();
+      if (isBrowserEnv()) {
+        const toPreload =
+          this.active && this.sessionPreloadLines.length > 0
+            ? [...PHASE_WORDS, ...this.sessionPreloadLines]
+            : [...PHASE_WORDS];
+        void sensoryCueEngine.preloadSpeech(toPreload);
+      }
       if (!audioArbiter.isMuted()) {
-        this.speakOwn('Spoken guide on.');
+        this.speakOwn(SPOKEN_GUIDE_ON_LINE);
       }
     } else {
       this.cancelOwnSpeech();
@@ -414,6 +363,16 @@ export class SessionVoice {
     this.title = options.title;
     this.caption = null;
     this.claimed = false;
+    this.sessionPreloadLines = [
+      options.opening,
+      ...options.tips,
+      ...ALL_ZONE_LINES,
+      LOST_SIGNAL_LINE,
+      CLOSING_CUE_LINE
+    ];
+    if (this.isOn() && isBrowserEnv()) {
+      void sensoryCueEngine.preloadSpeech([...PHASE_WORDS, ...this.sessionPreloadLines]);
+    }
     this.publish();
   }
 
@@ -466,6 +425,7 @@ export class SessionVoice {
     this.active = false;
     this.caption = null;
     this.title = null;
+    this.sessionPreloadLines = [];
     if (this.claimed) {
       this.claimed = false;
       audioArbiter.release('session-voice');
@@ -474,9 +434,8 @@ export class SessionVoice {
   }
 
   private speakOwn(text: string): void {
-    if (!hasSpeechSynthesis() || audioArbiter.isMuted() || !this.isOn()) return;
+    if (!isBrowserEnv() || audioArbiter.isMuted() || !this.isOn()) return;
     this.ownSpeaking = true;
-    this.awaitingStart = true;
     this.speechStartedAtMs = Date.now();
     this.clearWatchdog();
     audioArbiter.setSoundscapeDuck('session-voice', SOUNDSCAPE_DUCK_SCALE);
@@ -493,7 +452,6 @@ export class SessionVoice {
 
   private finishOwnSpeechTracking(): void {
     this.ownSpeaking = false;
-    this.awaitingStart = false;
     this.clearWatchdog();
     audioArbiter.clearSoundscapeDuck('session-voice');
   }

@@ -667,12 +667,12 @@ class ModuleAudioEngineService {
     alienAudioEngine.start('horizon');
 
     const title = meta?.shortTitle || 'Sound Studio';
-    const bpmText =
-      this.telemetry.bpm > 0 ? `Heart rate ${Math.round(this.telemetry.bpm)}, ` : '';
-    sensoryCueEngine.speak(
-      `${title} sound active. ${bpmText}coherence ${Math.round(this.telemetry.coherenceScore)} percent.`,
-      { interrupt: true }
-    );
+    const score = Math.round(this.telemetry.coherenceScore);
+    const detail =
+      this.telemetry.bpm > 0
+        ? `Heart rate ${Math.round(this.telemetry.bpm)}, coherence ${score} percent.`
+        : `Coherence ${score} percent.`;
+    sensoryCueEngine.speak(`${title} sound active. ${detail}`, { interrupt: true });
     this.emit();
   }
 

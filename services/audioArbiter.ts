@@ -100,13 +100,6 @@ class AudioArbiterService {
     }
     if (next) {
       this.stopAll();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // Ignore
-        }
-      }
       this.contexts.forEach(ctx => {
         if (ctx.state === 'running') ctx.suspend().catch(() => {});
       });
@@ -326,5 +319,5 @@ export const createAudioContext = (): AudioContext | null => {
   return ctx;
 };
 
-/** Convenience guard for code that speaks or plays audio outside an AudioContext (e.g. speechSynthesis). */
+/** Convenience guard for code that speaks or plays audio outside a local AudioContext. */
 export const isMasterMuted = (): boolean => audioArbiter.isMuted();

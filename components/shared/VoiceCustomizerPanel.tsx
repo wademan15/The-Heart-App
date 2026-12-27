@@ -1,18 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Square,
   RotateCcw,
   Bell,
   MessageSquare,
-  Volume2
+  Volume2,
+  Download,
+  Check
 } from 'lucide-react';
 import {
   sensoryCueEngine,
-  SensoryCueConfig,
-  VOICE_PRESETS,
-  DEFAULT_VOICE_PREVIEW_PHRASE
+  type SensoryCueConfig
 } from '../../services/sensoryCueEngine';
+import { VOICES, type VoiceId } from '../../services/voiceCatalog';
+import { voicePlayer } from '../../services/voicePlayer';
 
 interface VoiceCustomizerPanelProps {
   isDarkMode?: boolean;
@@ -20,10 +22,11 @@ interface VoiceCustomizerPanelProps {
   showEnableToggle?: boolean;
 }
 
-const getLangCode = (lang: string): string => {
-  if (!lang) return 'other';
-  return lang.split(/[-_]/)[0].toLowerCase();
-};
+type OfflineSaveStatus =
+  | { kind: 'idle' }
+  | { kind: 'saving'; done: number; total: number }
+  | { kind: 'done' }
+  | { kind: 'partial'; failed: number };
 
 export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
   isDarkMode = true,
@@ -31,61 +34,81 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
   showEnableToggle = false
 }) => {
   const [cfg, setCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
-    sensoryCueEngine.getAvailableVoices()
-  );
   const [isSpeaking, setIsSpeaking] = useState<boolean>(() => sensoryCueEngine.isSpeaking());
-  const [langFilter, setLangFilter] = useState<string>('all');
-  const [sampleText, setSampleText] = useState<string>('');
+  const [previewVoiceId, setPreviewVoiceId] = useState<VoiceId | null>(null);
+  const [saveStatusByVoice, setSaveStatusByVoice] = useState<Partial<Record<VoiceId, OfflineSaveStatus>>>({});
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => sensoryCueEngine.subscribe(setCfg), []);
-  useEffect(() => sensoryCueEngine.subscribeVoices(setVoices), []);
-  useEffect(() => sensoryCueEngine.subscribeSpeaking(setIsSpeaking), []);
+  useEffect(() => {
+    return sensoryCueEngine.subscribeSpeaking(speaking => {
+      setIsSpeaking(speaking);
+      if (!speaking) setPreviewVoiceId(null);
+    });
+  }, []);
 
-  const speechSupported =
-    typeof window !== 'undefined' && 'speechSynthesis' in window;
-
-  const availableLangs = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const v of voices) {
-      const code = getLangCode(v.lang);
-      counts.set(code, (counts.get(code) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => {
-        if (a[0] === 'en') return -1;
-        if (b[0] === 'en') return 1;
-        return b[1] - a[1];
-      })
-      .map(([code]) => code);
-  }, [voices]);
-
-  const filteredVoices = useMemo(() => {
-    if (langFilter === 'all') return voices;
-    return voices.filter(v => getLangCode(v.lang) === langFilter);
-  }, [voices, langFilter]);
-
-  const resolvedVoice = useMemo(
-    () => sensoryCueEngine.getResolvedVoice(voices),
-    [voices, cfg.voiceURI]
-  );
-
+  const activeVoice = VOICES.find(v => v.id === cfg.voiceId) ?? VOICES[0];
   const effectiveVoiceVolPct = Math.round(cfg.masterVolume * cfg.voiceVolume * 100);
+  const saveStatus: OfflineSaveStatus = saveStatusByVoice[cfg.voiceId] ?? { kind: 'idle' };
 
-  const handleTogglePreview = () => {
+  const handleToggleHeaderPreview = () => {
     if (isSpeaking) {
       sensoryCueEngine.cancelSpeech();
     } else {
-      sensoryCueEngine.previewVoice(sampleText || DEFAULT_VOICE_PREVIEW_PHRASE);
+      setPreviewVoiceId(cfg.voiceId);
+      sensoryCueEngine.previewVoice(cfg.voiceId);
     }
+  };
+
+  const handleSelectVoice = (voiceId: VoiceId) => {
+    sensoryCueEngine.updateConfig({ voiceId });
+    setPreviewVoiceId(voiceId);
+    sensoryCueEngine.previewVoice(voiceId);
+  };
+
+  const handleSampleVoice = (voiceId: VoiceId) => {
+    if (isSpeaking && previewVoiceId === voiceId) {
+      sensoryCueEngine.cancelSpeech();
+      return;
+    }
+    setPreviewVoiceId(voiceId);
+    sensoryCueEngine.previewVoice(voiceId);
+  };
+
+  const handleSaveOffline = async () => {
+    const targetVoice = cfg.voiceId;
+    if (saveStatusByVoice[targetVoice]?.kind === 'saving') return;
+
+    setSaveStatusByVoice(prev => ({
+      ...prev,
+      [targetVoice]: { kind: 'saving', done: 0, total: 1 }
+    }));
+
+    const failed = await voicePlayer.saveOffline(targetVoice, (done, total) => {
+      if (!mountedRef.current) return;
+      setSaveStatusByVoice(prev => ({
+        ...prev,
+        [targetVoice]: { kind: 'saving', done, total }
+      }));
+    });
+
+    if (!mountedRef.current) return;
+    setSaveStatusByVoice(prev => ({
+      ...prev,
+      [targetVoice]: failed === 0 ? { kind: 'done' } : { kind: 'partial', failed }
+    }));
   };
 
   const labelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const valueCls = isDarkMode ? 'text-slate-200' : 'text-slate-900';
   const borderCls = isDarkMode ? 'border-slate-800/90' : 'border-slate-200';
-  const inputBgCls = isDarkMode
-    ? 'bg-slate-900/90 border-slate-800 text-slate-200 placeholder:text-slate-500 focus:border-amber-500/50'
-    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500';
 
   return (
     <div className={compact ? 'space-y-2.5' : 'space-y-3'}>
@@ -94,18 +117,9 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className={`text-xs font-semibold ${valueCls}`}>Voice Studio</span>
-            {cfg.voicePreset === 'custom' && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
-                Custom
-              </span>
-            )}
           </div>
           <div className="text-[10px] font-mono text-slate-500 leading-snug break-words">
-            {resolvedVoice
-              ? `${cfg.voiceURI ? '' : 'Auto · '}${resolvedVoice.name}`
-              : speechSupported
-                ? 'System Default Voice'
-                : 'Speech API unavailable'}
+            {activeVoice.name} · {activeVoice.description}
           </div>
         </div>
 
@@ -126,10 +140,9 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
 
           <button
             type="button"
-            onClick={handleTogglePreview}
-            disabled={!speechSupported}
+            onClick={handleToggleHeaderPreview}
             aria-label={isSpeaking ? 'Stop voice preview' : 'Test voice'}
-            className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-40 ${
+            className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
               isSpeaking
                 ? 'border-rose-500/45 bg-rose-500/15 text-rose-800 dark:text-rose-300 hover:bg-rose-500/25'
                 : isDarkMode
@@ -179,184 +192,127 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
         </button>
       )}
 
-      {/* Voice Persona Presets */}
+      {/* Five Recorded Voices Radio Group */}
       <div>
-        <div className={`text-[10px] font-mono uppercase tracking-wider mb-1.5 ${labelCls}`}>
-          Voice Profile
+        <div
+          id="voice-picker-heading"
+          className={`text-[10px] font-mono uppercase tracking-wider mb-1.5 ${labelCls}`}
+        >
+          Voice
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {VOICE_PRESETS.map(preset => {
-            const active = cfg.voicePreset === preset.id;
+        <div
+          role="radiogroup"
+          aria-labelledby="voice-picker-heading"
+          className="space-y-1.5"
+        >
+          {VOICES.map(voice => {
+            const selected = cfg.voiceId === voice.id;
+            const samplePlaying = isSpeaking && previewVoiceId === voice.id;
             return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => {
-                  sensoryCueEngine.applyVoicePreset(preset.id);
-                }}
-                aria-pressed={active}
-                title={preset.description}
-                className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
-                  active
+              <div
+                key={voice.id}
+                className={`min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition-colors ${
+                  selected
                     ? isDarkMode
-                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                      ? 'border-amber-500/55 bg-amber-500/15 text-amber-100'
+                      : 'border-amber-500 bg-amber-50 text-amber-950'
                     : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/50 text-slate-300 hover:border-slate-700 hover:text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-950'
+                      ? 'border-slate-800 bg-slate-900/55 text-slate-200 hover:border-slate-700'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
                 }`}
               >
-                <div className="text-xs font-medium leading-tight">{preset.label}</div>
-                <div className="text-[10px] text-slate-500 leading-snug break-words mt-0.5">
-                  {preset.description}
-                </div>
-              </button>
+                <label className="flex-1 min-w-0 flex items-center gap-2.5 cursor-pointer py-0.5">
+                  <input
+                    type="radio"
+                    name="heart-voice-choice"
+                    value={voice.id}
+                    checked={selected}
+                    onChange={() => handleSelectVoice(voice.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`h-4 w-4 rounded-full border flex items-center justify-center shrink-0 ${
+                      selected
+                        ? isDarkMode
+                          ? 'border-amber-400 bg-amber-400/20'
+                          : 'border-amber-600 bg-amber-100'
+                        : isDarkMode
+                          ? 'border-slate-600 bg-slate-900'
+                          : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {selected && (
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          isDarkMode ? 'bg-amber-300' : 'bg-amber-600'
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold leading-tight">{voice.name}</span>
+                    <span
+                      className={`block text-[11px] leading-snug mt-0.5 ${
+                        selected
+                          ? isDarkMode
+                            ? 'text-amber-200/80'
+                            : 'text-amber-900/80'
+                          : labelCls
+                      }`}
+                    >
+                      {voice.description}
+                    </span>
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => handleSampleVoice(voice.id)}
+                  aria-label={samplePlaying ? `Stop ${voice.name} sample` : `Play ${voice.name} sample`}
+                  className={`h-8 w-8 inline-flex items-center justify-center rounded-md border shrink-0 transition-colors ${
+                    samplePlaying
+                      ? 'border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-600'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-300'
+                  }`}
+                >
+                  {samplePlaying ? (
+                    <Square size={10} fill="currentColor" />
+                  ) : (
+                    <Play size={11} fill="currentColor" />
+                  )}
+                </button>
+              </div>
             );
           })}
         </div>
       </div>
 
-      {/* System Voice Selection + Language Filter */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor="voice-select-control"
-            className={`text-[10px] font-mono uppercase tracking-wider ${labelCls}`}
-          >
-            System Voice ({filteredVoices.length})
-          </label>
-          {availableLangs.length > 1 && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setLangFilter('all')}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
-                  langFilter === 'all'
-                    ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40'
-                    : 'text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                ALL
-              </button>
-              {availableLangs.slice(0, 4).map(code => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLangFilter(code)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase transition-colors ${
-                    langFilter === code
-                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40'
-                      : 'text-slate-500 hover:text-slate-300'
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
-          )}
+      {/* Voice Volume Balance */}
+      <div className={`pt-2 border-t ${borderCls}`}>
+        <div className="flex items-center justify-between text-xs mb-1">
+          <span className={`inline-flex items-center gap-1 ${labelCls}`}>
+            <Volume2 size={11} /> Voice Level
+          </span>
+          <span className={`font-mono text-[10px] tabular-nums ${valueCls}`}>
+            {Math.round(cfg.voiceVolume * 100)}%
+            <span className="text-slate-500 ml-1">({effectiveVoiceVolPct}% eff)</span>
+          </span>
         </div>
-
-        <select
-          id="voice-select-control"
-          aria-label="Select speech synthesis voice"
-          value={cfg.voiceURI}
-          onChange={e => {
-            sensoryCueEngine.updateConfig({ voiceURI: e.target.value });
-          }}
-          disabled={!speechSupported}
-          className={`w-full h-8 px-2 rounded-lg border text-xs focus:outline-none disabled:opacity-50 ${inputBgCls}`}
-        >
-          <option value="">
-            Auto (Best Natural Voice{resolvedVoice && !cfg.voiceURI ? ` · ${resolvedVoice.name}` : ''})
-          </option>
-          {filteredVoices.map(v => (
-            <option key={v.voiceURI} value={v.voiceURI}>
-              {v.name} ({v.lang}){v.localService ? '' : ' · Cloud'}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Sliders: Speed, Pitch, Voice Volume */}
-      <div className={`space-y-2.5 pt-2 border-t ${borderCls}`}>
-        {/* Cadence / Speed */}
-        <div>
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className={labelCls}>Speed</span>
-            <span className={`font-mono text-[10px] tabular-nums ${valueCls}`}>
-              {cfg.voiceRate.toFixed(2)}×
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0.6}
-            max={1.4}
-            step={0.02}
-            value={cfg.voiceRate}
-            onChange={e =>
-              sensoryCueEngine.updateConfig({ voiceRate: parseFloat(e.target.value) })
-            }
-            aria-label="Voice speaking speed"
-            className="w-full accent-amber-400 cursor-pointer"
-          />
-          <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
-            <span>Slow</span>
-            <span>Natural</span>
-            <span>Brisk</span>
-          </div>
-        </div>
-
-        {/* Pitch / Warmth */}
-        <div>
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className={labelCls}>Pitch</span>
-            <span className={`font-mono text-[10px] tabular-nums ${valueCls}`}>
-              {cfg.voicePitch.toFixed(2)}
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0.5}
-            max={1.5}
-            step={0.02}
-            value={cfg.voicePitch}
-            onChange={e =>
-              sensoryCueEngine.updateConfig({ voicePitch: parseFloat(e.target.value) })
-            }
-            aria-label="Voice pitch"
-            className="w-full accent-amber-400 cursor-pointer"
-          />
-          <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
-            <span>Deep</span>
-            <span>Neutral</span>
-            <span>Bright</span>
-          </div>
-        </div>
-
-        {/* Voice Balance Level */}
-        <div>
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className={`inline-flex items-center gap-1 ${labelCls}`}>
-              <Volume2 size={11} /> Voice Level
-            </span>
-            <span className={`font-mono text-[10px] tabular-nums ${valueCls}`}>
-              {Math.round(cfg.voiceVolume * 100)}%
-              <span className="text-slate-500 ml-1">({effectiveVoiceVolPct}% eff)</span>
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0.1}
-            max={1.0}
-            step={0.05}
-            value={cfg.voiceVolume}
-            onChange={e =>
-              sensoryCueEngine.updateConfig({ voiceVolume: parseFloat(e.target.value) })
-            }
-            aria-label="Voice volume balance"
-            className="w-full accent-amber-400 cursor-pointer"
-          />
-        </div>
+        <input
+          type="range"
+          min={0.1}
+          max={1.0}
+          step={0.05}
+          value={cfg.voiceVolume}
+          onChange={e =>
+            sensoryCueEngine.updateConfig({ voiceVolume: parseFloat(e.target.value) })
+          }
+          aria-label="Voice volume balance"
+          className="w-full accent-amber-400 cursor-pointer"
+        />
       </div>
 
       {/* Lead-in Chime Option */}
@@ -385,34 +341,67 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
         </button>
       </div>
 
-      {/* Custom Preview Phrase Tester */}
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          sensoryCueEngine.previewVoice(sampleText || DEFAULT_VOICE_PREVIEW_PHRASE);
-        }}
-        className="flex items-center gap-1.5"
-      >
-        <input
-          type="text"
-          value={sampleText}
-          onChange={e => setSampleText(e.target.value)}
-          placeholder="Custom test phrase..."
-          aria-label="Custom phrase to preview voice"
-          className={`flex-1 min-w-0 h-8 px-2.5 rounded-lg border text-xs focus:outline-none ${inputBgCls}`}
-        />
+      {/* Offline Download for Selected Voice */}
+      <div className={`pt-2 border-t space-y-1.5 ${borderCls}`}>
         <button
-          type="submit"
-          disabled={!speechSupported}
-          className={`h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors shrink-0 disabled:opacity-40 ${
-            isDarkMode
-              ? 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-700'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950'
+          type="button"
+          onClick={handleSaveOffline}
+          disabled={saveStatus.kind === 'saving' || saveStatus.kind === 'done'}
+          className={`w-full min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-80 ${
+            saveStatus.kind === 'done'
+              ? isDarkMode
+                ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+                : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+              : isDarkMode
+                ? 'border-slate-700 bg-slate-900/75 text-slate-200 hover:text-white hover:border-slate-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:text-slate-950 hover:border-slate-400'
           }`}
         >
-          Speak
+          {saveStatus.kind === 'done' ? (
+            <>
+              <Check size={13} />
+              <span>{activeVoice.name} saved for offline use</span>
+            </>
+          ) : saveStatus.kind === 'saving' ? (
+            <>
+              <Download size={13} />
+              <span className="tabular-nums">
+                Saving {activeVoice.name}... {saveStatus.done} / {saveStatus.total}
+              </span>
+            </>
+          ) : saveStatus.kind === 'partial' ? (
+            <>
+              <Download size={13} />
+              <span>
+                {saveStatus.failed} clip{saveStatus.failed === 1 ? '' : 's'} missed — retry offline save
+              </span>
+            </>
+          ) : (
+            <>
+              <Download size={13} />
+              <span>Save this voice for offline use</span>
+            </>
+          )}
         </button>
-      </form>
+
+        {saveStatus.kind === 'saving' && saveStatus.total > 0 && (
+          <div
+            role="progressbar"
+            aria-valuenow={saveStatus.done}
+            aria-valuemin={0}
+            aria-valuemax={saveStatus.total}
+            aria-label={`Saving ${activeVoice.name} for offline use`}
+            className={`w-full h-1.5 rounded-full overflow-hidden ${
+              isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
+            }`}
+          >
+            <div
+              className="h-full bg-amber-400 transition-all duration-150"
+              style={{ width: `${Math.round((saveStatus.done / saveStatus.total) * 100)}%` }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };

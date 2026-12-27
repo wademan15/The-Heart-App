@@ -1,53 +1,12 @@
 import { audioArbiter, createAudioContext } from './audioArbiter.ts';
-
-export type VoicePresetId = 'calm' | 'warm' | 'crisp' | 'whisper' | 'custom';
-
-export interface VoicePresetDefinition {
-  id: Exclude<VoicePresetId, 'custom'>;
-  label: string;
-  description: string;
-  rate: number;
-  pitch: number;
-  volume: number;
-}
-
-export const VOICE_PRESETS: VoicePresetDefinition[] = [
-  {
-    id: 'calm',
-    label: 'Calm Guide',
-    description: 'Balanced somatic pacing',
-    rate: 0.92,
-    pitch: 0.96,
-    volume: 0.9
-  },
-  {
-    id: 'warm',
-    label: 'Warm Deep',
-    description: 'Slow, grounded lower timbre',
-    rate: 0.84,
-    pitch: 0.82,
-    volume: 0.95
-  },
-  {
-    id: 'crisp',
-    label: 'Crisp Lab',
-    description: 'Clear telemetry readout',
-    rate: 1.08,
-    pitch: 1.04,
-    volume: 1.0
-  },
-  {
-    id: 'whisper',
-    label: 'Soft Drift',
-    description: 'Gentle eyes-closed cueing',
-    rate: 0.78,
-    pitch: 0.9,
-    volume: 0.62
-  }
-];
-
-export const DEFAULT_VOICE_PREVIEW_PHRASE =
-  'Breathe gently. Heart coherence is settling into steady resonance.';
+import {
+  DEFAULT_VOICE_ID,
+  VOICE_SAMPLE_LINE,
+  clipIdsFor,
+  isVoiceId,
+  type VoiceId
+} from './voiceCatalog.ts';
+import { voicePlayer } from './voicePlayer.ts';
 
 export interface SensoryCueConfig {
   voiceEnabled: boolean;
@@ -55,11 +14,8 @@ export interface SensoryCueConfig {
   binauralEnabled: boolean;
   visualPulseEnabled: boolean;
   masterVolume: number;     // 0.0 - 1.0
-  voiceRate: number;        // 0.60 - 1.40
-  voicePitch: number;       // 0.50 - 1.50
+  voiceId: VoiceId;
   voiceVolume: number;      // 0.10 - 1.00 (relative to masterVolume)
-  voiceURI: string;         // '' = auto-select best natural voice
-  voicePreset: VoicePresetId;
   voiceLeadInChime: boolean;
 }
 
@@ -73,30 +29,24 @@ const DEFAULT_CONFIG: SensoryCueConfig = {
   binauralEnabled: false,
   visualPulseEnabled: true,
   masterVolume: 0.65,
-  voiceRate: 0.92,
-  voicePitch: 0.96,
+  voiceId: DEFAULT_VOICE_ID,
   voiceVolume: 0.9,
-  voiceURI: '',
-  voicePreset: 'calm',
   voiceLeadInChime: false
 };
 
 type ConfigListener = (cfg: SensoryCueConfig) => void;
-type VoicesListener = (voices: SpeechSynthesisVoice[]) => void;
 type SpeakingListener = (speaking: boolean) => void;
+
+interface QueuedUtterance {
+  text: string;
+  voiceId: VoiceId;
+  clipIds: string[];
+  leadIn: boolean;
+  force: boolean;
+}
 
 const clamp = (val: number, min: number, max: number): number =>
   Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : min;
-
-const detectMatchingPreset = (rate: number, pitch: number, volume: number): VoicePresetId => {
-  const match = VOICE_PRESETS.find(
-    p =>
-      Math.abs(p.rate - rate) < 0.015 &&
-      Math.abs(p.pitch - pitch) < 0.015 &&
-      Math.abs(p.volume - volume) < 0.025
-  );
-  return match ? match.id : 'custom';
-};
 
 const loadPersistedConfig = (): SensoryCueConfig => {
   if (typeof window === 'undefined' || !window.localStorage) {
@@ -106,8 +56,6 @@ const loadPersistedConfig = (): SensoryCueConfig => {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_CONFIG };
     const parsed = JSON.parse(raw) as Partial<SensoryCueConfig>;
-    const rate = clamp(parsed.voiceRate ?? DEFAULT_CONFIG.voiceRate, 0.6, 1.4);
-    const pitch = clamp(parsed.voicePitch ?? DEFAULT_CONFIG.voicePitch, 0.5, 1.5);
     const voiceVol = clamp(parsed.voiceVolume ?? DEFAULT_CONFIG.voiceVolume, 0.1, 1.0);
     return {
       voiceEnabled:
@@ -120,11 +68,8 @@ const loadPersistedConfig = (): SensoryCueConfig => {
           ? parsed.visualPulseEnabled
           : DEFAULT_CONFIG.visualPulseEnabled,
       masterVolume: clamp(parsed.masterVolume ?? DEFAULT_CONFIG.masterVolume, 0, 1),
-      voiceRate: rate,
-      voicePitch: pitch,
+      voiceId: isVoiceId(parsed.voiceId) ? parsed.voiceId : DEFAULT_CONFIG.voiceId,
       voiceVolume: voiceVol,
-      voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '',
-      voicePreset: detectMatchingPreset(rate, pitch, voiceVol),
       voiceLeadInChime:
         typeof parsed.voiceLeadInChime === 'boolean'
           ? parsed.voiceLeadInChime
@@ -135,23 +80,9 @@ const loadPersistedConfig = (): SensoryCueConfig => {
   }
 };
 
-const scoreVoice = (voice: SpeechSynthesisVoice): number => {
-  let score = 0;
-  const lang = (voice.lang || '').toLowerCase();
-  const name = (voice.name || '').toLowerCase();
-  if (lang.startsWith('en')) score += 40;
-  if (/natural|neural|enhanced|premium|online/.test(name)) score += 30;
-  if (/samantha|google us english|google uk english|daniel|karen|ava|allison|serena|aria|jenny/.test(name)) {
-    score += 20;
-  }
-  if (voice.localService) score += 5;
-  if (voice.default) score += 3;
-  return score;
-};
-
 /**
  * Unified Eyes-Closed Sensory Cue Engine
- * Coordinates Web Speech API spoken prompts, customizable voice profiles,
+ * Coordinates recorded MP3 spoken voice prompts across five voices,
  * procedural Web Audio harmonic chimes, stereo-panned Left/Right markers,
  * precise R-peak scheduled tones, and adaptive stereo binaural beat synthesis
  * through the shared AudioArbiter.
@@ -159,12 +90,14 @@ const scoreVoice = (voice: SpeechSynthesisVoice): number => {
 class SensoryCueEngineService {
   private config: SensoryCueConfig = loadPersistedConfig();
   private listeners = new Set<ConfigListener>();
-  private voicesListeners = new Set<VoicesListener>();
   private speakingListeners = new Set<SpeakingListener>();
 
-  private cachedVoices: SpeechSynthesisVoice[] = [];
   private isSpeakingNow = false;
+  private speechActive = false;
+  private speechGen = 0;
+  private speechQueue: QueuedUtterance[] = [];
   private leadInTimer: ReturnType<typeof setTimeout> | null = null;
+  private warnedTexts = new Set<string>();
 
   private ctx: AudioContext | null = null;
   private binauralNodes: {
@@ -191,15 +124,12 @@ class SensoryCueEngineService {
       }
     });
 
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.refreshVoices();
-      const synth = window.speechSynthesis;
-      if (typeof synth.addEventListener === 'function') {
-        synth.addEventListener('voiceschanged', () => this.refreshVoices());
-      } else {
-        synth.onvoiceschanged = () => this.refreshVoices();
+    // Master mute cancels voice playback and queue without clashing with session-voice's VOICE group
+    audioArbiter.subscribeMute(muted => {
+      if (muted) {
+        this.cancelSpeech();
       }
-    }
+    });
   }
 
   private persistConfig(): void {
@@ -212,63 +142,16 @@ class SensoryCueEngineService {
     }
   }
 
-  private notifySpeaking(speaking: boolean): void {
-    if (this.isSpeakingNow === speaking) return;
+  private notifySpeaking(speaking: boolean, force = false): void {
+    if (!force && this.isSpeakingNow === speaking) return;
     this.isSpeakingNow = speaking;
     this.speakingListeners.forEach(fn => fn(speaking));
   }
 
-  public refreshVoices(): SpeechSynthesisVoice[] {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      this.cachedVoices = [];
-      return [];
-    }
-    try {
-      const raw = window.speechSynthesis.getVoices() || [];
-      const sorted = [...raw].sort((a, b) => {
-        const diff = scoreVoice(b) - scoreVoice(a);
-        if (diff !== 0) return diff;
-        return a.name.localeCompare(b.name);
-      });
-      this.cachedVoices = sorted;
-      this.voicesListeners.forEach(fn => fn([...this.cachedVoices]));
-      return [...this.cachedVoices];
-    } catch {
-      return [...this.cachedVoices];
-    }
-  }
-
-  public getAvailableVoices(): SpeechSynthesisVoice[] {
-    if (this.cachedVoices.length === 0) {
-      return this.refreshVoices();
-    }
-    return [...this.cachedVoices];
-  }
-
-  public getResolvedVoice(voices?: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
-    const list = voices ?? this.getAvailableVoices();
-    if (list.length === 0) return null;
-
-    if (this.config.voiceURI) {
-      const exact = list.find(v => v.voiceURI === this.config.voiceURI);
-      if (exact) return exact;
-    }
-
-    return (
-      list.find(
-        v => /en/i.test(v.lang) && /natural|neural|samantha|google us english|daniel|karen|aria/i.test(v.name)
-      ) ||
-      list.find(v => /en/i.test(v.lang)) ||
-      list[0]
-    );
-  }
-
-  public subscribeVoices(listener: VoicesListener): () => void {
-    this.voicesListeners.add(listener);
-    listener(this.getAvailableVoices());
-    return () => {
-      this.voicesListeners.delete(listener);
-    };
+  private warnOnce(text: string, detail: string): void {
+    if (this.warnedTexts.has(text)) return;
+    this.warnedTexts.add(text);
+    console.warn(`[sensoryCueEngine] ${detail}: "${text}"`);
   }
 
   public isSpeaking(): boolean {
@@ -294,18 +177,8 @@ class SensoryCueEngineService {
     };
 
     next.masterVolume = clamp(next.masterVolume, 0, 1);
-    next.voiceRate = clamp(next.voiceRate, 0.6, 1.4);
-    next.voicePitch = clamp(next.voicePitch, 0.5, 1.5);
     next.voiceVolume = clamp(next.voiceVolume, 0.1, 1.0);
-
-    if (
-      partial.voicePreset === undefined &&
-      (partial.voiceRate !== undefined ||
-        partial.voicePitch !== undefined ||
-        partial.voiceVolume !== undefined)
-    ) {
-      next.voicePreset = detectMatchingPreset(next.voiceRate, next.voicePitch, next.voiceVolume);
-    }
+    next.voiceId = isVoiceId(next.voiceId) ? next.voiceId : this.config.voiceId;
 
     this.config = next;
 
@@ -327,32 +200,28 @@ class SensoryCueEngineService {
     return this.getConfig();
   }
 
-  public applyVoicePreset(presetId: Exclude<VoicePresetId, 'custom'>): SensoryCueConfig {
-    const preset = VOICE_PRESETS.find(p => p.id === presetId);
-    if (!preset) return this.getConfig();
-    return this.updateConfig({
-      voicePreset: preset.id,
-      voiceRate: preset.rate,
-      voicePitch: preset.pitch,
-      voiceVolume: preset.volume
-    });
-  }
-
   public resetVoiceDefaults(): SensoryCueConfig {
     return this.updateConfig({
-      voiceURI: DEFAULT_CONFIG.voiceURI,
-      voiceRate: DEFAULT_CONFIG.voiceRate,
-      voicePitch: DEFAULT_CONFIG.voicePitch,
+      voiceId: DEFAULT_CONFIG.voiceId,
       voiceVolume: DEFAULT_CONFIG.voiceVolume,
-      voicePreset: DEFAULT_CONFIG.voicePreset,
       voiceLeadInChime: DEFAULT_CONFIG.voiceLeadInChime
     });
   }
 
-  public previewVoice(customText?: string): void {
-    const trimmed = customText?.trim();
-    const phrase = trimmed && trimmed.length > 0 ? trimmed : DEFAULT_VOICE_PREVIEW_PHRASE;
-    this.speak(phrase, { interrupt: true, force: true });
+  public preloadSpeech(texts: readonly string[]): Promise<void> {
+    const ids = new Set<string>();
+    for (const text of texts) {
+      const seq = clipIdsFor(text);
+      if (!seq) continue;
+      for (const id of seq) ids.add(id);
+    }
+    if (ids.size === 0) return Promise.resolve();
+    return voicePlayer.preload(this.config.voiceId, Array.from(ids));
+  }
+
+  public previewVoice(voiceId?: VoiceId): void {
+    const targetVoice = voiceId && isVoiceId(voiceId) ? voiceId : this.config.voiceId;
+    this.speakWithVoice(VOICE_SAMPLE_LINE, targetVoice, { interrupt: true, force: true });
   }
 
   public subscribe(listener: ConfigListener): () => void {
@@ -375,13 +244,20 @@ class SensoryCueEngineService {
   }
 
   /**
-   * Spoken eyes-closed voice cue via browser Web Speech API.
+   * Spoken eyes-closed voice cue via recorded MP3 clips in the active voice.
    * Cancels stale queued speech when interrupt=true so phase transitions stay crisp.
    */
   public speak(text: string, options?: { interrupt?: boolean; force?: boolean; leadIn?: boolean }): void {
+    this.speakWithVoice(text, this.config.voiceId, options);
+  }
+
+  private speakWithVoice(
+    text: string,
+    voiceId: VoiceId,
+    options?: { interrupt?: boolean; force?: boolean; leadIn?: boolean }
+  ): void {
     if (audioArbiter.isMuted()) return; // Master mute is absolute, even for forced cues
     if (!this.config.voiceEnabled && !options?.force) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
     const now = Date.now();
     if (!options?.force && text === this.lastSpokenText && now - this.lastSpokenAt < 2500) {
@@ -390,65 +266,104 @@ class SensoryCueEngineService {
     this.lastSpokenText = text;
     this.lastSpokenAt = now;
 
-    if (this.leadInTimer) {
+    const clipIds = clipIdsFor(text);
+    const interrupt = options?.interrupt !== false;
+
+    if (!clipIds || clipIds.length === 0) {
+      this.warnOnce(text, 'Unknown spoken text');
+      if (interrupt) {
+        this.clearPendingSpeech();
+        this.notifySpeaking(false, true);
+      } else if (!this.speechActive) {
+        this.notifySpeaking(false, true);
+      }
+      return;
+    }
+
+    const item: QueuedUtterance = {
+      text,
+      voiceId,
+      clipIds,
+      leadIn: options?.leadIn !== false,
+      force: Boolean(options?.force)
+    };
+
+    if (interrupt) {
+      this.clearPendingSpeech();
+      this.dispatchSpeechItem(item);
+      return;
+    }
+
+    if (this.speechActive || this.leadInTimer !== null || voicePlayer.isPlaying()) {
+      this.speechQueue.push(item);
+      return;
+    }
+
+    this.dispatchSpeechItem(item);
+  }
+
+  private clearPendingSpeech(): void {
+    this.speechGen += 1;
+    this.speechQueue.length = 0;
+    this.speechActive = false;
+    if (this.leadInTimer !== null) {
       clearTimeout(this.leadInTimer);
       this.leadInTimer = null;
     }
+    voicePlayer.stop();
+  }
 
-    const dispatchUtterance = () => {
-      try {
-        const synth = window.speechSynthesis;
-        if (options?.interrupt !== false) {
-          synth.cancel();
-        }
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.rate = this.config.voiceRate;
-        utter.pitch = this.config.voicePitch;
-        utter.volume = Math.max(
-          0.05,
-          Math.min(1, this.config.masterVolume * this.config.voiceVolume)
-        );
+  private dispatchSpeechItem(item: QueuedUtterance): void {
+    const gen = this.speechGen;
+    this.speechActive = true;
 
-        const voices = this.getAvailableVoices();
-        const chosen = this.getResolvedVoice(voices);
-        if (chosen) {
-          utter.voice = chosen;
-          if (chosen.lang) utter.lang = chosen.lang;
-        }
-
-        utter.onstart = () => this.notifySpeaking(true);
-        utter.onend = () => this.notifySpeaking(false);
-        utter.onerror = () => this.notifySpeaking(false);
-
-        synth.speak(utter);
-      } catch {
+    const startPlayback = () => {
+      if (gen !== this.speechGen || audioArbiter.isMuted()) {
+        this.speechActive = false;
         this.notifySpeaking(false);
+        return;
       }
+
+      const volume = Math.max(0.05, Math.min(1, this.config.masterVolume * this.config.voiceVolume));
+      let hadError = false;
+      voicePlayer.play(item.voiceId, item.clipIds, {
+        volume,
+        onStart: () => {
+          if (gen === this.speechGen) {
+            this.notifySpeaking(true);
+          }
+        },
+        onError: err => {
+          hadError = true;
+          const msg = err instanceof Error ? err.message : 'Unable to load voice clip';
+          this.warnOnce(item.text, msg);
+        },
+        onEnd: () => {
+          if (gen !== this.speechGen) return;
+          this.speechActive = false;
+          const next = this.speechQueue.shift();
+          if (next && !audioArbiter.isMuted()) {
+            this.dispatchSpeechItem(next);
+          } else {
+            this.notifySpeaking(false, hadError);
+          }
+        }
+      });
     };
 
-    if (options?.leadIn !== false && this.config.voiceLeadInChime && this.config.chimesEnabled) {
-      this.playChime('crystal', { freqHz: 528, gainScale: 0.28, force: options?.force });
+    if (item.leadIn && this.config.voiceLeadInChime && this.config.chimesEnabled) {
+      this.playChime('crystal', { freqHz: 528, gainScale: 0.28, force: item.force });
       this.leadInTimer = setTimeout(() => {
         this.leadInTimer = null;
-        dispatchUtterance();
+        startPlayback();
       }, 160);
     } else {
-      dispatchUtterance();
+      startPlayback();
     }
   }
 
   public cancelSpeech(): void {
-    if (this.leadInTimer) {
-      clearTimeout(this.leadInTimer);
-      this.leadInTimer = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
-    }
+    this.clearPendingSpeech();
     this.notifySpeaking(false);
   }
 

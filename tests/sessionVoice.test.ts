@@ -10,68 +10,118 @@ const localStorageStub = {
   clear: () => mem.clear()
 };
 
-class FakeSpeechSynthesisUtterance {
-  text: string;
-  rate = 1;
-  pitch = 1;
-  volume = 1;
-  lang = '';
-  voice: unknown = null;
-  onstart: (() => void) | null = null;
-  onend: (() => void) | null = null;
-  onerror: (() => void) | null = null;
+const fetchedUrls: string[] = [];
+const playedClipIds: string[] = [];
+let stopCount = 0;
+let autoFinishSpeech = true;
+const activeSources: FakeAudioBufferSourceNode[] = [];
 
-  constructor(text: string) {
-    this.text = text;
+class FakeAudioBuffer {
+  readonly clipId: string;
+  readonly duration = 0.4;
+  constructor(clipId: string) {
+    this.clipId = clipId;
   }
 }
 
-const speechLog: FakeSpeechSynthesisUtterance[] = [];
-let cancelCount = 0;
-let autoFinishSpeech = true;
-let activeUtter: FakeSpeechSynthesisUtterance | null = null;
+class FakeGainNode {
+  gain = { value: 1, setValueAtTime: (v: number) => { this.gain.value = v; } };
+  connect() {}
+  disconnect() {}
+}
 
-const speechSynthesisStub = {
-  getVoices: () => [],
-  addEventListener: () => {},
-  speak: (utter: FakeSpeechSynthesisUtterance) => {
-    speechLog.push(utter);
-    activeUtter = utter;
-    utter.onstart?.();
+class FakeAudioBufferSourceNode {
+  buffer: FakeAudioBuffer | null = null;
+  onended: (() => void) | null = null;
+  private stopped = false;
+
+  connect() {}
+  disconnect() {}
+
+  start() {
+    const clipId = this.buffer?.clipId ?? '';
+    playedClipIds.push(clipId);
     if (autoFinishSpeech) {
-      activeUtter = null;
-      utter.onend?.();
+      queueMicrotask(() => {
+        if (!this.stopped) this.onended?.();
+      });
+    } else {
+      activeSources.push(this);
     }
-  },
-  cancel: () => {
-    cancelCount += 1;
-    const prev = activeUtter;
-    activeUtter = null;
-    prev?.onend?.();
   }
-};
+
+  stop() {
+    if (!this.stopped) {
+      this.stopped = true;
+      stopCount += 1;
+    }
+  }
+}
+
+class FakeAudioContext {
+  state: AudioContextState = 'running';
+  currentTime = 0;
+  destination = {};
+
+  async resume(): Promise<void> {
+    this.state = 'running';
+  }
+  async suspend(): Promise<void> {
+    this.state = 'suspended';
+  }
+  async close(): Promise<void> {
+    this.state = 'closed';
+  }
+  createGain(): FakeGainNode {
+    return new FakeGainNode();
+  }
+  createBufferSource(): FakeAudioBufferSourceNode {
+    return new FakeAudioBufferSourceNode();
+  }
+  async decodeAudioData(buf: ArrayBuffer): Promise<FakeAudioBuffer> {
+    const clipId = new TextDecoder().decode(new Uint8Array(buf));
+    return new FakeAudioBuffer(clipId);
+  }
+}
+
+const fakeFetch = (async (input: RequestInfo | URL) => {
+  const url = String(input);
+  fetchedUrls.push(url);
+  const m = /\/([^/]+)\.mp3$/.exec(url);
+  const clipId = m ? m[1] : url;
+  const bytes = new TextEncoder().encode(clipId);
+  return {
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  } as Response;
+}) as typeof fetch;
 
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: localStorageStub
 });
-Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+Object.defineProperty(globalThis, 'fetch', {
   configurable: true,
-  value: FakeSpeechSynthesisUtterance
+  value: fakeFetch
 });
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
   value: {
     localStorage: localStorageStub,
-    speechSynthesis: speechSynthesisStub
+    AudioContext: FakeAudioContext
   }
 });
 
 const { audioArbiter } = await import('../services/audioArbiter.ts');
 const { sensoryCueEngine } = await import('../services/sensoryCueEngine.ts');
+const { voicePlayer } = await import('../services/voicePlayer.ts');
+const { clipIdsFor } = await import('../services/voiceCatalog.ts');
 const SV = await import('../services/sessionVoice.ts');
 type VoiceHeartInput = import('../services/sessionVoice.ts').VoiceHeartInput;
 type ProgramVoiceLevel = import('../services/trainingProgram.ts').ProgramVoiceLevel;
+
+const flushAudio = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 
 const SAMPLE_TIPS = [
   'Let your shoulders drop away from your ears.',
@@ -171,10 +221,13 @@ const isHeartLine = (text: string, tips: readonly string[], opening: string) =>
 
 beforeEach(() => {
   mem.clear();
-  speechLog.length = 0;
-  cancelCount = 0;
+  fetchedUrls.length = 0;
+  playedClipIds.length = 0;
+  activeSources.length = 0;
+  stopCount = 0;
   autoFinishSpeech = true;
-  activeUtter = null;
+  sensoryCueEngine.cancelSpeech();
+  voicePlayer.resetForTests();
   audioArbiter.setMuted(false);
   audioArbiter.stopAll();
   sensoryCueEngine.updateConfig({ voiceEnabled: true });
@@ -318,34 +371,34 @@ test('nothing is returned while speaking is true', () => {
   assert.deepEqual(events, []);
 });
 
-test('closingLine formats exact singular, plural and optional highSec sentence', () => {
+test('closingLine formats exact singular, plural and optional highSec sentence with digits', () => {
   assert.equal(
     SV.closingLine({ durationSec: 300, highSec: 130 }),
-    'That is five minutes. Your heart moved with your breath for two minutes and ten seconds.'
+    'That is 5 minutes. Your heart moved with your breath for 2 minutes and 10 seconds.'
   );
   assert.equal(
     SV.closingLine({ durationSec: 60, highSec: null }),
-    'That is one minute.'
+    'That is 1 minute.'
   );
   assert.equal(
     SV.closingLine({ durationSec: 61, highSec: 61 }),
-    'That is one minute and one second. Your heart moved with your breath for one minute and one second.'
+    'That is 1 minute and 1 second. Your heart moved with your breath for 1 minute and 1 second.'
   );
   assert.equal(
     SV.closingLine({ durationSec: 180, highSec: 4 }),
-    'That is three minutes.'
+    'That is 3 minutes.'
   );
   assert.equal(
     SV.closingLine({ durationSec: 180, highSec: 5 }),
-    'That is three minutes. Your heart moved with your breath for five seconds.'
+    'That is 3 minutes. Your heart moved with your breath for 5 seconds.'
   );
   assert.equal(
     SV.closingLine({ durationSec: 59, highSec: 21 }),
-    'That is fifty-nine seconds. Your heart moved with your breath for twenty-one seconds.'
+    'That is 59 seconds. Your heart moved with your breath for 21 seconds.'
   );
 });
 
-test('SessionVoice is off by default, updates captions while off, ducks while speaking, and distinguishes stop from master mute', () => {
+test('SessionVoice is off by default, updates captions while off, preloads on begin/setOn, ducks while speaking, and distinguishes stop from master mute', async () => {
   const voice = new SV.SessionVoice();
   assert.equal(voice.isOn(), false);
   assert.equal(voice.isAvailable(), true);
@@ -369,30 +422,54 @@ test('SessionVoice is off by default, updates captions while off, ducks while sp
     phaseSec: 4.2,
     heart: { measured: false, settling: false, lost: false, zone: null }
   });
+  await flushAudio();
   assert.equal(voice.getState().caption, SAMPLE_OPENING);
-  assert.equal(speechLog.length, 0, 'must not speak while off');
+  assert.equal(playedClipIds.length, 0, 'must not speak while off');
 
-  // Turning voice on re-enables sensoryCueEngine.voiceEnabled if it was off and announces itself
+  // Turning voice on re-enables sensoryCueEngine.voiceEnabled if it was off, preloads words, and announces itself
   sensoryCueEngine.updateConfig({ voiceEnabled: false });
   assert.equal(voice.isOn(), false);
   voice.setOn(true);
+  await flushAudio();
   assert.equal(sensoryCueEngine.getConfig().voiceEnabled, true);
   assert.equal(voice.isOn(), true);
-  assert.equal(speechLog[speechLog.length - 1]?.text, 'Spoken guide on.');
+  assert.equal(playedClipIds[playedClipIds.length - 1], clipIdsFor('Spoken guide on.')![0]);
+  const breatheInId = clipIdsFor('Breathe in')![0];
+  assert.ok(
+    fetchedUrls.some(u => u.endsWith(`/${breatheInId}.mp3`)),
+    'setOn(true) should preload breath phase words'
+  );
+
+  // Starting a session while voice is on preloads opening, tips, zone lines, and closing cue
+  fetchedUrls.length = 0;
+  voicePlayer.resetForTests();
+  voice.begin({
+    title: 'Week 1, session 1: Easy start',
+    voice: 'full',
+    tips: SAMPLE_TIPS,
+    opening: SAMPLE_OPENING
+  });
+  await flushAudio();
+  const closingId = clipIdsFor('Three more breaths.')![0];
+  const tipId = clipIdsFor(SAMPLE_TIPS[0])![0];
+  assert.ok(fetchedUrls.some(u => u.endsWith(`/${closingId}.mp3`)), 'begin() while on should preload closing cue');
+  assert.ok(fetchedUrls.some(u => u.endsWith(`/${tipId}.mp3`)), 'begin() while on should preload tips');
 
   // While speaking, soundscape ducks to 0.45 and clears when speech finishes
   autoFinishSpeech = false;
   voice.tick({
-    elapsedSec: 10,
-    remainingSec: 170,
-    cycle: 1,
+    elapsedSec: 0,
+    remainingSec: 180,
+    cycle: 0,
     phase: 'Inhale',
     phaseChanged: true,
     cycleSec: 10,
     phaseSec: 4.2,
     heart: { measured: false, settling: false, lost: false, zone: null }
   });
-  assert.equal(speechLog[speechLog.length - 1]?.text, 'Breathe in');
+  await flushAudio();
+  const openingIds = clipIdsFor(SAMPLE_OPENING)!;
+  assert.deepEqual(playedClipIds.slice(-openingIds.length), openingIds);
   assert.equal(audioArbiter.isActive('session-voice'), true);
   assert.equal(audioArbiter.getSoundscapeDuckFactor(), 0.45);
 
@@ -406,19 +483,20 @@ test('SessionVoice is off by default, updates captions while off, ducks while sp
   // Explicit arbiter stopChannel cancels speech AND turns Spoken guide preference OFF
   autoFinishSpeech = false;
   voice.tick({
-    elapsedSec: 14.2,
-    remainingSec: 165.8,
+    elapsedSec: 10,
+    remainingSec: 170,
     cycle: 1,
-    phase: 'Exhale',
+    phase: 'Inhale',
     phaseChanged: true,
     cycleSec: 10,
-    phaseSec: 5.8,
+    phaseSec: 4.2,
     heart: { measured: false, settling: false, lost: false, zone: null }
   });
+  await flushAudio();
   assert.equal(audioArbiter.isActive('session-voice'), true);
-  const cancelsBefore = cancelCount;
+  const stopsBefore = stopCount;
   audioArbiter.stopChannel('session-voice');
-  assert.ok(cancelCount > cancelsBefore, 'stop callback should cancel own speech');
+  assert.ok(stopCount > stopsBefore, 'stop callback should cancel own speech');
   assert.equal(voice.isOn(), false, 'stop callback must turn off Spoken guide when not muted');
   assert.equal(audioArbiter.getSoundscapeDuckFactor(), 1);
 
@@ -427,11 +505,12 @@ test('SessionVoice is off by default, updates captions while off, ducks while sp
 
   // Only cancels speech that this class started: external speech is left untouched
   autoFinishSpeech = false;
-  sensoryCueEngine.speak('External announcement.', { interrupt: true, leadIn: false });
-  const cancelsBeforeExternal = cancelCount;
+  sensoryCueEngine.speak('Sweep complete.', { interrupt: true, leadIn: false });
+  await flushAudio();
+  const stopsBeforeExternal = stopCount;
   voice.setOn(false);
   voice.end();
-  assert.equal(cancelCount, cancelsBeforeExternal, 'must not cancel speech started by another caller');
+  assert.equal(stopCount, stopsBeforeExternal, 'must not cancel speech started by another caller');
   sensoryCueEngine.cancelSpeech();
 });
 
