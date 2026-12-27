@@ -249,7 +249,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
         coaching={{ tone: summary.tierTone, text: summary.statusLine }}
         primary={
           hasPacerControl || linkedPacerRunning ? (
-            <button
+            <button data-breath-twin="true"
               type="button"
               onClick={linkedPacerRunning ? onStopLinkedPacer : onStartCalmBreath}
               className={linkedPacerRunning ? btnCls : primaryBtnCls}

@@ -453,6 +453,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Living Breath Guide */}
         <IntuitiveBentoCard
+          mobilePrimaryPicture
           title="Living Breath Guide"
           caption="Expand softly as you breathe in, soften slowly as you breathe out."
           rightHeader={

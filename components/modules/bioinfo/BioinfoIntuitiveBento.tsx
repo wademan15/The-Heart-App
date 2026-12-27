@@ -183,7 +183,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
             </button>
 
             {canControlPacer && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onTogglePacer}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium border transition-colors whitespace-nowrap ${
@@ -425,7 +425,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                   </div>
                 ) : timelineMarks.length <= 1 ? (
                   <p className={`text-xs ${subtleText}`}>
-                    Heartbeats arriving -- waiting for timing markers from active sensors.
+                    Heartbeats arriving — waiting for timing markers from active sensors.
                   </p>
                 ) : (
                   <>

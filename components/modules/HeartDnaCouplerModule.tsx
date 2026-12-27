@@ -289,7 +289,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HeartDnaLensCopy> = {
     shellBtn: 'Glow shell',
     motionOn: 'Slow spin',
     motionOff: 'Still',
-    sqiTitle: 'Signal noise detected -- tracking paused',
+    sqiTitle: 'Signal noise detected — tracking paused',
     sqiBody: (reason, pct) =>
       reason === 'EPOCH_REJECTED'
         ? 'Your strap signal had a bump or dropout. Sit still and check strap moisture; streaks and saved bests are paused until it clears.'
@@ -322,7 +322,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HeartDnaLensCopy> = {
     shellBtn: 'Standing Shell',
     motionOn: 'Slow motion',
     motionOff: 'Still',
-    sqiTitle: 'SQI Gate Active -- Corrupted Epoch Excluded',
+    sqiTitle: 'SQI Gate Active — Corrupted Epoch Excluded',
     sqiBody: (reason, pct) =>
       reason === 'EPOCH_REJECTED'
         ? 'Upstream sanitizer rejected the current HRV epoch. Trend logging, lock streaks, snapshots, and hardware records are paused.'
@@ -1204,7 +1204,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
             ? 'Waiting for heartbeats...'
             : 'Awaiting HRV spectrum (0.01-0.50 Hz)...'
           : isPlain
-            ? `Warming up (${warmupPct}%) -- collecting heartbeats...`
+            ? `Warming up (${warmupPct}%) — collecting heartbeats...`
             : `Buffering HRV FFT spectrum (${warmupPct}%)...`;
       return drawEmpty(msg);
     }
@@ -1989,7 +1989,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     }
     if (readiness.state === 'WARMUP') {
       return lens === 'INTUITIVE'
-        ? `Sit softly still and breathe near 6 breaths per minute -- warming up (${readiness.warmupPct}%) until enough beats settle.`
+        ? `Sit softly still and breathe near 6 breaths per minute — warming up (${readiness.warmupPct}%) until enough beats settle.`
         : `Warming up (${readiness.warmupPct}%): awaiting >=10 spectral bins and a resolved fundamental peak above 0.02 Hz.`;
     }
     const f0 = heartDna.fundamentalHz;
@@ -2001,7 +2001,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       }
       return 'Steady pace near 6 per minute. Keep breathing smooth and effortless as the colored overtone rungs brighten.';
     }
-    return `f0 ${f0.toFixed(3)} Hz · Integer ${heartDna.integerHarmonicLock.toFixed(0)}% · Exploratory Phi ${heartDna.phiCascadeLock.toFixed(0)}% (z = ${phiZ.toFixed(1)}, p = ${phiP.toFixed(3)} vs null ${fmt(heartDna.surrogateNullMean)}%) -- ${
+    return `f0 ${f0.toFixed(3)} Hz · Integer ${heartDna.integerHarmonicLock.toFixed(0)}% · Exploratory Phi ${heartDna.phiCascadeLock.toFixed(0)}% (z = ${phiZ.toFixed(1)}, p = ${phiP.toFixed(3)} vs null ${fmt(heartDna.surrogateNullMean)}%) — ${
       surrSig ? 'clears p < 0.05 (unadjusted live peek)' : 'within random spectral null'
     }.`;
   }, [lens, copy, sqiGate, readiness.state, readiness.warmupPct, heartDna, phiZ, phiP, surrSig]);

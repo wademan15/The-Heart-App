@@ -145,7 +145,7 @@ export function buildCardiopulmonaryIntuitiveCoachingLine(params: {
     tone: 'neutral',
     text: pacerRunning
       ? 'Follow the 6/min guide smoothly so your loop unfolds into a clean, repeating oval.'
-      : 'Tap Start 6/min Breath Guide below to bring your heart and lungs into one steady loop.'
+      : 'Press Breathe at the top to bring your heart and lungs into one steady loop.'
   };
 }
 

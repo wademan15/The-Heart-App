@@ -69,6 +69,11 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
   const [masterMuted] = useMasterMute();
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
+  // Yours first, then the first few; the gallery holds them all
+  const upFrontThemes = [
+    ...HEART_THEMES.filter(t => t.id === activeThemeId),
+    ...HEART_THEMES.filter(t => t.id !== activeThemeId)
+  ].slice(0, 6);
   const [showVoice, setShowVoice] = useState(false);
   const [showHeartbeat, setShowHeartbeat] = useState(false);
 
@@ -139,7 +144,7 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Palette size={15} style={{ color: primaryColor }} />
-                <span className="text-sm font-semibold">{`Themes (${HEART_THEMES.length})`}</span>
+                <span className="text-sm font-semibold">Theme</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -147,7 +152,7 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
                   onClick={onOpenThemeGallery}
                   className={`h-8 px-2.5 rounded-lg border text-xs font-medium ${btnCls}`}
                 >
-                  Full Gallery
+                  {`All ${HEART_THEMES.length} themes`}
                 </button>
                 <button
                   type="button"
@@ -160,8 +165,8 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
-              {HEART_THEMES.map(t => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {upFrontThemes.map(t => {
                 const selected = activeThemeId === t.id;
                 return (
                   <button
@@ -186,9 +191,7 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
                           style={{ backgroundColor: hex }}
                         />
                       ))}
-                      <span className="ml-auto text-[9px] uppercase text-slate-500">
-                        {t.mode === 'dark' ? 'N' : 'D'}
-                      </span>
+                      <span className="ml-auto text-[10px] text-slate-500">{t.mode === 'dark' ? 'Night' : 'Day'}</span>
                     </div>
                     <div className="text-[11px] font-medium truncate">{t.name}</div>
                   </button>

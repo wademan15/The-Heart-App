@@ -229,10 +229,10 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
       `Your chest pulse echo is ringing smoothly at ${peakHz.toFixed(2)} Hz (${purity}% clarity). Stay softly still to let the wave hold steady.`,
     coachingOpen: (isWarmup, left) =>
       isWarmup
-        ? `Listening to your chest motion -- ${Math.ceil(left)}s left before the echo graph settles.`
+        ? `Listening to your chest motion — ${Math.ceil(left)}s left before the echo graph settles.`
         : 'Relax your shoulders and let a gentle, effortless pause follow your exhale so your natural ~7 Hz chest pulse echo can rise clearly.',
     coachingNoisy:
-      'Movement or strap noise detected. Sit still and check strap contact -- streaks and records are paused until the signal settles.'
+      'Movement or strap noise detected. Sit still and check strap contact — streaks and records are paused until the signal settles.'
   },
   CLASSICAL: {
     title: 'Thoracic BCG / Aortic Standing-Wave Lab',
@@ -257,7 +257,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
         ? `Filling 4.0 s zero-phase Butterworth + Goertzel window (${Math.ceil(left)} s remaining for full narrowband resolution).`
         : 'Soften the ribcage and allow a brief, effortless post-exhale stillness so the ~7 Hz aortic pressure reflection emerges above thoracic motion noise.',
     coachingNoisy:
-      'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) -- lock streaks and record persistence paused.'
+      'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) — lock streaks and record persistence paused.'
   }
 };
 
@@ -424,8 +424,8 @@ const ProtocolStepperBar: React.FC<{
             <span className="leading-snug break-words">
               {isSqiGated
                 ? isIntuitive
-                  ? 'Signal noisy -- pausing echo sampling until stillness returns...'
-                  : 'SQI gated -- pausing clean standing-wave sampling until signal settles...'
+                  ? 'Signal noisy — pausing echo sampling until stillness returns...'
+                  : 'SQI gated — pausing clean standing-wave sampling until signal settles...'
                 : elapsedSec < 2.2
                   ? isIntuitive
                     ? 'Letting your chest settle into stillness...'
@@ -698,17 +698,16 @@ const StandingWaveOscilloscope: React.FC<{
         'size',
         intuitive ? `size +/-${st.smoothMaxAbs.toFixed(1)}` : `+/-${st.smoothMaxAbs.toFixed(1)} mG`
       );
+      // The card around it already names the wave in plain words
       const fullBadge = intuitive
-        ? 'Standing Wave · Locked in Place'
+        ? ''
         : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
       // Room for one more digit in the size, so the wording never flips as the wave grows
       const badgeRoom = width - 16 - ctx.measureText(`${sizeBadge}0`).width - 10;
       const leftBadge =
         ctx.measureText(fullBadge).width <= badgeRoom
           ? fullBadge
-          : intuitive
-            ? 'Locked Wave'
-            : `${BENTOV_LOCKED_CYCLES} Cycles`;
+          : `${BENTOV_LOCKED_CYCLES} Cycles`;
       ctx.fillText(leftBadge, 8, 13);
       ctx.textAlign = 'right';
       ctx.fillText(sizeBadge, width - 8, 13);
@@ -716,30 +715,28 @@ const StandingWaveOscilloscope: React.FC<{
 
     return (
       <div
-        className={`mt-3 pt-3 border-t ${
-          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-        }`}
+        className={
+          isIntuitive ? '' : `mt-3 pt-3 border-t ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`
+        }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono">
-          <span className={`leading-snug break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-            {isIntuitive
-              ? 'Standing Chest Wave (Locked in Place) · Dots mark calm turn-around peaks'
-              : 'Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points'}
-          </span>
-          <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
-            <CalmText>
-              {hasActiveSignal && isWarmedUp
-                ? isIntuitive
-                  ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
-                  : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
-                : hasActiveSignal
-                  ? 'Calibrating...'
-                  : '--'}
-            </CalmText>
-          </span>
-        </div>
+        {!isIntuitive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono">
+            <span className={`leading-snug break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+              Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points
+            </span>
+            <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
+              <CalmText>
+                {hasActiveSignal && isWarmedUp
+                  ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
+                  : hasActiveSignal
+                    ? 'Calibrating...'
+                    : '--'}
+              </CalmText>
+            </span>
+          </div>
+        )}
         <div
-          className={`w-full h-24 rounded-lg overflow-hidden border ${
+          className={`w-full ${isIntuitive ? 'h-48' : 'h-24'} rounded-lg overflow-hidden border ${
             isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
           }`}
         >
@@ -1453,7 +1450,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     if (!completedSummary || loggedToMemory) return;
 
     if (isSimulating) {
-      flashSaveNotice('Demo mode active -- simulated results are not saved to Coherence Memory');
+      flashSaveNotice('Demo mode active — simulated results are not saved to Coherence Memory');
       return;
     }
     if (!isConnected) {
@@ -1461,7 +1458,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       return;
     }
     if (sqiGate.gated || !completedSummary.sqiClean) {
-      flashSaveNotice('Signal noise detected during protocol -- repeat with a clean signal to save');
+      flashSaveNotice('Signal noise detected during protocol — repeat with a clean signal to save');
       return;
     }
 

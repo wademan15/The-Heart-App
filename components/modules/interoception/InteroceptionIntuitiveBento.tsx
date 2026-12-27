@@ -376,7 +376,7 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
               <span>Out-Breath Focus</span>
             </button>
 
-            <button
+            <button data-breath-twin="true"
               type="button"
               onClick={onTogglePacer}
               className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${

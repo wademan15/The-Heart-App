@@ -149,7 +149,7 @@ export function buildBioinfoIntuitiveCoaching(
 ): BioinfoLiveCoaching {
   if (input.sqiNoisy) {
     return {
-      text: 'Pause and sit softly still while the traces settle -- noisy beats are set aside so your timing stays clear.',
+      text: 'Pause and sit softly still while the traces settle — noisy beats are set aside so your timing stays clear.',
       tone: 'amber'
     };
   }

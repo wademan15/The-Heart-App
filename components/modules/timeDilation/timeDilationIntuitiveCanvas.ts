@@ -111,7 +111,7 @@ export function computeTimeDilationIntuitiveSummary(
     lastGuessSub =
       input.runPhase === 'ANALOG_WATCH'
         ? 'Watch the smooth hand for 10 seconds'
-        : 'Press Spacebar when it feels complete';
+        : 'Tap Mark Done when it feels complete';
   } else if (input.latest) {
     const feelWord =
       input.latest.ratio >= 1.04
@@ -178,7 +178,7 @@ export function buildTimeDilationIntuitiveCoaching(
   }
   if (input.runPhase === 'ANALOG_WATCH') {
     return {
-      text: 'Follow the smooth sweep hand for 10 seconds, then close your eyes and tap Spacebar each lap.',
+      text: 'Follow the smooth sweep hand for 10 seconds, then close your eyes and tap Mark Lap each time.',
       tone: 'sky'
     };
   }
@@ -186,8 +186,8 @@ export function buildTimeDilationIntuitiveCoaching(
     return {
       text:
         input.drillMode === 'BLIND_INTERVAL'
-          ? 'Clock stays hidden. Rest quietly and press Spacebar when the goal feels complete.'
-          : 'Clock dimmed. Tap Spacebar gently every time 10 seconds feel complete.',
+          ? 'Clock stays hidden. Rest quietly and tap Mark Done when the goal feels complete.'
+          : 'Clock dimmed. Tap Mark Lap gently every time 10 seconds feel complete.',
       tone: 'amber'
     };
   }
@@ -212,15 +212,15 @@ export function buildTimeDilationIntuitiveCoaching(
           ? `time felt faster (${t.ratio.toFixed(2)}x)`
           : 'your inner clock matched real time';
     return {
-      text: `${t.targetSec}s felt complete in ${t.objectiveSec.toFixed(1)} real seconds -- ${feel} (heart calm ${Math.round(t.meanCoherence)}%).`,
+      text: `${t.targetSec}s felt complete in ${t.objectiveSec.toFixed(1)} real seconds — ${feel} (heart calm ${Math.round(t.meanCoherence)}%).`,
       tone: t.ratio >= 1.04 ? 'amber' : t.ratio <= 0.96 ? 'sky' : 'teal'
     };
   }
   return {
     text:
       input.drillMode === 'BLIND_INTERVAL'
-        ? `Pick ${input.targetSec}s, press Start Time Check, close your eyes, and tap Spacebar when it feels done.`
-        : 'Press Start Time Check, watch the 10-second sweep, then tap Spacebar every perceived 10 seconds.',
+        ? `Pick ${input.targetSec}s, press Start Time Check, close your eyes, and tap Mark Done when it feels done.`
+        : 'Press Start Time Check, watch the 10-second sweep, then tap Mark Lap every perceived 10 seconds.',
     tone: 'slate'
   };
 }

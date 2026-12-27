@@ -77,7 +77,7 @@ export function computeResilienceIntuitiveSummary(args: {
         ? 'Rich & Flexible'
         : adaptabilityScorePct >= 45
           ? 'Steady Range'
-          : 'Flatter / Fatigued';
+          : 'One Simple Wave';
 
   const tierTone: ResilienceIntuitiveSummary['tierTone'] =
     adaptabilityScorePct === null
@@ -88,7 +88,7 @@ export function computeResilienceIntuitiveSummary(args: {
         ? 'teal'
         : adaptabilityScorePct >= 45
           ? 'sky'
-          : 'amber';
+          : 'sky';
 
   const scaleBars: ResilienceScaleBarItem[] = RESILIENCE_SCALE_LABELS.map((label, idx) => {
     const valid =
@@ -124,8 +124,8 @@ export function computeResilienceIntuitiveSummary(args: {
   let elasticityTone: ResilienceIntuitiveSummary['elasticityTone'] = 'slate';
   if (!isDerivedRr && cimvaCsd?.ready) {
     if (cimvaCsd.csdRiskLevel === 'TIPPING_RISK') {
-      elasticityLabel = 'Showing Fatigue';
-      elasticitySub = 'Slower rebound right now';
+      elasticityLabel = 'Slow Rebound';
+      elasticitySub = 'Taking longer to settle';
       elasticityTone = 'amber';
     } else if (cimvaCsd.csdRiskLevel === 'EARLY_WARNING') {
       elasticityLabel = 'Moderate';
@@ -133,7 +133,7 @@ export function computeResilienceIntuitiveSummary(args: {
       elasticityTone = 'sky';
     } else if (cimvaCsd.weberFastRecovery) {
       elasticityLabel = 'Responsive';
-      elasticitySub = 'Quick bounce-back, low fatigue';
+      elasticitySub = 'Quick bounce-back';
       elasticityTone = 'teal';
     } else {
       elasticityLabel = 'Steady';
@@ -210,12 +210,15 @@ export function buildResilienceIntuitiveCoaching(args: {
   if (pacerRunning) {
     return {
       tone: 'sky',
-      text: 'Slow 6/min breathing naturally organizes your shortest beat waves — watch the wider scales hold steady.'
+      text: 'Slow breathing gathers your beats into one simple wave, so this score drops while you follow the guide.'
     };
   }
   return {
-    tone: (summary.adaptabilityScorePct ?? 0) < 45 ? 'amber' : 'sky',
-    text: 'Short- and long-range patterns look slightly flatter right now — take a few slow 6/min breaths.'
+    tone: 'sky',
+    text:
+      (summary.adaptabilityScorePct ?? 0) < 45
+        ? 'Your heart is repeating one simple wave, as it does in slow breathing. Breathe freely to let its finer patterns show.'
+        : 'Some variety at every time scale. Breathe freely to let more of your finer patterns show.'
   };
 }
 

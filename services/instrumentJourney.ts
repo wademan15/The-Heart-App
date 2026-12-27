@@ -107,9 +107,26 @@ export function goalFrom(spec: InstrumentJourneySpec, normalVisits: JourneyVisit
   return spec.unit === '%' ? Math.min(normal + step, normal + (100 - normal) / 2) : normal + step;
 }
 
-export function formatJourneyValue(spec: InstrumentJourneySpec, value: number): string {
+/** Units that only mean something to a specialist; plain wording leaves them out. */
+const EXPERT_UNITS = new Set(['ratio', 'SI', 'D2']);
+
+export function formatJourneyValue(spec: InstrumentJourneySpec, value: number, plain = false): string {
   const n = value.toFixed(spec.decimals);
+  if (plain && EXPERT_UNITS.has(spec.unit)) return n;
   return spec.unit === '%' ? `${n}%` : `${n} ${spec.unit}`;
+}
+
+/** The goal as one short phrase; an instrument with no better direction names its usual range. */
+export function goalInWords(
+  spec: InstrumentJourneySpec,
+  goal: number | null,
+  range: [number, number] | null,
+  plain = false
+): string {
+  if (goal !== null) return `Goal ${spec.direction === 'down' ? 'under ' : ''}${formatJourneyValue(spec, goal, plain)}`;
+  return range
+    ? `Usual ${range[0].toFixed(spec.decimals)} to ${formatJourneyValue(spec, range[1], plain)}`
+    : 'No range yet';
 }
 
 /** The first visits that cover enough different days, and how many entries that took. */

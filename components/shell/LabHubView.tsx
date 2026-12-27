@@ -1,9 +1,8 @@
 import React from 'react';
-import { ArrowLeft, Headphones, LayoutGrid, Rows3, Search, VolumeX } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Rows3, Search } from 'lucide-react';
 import { CHAPTER_META, MODULE_MAP } from '../../config/moduleCatalog';
 import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../../config/instrumentMap';
 import { type ConsolidatedSuiteId } from '../../services/engineCapabilities';
-import { moduleAudioEngine, type ModuleAudioState } from '../../services/moduleAudioEngine';
 import {
   SuiteHeaderActionsSlotContext,
   SuiteHeaderReadoutSlotContext,
@@ -59,12 +58,9 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
 }) => {
   const isIntuitive = globalLens === 'INTUITIVE';
   const suiteMetrics = useCalmReadout(liveSuiteMetrics);
-  const [audioState, setAudioState] = React.useState<ModuleAudioState>(() => moduleAudioEngine.getState());
   const [titleSlot, setTitleSlot] = React.useState<HTMLDivElement | null>(null);
   const [readoutSlot, setReadoutSlot] = React.useState<HTMLDivElement | null>(null);
   const [actionsSlot, setActionsSlot] = React.useState<HTMLDivElement | null>(null);
-
-  React.useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
 
   const surfaceCls = isDarkMode
     ? 'bg-[rgb(var(--ht-card-rgb)/0.82)] border-[rgb(var(--ht-border-rgb)/0.72)]'
@@ -136,7 +132,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
         <div>
           <h1 className={`text-xl sm:text-2xl font-bold tracking-tight ${titleCls}`}>Lab</h1>
           <p className={`text-xs mt-0.5 ${mutedCls}`}>
-            {`${LAB_INSTRUMENT_COUNT} instruments in ${LAB_SUITE_COUNT} suites, all reading the same live heart.`}
+            One live heart, {LAB_SUITE_COUNT} questions to ask it.
           </p>
         </div>
 
@@ -221,67 +217,33 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {INSTRUMENT_MAP.map(suite => {
             const title = isIntuitive ? suite.intuitiveTitle : suite.title;
-            const subtitle = isIntuitive ? suite.intuitiveSubtitle : suite.subtitle;
-            const isAudioOn = audioState.activeModuleId === suite.id;
             const metric = suiteMetrics[suite.id];
+            const names = suite.instruments.map(i => (isIntuitive ? i.intuitiveTitle : i.title)).join(', ');
 
             return (
-              <div
+              <button
                 key={suite.id}
-                className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors group ${surfaceCls} ${
+                type="button"
+                data-lab-suite={suite.id}
+                data-instruments={suite.instruments.length}
+                onClick={() => onSelectSuite(suite.id)}
+                className={`rounded-2xl border p-4 text-left space-y-1.5 min-w-0 transition-colors group ${surfaceCls} ${
                   isDarkMode ? 'hover:border-cyan-500/40' : 'hover:border-cyan-500/60'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectSuite(suite.id)}
-                  className="text-left flex-1 min-w-0 space-y-1.5 focus:outline-none"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className={`text-sm font-semibold leading-snug ${isDarkMode ? 'text-slate-100 group-hover:text-cyan-200' : 'text-slate-900 group-hover:text-cyan-800'}`}>
-                      {title}
-                    </div>
-                    {metric && (
-                      <span className="text-[11px] font-mono tabular-nums shrink-0" style={{ color: primaryColor }}>
-                        {metric}
-                      </span>
-                    )}
-                  </div>
-                  <p className={`text-xs leading-relaxed line-clamp-2 ${mutedCls}`}>{subtitle}</p>
-                </button>
-
-                <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'}`}>
-                  <span className={`px-2 py-0.5 rounded-full border text-[10.5px] ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
-                    {`${suite.instruments.length} instruments`}
-                  </span>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => moduleAudioEngine.toggle(suite.id)}
-                      aria-label={isAudioOn ? `Stop sound for ${title}` : `Start sound for ${title}`}
-                      title={isAudioOn ? 'Stop this suite sounding' : 'Hear this suite'}
-                      className={`h-9 w-9 rounded-lg border inline-flex items-center justify-center transition-colors ${
-                        isAudioOn
-                          ? isDarkMode
-                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                            : 'border-amber-400 bg-amber-50 text-amber-800'
-                          : btnCls
-                      }`}
-                    >
-                      {isAudioOn ? <Headphones size={13} /> : <VolumeX size={13} />}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectSuite(suite.id)}
-                      className={`h-9 px-3 rounded-lg border text-[11px] font-medium transition-colors ${btnCls}`}
-                    >
-                      Open
-                    </button>
-                  </div>
-                </div>
-              </div>
+                <span className="flex items-baseline justify-between gap-2 text-[11px]">
+                  <span className={mutedCls}>{title}</span>
+                  {metric && (
+                    <span className="font-mono tabular-nums shrink-0" style={{ color: primaryColor }}>
+                      {metric}
+                    </span>
+                  )}
+                </span>
+                <span className={`block text-base font-semibold leading-snug ${isDarkMode ? 'text-slate-100 group-hover:text-cyan-200' : 'text-slate-900 group-hover:text-cyan-800'}`}>
+                  {suite.question}
+                </span>
+                <span className={`block text-xs leading-relaxed ${mutedCls}`}>{names}</span>
+              </button>
             );
           })}
         </div>
