@@ -274,6 +274,21 @@ export function programStep(index: number): ProgramStep | null {
   };
 }
 
+export interface ProgramToday {
+  /** new: never started. left: stopped partway. running: a session is waiting. complete: all twenty done. */
+  status: 'new' | 'left' | 'running' | 'complete';
+  next: ProgramStep | null;
+  doneToday: boolean;
+}
+
+/** Where the program stands today. Every screen that names a next session reads it here. */
+export function programToday(state: ProgramState, todayKey: string): ProgramToday {
+  const next = programStep(state.done.length);
+  const doneToday = state.done.some(d => d.dateKey === todayKey);
+  const status = !next ? 'complete' : state.startedKey !== null ? 'running' : state.done.length > 0 ? 'left' : 'new';
+  return { status, next, doneToday };
+}
+
 export function programConfig(
   step: Pick<ProgramStep, 'week'>,
   personalRate: number | null

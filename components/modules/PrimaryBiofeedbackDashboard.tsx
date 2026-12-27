@@ -62,6 +62,7 @@ import type {
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
 import { swingLine } from '../../services/coherenceTraining';
 import { useGuideLock } from '../../hooks/useTraining';
+import { TodayCard } from './home/TodayCard';
 import { TrainingMeter } from './home/TrainingMeter';
 import {
   SessionCompleteCard
@@ -143,6 +144,8 @@ export interface PrimaryBiofeedbackDashboardProps {
   palmHapticsEnabled?: boolean;
   onTogglePalmHaptics?: () => void;
   onExportSessionPng?: () => void;
+  onStartProgramSession?: () => void;
+  onOpenSweetSpot?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -229,6 +232,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   palmHapticsEnabled = false,
   onTogglePalmHaptics,
   onExportSessionPng,
+  onStartProgramSession,
+  onOpenSweetSpot,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -1703,6 +1708,19 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             <canvas ref={canvasRef} className="w-full h-full block" />
           </div>
         </div>
+
+        {/* One suggestion for today. It steps aside while a breath session runs or its ending is on screen. */}
+        {!pacerActive && !completedEntry && onStartProgramSession && onOpenSweetSpot && (
+          <TodayCard
+            isDarkMode={isDarkMode}
+            isDemo={isSimulating}
+            isReplaying={isReplaying}
+            journal={calmJournal}
+            onStartProgramSession={onStartProgramSession}
+            onOpenSweetSpot={onOpenSweetSpot}
+            onStartAtPace={rate => onSetPacerRate(rate, true, 0.42)}
+          />
+        )}
 
         {/* CARD 2: Full-Width Overall Balance Card */}
         <div className={`rounded-2xl border p-4 sm:p-5 flex flex-col gap-3 ${cardBg}`}>

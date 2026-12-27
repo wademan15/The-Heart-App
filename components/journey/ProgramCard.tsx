@@ -4,10 +4,9 @@ import { useSessionVoice, useTrainingProgram } from '../../hooks/useSessionVoice
 import { toDateKey } from '../../services/calmSessionJournal';
 import { sessionVoice } from '../../services/sessionVoice';
 import {
-  PROGRAM_LENGTH,
   PROGRAM_WEEKS,
   SESSIONS_PER_WEEK,
-  programStep,
+  programToday,
   trainingProgram,
   weekResult,
   type ProgramDone
@@ -69,9 +68,9 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
   const voice = useSessionVoice();
 
   const todayKey = toDateKey(Date.now());
-  const nextStep = programStep(program.done.length);
-  const isComplete = program.done.length >= PROGRAM_LENGTH;
-  const isRunning = program.startedKey !== null && !isComplete && nextStep !== null;
+  const { status, next: nextStep, doneToday } = programToday(program, todayKey);
+  const isComplete = status === 'complete';
+  const isRunning = status === 'running';
 
   const muted = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strong = isDarkMode ? 'text-slate-100' : 'text-slate-900';
@@ -180,7 +179,6 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
 
   // Running state
   const doneInWeek = nextStep.session - 1;
-  const doneToday = program.done.some(d => d.dateKey === todayKey);
   const completedWeeks = Math.floor(program.done.length / SESSIONS_PER_WEEK);
   const stepMin = Math.round(nextStep.durationSec / 60);
 
