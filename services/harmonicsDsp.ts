@@ -562,14 +562,17 @@ export function computeHarmonicStats(
     if (entry) entry.count += 1;
     else occupancy.set(deg.name, { count: 1, cents: deg.cents });
   }
+  // The five most frequent, in the order of the scale: ranked by share, two that are about as frequent
+  // would swap rows every few beats
   const occupancyList: OccupancyEntry[] = [...occupancy.entries()]
     .map(([name, info]) => ({
       name,
       pct: (info.count / Math.max(1, valid.length)) * 100,
       cents: info.cents
     }))
-    .sort((a, b) => b.pct - a.pct)
-    .slice(0, 5);
+    .sort((a, b) => b.pct - a.pct || a.cents - b.cents)
+    .slice(0, 5)
+    .sort((a, b) => a.cents - b.cents);
 
   const unisonCount = occupancy.get('Unison')?.count ?? 0;
   const unisonPct = valid.length ? (unisonCount / valid.length) * 100 : 0;
