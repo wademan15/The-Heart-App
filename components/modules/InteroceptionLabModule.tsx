@@ -2348,6 +2348,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
+      journeyValue={schandrySummary.meanAccPct}
       headerContent={
         <HeaderStatusReadout
           label={tab === 'SCHANDRY' ? copy.headerSchLabel : copy.headerWhLabel}

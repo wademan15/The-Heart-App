@@ -1871,6 +1871,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             ? `Vol ${Math.round(settings.volume * 100)}% · 396 Hz anchor · Calm / Whoosh`
             : 'Opt-in off'
       }}
+      journeyValue={cleanTrials.length}
       headerContent={
         <div className="flex items-center gap-2 min-w-0">
           <HeaderStatusReadout

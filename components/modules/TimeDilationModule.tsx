@@ -1973,6 +1973,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
           ? '144 Hz L / 151.1 Hz R · 7.1 Hz Theta'
           : 'Off (opt-in)'
       }}
+      journeyValue={avgRatio !== null ? Math.abs(avgRatio - 1) * 100 : null}
       headerContent={
         <HeaderStatusReadout
           label={copy.headerLabel}

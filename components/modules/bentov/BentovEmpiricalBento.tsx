@@ -661,10 +661,10 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
         accentHex={stage === 'EXHALE_PAUSE' ? '#f59e0b' : isLocked ? '#10b981' : '#06b6d4'}
         active={hasActiveSignal && !sqiGate.gated && (protocolRunning || isLocked || analysis.inStandingWaveZone)}
         isDarkMode={isDarkMode}
-        className="max-sm:order-[-20]"
+        className="order-[-20]"
       >
         {viewTab === 'STANDING_WAVE' ? (
-          <div className={`p-3.5 sm:p-4 max-sm:flex max-sm:flex-col max-sm:gap-2.5 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
+          <div className={`p-3.5 sm:p-4 flex flex-col gap-2.5 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
             {hasActiveSignal && !isWarmedUp && (
               <div className="mb-3 max-sm:mb-0 flex flex-col gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -702,7 +702,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               </span>
             </div>
 
-            <div className="w-full h-56 max-sm:order-[-20]">
+            <div className="w-full h-56 order-[-20]">
               {hasActiveSignal ? (
                 <SuperfluidSpectrumCanvas
                   spectrum={analysis.spectrum}

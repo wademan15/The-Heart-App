@@ -157,7 +157,7 @@ test('Mobile picture-fit evaluator selects topmost visible canvas or svg larger 
 test('Phone picture-first CSS stays strictly inside max-width 639px, supports 2-level Intuitive roots, and avoids broad multi-block Empirical :has() rules', () => {
   const css = readRepo('index.css');
   const marker = '@media (max-width: 639px)';
-  const idx = css.indexOf(marker);
+  const idx = css.indexOf(marker, css.indexOf('Picture-First Layout'));
   assert.ok(idx !== -1, 'index.css must define a @media (max-width: 639px) phone-only layout block');
 
   const block = css.slice(idx);
@@ -191,8 +191,8 @@ test('Phone picture-first CSS stays strictly inside max-width 639px, supports 2-
     'components/modules/zeropoint/ZeroPointEmpiricalBento.tsx'
   ]) {
     assert.ok(
-      readRepo(rel).includes('max-sm:order-[-20]'),
-      `${rel} must use explicit max-sm:order-[-20] for phone picture-first ordering`
+      readRepo(rel).includes('order-[-20]'),
+      `${rel} must use explicit order-[-20] for phone picture-first ordering`
     );
   }
 
@@ -218,17 +218,16 @@ test('Shell and primitives wire phone picker portal, 40px suite title actions, s
   assert.ok(shell.includes('useDialogFocus'), 'Mobile picker dialog must trap and restore focus');
   assert.ok(shell.includes('min-h-[44px]'), 'Mobile picker rows must be at least 44px tall');
   assert.ok(shell.includes('aria-current={active ? \'true\' : undefined}'), 'Active instrument row must be marked');
-  assert.ok(shell.includes('hidden sm:flex'), 'Desktop/tablet tablist must be preserved on sm+ screens');
 
   const wrapper = readRepo('components/ModuleWrapper.tsx');
   assert.ok(wrapper.includes('SuiteHeaderActionsSlotContext'), 'ModuleWrapper must consume suite title action slot');
-  assert.ok(wrapper.includes('<h2 className="sr-only sm:hidden">{title}</h2>'), 'Phone view must retain instrument heading');
-  assert.ok(wrapper.includes('h-10 w-10'), 'Phone suite title actions must have >= 40px touch targets');
+  assert.ok(wrapper.includes('<h2 className="sr-only">{title}</h2>'), 'Phone view must retain instrument heading');
+  assert.ok(readRepo('components/shared/InstrumentMoreMenu.tsx').includes('h-10 w-10'), 'Phone suite title actions must have >= 40px touch targets');
   assert.ok(wrapper.includes('data-suite-instrument-body='), 'Embedded body must mark itself for phone CSS ordering');
 
   const labHub = readRepo('components/shell/LabHubView.tsx');
   assert.ok(labHub.includes('SuiteHeaderActionsSlotContext.Provider'), 'LabHubView must provide suite header action slot');
-  assert.ok(labHub.includes('data-suite-mobile-actions="true"'), 'LabHubView must host phone instrument actions in suite title row');
+  assert.ok(labHub.includes('data-instrument-actions-slot="true"'), 'LabHubView must host phone instrument actions in suite title row');
 
   const audioPopover = readRepo('components/shared/ModuleAudioPopover.tsx');
   assert.ok(audioPopover.includes('iconOnlyButton'), 'ModuleAudioPopover must support compact 40x40 phone trigger');

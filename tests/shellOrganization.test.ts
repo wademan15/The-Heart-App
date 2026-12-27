@@ -139,16 +139,18 @@ test('Lab has two views and no legacy workspace presets anywhere in the shell', 
   assert.match(lab, /LAB_SUITE_COUNT\} Suites/, 'The Lab pill must show the real number of Lab suites');
 });
 
-test('An open suite has one header, and all its tabs stay in sight', () => {
+test('An open instrument has one title row, and its name opens the whole suite list', () => {
   const lab = readRepoFile('components/shell/LabHubView.tsx');
   const wrapper = readRepoFile('components/ModuleWrapper.tsx');
   const shell = readRepoFile('components/modules/ConsolidatedSuiteShell.tsx');
 
   assert.match(lab, /<SuitePageContext\.Provider value=\{true\}>/);
   assert.match(wrapper, /if \(isSuitePage && !isEmbedded && !isFocused\) \{/);
-  const tabBar = shell.slice(shell.indexOf('role="tablist"'), shell.indexOf('role="tablist"') + 300);
-  assert.match(tabBar, /flex flex-wrap/);
-  assert.doesNotMatch(tabBar, /overflow-x-auto|flex-nowrap/, 'A tab scrolled off the side is a hidden instrument (live-qa: clippedTablists is 0)');
+  assert.match(lab, /data-instrument-title-row="true"/);
+  assert.match(shell, /titleSlot \? createPortal\(pickerButton, titleSlot\) : pickerButton/);
+  assert.doesNotMatch(shell, /role="tablist"/, 'One way to change instrument: its name');
+  assert.match(shell, /tabs\.map\(\(tab, tabIdx\)/, 'The list holds every instrument of the suite');
+  assert.doesNotMatch(lab, /suite\.intuitiveSubtitle : suite\.subtitle\) : ''/, 'No subtitle above the picture');
 });
 
 test('Every screen has an address: App keeps the address bar and the screen in step', () => {
@@ -164,12 +166,12 @@ test('The shell carries no disclaimer line', () => {
   assert.doesNotMatch(app, /not a medical diagnostic device/);
 });
 
-test('A suite title is never cut: it wraps to two lines on a phone', () => {
-  const lab = readRepoFile('components/shell/LabHubView.tsx');
-  const title = lab.match(/<h1 className=\{`([^`]*)`\}>\{displayTitle\}<\/h1>/);
-  assert.ok(title, 'The suite page keeps one h1 with the suite name');
-  assert.match(title[1], /line-clamp-2/);
-  assert.doesNotMatch(title[1], /\btruncate\b/);
+test('An instrument name is never cut: it wraps to two lines on a phone', () => {
+  const shell = readRepoFile('components/modules/ConsolidatedSuiteShell.tsx');
+  const name = shell.match(/<span className="([^"]*)">\s*\{activeTabLabel\}/);
+  assert.ok(name, 'The title row shows the open instrument by name');
+  assert.match(name[1], /line-clamp-2/);
+  assert.doesNotMatch(name[1], /\btruncate\b/);
 });
 
 test('Search closes with Escape wherever the focus is, and listens only while open', () => {

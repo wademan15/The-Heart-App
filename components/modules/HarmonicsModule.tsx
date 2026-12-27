@@ -341,7 +341,7 @@ export const HarmonicsModule: React.FC<Props> = ({
 
   const linkedBreathScale = useMemo<number | null>(() => {
     if (bridgeSnap?.isRunning && Number.isFinite(bridgeSnap.orbScale)) {
-      return Math.max(0, Math.min(1, (bridgeSnap.orbScale - 0.3) / 0.7));
+      return Math.max(0, Math.min(1, (bridgeSnap.orbScale - 0.28) / 0.72));
     }
     if (isPacerRunning && pacerState) {
       const prog = Math.max(0, Math.min(1, pacerState.progress));
@@ -1294,6 +1294,7 @@ export const HarmonicsModule: React.FC<Props> = ({
       coachingPrefix={isIntuitive ? undefined : copy.statePrefix[opState]}
       coachingCue={isIntuitive ? undefined : coachingCue}
       coachingAccentColor={accentColor}
+      journeyValue={stats.isWarmedUp && provenance.isFresh && !provenance.signalNoisy ? stats.consonance : null}
       headerContent={
         <div className="flex items-center gap-2">
           <HeaderStatusReadout

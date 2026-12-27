@@ -1713,6 +1713,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           : `${effectiveSnap.fs > 0 ? `Z-Axis SCG · 0-${Math.round(effectiveSnap.nyquist)} Hz` : 'Z-Axis SCG'} · ${L.states[opState]}${isFrozen ? ' · Frozen' : ''}`
       }
       icon={<Activity className="w-4 h-4 text-orange-700 dark:text-orange-400" />}
+      journeyValue={intuitiveSummary.valveClarityPct}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

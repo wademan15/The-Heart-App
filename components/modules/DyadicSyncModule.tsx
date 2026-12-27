@@ -2308,6 +2308,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       subtitle={subtitle}
       icon={<Users className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
       isDarkMode={isDarkMode}
+      journeyValue={isLiveReady && !signalNoisy && partnerSource !== 'SIM_COUPLED' ? dyadic.plv * 100 : null}
       headerContent={
         <HeaderStatusReadout
           label={

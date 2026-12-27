@@ -2064,6 +2064,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             ? `${(ui.breathBpm / 60).toFixed(2)} Hz · CPC ${cpcText}${ui.cpc === null ? '' : '%'}`
             : `0.10 Hz · CPC ${cpcText}${ui.cpc === null ? '' : '%'}`
       }}
+      journeyValue={ui.isWarmingUp ? null : ui.cpc}
       headerContent={
         <HeaderStatusReadout
           label={plain ? 'Sync' : 'CPC'}

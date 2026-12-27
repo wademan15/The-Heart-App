@@ -28,6 +28,11 @@ import { getModuleIntuitiveCopy } from '../data/moduleIntuitiveCopy';
 import { MODULE_MAP } from '../config/moduleCatalog';
 import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 import { ModuleAudioPopover } from './shared/ModuleAudioPopover';
+import { InstrumentJourneyStrip, JourneyStepChip } from './journey/InstrumentJourneyStrip';
+import { INSTRUMENT_JOURNEYS } from '../config/instrumentJourneys';
+import { instrumentJourney } from '../services/instrumentJourney';
+import { alienAudioEngine } from '../services/alienAudioEngine';
+import { InstrumentMoreMenu } from './shared/InstrumentMoreMenu';
 
 export interface ModuleFocusContextValue {
     focusedModuleId: string | null;
@@ -48,9 +53,12 @@ export const ModuleIdContext = createContext<string | null>(null);
 export const EmbeddedInSuiteContext = createContext<boolean>(false);
 
 /**
- * Portal slot in the mobile (<sm) suite title row where the open embedded instrument
- * mounts its own Audio, Full Screen, Guide, and Info controls.
+ * Portal slots in the one title row of an open Lab instrument, at every screen size:
+ * the instrument's name (which opens the list of its suite), its one live number, and its
+ * Audio, Guide, Info and Full Screen controls.
  */
+export const SuiteHeaderTitleSlotContext = createContext<HTMLDivElement | null>(null);
+export const SuiteHeaderReadoutSlotContext = createContext<HTMLDivElement | null>(null);
 export const SuiteHeaderActionsSlotContext = createContext<HTMLDivElement | null>(null);
 
 /**
@@ -115,6 +123,8 @@ interface ModuleWrapperProps extends ThemeProps {
     haloIntensity?: number;
     /** Optional per-module override or enrichment for the collapsible inline "How to Use" quick-start drawer. */
     howToUse?: Partial<ModuleHowToGuide>;
+    /** The instrument's own number for its journey (config/instrumentJourneys.ts); null while it has none. */
+    journeyValue?: number | null;
     /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
     hideAudioButton?: boolean;
     /** On mobile (<sm), omit Minimize/Power chrome and label Audio/Guide for primary single-card consoles. */
@@ -134,6 +144,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     haloAccentHex,
     haloIntensity: haloIntensityProp,
     howToUse,
+    journeyValue,
     hideAudioButton = false,
     hideMobileWindowControls = false,
     isDarkMode: isDarkModeProp
@@ -148,7 +159,8 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const isDarkMode = isDarkModeProp ?? ctxDarkMode;
     const isEmbedded = useContext(EmbeddedInSuiteContext);
     const isSuitePage = useContext(SuitePageContext);
-    const mobileSuiteActionsSlot = useContext(SuiteHeaderActionsSlotContext);
+    const suiteActionsSlot = useContext(SuiteHeaderActionsSlotContext);
+    const suiteReadoutSlot = useContext(SuiteHeaderReadoutSlotContext);
 
     // ── Lens-aware frame copy ──────────────────────────────────────────────
     const { globalLens } = useContext(GlobalLensContext);
@@ -202,6 +214,28 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const isAudioPlaying = audioOverride
         ? isPowered && audioOverride.active
         : isUniversalAudioPlaying;
+
+    // ── The instrument's own journey ───────────────────────────────────────
+    const journeySpec = INSTRUMENT_JOURNEYS[id];
+    const isJourneyOpen = Boolean(journeySpec) && isPowered && (isFocused || (isEmbedded && isSuitePage));
+
+    useEffect(() => {
+        if (isJourneyOpen && journeyValue !== undefined) instrumentJourney.report(id, journeyValue);
+    }, [id, isJourneyOpen, journeyValue]);
+
+    useEffect(() => {
+        if (!isJourneyOpen) return;
+        instrumentJourney.open(id);
+        return () => instrumentJourney.close(id);
+    }, [id, isJourneyOpen]);
+
+    // Arriving at the instrument's own goal sounds once, in the person's chosen key
+    useEffect(() => {
+        if (!isJourneyOpen || !isAudioPlaying || journeySpec.ownCue) return;
+        return instrumentJourney.onGoal(goalId => {
+            if (goalId === id) alienAudioEngine.playKeyLockedCue('lock', 0.9);
+        });
+    }, [id, isJourneyOpen, isAudioPlaying, journeySpec]);
 
     const haloActive =
         isPowered && cueCfg.visualPulseEnabled && (isAudioPlaying || isFocused);
@@ -366,13 +400,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
     }`;
 
-    const mobileSuiteActionBtnClass = `h-10 w-10 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
-        isDarkMode
-            ? 'border-slate-800/90 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
-            : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
-    }`;
-
-    const hasMobileSuiteHeaderActions = Boolean(isEmbedded && !isFocused && mobileSuiteActionsSlot);
+    const hasSuiteHeaderRow = Boolean(isEmbedded && !isFocused && suiteActionsSlot);
     const isGuideOpen = showHowTo && (!isMinimized || isFocused);
 
     if (isSuitePage && !isEmbedded && !isFocused) {
@@ -398,10 +426,20 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 <div className="absolute inset-0 pointer-events-none z-0" style={textureStyle} />
             )}
 
-            {/* PHONE SUITE TITLE ROW: keep an accessible instrument heading and portal instrument actions into the suite header */}
-            {hasMobileSuiteHeaderActions && <h2 className="sr-only sm:hidden">{title}</h2>}
-            {hasMobileSuiteHeaderActions &&
-                mobileSuiteActionsSlot &&
+            {/* OPEN LAB INSTRUMENT: its number and controls sit in the page's one title row */}
+            {hasSuiteHeaderRow && <h2 className="sr-only">{title}</h2>}
+            {hasSuiteHeaderRow &&
+                suiteReadoutSlot &&
+                isPowered &&
+                createPortal(
+                    <>
+                        {headerContent}
+                        {isJourneyOpen && <JourneyStepChip id={id} isDarkMode={isDarkMode} />}
+                    </>,
+                    suiteReadoutSlot
+                )}
+            {hasSuiteHeaderRow &&
+                suiteActionsSlot &&
                 createPortal(
                     <>
                         {isPowered && !hideAudioButton && (
@@ -420,50 +458,22 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 globalLens={globalLens}
                             />
                         )}
-                        <button
-                            type="button"
-                            onClick={() => setFocusedModuleId(isFocused ? null : id)}
-                            className={mobileSuiteActionBtnClass}
-                            title={`Full screen for ${title}`}
-                            aria-label={`Full screen for ${title}`}
-                        >
-                            <Expand size={15} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleToggleHowTo}
-                            className={`h-10 w-10 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
-                                isGuideOpen
-                                    ? isDarkMode
-                                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
-                                        : 'border-cyan-500 bg-cyan-50 text-cyan-800'
-                                    : isDarkMode
-                                        ? 'border-slate-800/90 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
-                                        : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
-                            }`}
-                            title={isGuideOpen ? `Hide guide for ${title}` : `Show guide for ${title}`}
-                            aria-label={isGuideOpen ? `Hide guide for ${title}` : `Show guide for ${title}`}
-                            aria-expanded={isGuideOpen}
-                            aria-controls={`howto-${id}`}
-                        >
-                            <BookOpen size={15} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={onOpenInfo}
-                            className={mobileSuiteActionBtnClass}
-                            title={`About ${title}`}
-                            aria-label={`About ${title}`}
-                        >
-                            <Info size={15} />
-                        </button>
+                        <InstrumentMoreMenu
+                            title={title}
+                            isDarkMode={isDarkMode}
+                            isGuideOpen={isGuideOpen}
+                            guideId={`howto-${id}`}
+                            onToggleGuide={handleToggleHowTo}
+                            onOpenInfo={onOpenInfo}
+                            onFullScreen={() => setFocusedModuleId(id)}
+                        />
                     </>,
-                    mobileSuiteActionsSlot
+                    suiteActionsSlot
                 )}
 
             {/* INSTRUMENT HEADER */}
             <div
-                className={`${hasMobileSuiteHeaderActions ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start sm:justify-between gap-x-3 gap-y-2 ${
+                className={`${hasSuiteHeaderRow ? 'hidden' : 'flex'} flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start sm:justify-between gap-x-3 gap-y-2 ${
                     isEmbedded ? 'px-3 py-2' : 'px-3 sm:px-4 py-2.5'
                 } select-none border-b transition-colors relative z-10 min-w-0`}
                 style={headerStyle}
@@ -490,21 +500,13 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
                     <div className="flex flex-col min-w-0 flex-1">
                         <h2
-                            className={`heart-display-font text-[14px] font-semibold tracking-tight leading-snug break-words ${
+                            title={subtitle}
+                            className={`heart-instrument-title text-[15px] font-semibold tracking-tight leading-snug break-words ${
                                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
                             }`}
                         >
                             {title}
                         </h2>
-                        {subtitle && (
-                            <span
-                                className={`${isEmbedded ? 'hidden sm:inline ' : ''}text-[10px] sm:text-[11px] leading-snug break-words ${isIntuitive ? "" : "font-mono"} ${
-                                    isDarkMode ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                            >
-                                <CalmText>{subtitle}</CalmText>
-                            </span>
-                        )}
                     </div>
                 </div>
 
@@ -615,7 +617,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {/* ACTIVE AUDIO MODE CONTROL STRIP (Clean, appears only when this module's Audio Mode is active) */}
             {isAudioPlaying && (!isMinimized || isFocused) && (
                 <div
-                    className={`${hasMobileSuiteHeaderActions ? 'order-2 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    className={`${hasSuiteHeaderRow ? 'order-2 ' : ''}relative z-10 px-3 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
                         isDarkMode
                             ? 'bg-amber-950/20 border-amber-500/25 text-slate-200'
                             : 'bg-amber-50/80 border-amber-200 text-slate-800'
@@ -722,7 +724,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {/* INLINE VOICE CUSTOMIZER DRAWER (Opened from Active Audio Mode Strip) */}
             {isAudioPlaying && showVoiceStudio && (!isMinimized || isFocused) && (
                 <div
-                    className={`${hasMobileSuiteHeaderActions ? 'order-3 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-3 border-b ${
+                    className={`${hasSuiteHeaderRow ? 'order-3 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-3 border-b ${
                         isDarkMode
                             ? 'bg-[#090d15] border-slate-800/80 text-slate-200'
                             : 'bg-slate-50 border-slate-200 text-slate-800'
@@ -749,7 +751,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {(!isMinimized || isFocused) && (
                 <ModuleIdContext.Provider value={id}>
                     <div
-                        className={`${hasMobileSuiteHeaderActions ? 'order-1 sm:order-none ' : ''}relative min-h-[160px] z-10 flex-1 ${
+                        className={`${hasSuiteHeaderRow ? 'order-1 ' : ''}relative min-h-[160px] z-10 flex-1 ${
                             isEmbedded && !isFocused ? 'p-2.5 sm:p-5' : 'p-3 sm:p-5'
                         } min-w-0 overflow-x-clip`}
                     >
@@ -759,6 +761,9 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 className="min-w-0 w-full space-y-3"
                             >
                                 {children}
+                                {isJourneyOpen && (
+                                    <InstrumentJourneyStrip id={id} isDarkMode={isDarkMode} color={uiConfig.primaryColor} />
+                                )}
                                 {coachingCue && (
                                     <CoachingCueBar
                                         text={coachingCue}

@@ -6,6 +6,7 @@ import { useLens } from '../../shared/DualLensCard';
 import { HeaderStatusReadout } from '../../shared/ModuleTemplatePrimitives';
 import { audioArbiter } from '../../../services/audioArbiter';
 import { sensoryCueEngine } from '../../../services/sensoryCueEngine';
+import { breathSessionBridge } from '../../../services/breathSessionBridge';
 import { ReflexIntuitiveBento } from '../reflex/ReflexIntuitiveBento';
 import {
   ReflexEmpiricalBento,
@@ -14,6 +15,7 @@ import {
 import {
   INTUITIVE_REFLEX_STEPS,
   computeReflexSubPhase,
+  deepBreathCycleSec,
   type ReflexStepId
 } from '../reflex/reflexIntuitiveCanvas';
 
@@ -148,6 +150,17 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
   const lastIngestMsRef = useRef<number>(0);
   const scoringLockRef = useRef<boolean>(false);
   const lastPhaseKeyRef = useRef<string>('ready');
+  const startedPacerRef = useRef<boolean>(false);
+
+  // The deep-breath step runs on the header pacer; a pacer it started stops with it
+  useEffect(() => {
+    if (!running) return;
+    return () => {
+      if (!startedPacerRef.current) return;
+      startedPacerRef.current = false;
+      breathSessionBridge.requestStop();
+    };
+  }, [running]);
   const chimeEnabledRef = useRef<boolean>(false);
   chimeEnabledRef.current = chimeEnabled;
 
@@ -436,6 +449,10 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
     lastPhaseKeyRef.current = 'ready';
     setElapsedSec(0);
     setRunning(true);
+    if (REFLEX_STEPS[idx].id === 'deep_breath') {
+      startedPacerRef.current = !breathSessionBridge.getSnapshot()?.isRunning;
+      breathSessionBridge.requestRate(6, true, 0.5);
+    }
     maybeChime(256);
   };
 
@@ -471,7 +488,7 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
   const phaseCue = (() => {
     if (!running) return 'READY -- Press Start Maneuver';
     if (step.id === 'deep_breath') {
-      const cyc = elapsedSec % 10;
+      const cyc = deepBreathCycleSec(elapsedSec);
       return cyc < 5 ? `INHALE (${Math.ceil(5 - cyc)}s)` : `EXHALE (${Math.ceil(10 - cyc)}s)`;
     }
     if (step.id === 'valsalva') {
@@ -515,6 +532,7 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
   return (
     <ModuleWrapper
       id={id}
+      journeyValue={typeof outcomes.deep_breath?.value === 'number' ? outcomes.deep_breath.value : null}
       index={index}
       title={{
         intuitive: '5-Min Reflex Check',

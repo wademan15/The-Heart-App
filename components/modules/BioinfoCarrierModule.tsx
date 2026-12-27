@@ -2015,6 +2015,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
+      journeyValue={sqiGate.signalNoisy ? null : summary.compositeQuality}
       headerContent={
         <HeaderStatusReadout
           label={copy.headerLabel}

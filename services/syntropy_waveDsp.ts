@@ -507,7 +507,7 @@ export function resolveBreathPacing(input: SyntropyBreathInput): SyntropyBreathP
     typeof input.bridgeOrbScale === 'number' &&
     Number.isFinite(input.bridgeOrbScale)
   ) {
-    const swell = clamp((input.bridgeOrbScale - 0.30) / 0.70, 0, 1);
+    const swell = clamp((input.bridgeOrbScale - 0.28) / 0.72, 0, 1);
     let bpm = FALLBACK_BREATH_BPM;
     if (
       typeof input.bridgeRateBpm === 'number' &&
