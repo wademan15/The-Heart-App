@@ -501,7 +501,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
             <IntuitiveBentoCard isDarkMode={isDarkMode} className="justify-between">
               <div className="flex items-baseline justify-between gap-2">
                 <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
-                  Your Best Calming Pace
+                  Your Best Pace Today
                 </span>
                 {onOpenBreathPacer && (
                   <button

@@ -1,3 +1,4 @@
+import type { BeatSilence } from './services/timedBeats';
 
 export const ChakraType = {
   CROWN: 'Crown',
@@ -25,6 +26,8 @@ export interface HRMData {
   bpm: number;
   rrIntervals: number[];
   timestamp: number;
+  /** Stretches without beats, so the beats before a dropout keep their place (services/timedBeats.ts). */
+  silences?: readonly BeatSilence[];
   rrFlagPresent?: boolean;
   /** The sensor sends heart rate without the time between beats, so `rrIntervals` stays empty. */
   heartRateOnly?: boolean;
@@ -462,6 +465,8 @@ export interface DiagnosticsMetrics {
   respRate: number;
   /** Breaths/min read from the shape of the heartbeats, or null while no rate is clear. */
   ecgBreathBpm?: number | null;
+  /** The person's own breaths a minute from the best sensor, or 0 until a rate has settled. */
+  ownBreathBpm?: number;
   /** The breath at the newest beat: 0 lungs empty, pi lungs full. Null while the beats don't show it. */
   breathPhase?: { rad: number; atMs: number } | null;
   mainPeak: number;       

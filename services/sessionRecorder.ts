@@ -587,12 +587,12 @@ export function downloadRecording(info: RecordingInfo, pieces: readonly Recordin
   return filename;
 }
 
-/** Beats further apart than this belong to separate stretches: nothing is measured across the gap. */
+/** After a gap this long the ECG and motion start afresh. The beats are kept up to `KEEP_BEATS_MS` (timedBeats.ts). */
 export const BEAT_GAP_MS = 12_000;
 
 export interface FlightReplayCallbacks {
   /** `afterGap` marks the first beats after the sensor had been silent for longer than `BEAT_GAP_MS`. */
-  onHrEvent: (ev: { bpm: number; rrMs: number[]; timestampMs: number; rrFlagPresent: boolean; afterGap: boolean }) => void;
+  onHrEvent: (ev: { bpm: number; rrMs: number[]; timestampMs: number; rrFlagPresent: boolean; afterGap: boolean; gapMs: number }) => void;
   onEcgBatch: (samples: PolarEcgSample[]) => void;
   onAccBatch: (samples: PolarAccSample[]) => void;
   onPacerEvent?: (ev: RecordedPacerEvent) => void;
@@ -719,12 +719,14 @@ export class FlightReplayController {
     while (this.hrIdx < rec.hr.length && rec.hr[this.hrIdx].dt <= nextPlayhead) {
       const pkt = rec.hr[this.hrIdx];
       const hasBeats = pkt.rrMs.length > 0;
+      const gapMs = hasBeats && this.lastBeatDt >= 0 ? pkt.dt - this.lastBeatDt : 0;
       this.cb.onHrEvent({
         bpm: pkt.bpm,
         rrMs: pkt.rrMs,
         timestampMs: clockAt(pkt.dt),
         rrFlagPresent: pkt.rrFlagPresent,
-        afterGap: hasBeats && this.lastBeatDt >= 0 && pkt.dt - this.lastBeatDt > BEAT_GAP_MS
+        afterGap: gapMs > BEAT_GAP_MS,
+        gapMs
       });
       if (hasBeats) this.lastBeatDt = pkt.dt;
       this.hrIdx++;

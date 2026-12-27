@@ -15,7 +15,7 @@ import {
   type CalmPracticeEntry
 } from '../../services/calmSessionJournal';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
-import { getPersonalResonanceProfile } from '../../services/resonanceProfileStore';
+import { getPersonalResonanceProfile, isPaceCheckDue } from '../../services/resonanceProfileStore';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import type { StoredRecording } from '../../services/recordingVault';
@@ -23,6 +23,7 @@ import { formatLength } from '../../utils/formatLength';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { PatternsCard } from '../journey/PatternsCard';
+import { formatZoneTime, swingLine } from '../../services/coherenceTraining';
 import { TrainingPathCard } from '../journey/TrainingPathCard';
 import { RecordingsCard } from './RecordingsCard';
 
@@ -172,13 +173,17 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
-              <div className={`text-xs font-medium ${mutedCls}`}>Personal Sweet Spot</div>
+              <div className={`text-xs font-medium ${mutedCls}`}>{personalProfile ? 'Your Best Pace' : 'Personal Sweet Spot'}</div>
               <div className="text-2xl font-mono font-bold tabular-nums" style={{ color: primaryColor }}>
                 {sweetSpotRate ? `${sweetSpotRate.toFixed(1)} / min` : 'Not found yet'}
               </div>
               <div className={`text-xs leading-snug ${mutedCls}`}>
                 {sweetSpotRate
-                  ? 'The breathing pace where your own heart rhythm swings widest.'
+                  ? personalProfile
+                    ? `Where your heart swung widest on ${new Date(personalProfile.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. ${
+                        isPaceCheckDue(personalProfile) ? 'It moves over time, so find today\'s.' : 'It moves a little from day to day.'
+                      }`
+                    : 'The breathing pace where your own heart rhythm swings widest.'
                   : 'A five minute guided sweep finds the pace your heart answers to most.'}
               </div>
               <button
@@ -188,7 +193,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                 style={{ color: primaryColor }}
               >
                 <Compass size={12} />
-                <span>{sweetSpotRate ? 'Measure again (5 min)' : 'Find my sweet spot (5 min)'}</span>
+                <span>{sweetSpotRate ? (isPaceCheckDue(personalProfile) ? 'Find my pace today (5 min)' : 'Measure again (5 min)') : 'Find my best pace (5 min)'}</span>
               </button>
             </div>
 
@@ -378,6 +383,16 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                       {entry.beforeBpm > 0 && entry.afterBpm > 0 && (
                         <span className={`px-2 py-0.5 rounded-full border font-mono ${isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-200 text-slate-700'}`}>
                           {`${entry.beforeBpm} -> ${entry.afterBpm} BPM`}
+                        </span>
+                      )}
+                      {entry.guideScore !== undefined && entry.zoneSec && (
+                        <span className={`px-2 py-0.5 rounded-full border font-mono ${isDarkMode ? 'border-cyan-500/35 text-cyan-300' : 'border-cyan-500 text-cyan-800'}`}>
+                          {`In sync ${formatZoneTime(entry.zoneSec.high)}, score ${entry.guideScore}`}
+                        </span>
+                      )}
+                      {swingLine(entry.swingBpm) && (
+                        <span className={`px-2 py-0.5 rounded-full border ${isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-700'}`}>
+                          {`${Math.round(entry.swingBpm!)} beats of swing with each breath`}
                         </span>
                       )}
                       {entry.beforeBalance > 0 && entry.afterBalance > 0 && (

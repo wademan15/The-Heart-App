@@ -27,6 +27,15 @@ export type ResonanceScanPass = 'sweep' | 'refine';
 
 export const RESONANCE_STEPS: readonly number[] = [7.0, 6.5, 6.0, 5.5, 5.0, 4.5];
 
+/** Tried only when the slowest step wins, because then the best pace may be slower still. */
+export const SLOWEST_PACE = 4.0;
+
+/** The next pace once every planned one is measured, or null when the winner has a slower neighbour already. */
+export function paceBelowWinner(winner: number | null | undefined, tried: readonly number[]): number | null {
+  const slowest = Math.min(...tried);
+  return winner === slowest && slowest > SLOWEST_PACE && slowest <= 4.5 ? SLOWEST_PACE : null;
+}
+
 export interface ResonanceProtocolPreset {
   id: 'quick' | 'standard' | 'clinical';
   label: string;

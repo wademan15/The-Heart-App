@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { createPortal } from 'react-dom';
 import {
@@ -28,8 +28,10 @@ import {
 import type { QuickBreathProtocolId } from '../../services/workspacePrefs';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
 import { SessionTagRow } from '../journey/SessionTagRow';
-import { useTrainingState } from '../../hooks/useTraining';
-import { formatZoneTime, ZONE_NAMES } from '../../services/coherenceTraining';
+import { useGuideLock, useTrainingState } from '../../hooks/useTraining';
+import { formatZoneTime, swingLine, ZONE_NAMES } from '../../services/coherenceTraining';
+import { FOLLOWING, getGuideLock, GUIDE_MIN_SEC, type GuideLock } from '../../services/guideLock';
+import { paceBelowWinner } from '../../services/resonanceDsp';
 import { savePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 
 export interface CalmMomentumStripProps {
@@ -152,7 +154,9 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
   const training = lastSummary?.entryId === entry.id ? lastSummary : null;
 
   const deltaBpm = entry.afterBpm - entry.beforeBpm;
-  const deltaBal = entry.afterBalance - entry.beforeBalance;
+  const deltaBal = entry.beforeBalance > 0 && entry.afterBalance > 0 ? entry.afterBalance - entry.beforeBalance : null;
+  const scoredSec = training ? training.zoneSec.low + training.zoneSec.mid + training.zoneSec.high : 0;
+  const swing = swingLine(training?.swingBpm);
   const deltaHrv = entry.afterHrvMs - entry.beforeHrvMs;
   const fmtDelta = (v: number, unit = '') => (v === 0 ? `steady` : `${v > 0 ? '+' : ''}${v}${unit}`);
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -232,6 +236,27 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
         </div>
       </div>
 
+      {training && training.averageScore !== null && (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: 'Time in sync', value: formatZoneTime(training.zoneSec.high), sub: `of ${formatZoneTime(scoredSec)} scored` },
+              { label: 'Average score', value: `${training.averageScore}`, sub: 'of 100, how your heart followed the guide' }
+            ].map(tile => (
+              <div
+                key={tile.label}
+                className={`rounded-xl border p-3 ${isDarkMode ? 'border-emerald-400/40 bg-slate-950/50' : 'border-emerald-500/50 bg-white'}`}
+              >
+                <div className={`text-[11px] ${mutedCls}`}>{tile.label}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums">{tile.value}</div>
+                <div className={`text-[11px] ${mutedCls}`}>{tile.sub}</div>
+              </div>
+            ))}
+          </div>
+          {swing && <p className="text-sm font-medium">{`${swing}.`}</p>}
+        </div>
+      )}
+
       {/* Before -> After Summary */}
       <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
@@ -243,11 +268,11 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
         </div>
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Balance (/100)</div>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Resting Balance (/100)</div>
           <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
             {`${entry.beforeBalance > 0 ? entry.beforeBalance : '--'} to ${entry.afterBalance > 0 ? entry.afterBalance : '--'}`}
           </div>
-          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBal, ' pts')}</div>
+          <div className={`text-[10.5px] ${mutedCls}`}>{deltaBal === null ? 'Needs a minute of beats first' : fmtDelta(deltaBal, ' pts')}</div>
         </div>
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
@@ -344,111 +369,97 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
 export interface SweetSpotWizardModalProps {
   isOpen: boolean;
   onClose: () => void;
-  coherenceScore: number;
-  bpm: number;
-  rmssd: number;
   isConnected: boolean;
   isDarkMode: boolean;
   onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
   onLockWinner?: (rateBpm: number) => void;
 }
 
-const WIZARD_CANDIDATE_RATES = [6.5, 6.0, 5.5, 5.0, 4.5] as const;
+const WIZARD_RATES = [6.5, 6.0, 5.5, 5.0, 4.5] as const;
 const STEP_SECONDS = 60;
 
-interface WizardStepMetric {
+interface WizardStep {
   rate: number;
-  samples: number;
-  coherenceSum: number;
-  maxBpm: number;
-  minBpm: number;
+  /** How the heart followed this pace and how far it swung, once the pace has run for 45 s. */
+  lock: GuideLock | null;
   skippedForComfort: boolean;
 }
+
+const wizardStep = (rate: number): WizardStep => ({ rate, lock: null, skippedForComfort: false });
+
+/** The pace with the widest swing, among those the heart followed. One pace alone has nothing to win against. */
+const widest = (steps: readonly WizardStep[]): WizardStep | null =>
+  steps.filter(s => s.lock !== null).length < 2
+    ? null
+    : steps
+        .filter(s => !s.skippedForComfort && s.lock !== null && s.lock.follow >= FOLLOWING)
+        .reduce<WizardStep | null>((best, s) => (best && best.lock!.swingBpm >= s.lock!.swingBpm ? best : s), null);
 
 export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
   isOpen,
   onClose,
-  coherenceScore,
-  bpm,
-  rmssd,
   isConnected,
   isDarkMode,
   onSetPacerRate,
   onLockWinner
 }) => {
   const popup = useDialogFocus();
+  const guideLock = useGuideLock();
   const [stepIdx, setStepIdx] = useState(0);
   const [remainingSec, setRemainingSec] = useState(STEP_SECONDS);
   const [finished, setFinished] = useState(false);
   const [comfortNote, setComfortNote] = useState<string | null>(null);
   const [lockedRate, setLockedRate] = useState<number | null>(null);
-  const [metrics, setMetrics] = useState<WizardStepMetric[]>(() =>
-    WIZARD_CANDIDATE_RATES.map(rate => ({
-      rate,
-      samples: 0,
-      coherenceSum: 0,
-      maxBpm: 0,
-      minBpm: 999,
-      skippedForComfort: false
-    }))
-  );
+  const [steps, setSteps] = useState<WizardStep[]>(() => WIZARD_RATES.map(wizardStep));
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
 
-  const liveRef = useRef({ coherenceScore, bpm, rmssd });
-  liveRef.current = { coherenceScore, bpm, rmssd };
-
-  useEffect(() => {
-    if (!isOpen) return;
+  const start = useCallback(() => {
     setStepIdx(0);
     setRemainingSec(STEP_SECONDS);
     setFinished(false);
     setComfortNote(null);
     setLockedRate(null);
-    setMetrics(
-      WIZARD_CANDIDATE_RATES.map(rate => ({
-        rate,
-        samples: 0,
-        coherenceSum: 0,
-        maxBpm: 0,
-        minBpm: 999,
-        skippedForComfort: false
-      }))
-    );
-    onSetPacerRate(WIZARD_CANDIDATE_RATES[0], true, 0.42);
-  }, [isOpen, onSetPacerRate]);
+    setSteps(WIZARD_RATES.map(wizardStep));
+    onSetPacerRate(WIZARD_RATES[0], true, 0.42);
+  }, [onSetPacerRate]);
+
+  useEffect(() => {
+    if (isOpen) start();
+  }, [isOpen, start]);
+
+  const goOn = useCallback(() => {
+    const all = stepsRef.current;
+    const next = stepIdx + 1;
+    // When the slowest pace wins, the best one may be slower still
+    const slower = next < all.length ? null : paceBelowWinner(widest(all)?.rate, all.map(s => s.rate));
+    if (next >= all.length && slower === null) {
+      setFinished(true);
+      setRemainingSec(0);
+      return;
+    }
+    if (slower !== null) setSteps(prev => [...prev, wizardStep(slower)]);
+    setStepIdx(next);
+    setRemainingSec(STEP_SECONDS);
+    onSetPacerRate(slower ?? all[next].rate, true, 0.42);
+  }, [stepIdx, onSetPacerRate]);
+  const goOnRef = useRef(goOn);
+  goOnRef.current = goOn;
 
   useEffect(() => {
     if (!isOpen || finished) return;
+    let left = STEP_SECONDS;
     const id = window.setInterval(() => {
-      const { coherenceScore: coh, bpm: curBpm } = liveRef.current;
-      setMetrics(prev =>
-        prev.map((m, i) => {
-          if (i !== stepIdx) return m;
-          const validBpm = curBpm > 25 ? curBpm : 0;
-          return {
-            ...m,
-            samples: m.samples + 1,
-            coherenceSum: m.coherenceSum + (Number.isFinite(coh) ? coh : 0),
-            maxBpm: validBpm > 0 ? Math.max(m.maxBpm, validBpm) : m.maxBpm,
-            minBpm: validBpm > 0 ? Math.min(m.minBpm, validBpm) : m.minBpm
-          };
-        })
-      );
-      setRemainingSec(prev => {
-        if (prev <= 1) {
-          if (stepIdx < WIZARD_CANDIDATE_RATES.length - 1) {
-            const nextIdx = stepIdx + 1;
-            setStepIdx(nextIdx);
-            onSetPacerRate(WIZARD_CANDIDATE_RATES[nextIdx], true, 0.42);
-            return STEP_SECONDS;
-          }
-          setFinished(true);
-          return 0;
-        }
-        return prev - 1;
-      });
+      const lock = getGuideLock();
+      if (lock?.ready && STEP_SECONDS - left >= GUIDE_MIN_SEC) {
+        setSteps(prev => prev.map((s, i) => (i === stepIdx ? { ...s, lock } : s)));
+      }
+      left -= 1;
+      if (left <= 0) goOnRef.current();
+      else setRemainingSec(left);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isOpen, finished, stepIdx, onSetPacerRate]);
+  }, [isOpen, finished, stepIdx]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -459,43 +470,17 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  const scored = useMemo(() => {
-    return metrics.map(m => {
-      const avgCoh = m.samples > 0 ? m.coherenceSum / m.samples : 0;
-      const swing = m.maxBpm > 0 && m.minBpm < 999 ? Math.max(0, m.maxBpm - m.minBpm) : 0;
-      const score = m.skippedForComfort ? 0 : Math.round(avgCoh * 0.7 + Math.min(100, swing * 4.5) * 0.3);
-      return { ...m, avgCoh, swing, score };
-    });
-  }, [metrics]);
-
-  const winner = useMemo(() => {
-    const eligible = scored.filter(s => !s.skippedForComfort && s.samples > 0);
-    if (eligible.length === 0) return scored[1] || scored[0];
-    return [...eligible].sort((a, b) => b.score - a.score)[0];
-  }, [scored]);
-
   if (!isOpen) return null;
 
-  const currentRate = WIZARD_CANDIDATE_RATES[stepIdx] ?? 6.0;
-  const completedCount = metrics.filter(m => m.samples > 0 || m.skippedForComfort).length;
-
-  const handleNextPace = () => {
-    if (stepIdx < WIZARD_CANDIDATE_RATES.length - 1) {
-      const nextIdx = stepIdx + 1;
-      setStepIdx(nextIdx);
-      setRemainingSec(STEP_SECONDS);
-      onSetPacerRate(WIZARD_CANDIDATE_RATES[nextIdx], true, 0.42);
-    } else {
-      setFinished(true);
-    }
-  };
+  const winner = widest(steps);
+  const topSwing = Math.max(1, ...steps.map(s => s.lock?.swingBpm ?? 0));
+  const currentRate = steps[stepIdx]?.rate ?? 6.0;
+  const measuredCount = steps.filter(s => s.lock !== null).length;
 
   const handleAirHungerStepUp = () => {
     const saferRate = Math.min(7.0, Number((currentRate + 0.5).toFixed(1)));
     onSetPacerRate(saferRate, true, 0.42);
-    setMetrics(prev =>
-      prev.map((m, i) => (i >= stepIdx && m.rate <= currentRate ? { ...m, skippedForComfort: true } : m))
-    );
+    setSteps(prev => prev.map((s, i) => (i >= stepIdx ? { ...s, skippedForComfort: true } : s)));
     setComfortNote(
       `Stepped up to a gentler pace (${saferRate.toFixed(1)} breaths/min) — keep breaths light and effortless.`
     );
@@ -503,7 +488,8 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
   };
 
   const handleLockWinner = () => {
-    const rate = winner?.rate ?? 6.0;
+    if (!winner) return;
+    const rate = winner.rate;
     const cycle = 60 / rate;
     const inh = Math.max(1.8, Math.round(cycle * 0.42 * 10) / 10);
     const exh = Math.max(2.2, Math.round((cycle - inh) * 10) / 10);
@@ -513,13 +499,13 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
         exhaleRatio: 0.58,
         source: isConnected ? 'RESONANCE_TUNER' : 'MANUAL',
         timestamp: Date.now(),
-        steps: scored.map(s => ({
+        steps: steps.map(s => ({
           rateBpm: s.rate,
-          swingBpm: Number(s.swing.toFixed(1)),
-          lockScore: Math.round(s.avgCoh),
+          swingBpm: Number((s.lock?.swingBpm ?? 0).toFixed(1)),
+          lockScore: Math.round(100 * (s.lock?.follow ?? 0)),
           lfPower: 0,
-          samples: s.samples,
-          composite: s.score
+          samples: Math.round(s.lock?.seconds ?? 0),
+          composite: s.lock ? Math.round((100 * s.lock.swingBpm) / topSwing) : 0
         }))
       });
     } catch {
@@ -556,7 +542,11 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
               <span>5-Minute Sweet-Spot Finder</span>
             </div>
             <h2 className="text-base sm:text-lg font-semibold mt-0.5">
-              {finished ? `Your Calm Sweet Spot: ${(winner?.rate ?? 6.0).toFixed(1)}/min` : `Step ${stepIdx + 1} of 5 · ${currentRate.toFixed(1)} breaths/min`}
+              {!finished
+                ? `Step ${stepIdx + 1} of ${steps.length} · ${currentRate.toFixed(1)} breaths/min`
+                : winner
+                  ? `Your best pace today: ${winner.rate.toFixed(1)}/min`
+                  : 'No clear winner this time'}
             </h2>
           </div>
           <button
@@ -573,22 +563,24 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
 
         <p className={`text-xs leading-relaxed ${mutedCls}`}>
           {finished
-            ? 'Compare how smoothly your heart wave responded to each pace below. Lock your favorite to reuse it everywhere.'
+            ? winner
+              ? `Your heart swung ${Math.round(winner.lock!.swingBpm)} beats with each breath here. The best pace moves from day to day, so check again in two weeks.`
+              : 'Your heart was not on the wave long enough to compare. Breathe each pace for its full minute with your sensor on.'
             : 'Breathe softly with the guide for 60 seconds at each pace. Your body does not need big breaths — keep them quiet and easy.'}
         </p>
 
-        {/* Live 5-Step Heart-Swing Comparison Bars */}
+        {/* Live Heart-Swing Comparison Bars */}
         <div className="space-y-1">
-          <div className={`text-[10px] font-mono text-right ${mutedCls}`}>Sync score (0-100)</div>
-          <div className="grid grid-cols-5 gap-2 pt-0.5">
-          {scored.map((m, idx) => {
+          <div className={`text-[10px] font-mono text-right ${mutedCls}`}>Heart swing with each breath (beats)</div>
+          <div className="grid gap-2 pt-0.5" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+          {steps.map((m, idx) => {
             const isCurrent = !finished && idx === stepIdx;
             const isWinner = finished && winner?.rate === m.rate && !m.skippedForComfort;
-            const barPct = m.skippedForComfort ? 8 : Math.max(10, Math.min(100, m.score || (isCurrent ? 25 : 10)));
+            const barPct = m.skippedForComfort || !m.lock ? 8 : Math.max(10, (100 * m.lock.swingBpm) / topSwing);
             return (
               <div key={m.rate} className="flex flex-col items-center gap-1.5">
                 <span className={`text-[10px] font-mono tabular-nums ${isWinner ? (isDarkMode ? 'text-teal-300 font-bold' : 'text-teal-700 font-bold') : mutedCls}`}>
-                  {m.skippedForComfort ? 'skip' : m.samples > 0 ? `${m.score}` : '--'}
+                  {m.skippedForComfort ? 'skip' : m.lock ? `${Math.round(m.lock.swingBpm)}` : '--'}
                 </span>
                 <div className={`w-full h-24 rounded-xl border flex items-end p-1 overflow-hidden ${isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-100'}`}>
                   <div
@@ -627,7 +619,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs font-mono tabular-nums">
               <span className={mutedCls}>{`Step timer: ${remainingSec}s left`}</span>
-              <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>{`Live flow ${Math.round(coherenceScore)}%`}</span>
+              <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>{guideLock?.ready ? `Following ${Math.round(100 * guideLock.follow)} of 100` : 'Finding your rhythm'}</span>
             </div>
 
             <button
@@ -645,7 +637,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleNextPace}
+                onClick={goOn}
                 className={`flex-1 min-h-[38px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold ${
                   isDarkMode
                     ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
@@ -653,9 +645,9 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
                 }`}
               >
                 <Wind size={13} />
-                <span>{stepIdx < WIZARD_CANDIDATE_RATES.length - 1 ? 'Next Pace' : 'See Result'}</span>
+                <span>{stepIdx < steps.length - 1 ? 'Next Pace' : 'See Result'}</span>
               </button>
-              {completedCount >= 2 && (
+              {measuredCount >= 2 && (
                 <button
                   type="button"
                   onClick={() => setFinished(true)}
@@ -670,7 +662,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <button
+            {winner && <button
               type="button"
               onClick={handleLockWinner}
               className={`flex-1 min-h-[42px] px-4 rounded-xl text-xs font-semibold transition-colors ${
@@ -683,8 +675,8 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
                     : 'bg-teal-700 text-white hover:bg-teal-800'
               }`}
             >
-              {lockedRate !== null ? `Locked ${lockedRate.toFixed(1)}/min` : 'Lock Across All Views'}
-            </button>
+              {lockedRate !== null ? `Using ${lockedRate.toFixed(1)}/min` : 'Use It Everywhere'}
+            </button>}
             {lockedRate !== null && (
               <button
                 type="button"
@@ -700,24 +692,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                setStepIdx(0);
-                setRemainingSec(STEP_SECONDS);
-                setFinished(false);
-                setComfortNote(null);
-                setLockedRate(null);
-                setMetrics(
-                  WIZARD_CANDIDATE_RATES.map(rate => ({
-                    rate,
-                    samples: 0,
-                    coherenceSum: 0,
-                    maxBpm: 0,
-                    minBpm: 999,
-                    skippedForComfort: false
-                  }))
-                );
-                onSetPacerRate(WIZARD_CANDIDATE_RATES[0], true, 0.42);
-              }}
+              onClick={start}
               className={`min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium ${
                 isDarkMode ? 'border-slate-700 text-slate-200 hover:border-slate-500' : 'border-slate-300 text-slate-700 hover:border-slate-400'
               }`}

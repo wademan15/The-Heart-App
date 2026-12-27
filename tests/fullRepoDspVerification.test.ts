@@ -177,7 +177,7 @@ test('Stage 2: Costa HRF denominators ignore slow sine quantization traps, Tarva
   const diffConst = diffNewRrIntervals(constTail, constTail.slice(), 10, 820);
   assert.equal(diffConst.fresh.length, 1, 'Constant rolling RR tail must emit 1 beat when elapsed ~ IBI');
 
-  // 6. Holistic detuning guidance moves TOWARD Mayer peak
+  // 6. The guided score and its tip come from the guide lock, whatever the Mayer peak says
   const st = createBeatPipelineState();
   const rrDemo = Array.from({ length: 120 }, (_, i) => 850 + 65 * Math.sin((2 * Math.PI * 0.115 * i * 850) / 1000));
   const out = runBeatPipeline(st, {
@@ -193,20 +193,27 @@ test('Stage 2: Costa HRF denominators ignore slow sine quantization traps, Tarva
   out.mayerWave.peakFreq = 0.115; // 6.9 BPM > 6.0 BPM target (+15 mHz -> should suggest brisker, 6.3)
   out.mayerWave.lockScore = 40;
   out.mayerWave.resonanceScore = 40;
-  const hol = synthesizeHolisticState({
-    bpm: 71,
-    diagnostics: out.diagnostics,
-    vagal: out.vagal,
-    spectral: out.spectral,
-    mayer: out.mayerWave,
-    syntropy: out.syntropy,
-    targetBreathBpm: 6.0,
-    pacerActive: true,
-    epochRejected: false,
-    artifactRate: 0,
-    hasLiveSignal: true
-  });
-  assert.ok(hol.plainGuidance.includes('brisker'), `Expected nudge toward faster 6.9 BPM Mayer peak, got: ${hol.plainGuidance}`);
+  const guided = (follow: number, swingBpm: number, ready = true) =>
+    synthesizeHolisticState({
+      bpm: 71,
+      diagnostics: out.diagnostics,
+      vagal: out.vagal,
+      spectral: out.spectral,
+      mayer: out.mayerWave,
+      syntropy: out.syntropy,
+      targetBreathBpm: 6.0,
+      pacerActive: true,
+      guideLock: { follow, swingBpm, seconds: ready ? 60 : 20, ready },
+      epochRejected: false,
+      artifactRate: 0,
+      hasLiveSignal: true
+    });
+  assert.equal(guided(0.9, 15, false).ready, false, 'no score before 45 s of guided beats');
+  assert.equal(guided(0.9, 15).holisticScore, 90);
+  assert.match(guided(0.9, 15).plainGuidance, /moves with every breath/);
+  assert.match(guided(0.9, 5).plainGuidance, /deeper/);
+  assert.equal(guided(0.3, 15).holisticScore, 30);
+  assert.match(guided(0.3, 15).plainGuidance, /not on the wave yet/);
 });
 
 test('Stage 3: 3D SCG forward-lean PCA anchor, Bentov concavity & supine orientation, BiomechanicsTracker reset, and shared hwT alignment', () => {
