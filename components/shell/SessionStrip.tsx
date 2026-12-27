@@ -8,6 +8,7 @@ import { formatLength } from '../../utils/formatLength';
  * It only exists while it has something to say:
  *  - a raw recording is running (timer + Stop & Save),
  *  - a saved recording is replaying (pause, speed, scrub, exit),
+ *  - a guided breath session finished away from Home (summary link + dismiss),
  *  - the app has a short notice to show (saved a file, could not find a camera).
  *
  * It lives inside the sticky header shell so the measured --shell-header-h
@@ -30,6 +31,9 @@ export interface SessionStripProps {
   onStopReplay?: () => void;
   onSeekReplay?: (ms: number) => void;
   onToggleReplaySpeed?: () => void;
+  completedSessionMessage?: string | null;
+  onSeeCompletedSummary?: () => void;
+  onDismissCompletedSession?: () => void;
   notice?: string | null;
   onDismissNotice?: () => void;
 }
@@ -49,11 +53,15 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
   onStopReplay,
   onSeekReplay,
   onToggleReplaySpeed,
+  completedSessionMessage = null,
+  onSeeCompletedSummary,
+  onDismissCompletedSession,
   notice = null,
   onDismissNotice
 }) => {
+  const hasCompleted = Boolean(completedSessionMessage);
   const hasNotice = Boolean(notice);
-  if (!isRecordingSession && !isReplaying && !hasNotice) return null;
+  if (!isRecordingSession && !isReplaying && !hasCompleted && !hasNotice) return null;
 
   const isFloating = variant === 'floating';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -152,9 +160,48 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
         </div>
       )}
 
+      {hasCompleted && (
+        <div
+          data-testid="session-complete-strip"
+          className={`${rowCls} ${isRecordingSession || isReplaying ? `border-t ${dividerCls}` : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+          <span className={`text-xs leading-snug min-w-0 flex-1 ${strongCls}`}>
+            {completedSessionMessage}
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            {onSeeCompletedSummary && (
+              <button
+                type="button"
+                onClick={onSeeCompletedSummary}
+                className={`h-10 sm:h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center whitespace-nowrap shrink-0 transition-colors ${
+                  isDarkMode
+                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                }`}
+              >
+                See summary
+              </button>
+            )}
+            {onDismissCompletedSession && (
+              <button
+                type="button"
+                onClick={onDismissCompletedSession}
+                aria-label="Dismiss session summary"
+                className={iconBtnCls}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {hasNotice && (
         <div
-          className={`${rowCls} ${isRecordingSession || isReplaying ? `border-t ${dividerCls}` : ''}`}
+          className={`${rowCls} ${isRecordingSession || isReplaying || hasCompleted ? `border-t ${dividerCls}` : ''}`}
           role="status"
           aria-live="polite"
         >
