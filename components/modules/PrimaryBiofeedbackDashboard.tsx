@@ -44,7 +44,7 @@ import { loadVagalProfile, vagalAgeFromLn } from '../../services/vagalAgeNorms';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { wrapCanvasText } from '../../services/canvasText';
-import { getActiveHeartTheme, getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
+import { getActiveHeartTheme, getActiveThemeCanvasPalette, subscribeActiveTheme, readableInk } from '../../services/themeRuntime';
 import { SculptedBalanceDial } from '../shared/SculptedBalanceDial';
 import { PulseTapDetector, type PulseTapReading } from '../../services/pulseTapDetector';
 import {
@@ -1125,7 +1125,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ? `DC ${prsa.dcMs.toFixed(1)} ms`
           : `RMSSD ${vagal.rmssd > 0 ? vagal.rmssd.toFixed(0) : '--'}`,
       sub: isIntuitive ? 'Heart calm, autonomic balance & stress tests' : '7 Vagal Labs · PRSA · HRF · Reflex Battery',
-      accent: 'text-cyan-400'
+      accent: 'text-cyan-700 dark:text-cyan-400'
     },
     {
       suiteId: 'resonance_suite',
@@ -1134,7 +1134,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         ? `${Math.round(holistic.mayerLockPct)}% match`
         : `Lock ${holistic.mayerLockPct.toFixed(0)}%`,
       sub: isIntuitive ? 'Guided breathing pacer & sweet-spot finder' : 'Mayer, Sweeper, MBD/ICI, ARX, Breath Studio',
-      accent: 'text-teal-400'
+      accent: 'text-teal-700 dark:text-teal-400'
     },
     {
       suiteId: 'clinical_ecg_suite',
@@ -1145,7 +1145,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ? `QTc ${Math.round(diagnostics.qtc)} ms`
           : `${shownBpm ?? '--'} bpm`,
       sub: isIntuitive ? 'Live heartbeat trace, pulse wave & rhythm check' : 'ECG, Pulse, TWA, Phase Portrait, Carrier, 24h',
-      accent: 'text-emerald-400'
+      accent: 'text-emerald-700 dark:text-emerald-400'
     },
     {
       suiteId: 'nonlinear_suite',
@@ -1156,7 +1156,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ? `a(t) ${ddfaVal.toFixed(2)}`
           : `CI ${diagnostics.mse?.complexityIndex ? diagnostics.mse.complexityIndex.toFixed(1) : '--'}`,
       sub: isIntuitive ? 'Deep rhythm adaptability & recovery patterns' : 'DDFA-2, DistEn, Takens, RQA, Symbolic',
-      accent: 'text-violet-400'
+      accent: 'text-violet-700 dark:text-violet-400'
     },
     {
       suiteId: 'mechanics_somatic_suite',
@@ -1167,35 +1167,35 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ? `PEP ${Math.round(diagnostics.pepLatency)} ms`
           : `Posture ${Math.round(diagnostics.postureAngle || 0)}°`,
       sub: isIntuitive ? 'Fingertip camera pulse, chest motion & stillness' : 'SCG, Spark-Thud, PPG/ΔPAT, Gait, Zero-Point',
-      accent: 'text-amber-400'
+      accent: 'text-amber-700 dark:text-amber-400'
     },
     {
       suiteId: 'acoustic_harmonic_suite',
       title: launcherTitle('acoustic_harmonic_suite'),
       metric: isIntuitive ? 'Audio' : diagnostics.harmonicInterval || 'Harmonics',
       sub: isIntuitive ? 'Voice mirror, harmonic tones & calming soundscapes' : 'Sonic Mirror, Planetary Tuner, Harmonics',
-      accent: 'text-sky-400'
+      accent: 'text-sky-700 dark:text-sky-400'
     },
     {
       suiteId: 'contemplative_lab_suite',
       title: launcherTitle('contemplative_lab_suite'),
       metric: isIntuitive ? 'Guided' : 'Exhale-HEP',
       sub: isIntuitive ? 'Heartbeat awareness, focus & time perception' : 'Bentov 7Hz, Interoception, Time, Oracle',
-      accent: 'text-indigo-400'
+      accent: 'text-indigo-700 dark:text-indigo-400'
     },
     {
       suiteId: 'frontier_3d_suite',
       title: launcherTitle('frontier_3d_suite'),
       metric: isIntuitive ? '3D View' : `Twist ${diagnostics.hvmb?.apicalTwistDeg ? diagnostics.hvmb.apicalTwistDeg.toFixed(0) : '--'}°`,
       sub: isIntuitive ? 'Interactive 3D beating heart & dipole views' : 'HVMB 3D, Dipole Model, Heart-DNA, 4-Ch',
-      accent: 'text-fuchsia-400'
+      accent: 'text-fuchsia-700 dark:text-fuchsia-400'
     },
     {
       suiteId: 'dyadic_memory_suite',
       title: launcherTitle('dyadic_memory_suite'),
       metric: optimalRec ? `${optimalRec.recommendedCadenceBpm.toFixed(1)}/m` : isIntuitive ? 'Journal' : 'Baselines',
       sub: isIntuitive ? 'Session history, two-person sync & solar weather' : 'Two-Heart Sync, NOAA Kp, Coherence Memory',
-      accent: 'text-rose-400'
+      accent: 'text-rose-700 dark:text-rose-400'
     },
     {
       suiteId: 'diagnostics_telemetry_suite',
@@ -1228,7 +1228,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const waveHeaderSubtitle = (
     <>
-      <span className="text-[11px] font-mono text-teal-400 tabular-nums shrink-0">
+      <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
         {isIntuitive ? (
           <>
             <span className="sm:hidden">{`${Math.round(holistic.mayerLockPct)}%`}</span>
@@ -1257,10 +1257,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           }`}
         >
           <span className="text-xs font-semibold flex items-center gap-1.5">
-            <Waves size={13} className="text-teal-400" />
+            <Waves size={13} className="text-teal-700 dark:text-teal-400" />
             {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
           </span>
-          <span className="text-[11px] font-mono tabular-nums text-teal-400">
+          <span className="text-[11px] font-mono tabular-nums text-teal-700 dark:text-teal-400">
             {spectral.coherenceScore > 0
               ? isIntuitive
                 ? `Flow ${Math.round(spectral.coherenceScore)}%`
@@ -1299,14 +1299,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${cardBg}`}>
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-semibold flex items-center gap-1.5">
-              <Compass size={12} className="text-sky-400" />
+              <Compass size={12} className="text-sky-700 dark:text-sky-400" />
               {isIntuitive ? 'Nervous System' : 'Autonomic Drive'}
             </span>
           </div>
           <div className="space-y-2.5">
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
+                <span className="text-cyan-700 dark:text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
                 <span className="font-mono tabular-nums text-[11px]">{hasLiveSignal ? `${calmDrivePct}%` : '--'}</span>
               </div>
               <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -1318,7 +1318,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             </div>
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
+                <span className="text-amber-700 dark:text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
                 <span className="font-mono tabular-nums text-[11px]">
                   {!hasLiveSignal
                     ? '--'
@@ -1357,7 +1357,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
           <div className="flex items-center justify-between gap-2 my-auto">
             <div className="space-y-1 min-w-0">
-              <div className="text-sm font-semibold leading-tight" style={{ color: ddfaStroke }}>
+              <div className="text-sm font-semibold leading-tight" style={{ color: readableInk(ddfaStroke) }}>
                 {isIntuitive
                   ? plainEffortLabel
                   : ddfa?.ready
@@ -1416,14 +1416,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
             </span>
             {!isIntuitive && prsa?.dcClinicalAlert && (
-              <span className="text-[9px] font-mono text-rose-400">DC &lt;= 4.5</span>
+              <span className="text-[9px] font-mono text-rose-700 dark:text-rose-400">DC &lt;= 4.5</span>
             )}
           </div>
           <div className="space-y-2">
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
                 <span className={mutedText}>{isIntuitive ? 'Smoothness' : 'HRF PIP / PAS'}</span>
-                <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-400' : 'text-emerald-400'}`}>
+                <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                   {hrf?.ready
                     ? isIntuitive
                       ? `${smoothnessPct}%`
@@ -1441,7 +1441,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
                 <span className={mutedText}>{isIntuitive ? 'Calm Reflex' : 'PRSA DC / PB-RSA'}</span>
-                <span className="font-mono tabular-nums text-cyan-400">
+                <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
                   {isIntuitive
                     ? vagalBrakePct > 0
                       ? `${vagalBrakePct}%`
@@ -1467,7 +1467,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       ? '3-Ch O-Info'
                       : 'I(RR; ACC)'}
                 </span>
-                <span className="font-mono tabular-nums text-violet-400">
+                <span className="font-mono tabular-nums text-violet-700 dark:text-violet-400">
                   {isIntuitive
                     ? syncPct > 0
                       ? `${syncPct}%`
@@ -1609,6 +1609,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   if (framelessHome) {
     return (
       <div className="max-w-[1060px] w-full mx-auto flex flex-col gap-4 min-w-0">
+        <h1 className="sr-only">Home</h1>
         {inlineAlertsAndStatus}
 
         {/* CARD 1: Hero Heart & Breath Wave */}
@@ -1619,10 +1620,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             }`}
           >
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <Activity size={14} className="text-teal-400 shrink-0" />
-              <h3 className={`text-[13px] sm:text-sm font-semibold truncate ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <Activity size={14} className="text-teal-700 dark:text-teal-400 shrink-0" />
+              <h2 className={`text-[13px] sm:text-sm font-semibold truncate ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
-              </h3>
+              </h2>
               {waveHeaderSubtitle}
             </div>
 
@@ -1711,7 +1712,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 style={{
                   borderColor: `${displayAccentHex}66`,
                   backgroundColor: `${displayAccentHex}18`,
-                  color: displayAccentHex
+                  color: readableInk(displayAccentHex)
                 }}
               >
                 {headerStateLabel}
@@ -1752,7 +1753,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <div className="grid grid-cols-3 gap-3 sm:gap-6 font-mono tabular-nums">
                 <div>
                   <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                    <Heart size={10} className="text-rose-400" />
+                    <Heart size={10} className="text-rose-700 dark:text-rose-400" />
                     <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                   </div>
                   <div className={`text-lg sm:text-xl font-bold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
@@ -1768,14 +1769,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       <button
                         type="button"
                         onClick={() => setUseHrCorrected(v => !v)}
-                        className="text-[9px] text-cyan-400 hover:underline"
+                        className="text-[9px] text-cyan-700 dark:text-cyan-400 hover:underline"
                         title="Toggle Raw RMSSD vs Sacha HR-corrected cRMSSD"
                       >
                         {useHrCorrected ? 'raw' : 'c-hr'}
                       </button>
                     )}
                   </div>
-                  <div className="text-lg sm:text-xl font-bold text-cyan-400 mt-0.5">
+                  <div className="text-lg sm:text-xl font-bold text-cyan-700 dark:text-cyan-400 mt-0.5">
                     {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
                     <span className="text-xs font-normal text-slate-500 ml-0.5">{rmssdUnit}</span>
                   </div>
@@ -1783,7 +1784,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
                 <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
                   <div className="text-[11px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
-                  <div className="text-lg sm:text-xl font-bold text-teal-400 mt-0.5">
+                  <div className="text-lg sm:text-xl font-bold text-teal-700 dark:text-teal-400 mt-0.5">
                     {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
                     <span className="text-xs font-normal text-slate-500 ml-0.5">/m</span>
                   </div>
@@ -1983,11 +1984,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
-                <Activity size={14} className="text-teal-400 shrink-0" />
+                <Activity size={14} className="text-teal-700 dark:text-teal-400 shrink-0" />
                 <span className="text-xs font-semibold">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
-                <span className="text-[11px] font-mono text-teal-400 tabular-nums">
+                <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums">
                   {isIntuitive
                     ? `${Math.round(holistic.mayerLockPct)}% harmony`
                     : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
@@ -2156,7 +2157,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             >
               <div>
                 <div className="text-[10px] text-slate-500 flex items-center gap-1">
-                  <Heart size={10} className="text-rose-400" />
+                  <Heart size={10} className="text-rose-700 dark:text-rose-400" />
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
                 <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
@@ -2171,21 +2172,21 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     <button
                       type="button"
                       onClick={() => setUseHrCorrected(v => !v)}
-                      className="text-[9px] text-cyan-400 hover:underline"
+                      className="text-[9px] text-cyan-700 dark:text-cyan-400 hover:underline"
                       title="Toggle Raw RMSSD vs Sacha HR-corrected cRMSSD"
                     >
                       {useHrCorrected ? 'raw' : 'c-hr'}
                     </button>
                   )}
                 </div>
-                <div className="text-base font-bold text-cyan-400">
+                <div className="text-base font-bold text-cyan-700 dark:text-cyan-400">
                   {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
                   <span className="text-[10px] font-normal text-slate-500 ml-0.5">{rmssdUnit}</span>
                 </div>
               </div>
               <div>
                 <div className="text-[10px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
-                <div className="text-base font-bold text-teal-400">
+                <div className="text-base font-bold text-teal-700 dark:text-teal-400">
                   {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
                   <span className="text-[10px] font-normal text-slate-500 ml-0.5">/m</span>
                 </div>
@@ -2223,10 +2224,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               }`}
             >
               <span className="text-xs font-semibold flex items-center gap-1.5">
-                <Waves size={13} className="text-teal-400" />
+                <Waves size={13} className="text-teal-700 dark:text-teal-400" />
                 {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-teal-400">
+              <span className="text-[11px] font-mono tabular-nums text-teal-700 dark:text-teal-400">
                 {spectral.coherenceScore > 0
                   ? isIntuitive
                     ? `Flow ${Math.round(spectral.coherenceScore)}%`
@@ -2265,14 +2266,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${cardBg}`}>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold flex items-center gap-1.5">
-                  <Compass size={12} className="text-sky-400" />
+                  <Compass size={12} className="text-sky-700 dark:text-sky-400" />
                   {isIntuitive ? 'Nervous System' : 'Autonomic Drive'}
                 </span>
               </div>
               <div className="space-y-2.5">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
+                    <span className="text-cyan-700 dark:text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
                     <span className="font-mono tabular-nums text-[11px]">{hasLiveSignal ? `${calmDrivePct}%` : '--'}</span>
                   </div>
                   <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -2284,7 +2285,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
+                    <span className="text-amber-700 dark:text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
                     <span className="font-mono tabular-nums text-[11px]">
                       {!hasLiveSignal
                         ? '--'
@@ -2323,7 +2324,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </div>
               <div className="flex items-center justify-between gap-2 my-auto">
                 <div className="space-y-1 min-w-0">
-                  <div className="text-sm font-semibold leading-tight" style={{ color: ddfaStroke }}>
+                  <div className="text-sm font-semibold leading-tight" style={{ color: readableInk(ddfaStroke) }}>
                     {isIntuitive
                       ? plainEffortLabel
                       : ddfa?.ready
@@ -2382,14 +2383,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
                 </span>
                 {!isIntuitive && prsa?.dcClinicalAlert && (
-                  <span className="text-[9px] font-mono text-rose-400">DC &lt;= 4.5</span>
+                  <span className="text-[9px] font-mono text-rose-700 dark:text-rose-400">DC &lt;= 4.5</span>
                 )}
               </div>
               <div className="space-y-2">
                 <div className="space-y-0.5">
                   <div className="flex justify-between text-[10px]">
                     <span className={mutedText}>{isIntuitive ? 'Smoothness' : 'HRF PIP / PAS'}</span>
-                    <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                       {hrf?.ready
                         ? isIntuitive
                           ? `${smoothnessPct}%`
@@ -2407,7 +2408,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <div className="space-y-0.5">
                   <div className="flex justify-between text-[10px]">
                     <span className={mutedText}>{isIntuitive ? 'Calm Reflex' : 'PRSA DC / PB-RSA'}</span>
-                    <span className="font-mono tabular-nums text-cyan-400">
+                    <span className="font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
                       {isIntuitive
                         ? vagalBrakePct > 0
                           ? `${vagalBrakePct}%`
@@ -2433,7 +2434,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                           ? '3-Ch O-Info'
                           : 'I(RR; ACC)'}
                     </span>
-                    <span className="font-mono tabular-nums text-violet-400">
+                    <span className="font-mono tabular-nums text-violet-700 dark:text-violet-400">
                       {isIntuitive
                         ? syncPct > 0
                           ? `${syncPct}%`

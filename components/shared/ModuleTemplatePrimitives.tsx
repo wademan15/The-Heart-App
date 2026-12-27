@@ -1,6 +1,7 @@
 import React from 'react';
 import { useCalmAdvice, useCalmReadout } from '../../hooks/useCalmReadout';
 import { useSteadyHeight } from '../../hooks/useSteadyHeight';
+import { readableInk } from '../../services/themeRuntime';
 
 export type ActionAccent = 'cyan' | 'amber' | 'emerald' | 'rose' | 'violet';
 
@@ -60,7 +61,7 @@ export const HeaderStatusReadout: React.FC<HeaderStatusReadoutProps> = live => {
   return (
     <div className="inline-flex items-baseline gap-1 text-[11px] font-mono tabular-nums whitespace-nowrap">
       {label && <span className="text-slate-500">{label}</span>}
-      <span className="font-semibold" style={accentColor ? { color: accentColor } : undefined}>
+      <span className="font-semibold" style={accentColor ? { color: readableInk(accentColor) } : undefined}>
         {value}
       </span>
       {unit && <span className="text-slate-400">{unit}</span>}
@@ -280,7 +281,7 @@ export const CoachingCueBar: React.FC<CoachingCueBarProps> = ({ isDarkMode = tru
       {prefix && (
         <span
           className="text-[11px] font-mono font-semibold mr-1.5"
-          style={accentColor ? { color: accentColor } : undefined}
+          style={accentColor ? { color: readableInk(accentColor) } : undefined}
         >
           {prefix} ·
         </span>

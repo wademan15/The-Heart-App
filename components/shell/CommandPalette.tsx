@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2, Palette } from 'lucide-react';
 import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG } from '../../config/moduleCatalog';
 import { HEART_THEMES, THEME_CATEGORIES } from '../../config/themes';
@@ -73,6 +74,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const popup = useDialogFocus();
 
   // Clear and focus in the same commit that opens search. Done later (a timer or a passive effect),
   // a busy page loses the first typed keys or adds them to the last search, and phones only raise
@@ -501,6 +503,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       data-heart-chrome="true"
       className="fixed inset-0 z-[120] flex items-start justify-center pt-[6vh] sm:pt-[12vh] px-3 sm:px-4 bg-black/75"
       onClick={onClose}
+      ref={popup}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search"
     >
       <div
         className={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden backdrop-blur-xl heart-card-elevated ${
@@ -598,7 +604,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <Icon size={14} className={selected ? 'text-cyan-400 shrink-0' : 'text-slate-500 shrink-0'} />
+                    <Icon size={14} className={selected ? 'text-cyan-700 dark:text-cyan-400 shrink-0' : 'text-slate-500 shrink-0'} />
                     <div className="min-w-0">
                       <div className="text-xs font-medium leading-snug break-words">{item.label}</div>
                       <div className="text-[11px] font-mono text-slate-500 leading-snug break-words">
@@ -611,7 +617,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-500">
                     <span>{item.category}</span>
-                    {selected && <ArrowRight size={12} className="text-cyan-400" />}
+                    {selected && <ArrowRight size={12} className="text-cyan-700 dark:text-cyan-400" />}
                   </div>
                 </button>
               );

@@ -156,7 +156,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           }`}
         >
           <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
             <span className="leading-snug break-words font-medium">
               Kamath SQI gate active (&gt;{Math.round(LENS_ARTIFACT_GATE_RATE * 100)}% beat artifacts or epoch rejected) — HRF trend recording, paradox flags, and hardware reference saving paused until clean NN returns.
             </span>
@@ -290,7 +290,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           }`}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <Wind size={12} className="shrink-0 text-violet-400" />
+            <Wind size={12} className="shrink-0 text-violet-700 dark:text-violet-400" />
             <span>
               Unified Breath Pacer Linked
               {linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/min` : ''}
@@ -424,7 +424,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
       <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono tabular-nums min-w-0 ${stripBg}`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           <span className={`inline-flex items-center gap-1 font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-            <ShieldCheck size={12} className={quality.sqiGated ? 'text-amber-500' : quality.artifactWarn ? 'text-violet-400' : 'text-teal-500'} />
+            <ShieldCheck size={12} className={quality.sqiGated ? 'text-amber-700 dark:text-amber-500' : quality.artifactWarn ? 'text-violet-700 dark:text-violet-400' : 'text-teal-700 dark:text-teal-500'} />
             Kamath SQI {quality.hasSignal ? `${snapshot.validEpochPct.toFixed(0)}%` : '--'}
           </span>
           <span className={subtle}>Type A:{snapshot.typeACount} · B:{snapshot.typeBCount} · Spline:{snapshot.splineRepairedCount}</span>

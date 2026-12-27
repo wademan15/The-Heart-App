@@ -342,7 +342,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
           onClick={handleToggleRun}
           className={`w-8 h-8 flex items-center justify-center rounded-full border transition-colors shrink-0 ${
             isRunning
-              ? 'bg-rose-500 border-rose-400 text-white hover:bg-rose-400'
+              ? 'bg-rose-600 border-rose-400 text-white hover:bg-rose-500'
               : 'bg-cyan-500 border-cyan-400 text-slate-950 hover:bg-cyan-400'
           }`}
           title={isRunning ? 'Stop session' : 'Start session'}

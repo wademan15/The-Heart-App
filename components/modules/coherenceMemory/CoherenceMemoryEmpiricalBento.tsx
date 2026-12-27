@@ -234,7 +234,7 @@ export const CoherenceMemoryEmpiricalBento: React.FC<CoherenceMemoryEmpiricalBen
                 : 'bg-amber-50 border-amber-300 text-amber-900'
             }`}
           >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
             <div className="min-w-0 flex-1 break-words">
               <span className="font-semibold">{copy.simBannerTitle}:</span>{' '}
               <span className={isDarkMode ? 'text-amber-200/85' : 'text-amber-800'}>
@@ -253,7 +253,7 @@ export const CoherenceMemoryEmpiricalBento: React.FC<CoherenceMemoryEmpiricalBen
                 : 'bg-rose-50 border-rose-300 text-rose-900'
             }`}
           >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-500" />
+            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-700 dark:text-rose-500" />
             <div className="min-w-0 flex-1 break-words">
               <span className="font-semibold">{copy.sqiBannerTitle}:</span>{' '}
               <span className={isDarkMode ? 'text-rose-200/85' : 'text-rose-800'}>

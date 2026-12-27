@@ -99,6 +99,7 @@ import {
   NoiseColor,
   SavedBreathRoutine
 } from '../../types';
+import { readableInk } from '../../services/themeRuntime';
 
 interface Props {
   pacerState: {
@@ -2972,7 +2973,7 @@ export const BreathStudioModule: React.FC<Props> = ({
               }`}
             >
               <div className="flex items-start gap-2 min-w-0">
-                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
                 <span className="leading-snug break-words">
                   {isIntuitive
                     ? `Noisy heart signal (${Math.round(effectiveArtifactRate * 100)}% artifacts) — Auto-Pace and wave records are paused until sensor contact steadies.`
@@ -3539,7 +3540,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       >
                         <div className="flex justify-between text-[11px] mb-1.5">
                           <span className={mutedTextCls}>{item.label}</span>
-                          <span className="font-mono tabular-nums font-semibold" style={{ color: item.color }}>
+                          <span className="font-mono tabular-nums font-semibold" style={{ color: readableInk(item.color) }}>
                             {breathConfig[item.key].toFixed(2).replace(/\.00$/, '.0')} s
                           </span>
                         </div>
@@ -3552,6 +3553,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           onChange={e =>
                             setBreathConfig(prev => ({ ...prev, [item.key]: parseFloat(e.target.value) }))
                           }
+                          aria-label={`${item.label} seconds`}
                           className="w-full h-1.5 rounded-lg cursor-pointer"
                           style={{ accentColor: item.color }}
                         />

@@ -513,7 +513,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         }}
         aria-haspopup="dialog"
         aria-expanded={signalMenuOpen}
-        aria-label={`Signal source${signalLabel ? `: ${signalLabel}` : ''}. Open the signal menu`}
+        aria-label={`${signalLabel || 'Connect Sensor'}. Signal source, open the menu`}
         title="Signal: choose where your heartbeat comes from"
         data-testid="signal-menu-button"
         className={`h-9 inline-flex items-center gap-1.5 pl-2.5 pr-2 lg:pl-3.5 lg:pr-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${tone}`}
@@ -565,20 +565,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const statusBadge = blindLocked ? (
     <span
       title="Heart rate hidden during active blind heartbeat trial"
-      className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 leading-none"
+      className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-400/40 leading-none"
     >
       BLIND
     </span>
   ) : pulseTapBpm !== null ? (
-    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-400/40 leading-none">
       TAP
     </span>
   ) : signalSource === 'camera' ? (
-    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-400/40 leading-none">
       CAM
     </span>
   ) : isSimulating && !isConnected ? (
-    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/40 leading-none">
       DEMO
     </span>
   ) : null;
@@ -640,7 +640,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   else onTogglePacer();
                 }}
                 aria-pressed={effectivePacerRunning}
-                aria-label="Toggle breath pacer"
                 title={
                   effectivePacerRunning
                     ? 'Stop breath pacer'
@@ -910,7 +909,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     else onTogglePacer();
                   }}
                   aria-pressed={effectivePacerRunning}
-                  aria-label="Toggle breath pacer"
                   className={`relative overflow-hidden flex-1 min-w-0 h-9 pl-3 pr-2 inline-flex items-center gap-1.5 text-xs font-mono whitespace-nowrap ${
                     effectivePacerRunning
                       ? isDarkMode

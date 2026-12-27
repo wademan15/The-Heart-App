@@ -1936,7 +1936,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         empirical: '3D Helical Ventricular Myocardial Band (HVMB)'
       }}
       subtitle={isIntuitive ? 'Watch your heart twist and untwist smoothly with each beat' : copy.subtitle}
-      icon={<Orbit size={16} className="text-rose-400" />}
+      icon={<Orbit size={16} className="text-rose-700 dark:text-rose-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

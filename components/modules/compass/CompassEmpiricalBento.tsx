@@ -25,6 +25,7 @@ import type {
   HighOrderInfoMetrics
 } from '../../../types';
 import { HighOrderNetworkStrip } from '../research/Frontier2026Strips';
+import { readableInk } from '../../../services/themeRuntime';
 
 const fmtDuration = (sec: number): string => {
   const s = Math.max(0, Math.round(sec));
@@ -322,7 +323,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="text-sm font-semibold leading-snug break-words transition-colors duration-500"
-              style={{ color: primaryAccent }}
+              style={{ color: readableInk(primaryAccent) }}
             >
               {primaryLabel}
             </span>
@@ -715,7 +716,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
           <div className="min-w-0 flex-1 leading-snug break-words">
             {linkedPacer ? (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="font-semibold text-teal-400">Linked · Unified Breath Pacer</span>
+                <span className="font-semibold text-teal-700 dark:text-teal-400">Linked · Unified Breath Pacer</span>
                 <span className="font-mono text-[11px] tabular-nums">
                   {linkedPacer.rateBpm.toFixed(1)}/m · {linkedPacer.phaseLabel}
                 </span>

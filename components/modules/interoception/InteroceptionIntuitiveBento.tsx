@@ -194,7 +194,7 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
                   type="button"
                   disabled={!canStartSchandry}
                   onClick={onStartSchandry}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <Play size={12} fill="currentColor" />
                   <span>Start {windowSec}s Count</span>
@@ -252,7 +252,7 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
                 type="button"
                 disabled={!canStartWhitehead}
                 onClick={onStartWhitehead}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Play size={12} fill="currentColor" />
                 <span>Start 8-Beep Test</span>

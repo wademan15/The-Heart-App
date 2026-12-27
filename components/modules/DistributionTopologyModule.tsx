@@ -1408,7 +1408,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           ? `Wide gentle hills mean relaxed room between heartbeats${frozenRr ? ' · Paused' : ''}`
           : subtitleText
       }
-      icon={<BarChart3 className="w-4 h-4 text-amber-400" />}
+      icon={<BarChart3 className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

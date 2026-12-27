@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -375,6 +376,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
   onSetPacerRate,
   onLockWinner
 }) => {
+  const popup = useDialogFocus();
   const [stepIdx, setStepIdx] = useState(0);
   const [remainingSec, setRemainingSec] = useState(STEP_SECONDS);
   const [finished, setFinished] = useState(false);
@@ -536,6 +538,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
 
   const modalContent = (
     <div
+      ref={popup}
       role="dialog"
       aria-modal="true"
       aria-label="Personal Sweet-Spot Finder"

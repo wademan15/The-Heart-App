@@ -3238,7 +3238,7 @@ export const MayerModule: React.FC<Props> = ({
                 {finderView.active ? (
                   <>
                     <div className="flex items-center justify-between text-[10px] font-mono tabular-nums px-0.5">
-                      <span className={finderIsScoring ? 'text-emerald-500 font-semibold' : 'text-amber-500 font-semibold'}>
+                      <span className={finderIsScoring ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : 'text-amber-700 dark:text-amber-500 font-semibold'}>
                         {finderIsScoring ? '● Scoring' : '○ Settling'}
                       </span>
                       <span className={subtle}>
@@ -3282,7 +3282,7 @@ export const MayerModule: React.FC<Props> = ({
                   </>
                 ) : (
                   <>
-                    <span className="text-[10px] text-center font-mono text-violet-400">
+                    <span className="text-[10px] text-center font-mono text-violet-700 dark:text-violet-400">
                       Linked · Breath Pacer{ui.breathBpm > 0 ? ` (${ui.breathBpm.toFixed(1)}/m)` : ''}
                     </span>
                     <div className="flex items-center gap-1.5 w-full">
@@ -3329,7 +3329,7 @@ export const MayerModule: React.FC<Props> = ({
                     : 'Detrended RR Interval & Breath Coupling · last 90 s'}
                 </span>
                 <span className={`text-[10px] font-mono tabular-nums ${subtle}`}>
-                  <span className={ui.locked ? 'text-emerald-500 font-semibold' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
+                  <span className={ui.locked ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
                     {traceUnits === 'BPM' ? 'Heart' : 'RR'}
                   </span>
                   {showBreathOverlay && (
@@ -3367,8 +3367,8 @@ export const MayerModule: React.FC<Props> = ({
               {/* Live Whisper Guidance + Live Cue Explanation */}
               <div className="flex flex-col gap-1 px-0.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className={ui.locked ? 'text-emerald-500 font-medium' : subtle}>{heroWhisper}</span>
-                  {isFrozen && <span className="text-[10px] font-mono text-amber-500 shrink-0">Paused</span>}
+                  <span className={ui.locked ? 'text-emerald-700 dark:text-emerald-500 font-medium' : subtle}>{heroWhisper}</span>
+                  {isFrozen && <span className="text-[10px] font-mono text-amber-700 dark:text-amber-500 shrink-0">Paused</span>}
                 </div>
                 {cueNotice && (
                   <div
@@ -3452,7 +3452,7 @@ export const MayerModule: React.FC<Props> = ({
                 </div>
               ))}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                <span className={`w-14 shrink-0 font-semibold ${finderIsScoring ? 'text-emerald-500' : 'text-amber-500'}`}>
+                <span className={`w-14 shrink-0 font-semibold ${finderIsScoring ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}`}>
                   {finderStepRate.toFixed(1)}/m
                 </span>
                 <div className={`flex-1 min-w-[80px] h-2 rounded overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -3466,7 +3466,7 @@ export const MayerModule: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <span className={`shrink-0 text-right ${finderIsScoring ? 'text-emerald-500' : 'text-amber-500'}`}>
+                <span className={`shrink-0 text-right ${finderIsScoring ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}`}>
                   {ui.finderLiveSwing.toFixed(1)} bpm · {finderIsScoring ? 'scoring' : 'settling'}
                 </span>
               </div>
@@ -3479,10 +3479,10 @@ export const MayerModule: React.FC<Props> = ({
               <div className="flex flex-col min-w-0">
                 <span className={`text-[10px] font-medium ${subtle}`}>{copy.lock}</span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
                     {ui.hasData && ui.lock > 0 ? `${ui.lock.toFixed(0)}%` : '--'}
                   </span>
-                  <span className={`text-[10px] ${ui.locked ? 'text-emerald-500' : subtle}`}>
+                  <span className={`text-[10px] ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : subtle}`}>
                     {ui.signalNoisy
                       ? 'signal noise'
                       : ui.locked
@@ -3497,7 +3497,7 @@ export const MayerModule: React.FC<Props> = ({
               <div className="flex flex-col min-w-0">
                 <span className={`text-[10px] font-medium ${subtle}`}>{copy.swing}</span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.newBestFlags.swing ? 'text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.newBestFlags.swing ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
                     {ui.swing > 0 ? ui.swing.toFixed(1) : '--'}
                   </span>
                   <span className={`text-[10px] ${subtle}`}>
@@ -3511,7 +3511,7 @@ export const MayerModule: React.FC<Props> = ({
                   {plain ? mastery.current.plainLabel : mastery.current.label}
                 </span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
                     {fmtDuration(ui.currentStreakSec)}
                   </span>
                   <span className={`text-[10px] leading-snug break-words ${subtle}`}>
@@ -3545,7 +3545,7 @@ export const MayerModule: React.FC<Props> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Award size={14} className="text-emerald-500 shrink-0" />
+                <Award size={14} className="text-emerald-700 dark:text-emerald-500 shrink-0" />
                 <span className={`text-[12px] font-semibold ${heading}`}>
                   {recap.kind === 'SWEEP'
                     ? recap.discoveredRateBpm
@@ -3554,10 +3554,10 @@ export const MayerModule: React.FC<Props> = ({
                     : `Practice Complete · ${fmtDuration(recap.durationSec)}`}
                 </span>
                 {recap.earnedNewBest && (
-                  <span className="text-[11px] font-semibold text-emerald-500">· New Personal Best</span>
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-500">· New Personal Best</span>
                 )}
                 {recap.demoUnsaved && (
-                  <span className="text-[11px] font-mono text-amber-400">· Demo mode (profile not saved)</span>
+                  <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400">· Demo mode (profile not saved)</span>
                 )}
               </div>
               <button
@@ -3594,7 +3594,7 @@ export const MayerModule: React.FC<Props> = ({
                   const topComp = recap.sweepSteps!.reduce((m, s) => Math.max(m, s.composite), 0) || 1;
                   return (
                     <div key={r.rateBpm} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                      <span className={`w-14 shrink-0 ${isWinner ? 'text-emerald-500 font-semibold' : subtle}`}>
+                      <span className={`w-14 shrink-0 ${isWinner ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
                         {r.rateBpm.toFixed(1)}/m
                       </span>
                       <div className={`flex-1 min-w-[80px] h-2 rounded ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -3603,7 +3603,7 @@ export const MayerModule: React.FC<Props> = ({
                           style={{ width: `${Math.max(3, (r.composite / topComp) * 100)}%` }}
                         />
                       </div>
-                      <span className={`shrink-0 text-right ${isWinner ? 'text-emerald-500 font-semibold' : subtle}`}>
+                      <span className={`shrink-0 text-right ${isWinner ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
                         {r.swingBpm.toFixed(1)} bpm · lock {r.lockScore.toFixed(0)}%{isWinner ? ' ★' : ''}
                       </span>
                     </div>
@@ -3628,7 +3628,7 @@ export const MayerModule: React.FC<Props> = ({
               <button type="button" className={btnClass} onClick={exportCsv}>
                 <Download size={12} /> Export CSV
               </button>
-              {savedNote && <span className="text-[11px] text-emerald-500 font-medium">{savedNote}</span>}
+              {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
             </div>
           </div>
         )}
@@ -3643,7 +3643,7 @@ export const MayerModule: React.FC<Props> = ({
               <button type="button" className={btnClass} onClick={resetSession}>
                 <RotateCcw size={12} /> Reset
               </button>
-              {savedNote && <span className="text-[11px] text-emerald-500 font-medium">{savedNote}</span>}
+              {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
             </div>
             <button
               type="button"
@@ -3826,26 +3826,26 @@ export const MayerModule: React.FC<Props> = ({
               {plain ? (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans">
                   <span className={`font-semibold ${heading}`}>Why ~6 breaths/min works</span>
-                  <span className="text-cyan-400">Fast vagal brake (&lt;0.5 s)</span>
+                  <span className="text-cyan-700 dark:text-cyan-400">Fast vagal brake (&lt;0.5 s)</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-amber-400">Vessel reflex (~3 s delay → 10 s wave)</span>
+                  <span className="text-amber-700 dark:text-amber-400">Vessel reflex (~3 s delay → 10 s wave)</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-emerald-400">Strongest calming at start of exhale</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">Strongest calming at start of exhale</span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className={`font-semibold ${heading}`}>DeBoer Closed-Loop Model</span>
-                  <span className="text-cyan-400">Vagal delay &lt;0.5 s</span>
+                  <span className="text-cyan-700 dark:text-cyan-400">Vagal delay &lt;0.5 s</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-amber-400">Vascular delay ~3.0 s → 10 s Mayer resonance</span>
+                  <span className="text-amber-700 dark:text-amber-400">Vascular delay ~3.0 s → 10 s Mayer resonance</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-emerald-400">Peak baroreflex gating: Early Expiration</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">Peak baroreflex gating: Early Expiration</span>
                 </div>
               )}
               {tvArPoles?.dominantPole && (
                 <div className="flex items-center gap-2">
                   <span className={subtle}>{plain ? 'Wave sharpness' : 'TV-AR Pole'}</span>
-                  <span className={tvArPoles.dampingLossFlag ? 'text-rose-400 font-semibold' : 'text-cyan-300 font-semibold'}>
+                  <span className={tvArPoles.dampingLossFlag ? 'text-rose-700 dark:text-rose-400 font-semibold' : 'text-cyan-800 dark:text-cyan-300 font-semibold'}>
                     {plain
                       ? `${Math.round(tvArPoles.dominantPole.radius * 100)}% focus · ${(1 / Math.max(0.02, tvArPoles.dominantPole.freqHz)).toFixed(1)} s`
                       : `|z|=${tvArPoles.dominantPole.radius.toFixed(3)} · ${tvArPoles.dominantPole.freqHz.toFixed(3)} Hz`}
@@ -3928,7 +3928,7 @@ export const MayerModule: React.FC<Props> = ({
                 <button type="button" className={btnClass} onClick={resetSession}>
                   <RotateCcw size={12} /> Reset Session
                 </button>
-                {savedNote && <span className="text-[11px] text-emerald-500 font-medium">{savedNote}</span>}
+                {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
               </div>
             </div>
 
@@ -3949,7 +3949,7 @@ export const MayerModule: React.FC<Props> = ({
                     const topComp = profile.steps.reduce((m, s) => Math.max(m, s.composite), 0) || 1;
                     return (
                       <div key={r.rateBpm} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                        <span className={`w-14 shrink-0 ${best ? 'text-emerald-500 font-semibold' : subtle}`}>
+                        <span className={`w-14 shrink-0 ${best ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
                           {r.rateBpm.toFixed(1)}/m
                         </span>
                         <div className={`flex-1 min-w-[80px] h-2 rounded ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -3958,7 +3958,7 @@ export const MayerModule: React.FC<Props> = ({
                             style={{ width: `${Math.max(3, (r.composite / topComp) * 100)}%` }}
                           />
                         </div>
-                        <span className={`shrink-0 text-right ${best ? 'text-emerald-500 font-semibold' : subtle}`}>
+                        <span className={`shrink-0 text-right ${best ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
                           {r.swingBpm.toFixed(1)} bpm · lock {r.lockScore.toFixed(0)}%{best ? ' ★' : ''}
                         </span>
                       </div>

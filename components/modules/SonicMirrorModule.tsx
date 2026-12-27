@@ -1875,7 +1875,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         intuitive: LENS_COPY.INTUITIVE.subtitle,
         empirical: LENS_COPY.CLASSICAL.subtitle
       }}
-      icon={<Mic2 className="w-4 h-4 text-emerald-400" />}
+      icon={<Mic2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

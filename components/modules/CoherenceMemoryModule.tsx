@@ -2138,7 +2138,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         intuitive: `Saved only on this device · ${records.length} saved · ${currentBucketLabel}${autoIntervalMin > 0 && autoRemainingSec > 0 ? ` · next auto-save ${formatCountdown(autoRemainingSec)}` : ''}`,
         empirical: `Private Local Storage · ${records.length} Snapshot${records.length === 1 ? '' : 's'} · Window: ${currentBucketLabel}${autoIntervalMin > 0 && autoRemainingSec > 0 ? ` · Auto ${formatCountdown(autoRemainingSec)}` : ''}`
       }}
-      icon={<Brain className="w-4 h-4 text-emerald-400" />}
+      icon={<Brain className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

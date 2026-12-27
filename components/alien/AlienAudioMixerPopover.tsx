@@ -7,6 +7,7 @@
  */
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import {
   ALIEN_NOISE_PROFILES,
   LIVING_DRONE_META,
@@ -804,6 +805,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const [activeTab, setActiveTab] = useState<MixerTabId>('mix');
   const [advancedSection, setAdvancedSection] = useState<AdvancedSectionId>('channels');
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const popup = useDialogFocus(dialogRef);
   const shiftRef = useRef(0);
   const [shiftX, setShiftX] = useState(0);
   const maxHeightRef = useRef<number | null>(null);
@@ -1187,7 +1189,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
   return (
     <div
-      ref={dialogRef}
+      ref={popup}
       style={{
         ...(shiftX ? { transform: `translateX(${shiftX}px)` } : {}),
         ...(maxHeightPx ? { maxHeight: `${maxHeightPx}px` } : {})

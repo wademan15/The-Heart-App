@@ -76,6 +76,7 @@ import { HeartDnaAudioState, heartDnaAudio } from '../../services/heart_dnaAudio
 import { audioArbiter } from '../../services/audioArbiter';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { decorDt } from '../../services/motionPreference';
+import { readableInk } from '../../services/themeRuntime';
 
 interface HeartDnaCouplerModuleProps {
   id: string;
@@ -2133,7 +2134,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           <span className={isDarkMode ? 'text-slate-600' : 'text-slate-400'} aria-hidden="true">
             ·
           </span>
-          <span style={{ color: modeColor }} className="font-semibold whitespace-nowrap">
+          <span style={{ color: readableInk(modeColor) }} className="font-semibold whitespace-nowrap">
             {modeLabel}
           </span>
         </div>

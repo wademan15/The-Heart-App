@@ -279,7 +279,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <Circle size={10} fill="currentColor" className="text-rose-500" />
+                    <Circle size={10} fill="currentColor" className="text-rose-700 dark:text-rose-500" />
                     <span>Start recording</span>
                   </>
                 )}

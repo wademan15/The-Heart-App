@@ -792,7 +792,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           <span className="inline-flex items-center gap-1.5">
-            <Award size={12} className={isLocked ? 'text-emerald-500 shrink-0' : 'text-amber-500 shrink-0'} />
+            <Award size={12} className={isLocked ? 'text-emerald-700 dark:text-emerald-500 shrink-0' : 'text-amber-700 dark:text-amber-500 shrink-0'} />
             <span className={isLocked ? (isDarkMode ? 'text-emerald-300 font-semibold' : 'text-emerald-700 font-semibold') : ''}>
               7 Hz Lock Streak {fmtDuration(telemetryStatus.currentStreakSec)}
             </span>

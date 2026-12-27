@@ -393,7 +393,7 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                 : 'text-rose-900 bg-rose-50 border-rose-300'
             }`}
           >
-            <ShieldAlert size={14} className="shrink-0 mt-0.5 text-rose-500" />
+            <ShieldAlert size={14} className="shrink-0 mt-0.5 text-rose-700 dark:text-rose-500" />
             <span className="leading-snug">
               {t(
                 `Sensor quality dropped (${sqi.artifactPct}% artifacts). Sit still and wet/snug your chest strap — noisy trials are automatically skipped so your totals stay honest.`,
@@ -412,7 +412,7 @@ export const PreStimulusEmpiricalBento: React.FC<PreStimulusEmpiricalBentoProps>
                 : 'text-amber-900 bg-amber-50 border-amber-300'
             }`}
           >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-500" />
+            <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
             <span className="leading-snug">
               {isSimulating
                 ? t(

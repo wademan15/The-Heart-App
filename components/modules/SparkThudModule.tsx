@@ -1827,7 +1827,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       }${!isIntuitive ? ` · ${driveLabel}` : ''}${!isIntuitive && gate.isSimulating && gate.hasBothRawStreams ? ' · Demo Model' : ''}${
         !isIntuitive && gate.hwClockLocked ? ' · H10 Crystal' : ''
       }${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
-      icon={<Zap className="w-4 h-4 text-amber-400" />}
+      icon={<Zap className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

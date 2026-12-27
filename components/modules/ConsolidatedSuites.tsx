@@ -164,7 +164,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
               diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
                 <div className={smallBannerCls(isDarkMode)}>
                   <span>
-                    <strong className="text-cyan-400">
+                    <strong className="text-cyan-700 dark:text-cyan-400">
                       {`Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
                     </strong>{' '}
                     {diagnostics.poincareExtended.espererDescription}
@@ -208,7 +208,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
                 <div className={smallBannerCls(isDarkMode)}>
                   <span>
                     {'Neuro-Cardiac Flow Coherence: '}
-                    <strong className="text-cyan-400">
+                    <strong className="text-cyan-700 dark:text-cyan-400">
                       {diagnostics.cognitive.state === 'CALIBRATING' ||
                       diagnostics.cognitive.state === 'DISENGAGED'
                         ? 'Warming up'
@@ -356,7 +356,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
                 <div className={smallBannerCls(isDarkMode)}>
                   <span>
                     Aberrant QRS Morphology:{' '}
-                    <strong className={diagnostics.oddBeats.odd > 0 ? 'text-amber-400' : 'text-emerald-400'}>
+                    <strong className={diagnostics.oddBeats.odd > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}>
                       {diagnostics.oddBeats.odd} of the last {diagnostics.oddBeats.beats} beats
                     </strong>
                   </span>
@@ -490,9 +490,9 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
                 <div className={smallBannerCls(isDarkMode)}>
                   <span>
                     Cysarz Vocalization Cardiorespiratory Sync:{' '}
-                    <strong className="text-cyan-400">{cp.vocalizationSyncScore.toFixed(0)}/100</strong>
+                    <strong className="text-cyan-700 dark:text-cyan-400">{cp.vocalizationSyncScore.toFixed(0)}/100</strong>
                   </span>
-                  <span className={cp.speechConfoundActive ? 'text-amber-400' : 'text-emerald-400'}>
+                  <span className={cp.speechConfoundActive ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}>
                     {cp.speechConfoundActive
                       ? 'Speech Confound Active (resting HF/LF gated)'
                       : 'Quiet / Vocal Sync Clean'}

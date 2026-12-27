@@ -70,6 +70,7 @@ import {
 import { EcgEmpiricalBento } from './ecg/EcgEmpiricalBento';
 import { EcgIntuitiveBento } from './ecg/EcgIntuitiveBento';
 import type { DiagnosticsMetrics } from '../../types';
+import { readableInk } from '../../services/themeRuntime';
 
 interface EcgSample {
   i: number;
@@ -224,7 +225,7 @@ const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
 };
 
 const QT_TONE = {
-  dark: { teal: 'text-emerald-400', amber: 'text-amber-400', rose: 'text-rose-400' },
+  dark: { teal: 'text-emerald-400', amber: 'text-amber-400', rose: 'text-rose-700 dark:text-rose-400' },
   light: { teal: 'text-emerald-700', amber: 'text-amber-700', rose: 'text-rose-700' }
 };
 
@@ -1159,7 +1160,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           )}
           <span
             className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono"
-            style={{ color: qColor }}
+            style={{ color: readableInk(qColor) }}
             title={quality?.issue ?? 'Signal quality'}
           >
             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qColor }} />

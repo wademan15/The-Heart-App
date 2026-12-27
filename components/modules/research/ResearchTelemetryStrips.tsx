@@ -232,7 +232,7 @@ export const IciPrecisionStrip: React.FC<{
           <div className="text-[10px] text-slate-500">TFPF Low-SNR Gate</div>
           <div
             className={`font-semibold ${
-              display.tfpfApplied ? 'text-amber-500' : display.ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'
+              display.tfpfApplied ? 'text-amber-700 dark:text-amber-500' : display.ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'
             }`}
           >
             {display.ready ? (display.tfpfApplied ? 'ENGAGED (<=0dB)' : 'STANDBY') : '--'}
@@ -277,8 +277,8 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
           <div className="text-[11px] text-slate-500 dark:text-slate-400">{cgsa.stateNote}</div>
         </div>
         <div className="flex items-center gap-3 font-mono tabular-nums text-xs">
-          <span className="text-amber-500">Fractal {cgsa.fractalPowerPct.toFixed(0)}%</span>
-          <span className="text-cyan-500 font-semibold">Harmonic {cgsa.harmonicPowerPct.toFixed(0)}%</span>
+          <span className="text-amber-700 dark:text-amber-500">Fractal {cgsa.fractalPowerPct.toFixed(0)}%</span>
+          <span className="text-cyan-700 dark:text-cyan-500 font-semibold">Harmonic {cgsa.harmonicPowerPct.toFixed(0)}%</span>
           <span className="text-slate-500">β = {cgsa.spectralBeta.toFixed(2)}</span>
         </div>
       </div>
@@ -287,8 +287,8 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
         <path d={harmPath} fill="none" stroke="#22d3ee" strokeWidth="2" />
       </svg>
       <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[10px]">
-        <span className="text-cyan-500">── Periodic Harmonic ({cgsa.harmonicPeakHz.toFixed(2)} Hz)</span>
-        <span className="text-amber-500">--- 1/f^β Fractal Floor (~85% awake / ~40% NREM)</span>
+        <span className="text-cyan-700 dark:text-cyan-500">── Periodic Harmonic ({cgsa.harmonicPeakHz.toFixed(2)} Hz)</span>
+        <span className="text-amber-700 dark:text-amber-500">--- 1/f^β Fractal Floor (~85% awake / ~40% NREM)</span>
       </div>
     </div>
   );
@@ -332,7 +332,7 @@ export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> =
           <div className="font-semibold text-slate-900 dark:text-slate-100">
             {closedLoopActive && b ? b.hst1.toFixed(2) : '--'}{' '}
             {closedLoopActive && b && (
-              <span className="text-[10px] text-cyan-500">
+              <span className="text-[10px] text-cyan-700 dark:text-cyan-500">
                 {b.hst1Regime === 'FRANK_STARLING'
                   ? 'FRANK-STARLING'
                   : b.hst1Regime === 'ARTERIAL_DEPLETION'
@@ -402,7 +402,7 @@ export const MaestriFrontierPanel: React.FC<{ metrics: DiagnosticsMetrics }> = (
         </div>
         <span
           className={`text-xs font-mono ${
-            m?.surrogateValidated ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'
+            m?.surrogateValidated ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-500'
           }`}
         >
           {m?.ready

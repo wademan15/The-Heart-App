@@ -1218,7 +1218,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                         <span
                           className={`font-semibold ${
                             snapMetrics.shortTermPrsa?.dcClinicalAlert
-                              ? 'text-rose-500'
+                              ? 'text-rose-700 dark:text-rose-500'
                               : isDarkMode
                                 ? 'text-emerald-400'
                                 : 'text-emerald-700'
@@ -1234,7 +1234,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                         <span
                           className={`font-semibold ${
                             snapMetrics.shortTermPrsa?.acClinicalAlert
-                              ? 'text-amber-500'
+                              ? 'text-amber-700 dark:text-amber-500'
                               : isDarkMode
                                 ? 'text-cyan-400'
                                 : 'text-cyan-700'

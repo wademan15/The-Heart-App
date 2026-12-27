@@ -8,6 +8,7 @@ import { useSteadyHeight } from '../../hooks/useSteadyHeight';
 export type { ScienceLens, GlobalLensContextValue, LensText } from './lens';
 export { GlobalLensContext, normalizeLens, pickLens, useLens } from './lens';
 import { GlobalLensContext, normalizeLens, ScienceLens } from './lens';
+import { readableInk } from '../../services/themeRuntime';
 
 interface DualLensSwitchProps {
   lens: ScienceLens;
@@ -183,7 +184,7 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
           className={`text-lg sm:text-2xl font-mono font-semibold tabular-nums tracking-tight leading-tight break-words ${
             isDarkMode ? 'text-slate-100' : 'text-slate-900'
           }`}
-          style={accentColor ? { color: accentColor } : undefined}
+          style={accentColor ? { color: readableInk(accentColor) } : undefined}
         >
           {value}
         </span>

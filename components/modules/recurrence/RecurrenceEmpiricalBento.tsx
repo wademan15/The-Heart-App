@@ -21,6 +21,7 @@ import {
 } from '../../shared/ModuleTemplatePrimitives';
 import { RQA_SURROGATE_COUNT, type RqaResult, type RqaSettings, type SurrogateResult } from '../../../services/rqaEngine';
 import { RECURRENCE_TRAPPING_THRESHOLD, type RecurrenceEnrichment, type RecurrenceHardwareBaseline, type RecurrenceQualityState } from '../../../services/recurrenceDsp';
+import { readableInk } from '../../../services/themeRuntime';
 
 export type RecurrenceEmpiricalFilter = 'ALL' | 'DET' | 'LAM';
 
@@ -337,7 +338,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
           <span className={`flex items-center gap-1.5 ${bothTextCls}`}><span className={`w-2.5 h-2.5 rounded-xs ${bothDotCls} inline-block shrink-0`} />Both</span>
           <span className={`flex items-center gap-1.5 ${mutedText}`}><span className="w-2.5 h-2.5 rounded-xs bg-slate-500 inline-block shrink-0" />Isolated</span>
         </div>
-        <span style={{ color: accent }} className="font-semibold shrink-0">{stateLabel}</span>
+        <span style={{ color: readableInk(accent) }} className="font-semibold shrink-0">{stateLabel}</span>
       </div>
 
       <div

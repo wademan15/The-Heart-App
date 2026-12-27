@@ -51,6 +51,7 @@ import { breathAudioEngine } from './services/breathAudioEngine';
 import { breathSessionBridge } from './services/breathSessionBridge';
 import { createAudioContext } from './services/audioArbiter';
 import { useMasterMute } from './hooks/useSettled';
+import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   appendCalmEntry,
   loadCalmJournal,
@@ -388,6 +389,7 @@ export const App: React.FC = () => {
 
   // Workspace Shell & Layout State (Calm Sanctuary default; persisted in workspacePrefs)
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  const guidePopup = useDialogFocus();
   const [activeLayoutId, setActiveLayoutId] = useState<string>(initialPrefs.activeLayoutId);
   const [footerTab, setFooterTab] = useState<FooterTabId>(() =>
     initialPrefs.activeLayoutId === 'alien_temple' ? 'alien' : 'home'
@@ -3284,6 +3286,10 @@ export const App: React.FC = () => {
               <div
                 className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80"
                 onClick={() => setActiveModal(null)}
+                ref={guidePopup}
+                role="dialog"
+                aria-modal="true"
+                aria-label="How this works"
               >
                 <div
                   data-heart-chrome="true"

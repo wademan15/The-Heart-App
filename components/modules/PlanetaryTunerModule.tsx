@@ -1993,7 +1993,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         empirical: 'Binaural/AM Schumann reference lattice driven by your heartbeat (n <= 8)',
         frontier: 'Low-order integer harmonic coupling against textbook Schumann eigenmode constants'
       }}
-      icon={<Globe className="text-cyan-400" size={18} />}
+      icon={<Globe className="text-cyan-700 dark:text-cyan-400" size={18} />}
       isMinimized={isMinimized}
       isDragOver={isDragOver}
       onToggleMinimize={onToggleMinimize}

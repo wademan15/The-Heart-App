@@ -54,6 +54,18 @@ test('identical in-phase hearts: PLV and coherence near 1, zero lag', () => {
   assert.equal(m.state, 'DEEP_SYNC');
 });
 
+test('names the rhythm two hearts share, and none when each keeps its own', () => {
+  for (const perMinute of [5, 6, 6.7, 12]) {
+    const a = synthRr({ durationSec: 90, freqHz: perMinute / 60, noiseBpm: 0.5, seed: 3 });
+    const b = synthRr({ durationSec: 90, meanBpm: 71, freqHz: perMinute / 60, phaseRad: 0.7, noiseBpm: 0.5, seed: 9 });
+    const m = computeDyadicSync(a, b, { endTimeA: endMs(a), endTimeB: endMs(b) });
+    assert.ok(Math.abs((m.sharedRateBpm ?? 0) - perMinute) < 0.3, `${perMinute} a minute read ${m.sharedRateBpm}`);
+  }
+  const a = synthRr({ durationSec: 90, freqHz: 5 / 60, seed: 3 });
+  const b = synthRr({ durationSec: 90, freqHz: 7 / 60, seed: 9 });
+  assert.equal(computeDyadicSync(a, b, { endTimeA: endMs(a), endTimeB: endMs(b) }).sharedRateBpm, undefined);
+});
+
 test('B follows A by 2.5 s: positive lag (A leads)', () => {
   const a = synthRr({ durationSec: 90, seed: 5 });
   const b = synthRr({ durationSec: 90, delaySec: 2.5, seed: 6 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { Moon, Sun, X, MessageSquare, VolumeX, ChevronDown, Headphones } from 'lucide-react';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
@@ -39,6 +40,7 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   isDarkMode,
   children
 }) => {
+  const popup = useDialogFocus();
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
@@ -133,6 +135,10 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   return (
     <div
       data-heart-chrome="true"
+      ref={popup}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Focus Theater"
       className={`fixed inset-0 z-[90] flex flex-col overflow-hidden transition-colors duration-300 backdrop-blur-xl ${
         isDarkMode ? 'bg-[rgb(var(--ht-bg-rgb)/0.86)]' : 'bg-[rgb(var(--ht-bg-rgb)/0.88)]'
       }`}

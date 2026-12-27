@@ -1341,7 +1341,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
         intuitive: `Smooth breath waves vs choppy steps · ${status.label}${frozenSnapshot ? ' · Paused' : ''}`,
         empirical: `Costa HRF · Kamath SQI · ${status.label}${frozenSnapshot ? ' · Frozen' : ''}`
       }}
-      icon={<ScanEye className="w-4 h-4 text-teal-400" />}
+      icon={<ScanEye className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
           label={isIntuitive ? 'SMOOTH' : copy.headerLabel}

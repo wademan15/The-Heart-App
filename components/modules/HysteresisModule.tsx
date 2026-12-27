@@ -1304,7 +1304,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         empirical: 'Autonomic Hysteresis Loop'
       }}
       subtitle={subtitle}
-      icon={<RefreshCcw className="w-4 h-4 text-cyan-400" />}
+      icon={<RefreshCcw className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       headerContent={
         <HeaderStatusReadout
           label={

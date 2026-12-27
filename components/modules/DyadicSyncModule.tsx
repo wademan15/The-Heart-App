@@ -16,7 +16,8 @@ import { DyadicSyncEmpiricalBento } from './dyadicSync/DyadicSyncEmpiricalBento'
 import { CirclePanel, memberLabel, useCircle } from './dyadicSync/CirclePanel';
 import {
   buildTwoHeartSyncIntuitiveCoaching,
-  computeTwoHeartSyncIntuitiveSummary
+  computeTwoHeartSyncIntuitiveSummary,
+  IN_STEP_WITH_GUIDE
 } from './dyadicSync/dyadicSyncIntuitiveCanvas';
 import {
   WaveformFluid,
@@ -34,7 +35,8 @@ import {
   DyadicState,
   EMPTY_DYADIC_METRICS,
   SimPartnerRegime,
-  DYADIC_FS_HZ
+  DYADIC_FS_HZ,
+  SAME_RATE_BPM
 } from '../../services/dyadicSync';
 import {
   accumulateDyadicTick,
@@ -222,6 +224,11 @@ const STATE_TEXT: Record<DyadicState, Record<'INTUITIVE' | 'CLASSICAL', string>>
   PARTIAL: { INTUITIVE: 'Loosely linked', CLASSICAL: 'Partial Coupling' },
   INDEPENDENT: { INTUITIVE: 'Own rhythms', CLASSICAL: 'Independent' },
   ANTI_PHASE: { INTUITIVE: 'Mirror opposite', CLASSICAL: 'Anti-Phase Lock' }
+};
+
+const GUIDED_STATE_TEXT: Record<'DEEP_SYNC' | 'ENTRAINING', Record<'INTUITIVE' | 'CLASSICAL', string>> = {
+  DEEP_SYNC: { INTUITIVE: 'In step with the guide', CLASSICAL: 'Deep Sync, Pacer-Driven' },
+  ENTRAINING: { INTUITIVE: 'Settling into the guide', CLASSICAL: 'Entraining to the Pacer' }
 };
 
 const LABELS: Record<'INTUITIVE' | 'CLASSICAL', { coh: string; plv: string; lag: string; hr: string }> = {
@@ -1112,7 +1119,17 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
           ? '#38bdf8'
           : '#64748b';
 
-  const stateText = STATE_TEXT[stateShown][lens];
+  // Two people on one breathing guide swing together because the guide moves them both
+  const byGuide = useDwellValue(
+    linkedPacerUi !== null &&
+      dyadic.sharedRateBpm !== undefined &&
+      Math.abs(dyadic.sharedRateBpm - linkedPacerUi.rateBpm) <= SAME_RATE_BPM,
+    3000
+  );
+  const stateText =
+    byGuide && (stateShown === 'DEEP_SYNC' || stateShown === 'ENTRAINING')
+      ? GUIDED_STATE_TEXT[stateShown][lens]
+      : STATE_TEXT[stateShown][lens];
   const labels = LABELS[lens];
 
   // Update native stereo twin-heart audio engine on live metrics
@@ -2066,6 +2083,11 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         ? 'Your hearts are linked but moving opposite: one speeds up as the other slows. Try starting your exhale at the same moment.'
         : 'Phase-locked near 180° (negative lag correlation). Aligning exhale onset with Shared Pace typically rotates Δφ toward 0°.';
     }
+    if (byGuide && stateShown === 'DEEP_SYNC') {
+      return isIntuitive
+        ? IN_STEP_WITH_GUIDE
+        : `Both spectra peak at the pacer's ${dyadic.sharedRateBpm?.toFixed(1) ?? '--'}/min, which locks any two hearts that follow it. Stop the pacer: phase locking that outlasts it is between the two of you.`;
+    }
     if (plvTier === 'HIGH') {
       return isIntuitive
         ? 'Your hearts are moving together smoothly. Keep the same slow, unforced breathing rhythm.'
@@ -2223,9 +2245,10 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         antiPhase: dyadic.antiPhase,
         bleStatus,
         partnerSource,
-        dyadicContext
+        dyadicContext,
+        byGuide
       }),
-    [readiness.status, readiness.warmupRemainingSec, signalNoisy, stateShown, dyadic.antiPhase, bleStatus, partnerSource, dyadicContext]
+    [readiness.status, readiness.warmupRemainingSec, signalNoisy, stateShown, dyadic.antiPhase, bleStatus, partnerSource, dyadicContext, byGuide]
   );
 
   const handlePreviewHeartChimes = useCallback(() => {
@@ -2283,7 +2306,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         empirical: 'Dyadic Two-Heart Synchronization Lab'
       }}
       subtitle={subtitle}
-      icon={<Users className="w-4 h-4 text-emerald-400" />}
+      icon={<Users className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout

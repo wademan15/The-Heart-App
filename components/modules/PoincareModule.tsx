@@ -1520,7 +1520,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       index={index}
       title={plain ? 'Heartbeat Pattern Map' : 'Poincare Return Map'}
       subtitle={subtitleText}
-      icon={<Crosshair className="w-4 h-4 text-cyan-400" />}
+      icon={<Crosshair className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       headerContent={
         <HeaderStatusReadout
           label={L.header}

@@ -401,6 +401,21 @@ export function contrastRatio(hexA: string, hexB: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** The same color, moved step by step away from the surface until it reads at 4.5 : 1 on it. */
+export function readableOn(hex: string, surfaceHex: string, ratio = 4.5): string {
+  const away = relativeLuminance(surfaceHex) > 0.18 ? '#000000' : '#ffffff';
+  let out = hex;
+  for (let i = 0; i < 40 && contrastRatio(out, surfaceHex) < ratio; i++) out = mixHex(out, away, 0.05);
+  return out;
+}
+
+/** The surface that small text has the hardest time on: the darkest one in Day. White in Night, for button words. */
+export function hardestPaper(mode: 'dark' | 'light', surfaces: string[]): string {
+  return mode === 'dark'
+    ? '#ffffff'
+    : surfaces.reduce((a, b) => (relativeLuminance(a) < relativeLuminance(b) ? a : b));
+}
+
 function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
   const rn = r / 255;
   const gn = g / 255;
@@ -462,7 +477,8 @@ export function buildNeutralScale(
   cardHex: string,
   borderHex: string,
   textHex: string,
-  mode: 'dark' | 'light'
+  mode: 'dark' | 'light',
+  paperHex = hardestPaper(mode, [bgHex, cardHex])
 ): ColorScale {
   if (mode === 'dark') {
     const deep = mixHex(bgHex, '#000000', 0.24);
@@ -494,8 +510,8 @@ export function buildNeutralScale(
   const s100 = mixHex(bgHex, cardHex, 0.25);
   const s200 = borderHex;
   const s300 = mixHex(borderHex, textHex, 0.14);
-  const s400 = mixHex(borderHex, textHex, 0.32);
-  const s500 = mixHex(borderHex, textHex, 0.5);
+  const s400 = readableOn(mixHex(borderHex, textHex, 0.32), paperHex);
+  const s500 = readableOn(mixHex(borderHex, textHex, 0.5), paperHex, 5);
   const s600 = mixHex(borderHex, textHex, 0.66);
   const s700 = mixHex(borderHex, textHex, 0.8);
   const s800 = mixHex(borderHex, textHex, 0.92);
@@ -518,9 +534,10 @@ export function buildNeutralScale(
 
 /**
  * Generates an 11-stop (50 lightest -> 950 darkest) RGB-triplet accent scale
- * with fixed saturation so luminance decreases strictly monotonically.
+ * with fixed saturation so luminance decreases strictly monotonically. From 600 down
+ * every stop reads on `paperHex` as text, and carries white text as a button.
  */
-export function buildAccentScale(anchorHex: string): ColorScale {
+export function buildAccentScale(anchorHex: string, paperHex = '#ffffff'): ColorScale {
   const { r, g, b } = hexToRgb(anchorHex);
   const { h, s } = rgbToHsl(r, g, b);
   const clampedSat = Math.max(0.18, Math.min(0.82, s));
@@ -540,9 +557,10 @@ export function buildAccentScale(anchorHex: string): ColorScale {
   const out = {} as ColorScale;
   for (const stop of SCALE_STOPS) {
     const rgb = hslToRgb(h, clampedSat, lightnessStops[stop]);
-    out[stop] = `${rgb.r} ${rgb.g} ${rgb.b}`;
+    const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+    out[stop] = hexToRgbTriplet(stop >= 600 ? readableOn(hex, paperHex) : hex);
   }
-  return out;
+  return enforceMonotonicScale(out);
 }
 
 function enforceMonotonicScale(scale: ColorScale): ColorScale {
@@ -612,16 +630,18 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
   const borderRadius = spec.borderRadius ?? 16;
   const glowIntensity = spec.glowIntensity ?? (isDark ? 0.16 : 0.07);
 
+  const paper = hardestPaper(spec.mode, [spec.bg, spec.bgElevated, spec.card, spec.cardInner]);
   const slate = enforceMonotonicScale(
-    buildNeutralScale(spec.bg, spec.card, spec.border, spec.text, spec.mode)
+    buildNeutralScale(spec.bg, spec.card, spec.border, spec.text, spec.mode, paper)
   );
-  const cyan = enforceMonotonicScale(buildAccentScale(spec.primary));
-  const teal = enforceMonotonicScale(buildAccentScale(spec.harmony));
-  const amber = enforceMonotonicScale(buildAccentScale(spec.warmth));
-  const sky = enforceMonotonicScale(buildAccentScale(spec.breath));
+  const cyan = buildAccentScale(spec.primary, paper);
+  const teal = buildAccentScale(spec.harmony, paper);
+  const amber = buildAccentScale(spec.warmth, paper);
+  const sky = buildAccentScale(spec.breath, paper);
 
+  const textMuted = isDark ? spec.textMuted : readableOn(spec.textMuted, paper);
   const borderRgbObj = hexToRgb(spec.border);
-  const textMutedRgbObj = hexToRgb(spec.textMuted);
+  const textMutedRgbObj = hexToRgb(textMuted);
   const harmonyRgb = hexToCommaRgb(spec.harmony);
   const breathRgb = hexToCommaRgb(spec.breath);
   const warmthRgb = hexToCommaRgb(spec.warmth);
@@ -633,7 +653,7 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
   const wave2Rgb = hexToCommaRgb(spec.waveStops[2]);
 
   const canvasTextPrimary = oledCharts ? '#f8fafc' : spec.text;
-  const canvasTextMuted = oledCharts ? '#94a3b8' : spec.textMuted;
+  const canvasTextMuted = oledCharts ? '#94a3b8' : textMuted;
   const canvasGridLine = oledCharts
     ? 'rgba(148, 163, 184, 0.12)'
     : `rgba(${borderRgbObj.r}, ${borderRgbObj.g}, ${borderRgbObj.b}, ${isDark ? 0.36 : 0.52})`;
@@ -747,7 +767,7 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
     ink: {
       text: spec.text,
       textSoft: spec.textSoft,
-      textMuted: spec.textMuted
+      textMuted
     },
     accents: {
       primary: spec.primary,

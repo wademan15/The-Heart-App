@@ -35,6 +35,7 @@ import {
 } from '../../../services/distributionDsp';
 import { useCalmAdvice } from '../../../hooks/useCalmReadout';
 import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
+import { readableInk } from '../../../services/themeRuntime';
 
 export interface DistributionEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -305,7 +306,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           {hasData && <span className={`text-xs font-medium ${strongText}`}>{zoneLabel}</span>}
         </div>
         <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums min-w-0 ${subtleText}`}>
-          <span className="px-2 py-0.5 rounded-md border shrink-0" style={{ color: confMeta.color, borderColor: `${confMeta.color}55` }}>
+          <span className="px-2 py-0.5 rounded-md border shrink-0" style={{ color: readableInk(confMeta.color), borderColor: `${confMeta.color}55` }}>
             {confMeta.label} · {stats.durationMin.toFixed(1)} min
           </span>
           {hasData && (

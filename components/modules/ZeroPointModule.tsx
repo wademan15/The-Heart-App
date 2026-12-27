@@ -1915,7 +1915,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           ? 'Measures the quiet resting pause between every heartbeat'
           : LENS_COPY.CLASSICAL.subtitle(stateBadge.label)
       }
-      icon={<Zap className="w-4 h-4 text-amber-400" />}
+      icon={<Zap className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout

@@ -2002,7 +2002,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       index={index}
       title={copy.title}
       subtitle={copy.subtitle}
-      icon={<Layers className="w-4 h-4 text-cyan-400" />}
+      icon={<Layers className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

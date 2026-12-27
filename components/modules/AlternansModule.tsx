@@ -1629,7 +1629,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       index={index}
       title={isIntuitive ? 'Beat Steadiness' : moduleTitle}
       subtitle={isIntuitive ? 'Do your heartbeats recover the same way each time?' : moduleSubtitle}
-      icon={<Activity className="w-4 h-4 text-emerald-400" />}
+      icon={<Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

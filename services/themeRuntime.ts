@@ -13,8 +13,10 @@ import {
   buildNeutralScale,
   getHeartThemeById,
   getTypographyStack,
+  hardestPaper,
   hexToRgbTriplet,
   mixHex,
+  readableOn,
   relativeLuminance,
   rgbToHex,
   type ColorScale,
@@ -78,6 +80,18 @@ export function getActiveHeartTheme(): HeartTheme {
 /** Zero-allocation read for 60 FPS canvas render loops. */
 export function getActiveThemeCanvasPalette(): ThemeCanvasPalette {
   return activeCanvasPalette;
+}
+
+const inkCache = new Map<string, string>();
+
+/** An accent color deep (Day) or light (Night) enough to be small text on the active theme's cards. */
+export function readableInk(color: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const { card, cardInner } = activeTheme.surfaces;
+  const key = `${color}${card}${cardInner}`;
+  let ink = inkCache.get(key);
+  if (!ink) inkCache.set(key, (ink = readableOn(readableOn(color, card), cardInner)));
+  return ink;
 }
 
 export function subscribeActiveTheme(listener: ThemeListener): () => void {
@@ -149,13 +163,14 @@ export function applyHeartThemeToDocument(
     ? mixHex(effectiveBg, effectiveCard, 0.55)
     : theme.surfaces.bgElevated;
 
+  const paper = hardestPaper(effectiveMode, [effectiveBg, effectiveBgElevated, effectiveCard, effectiveCardInner]);
   const slateScale =
     bgChanged || cardChanged || borderChanged || textChanged
-      ? buildNeutralScale(effectiveBg, effectiveCard, effectiveBorder, effectiveText, effectiveMode)
+      ? buildNeutralScale(effectiveBg, effectiveCard, effectiveBorder, effectiveText, effectiveMode, paper)
       : theme.scales.slate;
 
-  const cyanScale = primaryChanged ? buildAccentScale(effectivePrimary) : theme.scales.cyan;
-  const amberScale = warmthChanged ? buildAccentScale(effectiveWarmth) : theme.scales.amber;
+  const cyanScale = primaryChanged ? buildAccentScale(effectivePrimary, paper) : theme.scales.cyan;
+  const amberScale = warmthChanged ? buildAccentScale(effectiveWarmth, paper) : theme.scales.amber;
 
   const effectiveCanvas: ThemeCanvasPalette =
     bgChanged || primaryChanged || warmthChanged || textChanged

@@ -1585,7 +1585,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         frontier: 'Adaptive Biological Time & Vagal Reserve'
       }}
       subtitle={subtitle}
-      icon={<Sparkles className="w-4 h-4 text-cyan-400" />}
+      icon={<Sparkles className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout

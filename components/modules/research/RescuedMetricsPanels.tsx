@@ -64,18 +64,18 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
             {prsa?.ready && prsa.dcClinicalAlert && (
-              <span className="px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-rose-400">
+              <span className="px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-400">
                 PRSA DC &lt;= 4.5 ms
               </span>
             )}
             {prsa?.ready && prsa.acClinicalAlert && (
-              <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-400">
+              <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-400">
                 PRSA AC &gt;= -4.5 ms
               </span>
             )}
             {hrf?.ready && hrf.paradoxFlag && (
               <span
-                className="px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-rose-400"
+                className="px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-400"
                 title={hrf.paradoxReason}
               >
                 HRF Paradox Detected
@@ -90,12 +90,12 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
             <div className="text-[10px] text-slate-500 flex items-center justify-between gap-1">
               <span>{plain ? 'Live Brake vs. Gas (HDIG)' : 'HDIG BAND (Vagal / Symp)'}</span>
               {hdig?.sympatheticGatedSlowBreath && (
-                <span className="px-1 rounded bg-amber-500/15 text-amber-400 text-[9px]" title="Slow breathing (<9 bpm) moves RSA into LF; sympathetic LF ratio is adjusted quietly.">
+                <span className="px-1 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px]" title="Slow breathing (<9 bpm) moves RSA into LF; sympathetic LF ratio is adjusted quietly.">
                   {plain ? 'Slow-breath adjusted' : 'Slow-breath LF shift'}
                 </span>
               )}
             </div>
-            <div className="font-semibold text-cyan-400 mt-0.5">
+            <div className="font-semibold text-cyan-700 dark:text-cyan-400 mt-0.5">
               {hdig?.ready
                 ? hdig.sympatheticGatedSlowBreath
                   ? `${hdig.bandVagal.toFixed(0)} / ${plain ? 'Slow breath' : 'LF shifted (<9 bpm)'}`
@@ -120,11 +120,11 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
               {plain ? 'Vagal Brake / Gas (PRSA)' : 'Short-Term PRSA DC / AC'}
             </div>
             <div className="font-semibold mt-0.5">
-              <span className={prsa?.dcClinicalAlert ? 'text-rose-400' : 'text-emerald-400'}>
+              <span className={prsa?.dcClinicalAlert ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}>
                 {prsa?.ready ? `${prsa.dcMs.toFixed(2)}` : '--'}
               </span>
               <span className="text-slate-500"> / </span>
-              <span className={prsa?.acClinicalAlert ? 'text-amber-400' : 'text-cyan-400'}>
+              <span className={prsa?.acClinicalAlert ? 'text-amber-700 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}>
                 {prsa?.ready ? `${prsa.acMs.toFixed(2)} ms` : '--'}
               </span>
             </div>
@@ -140,7 +140,7 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
             <div className="text-[10px] text-slate-500">
               {plain ? 'Beat Smoothness (Costa HRF)' : 'Costa HRF (PIP · PAS · PSS)'}
             </div>
-            <div className={`font-semibold mt-0.5 ${hrf?.paradoxFlag ? 'text-rose-400' : 'text-teal-400'}`}>
+            <div className={`font-semibold mt-0.5 ${hrf?.paradoxFlag ? 'text-rose-700 dark:text-rose-400' : 'text-teal-700 dark:text-teal-400'}`}>
               {hrf?.ready
                 ? `${hrf.pip.toFixed(0)}% · ${hrf.pas.toFixed(0)}% · ${hrf.pss.toFixed(0)}%`
                 : '--'}
@@ -157,12 +157,12 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
             <div className="text-[10px] text-slate-500 flex items-center justify-between gap-1">
               <span>{plain ? 'Filtered Breath Wave (PB-RSA)' : 'Porges-Bohrer RSA · SG Cubic'}</span>
               {pb?.rsaInLfBand && (
-                <span className="px-1 rounded bg-cyan-500/15 text-cyan-400 text-[9px]">
+                <span className="px-1 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 text-[9px]">
                   Adaptive LF-RSA
                 </span>
               )}
             </div>
-            <div className="font-semibold text-violet-400 mt-0.5">
+            <div className="font-semibold text-violet-700 dark:text-violet-400 mt-0.5">
               {pb?.ready ? `${pb.pbRsaLnMs2.toFixed(2)} ln(ms²)` : '--'}
             </div>
             <div className="text-[10px] text-slate-500 mt-0.5">
@@ -207,7 +207,7 @@ export const SymbolicAndTopologyPanel: React.FC<{
               : 'Porta Symbolic Dynamics (0V/1V/2V, LZC) · Visibility Graph Topology · RQA Surrogates'}
           </div>
           {rqa && typeof rqa.lamZ === 'number' && Number.isFinite(rqa.lamZ) && (
-            <span className="text-[10px] font-mono text-cyan-400">
+            <span className="text-[10px] font-mono text-cyan-700 dark:text-cyan-400">
               RQA LAM z = {rqa.lamZ >= 0 ? '+' : ''}{rqa.lamZ.toFixed(2)}
             </span>
           )}
@@ -218,7 +218,7 @@ export const SymbolicAndTopologyPanel: React.FC<{
             <div className="text-[10px] text-slate-500">
               {plain ? 'Locked / Mixed / Nimble' : 'Symbolic 0V / 1V / 2V'}
             </div>
-            <div className="font-semibold text-cyan-400 mt-0.5">
+            <div className="font-semibold text-cyan-700 dark:text-cyan-400 mt-0.5">
               {sym
                 ? `${sym.zeroV.toFixed(0)}% / ${sym.oneV.toFixed(0)}% / ${sym.twoV.toFixed(0)}%`
                 : '--'}
@@ -232,7 +232,7 @@ export const SymbolicAndTopologyPanel: React.FC<{
             <div className="text-[10px] text-slate-500">
               {plain ? 'Graph Connectivity' : 'Visibility Graph Density'}
             </div>
-            <div className="font-semibold text-teal-400 mt-0.5">
+            <div className="font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
               {top ? top.visibilityGraphDensity.toFixed(3) : '--'}
             </div>
             <div className="text-[10px] text-slate-500 mt-0.5">
@@ -244,7 +244,7 @@ export const SymbolicAndTopologyPanel: React.FC<{
             <div className="text-[10px] text-slate-500">
               {plain ? 'Asymmetry Tails (SAA)' : 'Maestri SAA R1 / R2'}
             </div>
-            <div className="font-semibold text-violet-400 mt-0.5">
+            <div className="font-semibold text-violet-700 dark:text-violet-400 mt-0.5">
               {maestri?.ready
                 ? `${maestri.saaR1.toFixed(1)} / ${maestri.saaR2.toFixed(1)}`
                 : '--'}
@@ -258,7 +258,7 @@ export const SymbolicAndTopologyPanel: React.FC<{
             <div className="text-[10px] text-slate-500">
               {plain ? 'Chaos & Similarity' : 'LLE · Correntropy'}
             </div>
-            <div className="font-semibold text-amber-400 mt-0.5">
+            <div className="font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
               {metrics.lyapunovExponent ? metrics.lyapunovExponent.toFixed(3) : '--'}
             </div>
             <div className="text-[10px] text-slate-500 mt-0.5">
@@ -288,19 +288,19 @@ export const CardioCausalRescuedPanel: React.FC<{
     [
       'Transfer Entropy & PSI',
       caus ? caus.direction.replace(/_/g, ' ') : 'CALIBRATING',
-      'text-teal-400',
+      'text-teal-700 dark:text-teal-400',
       caus ? `TE ${caus.transferEntropy.toFixed(3)} · PSI ${caus.phaseSlopeIndex.toFixed(3)}` : '--'
     ],
     [
       'RSA per Chest Motion · Lissajous',
       bm && bm.rsaGain > 0 ? `${bm.rsaGain.toFixed(1)} ms/mG` : '--',
-      'text-violet-400',
+      'text-violet-700 dark:text-violet-400',
       `RSA ${bm ? `${bm.rsaAmplitude.toFixed(0)} ms` : '--'} · Lissajous ${(metrics.lissajousLock || 0).toFixed(0)}%`
     ],
     [
       'de Boer Delays & Peak K²',
       arx?.ready ? `${arx.deBoerVagalDelaySec.toFixed(2)}s / ${arx.deBoerVascularDelaySec.toFixed(1)}s` : '--',
-      'text-amber-400',
+      'text-amber-700 dark:text-amber-400',
       arx?.ready ? `Peak K² ${peakCohSq.toFixed(2)} · ${arx.gatingWindow.replace(/_/g, ' ')}` : 'Needs chest motion or the pacer'
     ]
   ];
@@ -310,7 +310,7 @@ export const CardioCausalRescuedPanel: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold">Transfer Entropy & PSI · Breath Mechanics · de Boer Delays</div>
         {arx?.ready && arx.baroreflexEntrained && (
-          <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-[10px] font-mono">
+          <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-mono">
             Baroreflex Entrained (K²={peakCohSq.toFixed(2)})
           </span>
         )}
@@ -328,11 +328,11 @@ export const OracleInverseGaussianPanel: React.FC<{
   const oracle = useCalmSnapshot(liveOracle);
   const ready = oracle.scored > 0;
   const cells: [label: string, value: string, tone: string][] = [
-    ['IG Mean (mu)', oracle.nextBeatMs > 0 ? `${oracle.nextBeatMs.toFixed(1)} ms` : '--', 'text-cyan-400'],
-    ['90% Window', ready ? `${oracle.ci90LowMs!.toFixed(0)}–${oracle.ci90HighMs!.toFixed(0)} ms` : '--', 'text-teal-400'],
-    ['Beats Inside', ready ? `${oracle.insideWindow} of ${oracle.scored}` : '--', 'text-violet-400'],
+    ['IG Mean (mu)', oracle.nextBeatMs > 0 ? `${oracle.nextBeatMs.toFixed(1)} ms` : '--', 'text-cyan-700 dark:text-cyan-400'],
+    ['90% Window', ready ? `${oracle.ci90LowMs!.toFixed(0)}–${oracle.ci90HighMs!.toFixed(0)} ms` : '--', 'text-teal-700 dark:text-teal-400'],
+    ['Beats Inside', ready ? `${oracle.insideWindow} of ${oracle.scored}` : '--', 'text-violet-700 dark:text-violet-400'],
     ['Shape (lambda)', ready ? `${(oracle.igLambdaMs! / 1000).toFixed(0)} s` : '--', ''],
-    ['Hazard at mu', ready ? `${oracle.hazardRateHz!.toFixed(1)} /s` : '--', 'text-amber-400'],
+    ['Hazard at mu', ready ? `${oracle.hazardRateHz!.toFixed(1)} /s` : '--', 'text-amber-700 dark:text-amber-400'],
     ['KS Distance', ready ? `${oracle.ksStat!.toFixed(2)} (max ${oracle.ksLimit!.toFixed(2)})` : '--', '']
   ];
 
@@ -364,25 +364,25 @@ export const SomaticStepAndVascularRescuedStrip: React.FC<{
         : step?.postExerciseLagActive
           ? `Post-Ex ${step.hoursSinceExercise?.toFixed(1) ?? '--'}h`
           : 'Clean / Rest',
-      step?.detected || step?.postExerciseLagActive ? 'text-amber-400' : 'text-emerald-400',
+      step?.detected || step?.postExerciseLagActive ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400',
       `Load: ${step?.exerciseLoadLabel ?? 'None'}`
     ],
     [
       'Step Cadence',
       cadence > 0 ? `${cadence.toFixed(0)} spm` : '--',
-      'text-cyan-400',
+      'text-cyan-700 dark:text-cyan-400',
       `Vertical ${((metrics.verticalOscillation || 0) * 10).toFixed(0)} mG rms`
     ],
     [
       'Sway & Tremor',
       `${(metrics.swayFreq || 0).toFixed(2)} Hz · ${(metrics.microTremor || 0).toFixed(1)} mG`,
-      'text-teal-400',
+      'text-teal-700 dark:text-teal-400',
       metrics.kineticState || 'STILL'
     ],
     [
       'Arterial Stiffness',
       hemo && hemo.stiffnessIndex > 0 ? `SI ${hemo.stiffnessIndex.toFixed(2)}` : '--',
-      'text-violet-400',
+      'text-violet-700 dark:text-violet-400',
       hemo && hemo.stiffnessIndex > 0 ? `PTT ${hemo.pttMs.toFixed(0)} ms` : 'Needs the fingertip pulse'
     ]
   ];
@@ -392,7 +392,7 @@ export const SomaticStepAndVascularRescuedStrip: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold">Step-Frequency Artifact Guard · Cadence · Sway · Arterial Stiffness</div>
         {step?.detected && (
-          <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-400 text-[10px] font-mono">
+          <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[10px] font-mono">
             Step Harmonic {step.stepFreqHz.toFixed(2)} Hz ({step.cadenceSpm.toFixed(0)} spm)
           </span>
         )}
