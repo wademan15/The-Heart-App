@@ -52,10 +52,16 @@ def configure_runtime() -> None:
     except Exception:
         pass
 
+def clock_words(m: re.Match[str]) -> str:
+    """5:00 is read as "five minutes", 0:30 as "thirty seconds"."""
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((int(m.group(1)), "minute"), (int(m.group(2)), "second")) if n]
+    return " and ".join(parts) or "0 seconds"
+
 def spoken(text: str, role: str | None = None) -> str:
     out = text.strip()
     if not out:
         return out
+    out = re.sub(r"\b(\d+):(\d\d)\b", clock_words, out)
     for src, dst in LITERAL_REPLS:
         out = out.replace(src, dst)
     for pat, repl in ((r"\s*&\s*", " and "), (r"\s*·\s*", ", "), (r"\s*\(\s*", ", "), (r"\s*\)\s*", ", ")):
@@ -160,13 +166,14 @@ def max_internal_silence_sec(audio: np.ndarray, sr: int) -> float:
 def calc_max_tokens(max_chars: int) -> int: return math.ceil(CODEC_HZ * (1.0 + 0.13 * max_chars * 1.25))
 
 # Words that sound the same: the checker can only guess the spelling, so either one is right.
-SAME_SOUND = {"wait": "weight", "waits": "weights", "brake": "break", "won": "1", "too": "to", "two": "2", "for": "4", "four": "4"}
+SAME_SOUND = {"wait": "weight", "waits": "weights", "brake": "break", "won": "1", "too": "to", "two": "2", "for": "4", "four": "4",
+              "modeled": "mottled", "suite": "sweet", "hertz": "hz"}
 
 
 def wrong_words(want: str, got: str, ear: hear.Ear) -> list[str]:
     """Words left out, added or swapped. A long line can lose a "not" and still score well by letters."""
     def words(t: str) -> list[str]:
-        return [SAME_SOUND.get(w, w) for w in (x.strip(".") for x in ear.norm(t).split()) if w]
+        return [SAME_SOUND.get(w, w) for w in (x.strip(".") for x in ear.norm(same_sound(t)).split()) if w]
     a, b = words(want), words(got)
     out: list[str] = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
@@ -177,6 +184,7 @@ def wrong_words(want: str, got: str, ear: hear.Ear) -> list[str]:
 
 
 def same_sound(t: str) -> str:
+    t = re.sub(r"\b(?:[A-Z] )+[A-Z]\b", lambda m: m.group(0).replace(" ", ""), t)  # O P M is heard as OPM
     return re.sub(r"[A-Za-z]+", lambda m: SAME_SOUND.get(m.group(0).lower(), m.group(0)), t)
 
 
