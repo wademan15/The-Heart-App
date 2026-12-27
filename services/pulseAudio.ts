@@ -121,8 +121,8 @@ class PulseCadenceAudio {
       osc.frequency.setValueAtTime(freq, now);
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.008 + decaySec);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025 + decaySec);
 
       osc.connect(gain);
       gain.connect(filter);
@@ -146,7 +146,7 @@ class PulseCadenceAudio {
       };
 
       osc.start(now);
-      osc.stop(now + decaySec + 0.04);
+      osc.stop(now + decaySec + 0.06);
     };
 
     spawn(baseHz, vol, 0.17, 'sine');
