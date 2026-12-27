@@ -158,7 +158,7 @@ export function computeDailyBodyClockSummary(args: {
     return {
       dailyRhythmPct,
       tierLabel: 'Shifted Rhythm',
-      tierTone: 'amber',
+      tierTone: 'sky',
       peakCalmTime,
       swingMs,
       statusLine: `Your deepest calm window shifted toward ${peakCalmTime} — gentle morning light helps realign your clock.`
@@ -213,7 +213,7 @@ export function drawStrataPurityDialCanvas(args: {
       ? c.muted
       : purityPct >= 45
         ? c.heart
-        : c.attention;
+        : c.heartSoft;
 
   ctx.lineWidth = 9.5;
   ctx.strokeStyle = c.track;
@@ -406,7 +406,7 @@ export function drawDailyBodyClockDialCanvas(args: {
   ctx.fillStyle = c.ink;
   setChartFont(ctx, 26, 'number', 700);
   ctx.fillText(dailyRhythmPct !== null ? `${dailyRhythmPct}%` : '--', cx, cy - 6);
-  ctx.fillStyle = dailyRhythmPct !== null ? (dailyRhythmPct >= 45 ? c.heartText : c.attentionText) : c.muted;
+  ctx.fillStyle = dailyRhythmPct !== null ? (dailyRhythmPct >= 45 ? c.heartText : c.heartSoftText) : c.muted;
   setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(dailyRhythmPct !== null ? 'DAILY RHYTHM' : 'LOG CHECK-INS', cx, cy + 13);
   ctx.textBaseline = 'alphabetic';

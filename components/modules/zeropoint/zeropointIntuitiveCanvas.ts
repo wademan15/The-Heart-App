@@ -213,7 +213,7 @@ export function drawZeroPointStillnessDialCanvas(
   const progress = pct !== null ? clamp(pct / 100, 0, 1) : clamp(warmupPct / 100, 0, 1);
   const start = -Math.PI / 2;
   const end = start + Math.PI * 2 * Math.max(0.02, progress);
-  const levelColor = pct === null ? c.muted : pct < 50 ? c.attention : c.heart;
+  const levelColor = pct === null ? c.muted : pct < 50 ? c.heartSoft : c.heart;
   const arcColor = pct === null ? c.muted : atGoal ? c.goal : levelColor;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
   grad.addColorStop(0, fade(arcColor, 0.55));

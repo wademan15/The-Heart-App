@@ -703,7 +703,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
 
         <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
           <div
-            className="h-full bg-cyan-500 transition-all duration-300"
+            className="h-full bg-teal-500 transition-all duration-300"
             style={{ width: `${aperturePct}%` }}
           />
         </div>

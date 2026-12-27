@@ -2296,7 +2296,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#22c55e", 
     concept: {
         description: "Your voice can massage your heart. By humming at a low frequency, you vibrate the Vagus Nerve and chest cavity.",
-        bullet: "Hum until the bars turn green."
+        bullet: "Hum until your line stays inside the On Note band."
     },
     system: {
         description: "Real-time FFT of microphone input. Low-frequency humming (100-130Hz) maximizes nitric oxide.",

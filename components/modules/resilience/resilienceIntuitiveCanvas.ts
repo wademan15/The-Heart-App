@@ -127,7 +127,7 @@ export function computeResilienceIntuitiveSummary(args: {
     if (cimvaCsd.csdRiskLevel === 'TIPPING_RISK') {
       elasticityLabel = 'Slow Rebound';
       elasticitySub = 'Taking longer to settle';
-      elasticityTone = 'amber';
+      elasticityTone = 'sky';
     } else if (cimvaCsd.csdRiskLevel === 'EARLY_WARNING') {
       elasticityLabel = 'Moderate';
       elasticitySub = 'Steadying pace';

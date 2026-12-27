@@ -1,4 +1,6 @@
 import { spreadLabelCenters } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { BookOpen, Database, X } from 'lucide-react';
@@ -373,7 +375,7 @@ function buildSections(
       category: 'autonomic',
       title: 'Time-Domain & Geometric HRV',
       plainTitle: 'Heartbeat variation',
-      accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
+      accent: isDarkMode ? 'text-teal-400' : 'text-teal-700',
       rows: [
         {
           key: 'rmssd',
@@ -577,7 +579,7 @@ function buildSections(
       category: 'spectral',
       title: 'Nonlinear Dynamics, Fractals & Entropy',
       plainTitle: 'Rhythm complexity',
-      accent: isDarkMode ? 'text-violet-400' : 'text-violet-700',
+      accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
       rows: [
         {
           key: 'dfa_a1',
@@ -696,7 +698,7 @@ function buildSections(
       category: 'electrophysiology',
       title: 'Single-Lead Electrophysiology (Research Indices)',
       plainTitle: 'Heartbeat signal shape',
-      accent: isDarkMode ? 'text-rose-400' : 'text-rose-700',
+      accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
       rows: [
         {
           key: 'qrs_width',
@@ -846,7 +848,7 @@ function buildSections(
       category: 'frontier',
       title: 'Frontier Biophysics Models (Oschman 2015 / Fantappie)',
       plainTitle: 'Big-idea models',
-      accent: isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700',
+      accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
       rows: [
         {
           key: 'hvmb_scalar',
@@ -947,7 +949,7 @@ function buildSections(
       category: 'autonomic',
       title: 'Signal Sanitization, Timing & Endogenous HRT (Pillar 4)',
       plainTitle: 'Signal cleaning & beat rebound',
-      accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
+      accent: isDarkMode ? 'text-teal-400' : 'text-teal-700',
       rows: [
         {
           key: 'kamath_repairs',
@@ -1294,6 +1296,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
   ...props
 }) => {
   // Pillar 1: Focus Theater visibility & power lifecycle
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
@@ -1578,59 +1581,17 @@ export const DiagnosticsModule: React.FC<Props> = ({
     mbdHfHz: snap.metrics.mbdCpl?.currentHfHz ?? 0
   };
 
-  // High-contrast theme palette for the 60 fps Spectral Canvas
-  const canvasPal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            bg: '#060a12',
-            grid: 'rgba(148,163,184,0.14)',
-            text: '#94a3b8',
-            textStrong: '#e2e8f0',
-            vlfFill: 'rgba(148,163,184,0.06)',
-            lfFill: 'rgba(251,191,36,0.08)',
-            mayerFill: 'rgba(251,191,36,0.16)',
-            hfFill: 'rgba(34,211,238,0.08)',
-            stroke: '#38bdf8',
-            strokeGated: '#f59e0b',
-            fillTop: 'rgba(56,189,248,0.34)',
-            fillBottom: 'rgba(56,189,248,0.01)',
-            mayerAccent: '#fbbf24',
-            hfAccent: '#22d3ee',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.38)'
-          }
-        : {
-            bg: '#f8fafc',
-            grid: 'rgba(15,23,42,0.10)',
-            text: '#475569',
-            textStrong: '#0f172a',
-            vlfFill: 'rgba(100,116,139,0.07)',
-            lfFill: 'rgba(217,119,6,0.08)',
-            mayerFill: 'rgba(217,119,6,0.15)',
-            hfFill: 'rgba(2,132,199,0.08)',
-            stroke: '#0284c7',
-            strokeGated: '#d97706',
-            fillTop: 'rgba(2,132,199,0.24)',
-            fillBottom: 'rgba(2,132,199,0.02)',
-            mayerAccent: '#b45309',
-            hfAccent: '#0e7490',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)'
-          },
-    [isDarkMode]
-  );
-
   // Pillar 2: Fluid 60 fps Real-Data Spectral Canvas (SpectrumFluid + traceMonotoneSpline)
   const drawLiveSpectrum = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const c = getChartColors();
       const meta = drawMetaRef.current;
       const spec = specCacheRef.current;
       const fluid = specFluidRef.current;
 
       ctx.clearRect(0, 0, width, height);
       if (!meta.plain) {
-        ctx.fillStyle = canvasPal.bg;
+        ctx.fillStyle = c.surface;
         ctx.fillRect(0, 0, width, height);
       }
 
@@ -1643,13 +1604,13 @@ export const DiagnosticsModule: React.FC<Props> = ({
       const xOf = (f: number) => padL + (Math.max(0, Math.min(PSD_MAX_FREQ_HZ, f)) / PSD_MAX_FREQ_HZ) * w;
 
       // Shaded physiological frequency bands (VLF / LF / Mayer / HF)
-      ctx.fillStyle = canvasPal.vlfFill;
+      ctx.fillStyle = fade(c.neutral, 0.06);
       ctx.fillRect(xOf(0.003), padT, Math.max(1, xOf(0.04) - xOf(0.003)), h);
-      ctx.fillStyle = canvasPal.lfFill;
+      ctx.fillStyle = fade(c.heartSoft, 0.08);
       ctx.fillRect(xOf(0.04), padT, Math.max(1, xOf(0.15) - xOf(0.04)), h);
-      ctx.fillStyle = canvasPal.mayerFill;
+      ctx.fillStyle = c.zoneFill;
       ctx.fillRect(xOf(0.08), padT, Math.max(1, xOf(0.12) - xOf(0.08)), h);
-      ctx.fillStyle = canvasPal.hfFill;
+      ctx.fillStyle = fade(c.breath, 0.10);
       ctx.fillRect(xOf(0.15), padT, Math.max(1, xOf(0.4) - xOf(0.15)), h);
 
       // Vertical frequency grid & axis labels
@@ -1660,11 +1621,11 @@ export const DiagnosticsModule: React.FC<Props> = ({
         { f: 0.25, label: '0.25' },
         { f: 0.4, label: '0.40 Hz' }
       ];
-      ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
+      setChartFont(ctx, 10, 'number', 600);
       ctx.lineWidth = 1;
       for (const tk of ticks) {
         const x = Math.round(xOf(tk.f)) + 0.5;
-        ctx.strokeStyle = tk.f === 0.1 ? canvasPal.mayerAccent : canvasPal.grid;
+        ctx.strokeStyle = tk.f === 0.1 ? c.zoneText : c.grid;
         ctx.globalAlpha = tk.f === 0.1 ? 0.45 : 1;
         ctx.setLineDash(tk.f === 0.1 ? [] : [3, 3]);
         ctx.beginPath();
@@ -1674,17 +1635,18 @@ export const DiagnosticsModule: React.FC<Props> = ({
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
 
-        ctx.fillStyle = tk.f === 0.1 ? canvasPal.mayerAccent : canvasPal.text;
+        ctx.fillStyle = tk.f === 0.1 ? c.zoneText : c.muted;
         ctx.textAlign = tk.f === 0.4 ? 'right' : 'center';
         ctx.fillText(tk.label, tk.f === 0.4 ? x - 2 : x, height - 6);
       }
 
       // Top band identifiers
+      setChartFont(ctx, 10, 'body', 600);
       ctx.textAlign = 'center';
       const bands = [
-        { label: meta.plain ? 'Slow Drift' : 'VLF', lo: 0.003, hi: 0.04, color: canvasPal.text },
-        { label: meta.plain ? '10s Wave' : 'LF · Mayer', lo: 0.04, hi: 0.15, color: canvasPal.mayerAccent },
-        { label: meta.plain ? 'Breath' : 'HF · RSA', lo: 0.15, hi: 0.4, color: canvasPal.hfAccent }
+        { label: meta.plain ? 'Slow Drift' : 'VLF', lo: 0.003, hi: 0.04, color: c.muted },
+        { label: meta.plain ? '10s Wave' : 'LF · Mayer', lo: 0.04, hi: 0.15, color: c.zoneText },
+        { label: meta.plain ? 'Breath' : 'HF · RSA', lo: 0.15, hi: 0.4, color: c.breathText }
       ];
       const bandX = spreadLabelCenters(
         bands.map(b => ({ center: (xOf(b.lo) + xOf(b.hi)) * 0.5, width: ctx.measureText(b.label).width })),
@@ -1697,7 +1659,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
       });
 
       // Baseline
-      ctx.strokeStyle = canvasPal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.beginPath();
       ctx.moveTo(padL, padT + h + 0.5);
       ctx.lineTo(padL + w, padT + h + 0.5);
@@ -1705,8 +1667,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
       if (meta.isOffline || !spec.ready) {
         ctx.textAlign = 'center';
-        ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
-        ctx.fillStyle = canvasPal.text;
+        setChartFont(ctx, 11, 'body', 500);
+        ctx.fillStyle = c.muted;
         const msg = meta.isOffline
           ? meta.plain
             ? 'Connect a chest strap or turn on Demo mode to see live rhythm waves'
@@ -1744,10 +1706,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
       }
 
       // Smooth area fill under monotone cubic spline
-      const strokeColor = meta.sqiGateActive ? canvasPal.strokeGated : canvasPal.stroke;
+      const strokeColor = meta.sqiGateActive ? c.attention : c.heart;
       const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-      grad.addColorStop(0, meta.sqiGateActive ? 'rgba(245,158,11,0.32)' : canvasPal.fillTop);
-      grad.addColorStop(1, canvasPal.fillBottom);
+      grad.addColorStop(0, fade(strokeColor, 0.30));
+      grad.addColorStop(1, fade(strokeColor, 0.01));
 
       ctx.save();
       ctx.beginPath();
@@ -1779,7 +1741,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
         ctx.beginPath();
         ctx.arc(px, py, 3.6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = canvasPal.bg;
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
@@ -1798,8 +1760,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
           ctx.closePath();
           ctx.fill();
         };
-        drawTick(meta.mbdLfHz, canvasPal.mayerAccent);
-        drawTick(meta.mbdHfHz, canvasPal.hfAccent);
+        drawTick(meta.mbdLfHz, c.zoneText);
+        drawTick(meta.mbdHfHz, c.breath);
       }
 
       // Interactive hover probe
@@ -1811,15 +1773,13 @@ export const DiagnosticsModule: React.FC<Props> = ({
         const py = yOf(p);
 
         ctx.save();
-        ctx.strokeStyle = canvasPal.text;
-        ctx.globalAlpha = 0.45;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, padT);
         ctx.lineTo(px, padT + h);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
 
         ctx.fillStyle = strokeColor;
         ctx.beginPath();
@@ -1831,21 +1791,21 @@ export const DiagnosticsModule: React.FC<Props> = ({
         const label = meta.plain
           ? `${(f * 60).toFixed(1)}/min (${f.toFixed(2)} Hz) · ${plainBand}`
           : `${f.toFixed(3)} Hz · ${p.toFixed(1)} ms²/Hz · ${band}`;
-        ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
+        setChartFont(ctx, 10, 'number', 600);
         const boxW = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - boxW - 2, Math.max(padL + 2, px + 8));
         const by = padT + 4;
-        ctx.fillStyle = canvasPal.probeBg;
-        ctx.strokeStyle = canvasPal.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, boxW, 18);
         ctx.strokeRect(bx, by, boxW, 18);
-        ctx.fillStyle = canvasPal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 12);
         ctx.restore();
       }
     },
-    [canvasPal]
+    []
   );
 
   const handleSpecPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -2196,12 +2156,12 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
   // Accent & coaching copy across Tri-Lens
   const sqiAccent = isOffline
-    ? '#94a3b8'
+    ? chart.muted
     : sqiEval.tier === 'REJECTED'
-      ? '#f43f5e'
+      ? chart.attention
       : sqiEval.tier === 'DEGRADED' || sqiEval.tier === 'STALE'
-        ? '#fbbf24'
-        : '#34d399';
+        ? chart.attention
+        : chart.heart;
 
   const coachingCue = isOffline
     ? plain
@@ -2227,13 +2187,13 @@ export const DiagnosticsModule: React.FC<Props> = ({
       case 'cyan':
         return isDarkMode ? 'text-cyan-400' : 'text-cyan-700';
       case 'emerald':
-        return isDarkMode ? 'text-emerald-400' : 'text-emerald-700';
+        return isDarkMode ? 'text-teal-400' : 'text-teal-700';
       case 'amber':
         return isDarkMode ? 'text-amber-400' : 'text-amber-700';
       case 'violet':
-        return isDarkMode ? 'text-violet-400' : 'text-violet-700';
+        return isDarkMode ? 'text-sky-400' : 'text-sky-700';
       case 'rose':
-        return isDarkMode ? 'text-rose-400' : 'text-rose-700';
+        return isDarkMode ? 'text-amber-400' : 'text-amber-700';
       default:
         return isDarkMode ? 'text-slate-100' : 'text-slate-900';
     }
@@ -2242,8 +2202,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
   const provPillStyle = (p: DiagnosticsProvenance) => {
     if (p === 'MEASURED') {
       return isDarkMode
-        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-        : 'border-emerald-300 bg-emerald-50 text-emerald-800';
+        ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
+        : 'border-teal-300 bg-teal-50 text-teal-800';
     }
     if (p === 'EXPLORATORY') {
       return isDarkMode
@@ -2551,7 +2511,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
               <div className="space-y-2.5 text-xs leading-relaxed">
                 <div>
-                  <span className={`font-bold ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  <span className={`font-bold ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                     Overview:{' '}
                   </span>
                   <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.b}</span>
@@ -2563,7 +2523,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
                   <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.i}</span>
                 </div>
                 <div>
-                  <span className={`font-bold ${isDarkMode ? 'text-violet-400' : 'text-violet-700'}`}>
+                  <span className={`font-bold ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>
                     {plain ? 'What Is Typical: ' : 'Interpretation & Basis: '}
                   </span>
                   <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.a}</span>

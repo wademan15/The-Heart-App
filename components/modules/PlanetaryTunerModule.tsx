@@ -43,7 +43,6 @@ import {
   octaveFoldCarrier,
   prepareExciterWaveModel,
   resolveTunerProvenance,
-  ringRadiusLog,
   sampleExciterWaveAtAge,
   saveTunerLockRecords
 } from '../../services/tunerDsp';
@@ -194,6 +193,9 @@ const latticeToneTextColor = (c: ChartColors, type: LatticeType): string => {
   return c.neutral;
 };
 
+/** Beats per minute away from the note at which the sphere reaches the edge of the picture. */
+const LINE_REACH_BPM = 8;
+
 const formatCanvasCaption = (
   lens: ScienceLens,
   opState: TunerOperationalState,
@@ -295,7 +297,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   const [activeTab, setActiveTab] = useState<ConsoleTab>('LATTICE');
   const [selectedLattice, setSelectedLattice] = useState<Exclude<LatticeType, 'HEART'>>('EARTH');
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
-  const [selectedRingId, setSelectedRingId] = useState<string | null>(null);
 
   // Audio state: strictly OFF on mount, synced to global audioArbiter mute
   const [audioEnabled, setAudioEnabled] = useState(false);
@@ -432,12 +433,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   const specYsRef = useRef(new Float32Array(SPEC_BINS));
   const specCacheRef = useRef(computeHarmonicProximitySpectrum(0, LATTICE_F_MIN, LATTICE_F_MAX, SPEC_BINS));
 
-  const ringAlphaRef = useRef<Map<string, number>>(new Map());
+  const lineOffsetRef = useRef<number | null>(null);
   const lockGlideRef = useRef(0);
   const exciterHzGlideRef = useRef(0);
 
   // Interactive hover refs (never trigger React re-renders on pointermove)
-  const latticeHoverRingRef = useRef<string | null>(null);
   const traceHoverXRef = useRef<number | null>(null);
   const specHoverXRef = useRef<number | null>(null);
 
@@ -450,7 +450,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       exciterFluidRef.current.reset();
       if (!isSimulatingBpm) {
         specFluidRef.current.reset();
-        ringAlphaRef.current.clear();
+        lineOffsetRef.current = null;
         lockGlideRef.current = 0;
         exciterHzGlideRef.current = 0;
         setAnalyzerSnap(EMPTY_ALPHA);
@@ -469,7 +469,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       exciterModelRef.current = prepareExciterWaveModel([]);
       exciterFluidRef.current.reset();
       specFluidRef.current.reset();
-      ringAlphaRef.current.clear();
+      lineOffsetRef.current = null;
       lockGlideRef.current = 0;
       exciterHzGlideRef.current = 0;
       setAnalyzerSnap(EMPTY_ALPHA);
@@ -656,10 +656,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     opEval.canLock && activeChannelId
       ? LATTICE_CHANNELS.find((c) => c.id === activeChannelId) ?? null
       : null;
-  const selectedRing = selectedRingId
-    ? LATTICE_CHANNELS.find((c) => c.id === selectedRingId) ?? null
-    : null;
-
   const nearest = useMemo(
     () => (activeChannel || !opEval.canLock ? null : findNearestLock(exciterBpm, mutes, stackMutes)),
     [activeChannel, opEval.canLock, exciterBpm, mutes, stackMutes]
@@ -814,7 +810,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     isDarkMode,
     stackMutes,
     mutes,
-    selectedRingId,
     lens,
     opState: opEval.state,
     canLock: opEval.canLock,
@@ -824,6 +819,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     isSimulatingBpm,
     localBpm,
     activeChannelId: activeChannel?.id ?? null,
+    nearest,
     lockQuality,
     corridors
   });
@@ -831,7 +827,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     isDarkMode,
     stackMutes,
     mutes,
-    selectedRingId,
     lens,
     opState: opEval.state,
     canLock: opEval.canLock,
@@ -841,23 +836,27 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     isSimulatingBpm,
     localBpm,
     activeChannelId: activeChannel?.id ?? null,
+    nearest,
     lockQuality,
     corridors
   };
 
   // =========================================================================
-  // CANVAS 1: 60 fps Concentric Harmonic Lattice with Cardiac Harmonics (n=1..8)
+  // CANVAS 1: the heart (sphere) against the one note it is heading to (line)
   // =========================================================================
-  const drawLattice = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
+  const drawTuningLine = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const v = viewRef.current;
     const c = getChartColors();
     const cond = conductorRef.current;
+    const plain = v.lens === 'INTUITIVE';
 
     const winnerId = v.canLock ? cond?.winner ?? v.activeChannelId : null;
+    const winner = winnerId ? LATTICE_CHANNELS.find((ch) => ch.id === winnerId) ?? null : null;
     const liveBpm = v.isSimulatingBpm ? v.localBpm : cond?.bpm ?? v.exciterBpm;
     const hasSignal = v.canLock && liveBpm > TUNER_MIN_VALID_BPM;
-    const targetHz = hasSignal ? liveBpm / 60 : 0;
+    const paused = v.opState === 'SQI_GATED' || v.opState === 'STALE';
 
+    const targetHz = hasSignal ? liveBpm / 60 : 0;
     exciterHzGlideRef.current =
       targetHz > 0
         ? exciterHzGlideRef.current > 0
@@ -865,11 +864,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           : targetHz
         : 0;
     lockGlideRef.current = glide(lockGlideRef.current, hasSignal ? v.lockQuality : 0, 5.0, dt);
-
     const smoothHz = exciterHzGlideRef.current;
-    const phase = hasSignal && cond ? cond.beatPhase() : -1;
 
-    if (v.lens === 'INTUITIVE') {
+    if (plain) {
       ctx.clearRect(0, 0, width, height);
     } else {
       ctx.fillStyle = c.surface;
@@ -877,253 +874,117 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     }
 
     const cx = width / 2;
-    const cy = (height - 22) / 2;
-    const maxR = Math.max(28, Math.min(width * 0.46, (height - 26) * 0.46));
-    const minR = Math.min(22, maxR * 0.24);
+    const top = 12;
+    const bottom = height - 26;
+    const cy = (top + bottom) / 2;
+    const sphereR = Math.max(10, Math.min(15, (bottom - top) * 0.085));
+    const reach = (bottom - top) / 2 - sphereR - 4;
 
-    // Subtle radial log-frequency crosshair & Schumann reference ticks
-    ctx.save();
-    ctx.strokeStyle = c.grid;
-    ctx.lineWidth = 1;
+    // The held note while in tune, else the nearest note the heart could settle on
+    const note = winner ?? v.nearest?.channel ?? null;
+    const order = winner
+      ? Math.max(1, harmonicOrder(winner.freq, smoothHz || targetHz || 1))
+      : v.nearest?.harmonic ?? 1;
+    const noteBpm = note ? (note.freq * 60) / order : 0;
+    const live = hasSignal && note !== null && smoothHz > 0;
+    const inTune = live && winner !== null;
+    const tone = v.isSimulatingBpm ? 'neutral' : 'heart';
+    const color = c[tone];
+    const match = lockGlideRef.current;
+
+    const lineX0 = 14;
+    const lineX1 = width - 14;
+    if (live) {
+      const band = ctx.createLinearGradient(0, cy - 20, 0, cy + 20);
+      band.addColorStop(0, fade(color, 0));
+      band.addColorStop(0.5, fade(color, 0.08 + 0.16 * match));
+      band.addColorStop(1, fade(color, 0));
+      ctx.fillStyle = band;
+      ctx.fillRect(lineX0, cy - 20, lineX1 - lineX0, 40);
+    }
+    ctx.strokeStyle = live ? color : c.gridStrong;
+    ctx.lineWidth = live ? 1.5 + match : 1;
     ctx.beginPath();
-    ctx.moveTo(cx - maxR - 6, cy);
-    ctx.lineTo(cx + maxR + 6, cy);
-    ctx.moveTo(cx, cy - maxR - 4);
-    ctx.lineTo(cx, cy + maxR + 4);
+    ctx.moveTo(lineX0, cy);
+    ctx.lineTo(lineX1, cy);
     ctx.stroke();
 
-    if (width >= 260 && v.lens !== 'INTUITIVE') {
-      setChartFont(ctx, 10, 'number', 500);
-      ctx.fillStyle = c.muted;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.globalAlpha = 0.65;
-      let lastRight = -Infinity;
-      [7.83, 14.3, 27.3, 53.7].forEach((refHz) => {
-        const label = refHz < 10 ? refHz.toFixed(2) : refHz.toFixed(1);
-        const x = cx + ringRadiusLog(refHz, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX) + 2;
-        const right = x + ctx.measureText(label).width;
-        if (right > width - 4 || x < lastRight + 4) return;
-        ctx.fillText(label, x, cy - 3);
-        lastRight = right;
-      });
-    }
-    ctx.restore();
+    if (live && note) {
+      // Above the line the heart is faster than the note, below it is slower
+      const driftBpm = smoothHz * 60 - noteBpm;
+      const wanted = -Math.max(-1, Math.min(1, driftBpm / LINE_REACH_BPM)) * reach;
+      lineOffsetRef.current =
+        lineOffsetRef.current === null ? wanted : glide(lineOffsetRef.current, wanted, 3.0, dt);
+      const y = cy + lineOffsetRef.current;
 
-    // Soft depth well behind the rings, strengthened on each real beat
-    if (hasSignal) {
-      const env = phase >= 0 && !v.stackMutes['HEART'] ? 0.5 * (1 + Math.cos(2 * Math.PI * phase)) : 0;
-      const wellColor = v.isSimulatingBpm ? c.attention : c.heart;
-      const well = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
-      well.addColorStop(0, fade(wellColor, 0.20 + env * 0.08));
-      well.addColorStop(0.5, fade(wellColor, 0.06 + env * 0.03));
-      well.addColorStop(1, fade(wellColor, 0));
-      ctx.fillStyle = well;
+      const phase = cond ? cond.beatPhase() : -1;
+      const beat = phase >= 0 && !v.stackMutes['HEART'] ? 0.5 * (1 + Math.cos(2 * Math.PI * phase)) : 0;
+      const glowR = sphereR * (2.6 + 0.7 * beat);
+      const glow = ctx.createRadialGradient(cx, y, sphereR * 0.5, cx, y, glowR);
+      glow.addColorStop(0, fade(color, 0.28 + 0.16 * beat));
+      glow.addColorStop(1, fade(color, 0));
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.arc(cx, y, glowR, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.fillStyle = c.surface;
+      ctx.beginPath();
+      ctx.arc(cx, y, sphereR, 0, Math.PI * 2);
+      ctx.fill();
+      const body = ctx.createRadialGradient(cx - sphereR * 0.3, y - sphereR * 0.3, 1, cx, y, sphereR);
+      body.addColorStop(0, color);
+      body.addColorStop(1, fade(color, 0.6));
+      ctx.fillStyle = body;
+      ctx.fill();
+
+      // The numbers come from the calm readout, so they turn over with the rest of the page
+      const shownDrift = v.exciterBpm - noteBpm;
+      const away = Math.round(Math.abs(shownDrift));
+      const driftText = plain
+        ? inTune || away === 0
+          ? 'In tune'
+          : `${away} ${shownDrift > 0 ? 'faster' : 'slower'}`
+        : `${shownDrift >= 0 ? '+' : '-'}${Math.abs(shownDrift).toFixed(1)} BPM`;
+      const font = plain ? 'body' : 'number';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      setChartFont(ctx, 12, font, 600);
+      ctx.fillStyle = c[`${tone}Text`];
+      // Beside the sphere, and just off the line when both would share a row
+      const textY = Math.abs(y - cy) < 12 ? cy - 13 : y;
+      ctx.fillText(driftText, cx + sphereR + 9, textY);
+
+      // The note's name and pace sit on the side of the line the sphere is not on
+      const labelY = y <= cy ? cy + 13 : cy - 13;
+      setChartFont(ctx, 11, font, 500);
+      ctx.fillStyle = c.muted;
+      ctx.fillText(
+        plain ? friendlyMoodLabel(note.type) : `${note.name} · ${note.freq.toFixed(2)} Hz · n=${order}`,
+        lineX0,
+        labelY,
+        width * 0.42
+      );
+      ctx.textAlign = 'right';
+      ctx.fillText(plain ? `${Math.round(noteBpm)} beats/min` : `${noteBpm.toFixed(1)} BPM`, lineX1, labelY, width * 0.4);
+    } else {
+      lineOffsetRef.current = null;
     }
 
-    // Harmonic cavity rings with frame-rate-independent glide crossfade
-    const hoverId = latticeHoverRingRef.current;
-    for (const ch of LATTICE_CHANNELS) {
-      const hidden = v.stackMutes[ch.type] || v.mutes[ch.id];
-      const isWinner = ch.id === winnerId;
-      const targetA = isWinner ? 1 : 0;
-      const prevA = ringAlphaRef.current.get(ch.id) ?? 0;
-      const a = glide(prevA, targetA, 2.2, dt);
-      ringAlphaRef.current.set(ch.id, a);
-      if (hidden && a < 0.02) continue;
-
-      const r = ringRadiusLog(ch.freq, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX);
-      const color = latticeToneColor(c, ch.type);
-      const baseAlpha = hidden ? 0 : c.isDark ? 0.18 : 0.24;
-
-      ctx.save();
-      if (a > 0.35 && hasSignal) {
-        // Gentle standing-wave radial shimmer along the locked cavity ring
-        const order = Math.max(2, Math.min(MAX_LOCK_HARMONIC, harmonicOrder(ch.freq, smoothHz || 1)));
-        const amp = 1.6 * a * (0.4 + 0.6 * lockGlideRef.current);
-        ctx.beginPath();
-        const steps = 96;
-        for (let s = 0; s <= steps; s++) {
-          const theta = (s / steps) * Math.PI * 2;
-          const dr = amp * Math.sin(order * theta - elapsed * 2.2);
-          const px = cx + (r + dr) * Math.cos(theta);
-          const py = cy + (r + dr) * Math.sin(theta);
-          if (s === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-
-        // Soft glow band along the winner path
-        ctx.strokeStyle = fade(color, 0.16);
-        ctx.lineWidth = 10;
-        ctx.globalAlpha = a;
-        ctx.stroke();
-
-        // Primary winner ring stroke
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1 + a * 1.85;
-        ctx.globalAlpha = baseAlpha + (0.94 - baseAlpha) * a;
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        if (a > 0.05 && hasSignal) {
-          ctx.strokeStyle = fade(color, 0.16);
-          ctx.lineWidth = 10;
-          ctx.globalAlpha = a;
-          ctx.stroke();
-        }
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1 + a * 1.85;
-        ctx.globalAlpha = baseAlpha + (0.94 - baseAlpha) * a;
-        if (a < 0.5) {
-          if (ch.type === 'EARTH') ctx.setLineDash([4, 4]);
-          else if (ch.type === 'COSMIC') ctx.setLineDash([2, 6]);
-          else if (ch.type === 'FLOW') ctx.setLineDash([1, 4]);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      if (ch.id === v.selectedRingId || ch.id === hoverId) {
-        ctx.globalAlpha = ch.id === v.selectedRingId ? 0.92 : 0.55;
-        ctx.strokeStyle = c.ink;
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.restore();
-    }
-
-    // Live cardiac integer harmonic ticks (n = 1..8) sweeping radially across the lattice
-    if (hasSignal && smoothHz > 0.35) {
-      ctx.save();
-      const tickColor = v.isSimulatingBpm ? c.attention : c.heart;
-      const tickTextColor = v.isSimulatingBpm ? c.attentionText : c.heartText;
-      let lastLabelR = -Infinity;
-      for (let n = 1; n <= MAX_LOCK_HARMONIC; n++) {
-        const fh = n * smoothHz;
-        if (fh < LATTICE_F_MIN || fh > LATTICE_F_MAX) continue;
-        const r = ringRadiusLog(fh, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX);
-        // Symmetric subtle harmonic arcs on left & right of horizontal meridian
-        ctx.strokeStyle = tickColor;
-        ctx.lineWidth = 1.8;
-        ctx.globalAlpha = 0.78;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, -0.14, 0.14);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, Math.PI - 0.14, Math.PI + 0.14);
-        ctx.stroke();
-
-        // Crisp node dot on right meridian + compact order label
-        ctx.fillStyle = tickColor;
-        ctx.globalAlpha = 0.95;
-        ctx.beginPath();
-        ctx.arc(cx + r, cy, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-        // Higher harmonics bunch up on the log scale, so a label shows only where it has room
-        if (width >= 300 && v.lens !== 'INTUITIVE' && r - lastLabelR >= 16) {
-          lastLabelR = r;
-          setChartFont(ctx, 10, 'number', 600);
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          ctx.fillStyle = tickTextColor;
-          ctx.globalAlpha = 0.85;
-          ctx.fillText(`${n}x`, cx - r, cy + 4);
-        }
-      }
-      ctx.restore();
-    }
-
-    // Core cavity sphere
-    const coreR = Math.min(13, minR * 0.62);
-    const coreBase =
-      v.opState === 'SQI_GATED' || v.opState === 'STALE'
-        ? c.attention
-        : !hasSignal
-          ? c.muted
-          : v.isSimulatingBpm
-            ? c.attention
-            : c.heart;
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-    ctx.fillStyle = c.surface;
-    ctx.fill();
-
-    const coreGrad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, coreR);
-    coreGrad.addColorStop(0, coreBase);
-    coreGrad.addColorStop(1, fade(coreBase, 0.55));
-    ctx.beginPath();
-    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-    ctx.fillStyle = coreGrad;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, coreR, coreR * 0.35, 0.2, 0, Math.PI * 2);
-    ctx.strokeStyle = fade(c.surface, 0.5);
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Hover callout pill when pointing at a ring
-    if (hoverId) {
-      const hc = LATTICE_CHANNELS.find((ch) => ch.id === hoverId);
-      if (hc) {
-        const order = smoothHz > 0.3 ? harmonicOrder(hc.freq, smoothHz) : 0;
-        const dev = smoothHz > 0.3 ? lockDeviation(hc, smoothHz) : 1;
-        const pct = Math.round(lockQualityFromDeviation(dev) * 100);
-        const text =
-          v.lens === 'INTUITIVE'
-            ? smoothHz > 0.3 && order >= 1 && order <= MAX_LOCK_HARMONIC
-              ? `${friendlyMoodLabel(hc.type)} · ${pct}% match`
-              : `${friendlyMoodLabel(hc.type)} ring`
-            : smoothHz > 0.3 && order >= 1 && order <= MAX_LOCK_HARMONIC
-              ? `${hc.name} · ${hc.freq.toFixed(2)} Hz · n=${order} · ${pct}%`
-              : `${hc.name} · ${hc.freq.toFixed(2)} Hz · carrier ${octaveFoldCarrier(hc.freq).toFixed(0)} Hz`;
-        ctx.save();
-        setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
-        const tw = Math.min(width - 16, ctx.measureText(text).width + 12);
-        const bx = Math.max(8, (width - tw) / 2);
-        const by = 8;
-        ctx.fillStyle = c.tipBg;
-        ctx.strokeStyle = c.tipBorder;
-        ctx.fillRect(bx, by, tw, 18);
-        ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = c.ink;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, width / 2, by + 9, tw - 8);
-        ctx.restore();
-      }
-    }
-
-    // Width-safe HUD caption (never overflows narrow cards)
-    ctx.save();
+    // Width-safe caption
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle =
-      v.opState === 'SQI_GATED' || v.opState === 'STALE'
-        ? c.attentionText
-        : winnerId
-          ? c.heartText
-          : c.muted;
-    setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
-    const winnerObj = winnerId ? LATTICE_CHANNELS.find((ch) => ch.id === winnerId) : null;
+    ctx.fillStyle = paused ? c.attentionText : winnerId ? c.heartText : c.muted;
+    setChartFont(ctx, 10, plain ? 'body' : 'number', 600);
     const caption = formatCanvasCaption(
       v.lens,
       v.opState,
-      winnerObj,
+      winner,
       smoothHz > 0 ? smoothHz : v.exciterHz,
       v.validRrCount,
       width < 340
     );
     ctx.fillText(calm('caption', caption), cx, height - 5, width - 16);
-    ctx.restore();
   }, []);
 
   // =========================================================================
@@ -1603,33 +1464,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   }, []);
 
   // Lattice ring hit-testing (shared by hover & click)
-  const hitTestRing = useCallback(
-    (clientX: number, clientY: number, rect: DOMRect): string | null => {
-      const cx = rect.width / 2;
-      const cy = (rect.height - 22) / 2;
-      const maxR = Math.max(28, Math.min(rect.width * 0.46, (rect.height - 26) * 0.46));
-      const minR = Math.min(22, maxR * 0.24);
-      const d = Math.hypot(clientX - rect.left - cx, clientY - rect.top - cy);
-      let best: { id: string; gap: number } | null = null;
-      for (const ch of LATTICE_CHANNELS) {
-        if (stackMutes[ch.type] || mutes[ch.id]) continue;
-        const gap = Math.abs(ringRadiusLog(ch.freq, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX) - d);
-        if (!best || gap < best.gap) best = { id: ch.id, gap };
-      }
-      return best && best.gap <= 11 ? best.id : null;
-    },
-    [stackMutes, mutes]
-  );
-
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const hit = hitTestRing(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-    setSelectedRingId(hit ? (hit === selectedRingId ? null : hit) : null);
-  };
-
-  const handleStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    latticeHoverRingRef.current = hitTestRing(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-  };
-
   const handleTraceMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const padL = 34;
@@ -2074,13 +1908,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           onTogglePreview={handleTogglePreview}
           summary={intuitiveSummary}
           coaching={intuitiveCoaching}
-          drawLattice={drawLattice}
+          drawTuningLine={drawTuningLine}
           drawExciterTrace={drawExciterTrace}
-          onStageClick={handleStageClick}
-          onStageMove={handleStageMove}
-          onStageLeave={() => {
-            latticeHoverRingRef.current = null;
-          }}
           onTraceMove={handleTraceMove}
           onTraceLeave={() => {
             traceHoverXRef.current = null;
@@ -2133,7 +1962,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           lockQualityPct={lockQualityPct}
           activeChannel={activeChannel}
           qualityChannel={qualityChannel}
-          selectedRing={selectedRing}
           schumannRef={schumannRef}
           coachText={coachText}
           labChannelRows={labChannelRows}
@@ -2154,14 +1982,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             recordsRef.current = { ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} };
             setRecords({ ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} });
           }}
-          drawLattice={drawLattice}
+          drawTuningLine={drawTuningLine}
           drawExciterTrace={drawExciterTrace}
           drawLabSpectrum={drawLabSpectrum}
-          handleStageClick={handleStageClick}
-          handleStageMove={handleStageMove}
-          handleStageLeave={() => {
-            latticeHoverRingRef.current = null;
-          }}
           handleTraceMove={handleTraceMove}
           handleTraceLeave={() => {
             traceHoverXRef.current = null;

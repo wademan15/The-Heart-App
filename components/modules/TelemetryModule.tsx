@@ -37,6 +37,8 @@ import {
 import { TelemetryIntuitiveBento } from './telemetry/TelemetryIntuitiveBento';
 import { TelemetryEmpiricalBento } from './telemetry/TelemetryEmpiricalBento';
 import { CameraSignalView } from './telemetry/CameraSignalView';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { getPhoneHeartKind } from '../../services/phoneHeartSource';
 
 interface Props {
@@ -230,6 +232,7 @@ export const TelemetryModule: React.FC<Props> = ({
 
   const isIntuitive = globalLens === 'INTUITIVE';
   const copy = isIntuitive ? LENS_COPY.INTUITIVE : LENS_COPY.CLASSICAL;
+  const chart = useChartColors();
 
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
@@ -845,56 +848,10 @@ export const TelemetryModule: React.FC<Props> = ({
     writeSavedHardwareCheck(null);
   };
 
-  // ---- Canvas theme palette (crisp Dark + Light mode contrast) ----
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.13)',
-            gridStrong: 'rgba(148,163,184,0.28)',
-            thresh80: 'rgba(52,211,153,0.42)',
-            thresh50: 'rgba(251,191,36,0.28)',
-            text: '#94a3b8',
-            textStrong: '#f1f5f9',
-            sqiGood: '#34d399',
-            sqiGoodTop: 'rgba(52,211,153,0.24)',
-            sqiWarn: '#fbbf24',
-            sqiWarnTop: 'rgba(251,191,36,0.22)',
-            sqiCrit: '#fb7185',
-            sqiCritTop: 'rgba(251,113,133,0.24)',
-            pps: 'rgba(167,139,250,0.88)',
-            gapFill: 'rgba(244,63,94,0.16)',
-            gateFill: 'rgba(245,158,11,0.14)',
-            crosshair: 'rgba(226,232,240,0.45)',
-            tipBg: 'rgba(15,23,42,0.95)',
-            tipBorder: 'rgba(148,163,184,0.35)'
-          }
-        : {
-            grid: 'rgba(15,23,42,0.09)',
-            gridStrong: 'rgba(15,23,42,0.22)',
-            thresh80: 'rgba(5,150,105,0.45)',
-            thresh50: 'rgba(217,119,6,0.34)',
-            text: '#64748b',
-            textStrong: '#0f172a',
-            sqiGood: '#059669',
-            sqiGoodTop: 'rgba(5,150,105,0.18)',
-            sqiWarn: '#d97706',
-            sqiWarnTop: 'rgba(217,119,6,0.16)',
-            sqiCrit: '#e11d48',
-            sqiCritTop: 'rgba(225,29,72,0.18)',
-            pps: 'rgba(109,40,217,0.85)',
-            gapFill: 'rgba(225,29,72,0.11)',
-            gateFill: 'rgba(217,119,6,0.10)',
-            crosshair: 'rgba(15,23,42,0.35)',
-            tipBg: 'rgba(255,255,255,0.96)',
-            tipBorder: 'rgba(15,23,42,0.2)'
-          },
-    [isDarkMode]
-  );
-
   // ---- Fluid 60 fps Stream Health Monitor Canvas (zero per-frame DSP or GC allocations) ----
   const drawHistory = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const c = getChartColors();
       ctx.clearRect(0, 0, width, height);
       const live = liveRef.current;
       const hist = live.isFrozen && frozenHistoryRef.current ? frozenHistoryRef.current : historyRef.current;
@@ -923,14 +880,14 @@ export const TelemetryModule: React.FC<Props> = ({
       const yForSqi = (val: number) => padT + h * (1 - Math.max(0, Math.min(1, val / 100)));
 
       // Horizontal reference grid (0%, 50%, 80% HRV threshold, 100%)
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number');
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
 
       [100, 80, 50, 0].forEach(pct => {
         const y = yForSqi(pct);
         ctx.save();
-        ctx.strokeStyle = pct === 80 ? pal.thresh80 : pct === 50 ? pal.thresh50 : pal.grid;
+        ctx.strokeStyle = pct === 80 ? fade(c.zoneText, 0.5) : pct === 50 ? c.neutral : c.grid;
         ctx.lineWidth = pct === 80 ? 1.1 : 1;
         if (pct === 80 || pct === 50) ctx.setLineDash([3, 4]);
         ctx.beginPath();
@@ -939,14 +896,14 @@ export const TelemetryModule: React.FC<Props> = ({
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = pct === 80 ? pal.sqiGood : pal.text;
+        ctx.fillStyle = pct === 80 ? c.zoneText : c.muted;
         ctx.fillText(`${pct}`, padL - 5, y);
       });
 
       // X-axis time ticks (-60s, -45s, -30s, -15s, now)
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = pal.text;
+      ctx.fillStyle = c.muted;
       [60, 45, 30, 15, 0].forEach(ago => {
         const x = padL + (1 - ago / 60) * w;
         ctx.fillText(ago === 0 ? 'now' : `-${ago}s`, x, height - 4);
@@ -970,18 +927,18 @@ export const TelemetryModule: React.FC<Props> = ({
 
         const cx = xForIndex(i);
         if (s.pps === 0) {
-          ctx.fillStyle = pal.gapFill;
+          ctx.fillStyle = fade(c.attention, c.isDark ? 0.18 : 0.13);
           ctx.fillRect(cx - colW / 2, padT, colW + 0.5, h);
         } else if (s.gated) {
-          ctx.fillStyle = pal.gateFill;
+          ctx.fillStyle = fade(c.attention, c.isDark ? 0.12 : 0.08);
           ctx.fillRect(cx - colW / 2, padT, colW + 0.5, h);
         }
       }
 
       if (sqiValidCount < 2) {
         ctx.restore();
-        ctx.fillStyle = pal.text;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const msg = !prov.hasStream
@@ -1015,7 +972,7 @@ export const TelemetryModule: React.FC<Props> = ({
       const ppsYs = ppsYsRef.current;
       const flushPpsSegment = (cnt: number) => {
         if (cnt < 2) return;
-        ctx.strokeStyle = pal.pps;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.45;
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -1039,17 +996,12 @@ export const TelemetryModule: React.FC<Props> = ({
 
       // 2. SQI % Monotone Cubic Spline + Gradient Under-Fill
       const sqiColor =
-        ev.grade === 'CRITICAL'
-          ? pal.sqiCrit
-          : ev.grade === 'CAUTION' || ev.grade === 'STALE'
-          ? pal.sqiWarn
-          : pal.sqiGood;
-      const sqiFillTop =
-        ev.grade === 'CRITICAL'
-          ? pal.sqiCritTop
-          : ev.grade === 'CAUTION' || ev.grade === 'STALE'
-          ? pal.sqiWarnTop
-          : pal.sqiGoodTop;
+        ev.grade === 'CRITICAL' || ev.grade === 'STALE'
+          ? c.attention
+          : ev.grade === 'CAUTION'
+          ? c.heartSoft
+          : c.heart;
+      const sqiFillTop = fade(sqiColor, c.isDark ? 0.24 : 0.18);
 
       const sqiXs = sqiXsRef.current;
       const sqiYs = sqiYsRef.current;
@@ -1062,7 +1014,7 @@ export const TelemetryModule: React.FC<Props> = ({
         if (cnt >= 2) {
           const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
           grad.addColorStop(0, sqiFillTop);
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          grad.addColorStop(1, fade(sqiColor, 0));
           ctx.beginPath();
           ctx.moveTo(sqiXs[0], padT + h);
           traceMonotoneSpline(ctx, sqiXs, sqiYs, cnt, true);
@@ -1097,17 +1049,13 @@ export const TelemetryModule: React.FC<Props> = ({
       }
       flushSqiSegment(sqiCnt);
 
-      // Pulsing leading beacon at newest SQI sample
+      // Leading beacon at newest SQI sample
       if (hasHead) {
         if (!live.isFrozen && !ev.isStale && prov.hasStream) {
-          const haloR = 5.5 + 2.0 * Math.sin(elapsed * 3.4);
-          ctx.save();
-          ctx.fillStyle = sqiColor;
-          ctx.globalAlpha = 0.24;
+          ctx.fillStyle = fade(sqiColor, 0.22);
           ctx.beginPath();
-          ctx.arc(lastX, lastY, haloR, 0, Math.PI * 2);
+          ctx.arc(lastX, lastY, 6, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
         ctx.fillStyle = sqiColor;
         ctx.beginPath();
@@ -1126,15 +1074,15 @@ export const TelemetryModule: React.FC<Props> = ({
           : live.isIntuitive
           ? 'Stream stalled — waiting for beats'
           : 'STREAM STALLED';
-        ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'body', 600);
         const tw = ctx.measureText(badgeText).width + 12;
         const bx = padL + w - tw - 4;
         const by = padT + 2;
-        ctx.fillStyle = pal.tipBg;
-        ctx.strokeStyle = pal.tipBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 15);
         ctx.strokeRect(bx, by, tw, 15);
-        ctx.fillStyle = pal.sqiWarn;
+        ctx.fillStyle = c.attentionText;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(badgeText, bx + tw / 2, by + 7.5);
@@ -1148,7 +1096,7 @@ export const TelemetryModule: React.FC<Props> = ({
         const px = Math.max(padL, Math.min(padL + w, xForIndex(idx)));
 
         ctx.save();
-        ctx.strokeStyle = pal.crosshair;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1197,22 +1145,22 @@ export const TelemetryModule: React.FC<Props> = ({
         const gatePart = s.gated ? (live.isIntuitive ? ' · noisy' : ' · gated') : '';
         const label = `-${agoSec}s · ${sqiPart} · ${ppsPart}${gatePart}`;
 
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number');
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - tw, Math.max(padL, px - tw / 2));
         const by = padT + 2;
-        ctx.fillStyle = pal.tipBg;
-        ctx.strokeStyle = pal.tipBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 17);
         ctx.strokeRect(bx, by, tw, 17);
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, bx + 6, by + 8.5);
         ctx.restore();
       }
     },
-    [pal]
+    []
   );
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1252,16 +1200,16 @@ export const TelemetryModule: React.FC<Props> = ({
           ? 'LIVE HARDWARE · PMD'
           : 'LIVE HARDWARE · BLE',
         cls: isDarkMode
-          ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-300'
-          : 'border-emerald-500/50 bg-emerald-50 text-emerald-800'
+          ? 'border-teal-500/45 bg-teal-500/12 text-teal-300'
+          : 'border-teal-500/50 bg-teal-50 text-teal-800'
       };
     }
     if (provenance.sourceKind === 'SIMULATOR') {
       return {
         label: isIntuitive ? 'Demo Mode (Not a Strap)' : 'SIMULATED · MODEL',
         cls: isDarkMode
-          ? 'border-violet-500/45 bg-violet-500/15 text-violet-300'
-          : 'border-violet-500/50 bg-violet-50 text-violet-800'
+          ? 'border-sky-500/45 bg-sky-500/15 text-sky-300'
+          : 'border-sky-500/50 bg-sky-50 text-sky-800'
       };
     }
     if (provenance.sourceKind === 'OPTICAL_PPG') {
@@ -1422,7 +1370,15 @@ export const TelemetryModule: React.FC<Props> = ({
         ? 'Not reported by strap'
         : 'Unsupported'
       : '--';
-  const contactHex = contact === 'good' ? '#10b981' : contact === 'poor' ? '#f43f5e' : '#94a3b8';
+  const contactHex = contact === 'good' ? chart.heartText : contact === 'poor' ? chart.attentionText : chart.muted;
+  const sqiAccent =
+    sqiEval.grade === 'CRITICAL' || sqiEval.grade === 'CAUTION' || sqiEval.grade === 'STALE'
+      ? chart.attentionText
+      : sqiEval.grade === 'WARMING_UP'
+        ? chart.heartSoftText
+        : sqiEval.grade === 'STANDBY'
+          ? chart.muted
+          : chart.heartText;
 
   const plainText = (t: string) =>
     isIntuitive
@@ -1433,8 +1389,8 @@ export const TelemetryModule: React.FC<Props> = ({
           .replace(/\(0x2A37\)/g, '')
       : t;
 
-  const surfaceClass = isDarkMode ? 'bg-slate-900/55 border-slate-800' : 'bg-slate-50 border-slate-200';
-  const subPanelClass = isDarkMode ? 'bg-slate-950/60 border-slate-800/90' : 'bg-white border-slate-200';
+  const surfaceClass = isDarkMode ? 'heart-bento-card border-slate-800' : 'heart-bento-card border-slate-200';
+  const subPanelClass = isDarkMode ? 'heart-inner-well border-slate-800/90' : 'heart-inner-well border-slate-200';
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-500';
   const strongText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
 
@@ -1612,11 +1568,11 @@ export const TelemetryModule: React.FC<Props> = ({
               ? '%'
               : undefined
           }
-          accentColor={provenance.hasStream ? sqiEval.accentHex : undefined}
+          accentColor={provenance.hasStream ? sqiAccent : undefined}
         />
       }
       coachingPrefix={isIntuitive ? undefined : coachingPrefix}
-      coachingAccentColor={sqiEval.accentHex}
+      coachingAccentColor={sqiAccent}
       coachingCue={isIntuitive ? undefined : coachingCue}
       audioOverride={{
         active: toneMonitorOn,

@@ -45,11 +45,8 @@ export interface PlanetaryIntuitiveBentoProps {
   onTogglePreview: () => void;
   summary: PlanetaryIntuitiveSummary;
   coaching: PlanetaryLiveCoaching;
-  drawLattice: (ctx: CanvasDrawContext) => void;
+  drawTuningLine: (ctx: CanvasDrawContext) => void;
   drawExciterTrace: (ctx: CanvasDrawContext) => void;
-  onStageClick: (e: React.MouseEvent<HTMLDivElement>) => void;
-  onStageMove: (e: React.PointerEvent<HTMLDivElement>) => void;
-  onStageLeave: () => void;
   onTraceMove: (e: React.PointerEvent<HTMLDivElement>) => void;
   onTraceLeave: () => void;
 }
@@ -86,16 +83,13 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
   onTogglePreview,
   summary: liveSummary,
   coaching,
-  drawLattice,
+  drawTuningLine,
   drawExciterTrace,
-  onStageClick,
-  onStageMove,
-  onStageLeave,
   onTraceMove,
   onTraceLeave
 }) => {
   const summary = useCalmReadout(liveSummary);
-  const [stageMode, setStageMode] = useState<PlanetaryIntuitiveStageMode>('rings');
+  const [stageMode, setStageMode] = useState<PlanetaryIntuitiveStageMode>('line');
   const phaseRef = useRef(0);
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const moodLabel = friendlyMoodLabel(selectedMood);
@@ -144,11 +138,11 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 soundPlaying
                   ? isDarkMode
-                    ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/55 hover:bg-cyan-500/30'
-                    : 'bg-cyan-600 text-white border border-cyan-700 hover:bg-cyan-700'
+                    ? 'bg-teal-500/20 text-teal-100 border border-teal-400/55 hover:bg-teal-500/30'
+                    : 'bg-teal-600 text-white border border-teal-700 hover:bg-teal-700'
                   : isDarkMode
-                    ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
-                    : 'bg-cyan-600 hover:bg-cyan-700 text-white'
+                    ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                    : 'bg-teal-600 hover:bg-teal-700 text-white'
               }`}
             >
               {soundPlaying ? <Volume2 size={13} /> : <VolumeX size={13} />}
@@ -177,7 +171,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
             <div role="group" aria-label="Harmonic drone display view" className={pillGroupClass}>
               {(
                 [
-                  { id: 'rings', label: 'Resonance Rings' },
+                  { id: 'line', label: 'Tuning Line' },
                   { id: 'drift', label: '60s Drift Path' }
                 ] as const
               ).map(opt => (
@@ -288,7 +282,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
         {/* Left Hero Dial Card */}
         <IntuitiveBentoCard
           title="HARMONIC ALIGNMENT"
-          caption="How closely your heart tempo rests inside the active mood ring."
+          caption="How closely your heart tempo matches the note it is heading to."
           rightHeader={
             <span
               className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
@@ -336,7 +330,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
               <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
                   className={`h-full rounded-full transition-[width] duration-300 ${
-                    isDarkMode ? 'bg-cyan-400' : 'bg-cyan-600'
+                    isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                   }`}
                   style={{ width: `${summary.toneMatchPct}%` }}
                 />
@@ -351,7 +345,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
               <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
                   className={`h-full rounded-full transition-[width] duration-300 ${
-                    isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
+                    isDarkMode ? 'bg-sky-400' : 'bg-sky-600'
                   }`}
                   style={{ width: `${summary.breathCoherencePct}%` }}
                 />
@@ -371,10 +365,10 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
         {/* Right Primary Stage & Twin Tiles */}
         <div className="flex flex-col gap-3.5 min-w-0">
           <IntuitiveBentoCard
-            title={stageMode === 'rings' ? 'HEART-PACED RESONANCE RINGS' : '60-SECOND HEART DRIFT PATH'}
+            title={stageMode === 'line' ? 'HEART TUNING LINE' : '60-SECOND HEART DRIFT PATH'}
             caption={
-              stageMode === 'rings'
-                ? 'Glowing rings shimmer gently as your slow breathing brings your pulse into tune.'
+              stageMode === 'line'
+                ? 'The glowing sphere is your heart. It settles onto the line as your pulse comes into tune.'
                 : 'Watch your heartbeat path glide smoothly across soft target mood bands.'
             }
             rightHeader={
@@ -382,20 +376,17 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
             }
             isDarkMode={isDarkMode}
           >
-            {stageMode === 'rings' ? (
+            {stageMode === 'line' ? (
               <div
-                onClick={onStageClick}
-                onPointerMove={onStageMove}
-                onPointerLeave={onStageLeave}
-                className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-pointer ${innerSurface}`}
+                className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden ${innerSurface}`}
               >
                 <CanvasStage
                   themed
-                  onDraw={drawLattice}
+                  onDraw={drawTuningLine}
                   isMinimized={isHidden}
                   isPowered={isPowered}
                   maxFps={60}
-                  ariaLabel="Heart-paced concentric resonance rings"
+                  ariaLabel="Your heart as a sphere above or below the line of the note it is heading to"
                 />
               </div>
             ) : (

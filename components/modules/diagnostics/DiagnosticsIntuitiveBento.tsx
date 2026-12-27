@@ -126,10 +126,10 @@ const CATEGORY_PILLS: Array<{ id: IntuitiveDiagCategory; label: string }> = [
 
 const toneText = (tone: IntuitiveDiagRow['tone'], isDarkMode: boolean): string => {
   if (tone === 'cyan') return isDarkMode ? 'text-cyan-300' : 'text-cyan-700';
-  if (tone === 'emerald') return isDarkMode ? 'text-emerald-300' : 'text-emerald-700';
+  if (tone === 'emerald') return isDarkMode ? 'text-teal-300' : 'text-teal-700';
   if (tone === 'amber') return isDarkMode ? 'text-amber-300' : 'text-amber-700';
-  if (tone === 'violet') return isDarkMode ? 'text-violet-300' : 'text-violet-700';
-  if (tone === 'rose') return isDarkMode ? 'text-rose-300' : 'text-rose-700';
+  if (tone === 'violet') return isDarkMode ? 'text-sky-300' : 'text-sky-700';
+  if (tone === 'rose') return isDarkMode ? 'text-amber-300' : 'text-amber-700';
   return isDarkMode ? 'text-slate-100' : 'text-slate-900';
 };
 
@@ -225,26 +225,21 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
     });
   }, []);
 
-  const pillBtn = (active: boolean, accent: 'cyan' | 'emerald' | 'amber' | 'rose' = 'cyan') => {
+  const pillBtn = (active: boolean, accent: 'cyan' | 'teal' | 'amber' = 'cyan') => {
     if (!active) {
       return isDarkMode
         ? 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-600'
         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
     }
-    if (accent === 'emerald') {
+    if (accent === 'teal') {
       return isDarkMode
-        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-        : 'border-emerald-500 bg-emerald-50 text-emerald-900';
+        ? 'border-teal-500/50 bg-teal-500/15 text-teal-200'
+        : 'border-teal-500 bg-teal-50 text-teal-900';
     }
     if (accent === 'amber') {
       return isDarkMode
         ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
         : 'border-amber-500 bg-amber-50 text-amber-900';
-    }
-    if (accent === 'rose') {
-      return isDarkMode
-        ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
-        : 'border-rose-500 bg-rose-50 text-rose-900';
     }
     return isDarkMode
       ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
@@ -274,8 +269,8 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
               onClick={onExportCsv}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 isDarkMode
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                  : 'bg-teal-600 hover:bg-teal-700 text-white'
               }`}
             >
               <FileSpreadsheet size={13} />
@@ -366,7 +361,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
               type="button"
               aria-expanded={showRecordDrawer}
               onClick={() => setShowRecordDrawer(v => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(showRecordDrawer || isRecording, 'rose')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(showRecordDrawer || isRecording, 'cyan')}`}
             >
               {isRecording ? <Square size={11} /> : <Circle size={11} />}
               {isRecording ? `Recording (${recordCount})` : 'Record Session'}
@@ -374,7 +369,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             <button
               type="button"
               onClick={onCopyJson}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copiedJson, 'emerald')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copiedJson, 'teal')}`}
             >
               {copiedJson ? <Check size={12} /> : <Copy size={12} />}
               {copiedJson ? 'Copied' : 'Copy Data'}
@@ -401,7 +396,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             <button
               type="button"
               onClick={onToggleRecording}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap ${pillBtn(isRecording, 'rose')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap ${pillBtn(isRecording, 'cyan')}`}
             >
               {isRecording ? <Square size={11} /> : <Circle size={11} />}
               {isRecording ? 'Stop Recording' : 'Start Recording'}
@@ -420,11 +415,11 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                   type="button"
                   aria-pressed={recordEverySec === sec}
                   onClick={() => onChangeRecordInterval(sec)}
-                  className={`rounded-lg px-2 py-0.5 text-[11px] font-mono ${
+                  className={`rounded-lg px-2 py-0.5 text-[11px] tabular-nums ${
                     recordEverySec === sec
                       ? isDarkMode
-                        ? 'bg-rose-500/20 text-rose-200 border border-rose-500/45'
-                        : 'bg-white text-rose-900 border border-rose-400'
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/45'
+                        : 'bg-white text-cyan-900 border border-cyan-400'
                       : isDarkMode
                         ? 'text-slate-400 border border-transparent'
                         : 'text-slate-600 border border-transparent'
@@ -496,6 +491,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
         >
           <div className="relative w-full h-[184px] sm:h-[200px]">
             <CanvasStage
+              themed
               onDraw={drawDial}
               mode="continuous"
               maxFps={30}
@@ -547,7 +543,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             isDarkMode={isDarkMode}
             className="flex-1"
             rightHeader={
-              <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
+              <span className={`text-[11px] tabular-nums ${subtleText}`}>
                 {stageRightCaption}
               </span>
             }
@@ -559,6 +555,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                 onPointerLeave={onSpecPointerLeave}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={drawLiveSpectrum}
@@ -750,11 +747,11 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                           <div className={`text-[10px] leading-snug ${subtleText}`}>{row.desc}</div>
                         </div>
 
-                        <div className="flex flex-wrap items-baseline justify-end gap-1.5 font-mono tabular-nums">
-                          <span className={`text-xs font-bold ${toneText(row.tone, isDarkMode)}`}>
+                        <div className="flex flex-wrap items-baseline justify-end gap-1.5">
+                          <span className={`text-xs font-bold font-mono tabular-nums ${toneText(row.tone, isDarkMode)}`}>
                             {row.val}
                           </span>
-                          {row.unit && <span className={`text-[10px] ${subtleText}`}>{row.unit}</span>}
+                          {row.unit && <span className={`text-[10px] font-mono tabular-nums ${subtleText}`}>{row.unit}</span>}
                           {row.isWarmup ? (
                             <span className={`px-1.5 py-px rounded text-[9px] uppercase border ${
                               isDarkMode ? 'border-sky-500/35 text-sky-300' : 'border-sky-300 text-sky-700'
@@ -764,7 +761,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                           ) : row.status !== 'none' ? (
                             <span className={`px-1.5 py-px rounded text-[9px] uppercase border ${
                               row.status === 'typical'
-                                ? isDarkMode ? 'border-emerald-500/30 text-emerald-300' : 'border-emerald-300 text-emerald-700'
+                                ? isDarkMode ? 'border-teal-500/30 text-teal-300' : 'border-teal-300 text-teal-700'
                                 : isDarkMode ? 'border-amber-500/40 text-amber-300' : 'border-amber-300 text-amber-800'
                             }`}>
                               {row.status === 'typical' ? 'usual' : 'outside usual'}

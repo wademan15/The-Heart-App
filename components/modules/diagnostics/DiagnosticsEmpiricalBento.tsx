@@ -55,6 +55,7 @@ import { ProvocativeReflexBattery } from '../research/ProvocativeReflexBattery';
 import { HrCorrectionToggleStrip, IciPrecisionStrip, MaestriFrontierPanel } from '../research/ResearchTelemetryStrips';
 import { CGraspGuardrailBanner } from '../research/Frontier2026Strips';
 import { CalmText } from '../../shared/CalmText';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export type ViewMode = 'FOCUS' | 'LAB' | 'REFLEX';
 export type SpectralViewMode = 'LIVE_PSD' | 'WATERFALL';
@@ -288,6 +289,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
   toneClass,
   provPillStyle
 }) => {
+  const chart = useChartColors();
   const renderSpectralStage = () => (
     <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 order-[-20] ${cardCls}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -301,7 +303,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                 ? 'Rhythm History Waterfall'
                 : 'MBD + 10-Connected CPL / STFT Time-Frequency Waterfall'}
           </div>
-          <div className={`text-[10px] font-mono tabular-nums leading-snug break-words ${mutedCls}`}>
+          <div className={`text-[10px] leading-snug break-words ${!isOffline && spectrumSummary.ready ? 'font-mono tabular-nums ' : 'tabular-nums '}${mutedCls}`}>
             {isOffline
               ? 'Standby — connect hardware or simulator'
               : spectrumSummary.ready
@@ -326,12 +328,13 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
       {spectralView === 'LIVE_PSD' ? (
         <div
           className={`relative w-full h-40 rounded-lg overflow-hidden border cursor-crosshair order-[-20] ${
-            isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
+            isDarkMode ? 'border-slate-800' : 'border-slate-200'
           }`}
           onPointerMove={handleSpecPointerMove}
           onPointerLeave={handleSpecPointerLeave}
         >
           <CanvasStage
+            themed
             mode="continuous"
             maxFps={60}
             onDraw={drawLiveSpectrum}
@@ -359,8 +362,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
             <div style={{ width: `${spectrumSummary.lfPct}%` }} className="bg-amber-400" title="LF 0.04-0.15 Hz" />
             <div style={{ width: `${spectrumSummary.hfPct}%` }} className="bg-cyan-400" title="HF 0.15-0.40 Hz" />
           </div>
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleCls}`}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
               <span>VLF {spectrumSummary.vlfPct.toFixed(0)}%</span>
               <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>LF {spectrumSummary.lfPct.toFixed(0)}%</span>
               <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>HF {spectrumSummary.hfPct.toFixed(0)}%</span>
@@ -388,7 +391,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
           <Cpu size={12} className="shrink-0" />
           <span className="break-words">{plain ? 'How the signal is processed' : 'Raw DSP Pipeline & Hardware Telemetry'}</span>
         </span>
-        <span className="flex items-center gap-2 shrink-0 font-mono text-[10px] normal-case font-normal">
+        <span className="flex items-center gap-2 shrink-0 text-[10px] normal-case font-normal">
           <span className={mutedCls}>{sourceDisplayLabel(sourceMode, simPreset, pmdStats?.deviceName)}</span>
           {dspOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
         </span>
@@ -454,7 +457,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                 onClick={() => setChimeOn((prev) => !prev)}
                 icon={chimeOn ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
                 label={chimeOn ? 'Chime On' : 'Chime Off'}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Opt-in soft chime before Speak Summary (starts OFF by default)"
               />
@@ -489,11 +492,11 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
         >
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
             <span
-              className={`inline-flex items-center gap-1.5 font-mono font-semibold ${
+              className={`inline-flex items-center gap-1.5 font-semibold ${
                 sourceMode === 'POLAR_H10_PMD'
                   ? isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
+                    ? 'text-teal-400'
+                    : 'text-teal-700'
                   : sourceMode === 'BLE_HRM'
                     ? isDarkMode
                       ? 'text-cyan-400'
@@ -508,7 +511,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   sourceMode === 'POLAR_H10_PMD'
-                    ? 'bg-emerald-400'
+                    ? 'bg-teal-400'
                     : sourceMode === 'BLE_HRM'
                       ? 'bg-cyan-400'
                       : sourceMode === 'SIMULATOR'
@@ -520,7 +523,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
               <span className="break-words">{sourceDisplayLabel(sourceMode, simPreset, pmdStats?.deviceName)}</span>
             </span>
 
-            <span className={`text-[10px] font-mono leading-snug break-words ${mutedCls}`}>
+            <span className={`text-[10px] leading-snug break-words ${mutedCls}`}>
               {sourceMode === 'SIMULATOR'
                 ? 'Simulated ODE stream — direct readouts tagged MODEL (never Polar H10 MEASURED); persistence locked.'
                 : sourceMode === 'OFFLINE'
@@ -529,8 +532,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[10px] shrink-0">
-            <span className={mutedCls}>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] shrink-0">
+            <span className={`font-mono tabular-nums ${mutedCls}`}>
               <CalmText>{`RR ${rrCount}`}</CalmText>
             </span>
             {isHeld && (
@@ -539,7 +542,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
               </span>
             )}
             {exportFeedback && (
-              <span className={isDarkMode ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
+              <span className={isDarkMode ? 'text-teal-400 font-semibold' : 'text-teal-700 font-semibold'}>
                 {exportFeedback}
               </span>
             )}
@@ -560,7 +563,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -572,13 +575,9 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
           <div
             role="status"
             className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
-              sqiEval.tier === 'REJECTED'
-                ? isDarkMode
-                  ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
-                  : 'border-rose-300 bg-rose-50 text-rose-900'
-                : isDarkMode
-                  ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -618,7 +617,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
             </div>
             <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
               <div
-                className="h-full bg-cyan-500 transition-all duration-500"
+                className="h-full bg-teal-500 transition-all duration-500"
                 style={{ width: `${Math.max(4, warmup.overallPct)}%` }}
               />
             </div>
@@ -656,7 +655,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     ? 'No beats buffered'
                     : `${rrCount} RR beats · ${pmdStats?.ecgActive ? `${fmt(pmdStats.ecgSampleRate, 0)} Hz ECG` : isSimulating ? 'ODE clock' : 'BLE RR'}`
                 }
-                accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+                accentColor={chart.heart}
                 isDarkMode={isDarkMode}
                 onClick={() => setSelectedMetricId('mean_hr')}
               />
@@ -673,7 +672,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       ? `Warmup: ${rrCount}/10 beats`
                       : `SDNN ${fmt(snapMetrics.sdnn, 1)} ms · DC ${fmt(snapMetrics.decelerationCapacity, 1)} ms`
                 }
-                accentColor={isDarkMode ? '#34d399' : '#059669'}
+                accentColor={chart.heartSoft}
                 isDarkMode={isDarkMode}
                 onClick={() => setSelectedMetricId('rmssd')}
               />
@@ -696,7 +695,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       ? 'EPOCH REJECTED (<80% valid NN)'
                       : `Kamath ${snapMetrics.sanitizerReport?.typeACount ?? 0}A / ${snapMetrics.sanitizerReport?.typeBCount ?? 0}B repairs`
                 }
-                accentColor={sqiEval.epochRejected ? '#f43f5e' : isDarkMode ? '#34d399' : '#059669'}
+                accentColor={sqiEval.epochRejected ? chart.attention : chart.neutral}
                 isDarkMode={isDarkMode}
                 onClick={() => setSelectedMetricId('kamath_sanitizer')}
               />
@@ -713,7 +712,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       ? `Warmup: ${rrCount}/10 beats`
                       : `${snapMetrics.readinessZone || 'CALIBRATING'} · Reliability ${snapMetrics.dynamicHrvGuardrails?.reliabilityScore ?? '--'}%`
                 }
-                accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
+                accentColor={chart.heartSoft}
                 isDarkMode={isDarkMode}
                 onClick={() => setSelectedMetricId('readiness')}
               />
@@ -730,7 +729,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       ? `Warmup: ${rrCount}/30 beats`
                       : `Peak ${fmt(snapMetrics.mayerPeak, 3)} Hz · LF/HF ${fmt(snapMetrics.lfHfRatio, 2)}`
                 }
-                accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
+                accentColor={chart.breath}
                 isDarkMode={isDarkMode}
                 onClick={() => setSelectedMetricId('cpc')}
               />
@@ -753,7 +752,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                   onClick={handleCopyJson}
                   icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   label={copiedJson ? 'Copied' : plain ? 'Copy data' : 'Copy JSON'}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                 />
                 <ActionToggleButton
@@ -767,7 +766,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                   onClick={handleExportCsv}
                   icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
                   label={plain ? 'Save CSV' : 'Export CSV'}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                 />
               </div>
@@ -816,7 +815,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     onClick={() => setIsRecording((r) => !r)}
                     icon={isRecording ? <Square className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
                     label={isRecording ? 'Stop Recording' : 'Record Session'}
-                    accent="rose"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     title="Log every biomarker at a fixed interval with per-sample provenance and SQI validity"
                   />
@@ -828,7 +827,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     ]}
                     value={recordEverySec}
                     onChange={setRecordEverySec}
-                    accent="rose"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     ariaLabel="Recording interval"
                   />
@@ -844,7 +843,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     onClick={handleCopyJson}
                     icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     label={copiedJson ? 'Copied' : 'Copy JSON'}
-                    accent="emerald"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                   />
                   <ActionToggleButton
@@ -858,14 +857,14 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     onClick={handleExportCsv}
                     icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
                     label="Snapshot CSV"
-                    accent="emerald"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                   />
                   <ActionToggleButton
                     onClick={() => exportRecording('csv')}
                     icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
                     label="Session CSV"
-                    accent="emerald"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     disabled={recordCount === 0}
                   />
@@ -881,7 +880,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     onClick={clearRecording}
                     icon={<Trash2 className="w-3.5 h-3.5" />}
                     label="Clear"
-                    accent="rose"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     disabled={recordCount === 0 || isRecording}
                   />
@@ -962,7 +961,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                   ariaLabel="Filter biomarkers by provenance"
                   value={provenanceFilter}
                   onChange={setProvenanceFilter}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   options={[
                     { value: 'ALL', label: 'All Sources' },
@@ -1067,9 +1066,9 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                             <div className={`text-[10px] leading-snug break-words ${mutedCls}`}>{row.desc}</div>
                           </div>
 
-                          <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 font-mono tabular-nums max-w-full min-w-0">
-                            <span className={`text-xs font-bold break-words ${toneClass(row.tone)}`}>{row.val}</span>
-                            {row.unit && <span className={`text-[10px] ${mutedCls}`}>{row.unit}</span>}
+                          <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 max-w-full min-w-0">
+                            <span className={`text-xs font-bold font-mono tabular-nums break-words ${toneClass(row.tone)}`}>{row.val}</span>
+                            {row.unit && <span className={`text-[10px] font-mono tabular-nums ${mutedCls}`}>{row.unit}</span>}
 
                             {!isOffline && !row.noSource && (
                               <span
@@ -1110,8 +1109,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                                 className={`px-1 py-px rounded text-[9px] uppercase border leading-tight ${
                                   row.status === 'typical'
                                     ? isDarkMode
-                                      ? 'border-emerald-500/30 text-emerald-400'
-                                      : 'border-emerald-300 text-emerald-700'
+                                      ? 'border-teal-500/30 text-teal-400'
+                                      : 'border-teal-300 text-teal-700'
                                     : isDarkMode
                                       ? 'border-amber-500/40 text-amber-300'
                                       : 'border-amber-300 text-amber-800'
@@ -1158,7 +1157,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                 >
                   {/* 24-48h Exercise Load Context Tagger (Real-hardware-only persistence) */}
                   <div className={`rounded-lg border p-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0 ${subCardCls}`}>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0">
                       <span className={mutedCls}>24-48h Training Load:</span>
                       {(['MODERATE', 'HIGH', 'MAXIMAL'] as const).map((lvl) => {
                         const active = exerciseTag?.intensity === lvl;
@@ -1187,15 +1186,15 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                           onClick={() => tagExerciseLoad('CLEAR')}
                           className={`px-2 py-0.5 rounded border transition-colors ${
                             isDarkMode
-                              ? 'border-slate-700 text-slate-400 hover:text-rose-400'
-                              : 'border-slate-300 text-slate-600 hover:text-rose-600'
+                              ? 'border-slate-700 text-slate-400 hover:text-amber-400'
+                              : 'border-slate-300 text-slate-600 hover:text-amber-600'
                           }`}
                         >
                           Clear
                         </button>
                       )}
                     </div>
-                    <span className={`text-[10px] font-mono ${subtleCls}`}>
+                    <span className={`text-[10px] ${subtleCls}`}>
                       {hardwarePersistenceAllowed
                         ? 'Persists to local context log (real hardware)'
                         : exercisePersisted
@@ -1208,7 +1207,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                   <IciPrecisionStrip metrics={snapMetrics} rrIntervals={rrIntervals} />
 
                   {/* Explicit isDarkMode PRSA / HDIG / Motion & Recovery Guard Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums text-xs min-w-0">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs min-w-0">
                     <div className={`p-3 rounded-lg border space-y-1.5 min-w-0 ${subCardCls}`}>
                       <div className={`text-[10px] uppercase leading-snug break-words ${mutedCls}`}>
                         {plain ? 'Short-Term Brake & Gas (PRSA)' : 'Short-Term PRSA (2-5 min)'}
@@ -1216,12 +1215,12 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
                         <span className={mutedCls}>DC (Alert &lt;= 4.5 ms)</span>
                         <span
-                          className={`font-semibold ${
+                          className={`font-semibold font-mono tabular-nums ${
                             snapMetrics.shortTermPrsa?.dcClinicalAlert
-                              ? 'text-rose-700 dark:text-rose-500'
+                              ? 'text-amber-700 dark:text-amber-500'
                               : isDarkMode
-                                ? 'text-emerald-400'
-                                : 'text-emerald-700'
+                                ? 'text-teal-400'
+                                : 'text-teal-700'
                           }`}
                         >
                           {!isOffline && snapMetrics.shortTermPrsa?.ready
@@ -1232,7 +1231,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
                         <span className={mutedCls}>AC (Alert &gt;= -4.5 ms)</span>
                         <span
-                          className={`font-semibold ${
+                          className={`font-semibold font-mono tabular-nums ${
                             snapMetrics.shortTermPrsa?.acClinicalAlert
                               ? 'text-amber-700 dark:text-amber-500'
                               : isDarkMode
@@ -1253,7 +1252,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
                         <span className={mutedCls}>Inst mu_RR / KS Fit</span>
-                        <span className={`font-semibold ${headingCls}`}>
+                        <span className={`font-semibold font-mono tabular-nums ${headingCls}`}>
                           {!isOffline && snapMetrics.hdigPointProcess?.ready
                             ? `${snapMetrics.hdigPointProcess.instMeanRrMs.toFixed(0)} ms · ${(snapMetrics.hdigPointProcess.ksGoodnessFit * 100).toFixed(0)}%`
                             : '--'}
@@ -1261,7 +1260,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
                         <span className={mutedCls}>BAND Symp / Vagal</span>
-                        <span className={`font-semibold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                        <span className={`font-semibold font-mono tabular-nums ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                           {!isOffline && snapMetrics.hdigPointProcess?.ready
                             ? `${snapMetrics.hdigPointProcess.bandSympathetic.toFixed(0)} / ${snapMetrics.hdigPointProcess.bandVagal.toFixed(0)}`
                             : '--'}
@@ -1277,6 +1276,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                         <span className={mutedCls}>Step-Freq Peak</span>
                         <span
                           className={`font-semibold ${
+                            !isOffline && snapMetrics.stepArtifact?.detected ? 'font-mono tabular-nums ' : ''
+                          }${
                             isOffline
                               ? subtleCls
                               : snapMetrics.stepArtifact?.detected
@@ -1284,8 +1285,8 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                                   ? 'text-amber-400'
                                   : 'text-amber-700'
                                 : isDarkMode
-                                  ? 'text-emerald-400'
-                                  : 'text-emerald-700'
+                                  ? 'text-teal-400'
+                                  : 'text-teal-700'
                           }`}
                         >
                           {isOffline
@@ -1358,7 +1359,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
                     onClick={handleStartReflexPacer}
                     icon={<Wind className="w-3.5 h-3.5" />}
                     label="Pace 6.0 /min"
-                    accent="emerald"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     disabled={!hasOnSetPacerRate && !hasDockedBreathSetter}
                     title="Start the shared Breath Pacer at 6.0 breaths/min (50/50 split)"
