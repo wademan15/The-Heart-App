@@ -148,23 +148,15 @@ function growTree(): { limbs: Limb[]; tips: THREE.Vector3[] } {
       const kd = d.clone().multiplyScalar(0.78).addScaledVector(out, tier === 0 ? 0.92 : 0.66 + next() * 0.24);
       kd.y = kd.y * 0.86 + 0.06;
       if (kd.y < 0.12) kd.y = 0.12;
-      grow(p, kd.normalize(), len * (tier === 0 ? 0.74 : 0.75 + next() * 0.10), r * 0.70, walked, tier + 1);
+      grow(p, kd.normalize(), len * (tier === 0 ? 1.03 : 0.75 + next() * 0.10), r * 0.70, walked, tier + 1);
     }
   };
-  // Roots, spreading out and down from the foot of the trunk
-  for (let k = 0; k < 9; k++) {
-    const a = (k / 9) * TAU + next() * 0.5, long = 0.55 + next() * 0.75;
-    let p = new THREE.Vector3(Math.cos(a) * 0.05, -2.02, Math.sin(a) * 0.05), r = 0.115;
-    for (let i = 1; i <= 7; i++) {
-      const u = i / 7, w = a + Math.sin(u * 3 + k * 2.1) * 0.22;
-      const q = new THREE.Vector3(Math.cos(w) * (0.05 + long * u), -2.02 - 0.27 * Math.pow(u, 0.55), Math.sin(w) * (0.05 + long * u));
-      const nr = 0.115 * Math.pow(1 - u, 0.8) + 0.008;
-      limbs.push({ a: p, b: q, ra: r, rb: nr, pa: 0, pb: 0, tier: 0 });
-      p = q;
-      r = nr;
-    }
+  // The foot of the trunk widens into the ground, folded like an old tree's
+  const FOOT = [[-2.34, 0.50], [-2.28, 0.39], [-2.18, 0.295], [-2.05, 0.235], [-1.88, 0.200], [-1.66, 0.182]];
+  for (let i = 1; i < FOOT.length; i++) {
+    limbs.push({ a: new THREE.Vector3(0, FOOT[i - 1][0], 0), b: new THREE.Vector3(0, FOOT[i][0], 0), ra: FOOT[i - 1][1], rb: FOOT[i][1], pa: 0, pb: 0, tier: 0 });
   }
-  grow(new THREE.Vector3(0, -2.1, 0), new THREE.Vector3(0, 1, 0), 1.25, 0.18, 0, 0);
+  grow(new THREE.Vector3(0, -1.70, 0), new THREE.Vector3(0, 1, 0), 0.90, 0.18, 0, 0);
   return { limbs, tips };
 }
 
@@ -172,13 +164,13 @@ function growTree(): { limbs: Limb[]; tips: THREE.Vector3[] } {
 export function buildTree(tex: GlassTextures): GlassScene {
   const group = new THREE.Group();
   const { limbs, tips } = growTree();
-  const RAD = 7;
+  const RAD = 14;
   const pos: number[] = [], nor: number[] = [], path: number[] = [], tier: number[] = [], idx: number[] = [];
   const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3();
   for (const l of limbs) {
     t.subVectors(l.b, l.a).normalize();
     // Each piece starts a little inside the last one, so no joint shows
-    l.a = l.a.clone().addScaledVector(t, -l.ra * 0.45);
+    if (l.b.y > -1.65) l.a = l.a.clone().addScaledVector(t, -l.ra * 0.45);
     n.set(0, 0, 1).cross(t);
     if (n.lengthSq() < 0.01) n.set(1, 0, 0);
     n.normalize();
@@ -186,10 +178,12 @@ export function buildTree(tex: GlassTextures): GlassScene {
     const base = pos.length / 3;
     for (let e = 0; e < 2; e++) {
       const c = e ? l.b : l.a, r = e ? l.rb : l.ra;
+      const fold = c.y < -1.6 ? Math.max(0, r - 0.18) * 1.5 : 0;
       for (let j = 0; j <= RAD; j++) {
         const a = (j / RAD) * TAU, ca = Math.cos(a), sa = Math.sin(a);
         const nx = n.x * ca + b.x * sa, ny = n.y * ca + b.y * sa, nz = n.z * ca + b.z * sa;
-        pos.push(c.x + nx * r, c.y + ny * r, c.z + nz * r);
+        const rr = r + fold * (Math.cos(a * 5 + 0.7) * 0.5 + Math.cos(a * 3) * 0.22);
+        pos.push(c.x + nx * rr, c.y + ny * rr, c.z + nz * rr);
         nor.push(nx, ny, nz);
         path.push(e ? l.pb : l.pa);
         tier.push(l.tier / 5);
@@ -221,10 +215,10 @@ export function buildTree(tex: GlassTextures): GlassScene {
     uniforms,
     vertexShader: /* glsl */ `
       uniform float uT, uBreath; attribute float aPath, aTier;
-      varying vec3 vN, vV; varying float vPath, vTier;
+      varying vec3 vN, vV; varying float vPath, vTier, vY;
       ${SWAY}
       void main() {
-        vPath = aPath; vTier = aTier;
+        vY = position.y; vPath = aPath; vTier = aTier;
         vec4 mv = modelViewMatrix * vec4(sway(position, aPath), 1.0);
         vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mv;
@@ -232,7 +226,7 @@ export function buildTree(tex: GlassTextures): GlassScene {
     `,
     fragmentShader: /* glsl */ `
       uniform float uGold, uLit, uFade; uniform float uAges[5];
-      varying vec3 vN, vV; varying float vPath, vTier;
+      varying vec3 vN, vV; varying float vPath, vTier, vY;
       void main() {
         float nv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
         float rim = pow(1.0 - nv, 2.4);
@@ -247,8 +241,9 @@ export function buildTree(tex: GlassTextures): GlassScene {
         vec3 body = mix(vec3(0.05, 0.34, 0.92), vec3(1.10, 0.34, 0.012), g);
         vec3 hot = mix(vec3(0.70, 0.96, 1.45), vec3(1.75, 1.12, 0.36), g);
         vec3 col = vec3(0.002, 0.004, 0.008) + vec3(0.30, 0.44, 0.66) * (rim * 0.40 + strip * 0.42);
-        col += deep * nv * (0.35 + awake * 0.6) + body * spine * awake * 0.60 + hot * spine * surge * (0.35 + awake * 1.0) + body * rim * surge * 0.6;
-        gl_FragColor = vec4(col * uFade, 1.0);
+        col += deep * nv * (0.35 + awake * 0.6) + body * spine * awake * 0.60 + hot * spine * surge * (0.25 + awake * 0.65) + body * rim * surge * 0.6;
+        // The light sinks into the ground instead of stopping at it
+        gl_FragColor = vec4(col * uFade * mix(0.12, 1.0, smoothstep(-2.36, -1.75, vY)), 1.0);
       }
     `,
     transparent: false
@@ -283,7 +278,7 @@ export function buildTree(tex: GlassTextures): GlassScene {
   group.add(root.group);
 
   return {
-    group, camera: { z: 8.4, y: -1.35, lookY: 0.32 }, center: [0, 0.2], dust: 0.5,
+    group, camera: { z: 8.4, y: -1.35, lookY: 0.32 }, center: [0, 0.2], dust: 0,
     update: (_f, L, _w, aspect) => {
       land.light(L, aspect);
       uniforms.uT.value = L.t;
