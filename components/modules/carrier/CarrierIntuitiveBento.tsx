@@ -208,7 +208,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
         coaching={{ tone: summary.tierTone, text: summary.statusLine }}
         primary={
           canStartCentralPacer || linkedPacerRunning ? (
-            <button
+            <button data-breath-twin="true"
               type="button"
               onClick={onToggleCentralPacer}
               className={linkedPacerRunning ? btnCls : primaryBtnCls}

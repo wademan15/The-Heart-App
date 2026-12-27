@@ -250,11 +250,11 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               <span className="font-medium leading-snug break-words">
                 {sqiEval.contactPoor
                   ? isIntuitive
-                    ? 'Chest strap lost skin contact -- wet the pads and adjust fit. Saved checks are paused.'
-                    : 'Poor electrode skin contact (0x2A37) -- hardware certification and clean streak recording paused.'
+                    ? 'Chest strap lost skin contact — wet the pads and adjust fit. Saved checks are paused.'
+                    : 'Poor electrode skin contact (0x2A37) — hardware certification and clean streak recording paused.'
                   : isIntuitive
-                  ? 'High signal noise detected -- stay still briefly and check strap fit. Saved checks are paused until beats clear.'
-                  : 'SQI protection gate active (>20% artifacts or 5m epoch rejected) -- hardware check persistence paused until clean NN intervals resume.'}
+                  ? 'High signal noise detected — stay still briefly and check strap fit. Saved checks are paused until beats clear.'
+                  : 'SQI protection gate active (>20% artifacts or 5m epoch rejected) — hardware check persistence paused until clean NN intervals resume.'}
               </span>
             </div>
             <span className="font-mono text-[10px] tabular-nums shrink-0">
@@ -596,7 +596,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${mutedText}`}>
                 <span>
                   {isIntuitive
-                    ? 'Warming up sensor readout -- waiting for first steady heartbeats'
+                    ? 'Warming up sensor readout — waiting for first steady heartbeats'
                     : 'Warming up beat buffer before unlocking SQI & artifact gating'}
                 </span>
                 <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
@@ -1007,7 +1007,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                     : 'border-amber-300 bg-amber-50 text-amber-900'
                 }`}
               >
-                Optical PRV divergence guardrail triggered (ratio {sanitizerReport.prvDivergenceRatio.toFixed(2)}x) -- ECG R-R remains gold standard under load.
+                Optical PRV divergence guardrail triggered (ratio {sanitizerReport.prvDivergenceRatio.toFixed(2)}x) — ECG R-R remains gold standard under load.
               </div>
             )}
           </div>
@@ -1076,7 +1076,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                         ? 'Sit still for 30 seconds while we check the live strap signal'
                         : 'Sit still for 30 s while live BLE signal quality is verified'
                       : isSimulating
-                      ? '30 s Signal Check is disabled in Simulator mode -- connect a live BLE strap'
+                      ? '30 s Signal Check is disabled in Simulator mode — connect a live BLE strap'
                       : sqiEval.isWarmingUp
                       ? 'Wait for initial heartbeat warmup to complete'
                       : isIntuitive

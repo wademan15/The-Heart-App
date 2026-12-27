@@ -264,12 +264,12 @@ function describeTrialByLens(t: TimeDilationTrial, lens: ScienceLens): string {
 
   if (lens === 'INTUITIVE') {
     if (t.ratio >= 1.04) {
-      return `${t.targetSec}s felt complete in ${t.objectiveSec.toFixed(1)} real seconds -- time stretched ${t.ratio.toFixed(2)}x wider inside (Calm ${t.meanCoherence}%).`;
+      return `${t.targetSec}s felt complete in ${t.objectiveSec.toFixed(1)} real seconds — time stretched ${t.ratio.toFixed(2)}x wider inside (Calm ${t.meanCoherence}%).`;
     }
     if (t.ratio <= 0.96) {
-      return `${t.objectiveSec.toFixed(1)} real seconds passed while ${t.targetSec}s felt done -- clock time flew by (${t.ratio.toFixed(2)}x, Calm ${t.meanCoherence}%).`;
+      return `${t.objectiveSec.toFixed(1)} real seconds passed while ${t.targetSec}s felt done — clock time flew by (${t.ratio.toFixed(2)}x, Calm ${t.meanCoherence}%).`;
     }
-    return `Right on the clock -- ${t.objectiveSec.toFixed(1)} real seconds for a ${t.targetSec}s goal (Calm ${t.meanCoherence}%).`;
+    return `Right on the clock — ${t.objectiveSec.toFixed(1)} real seconds for a ${t.targetSec}s goal (Calm ${t.meanCoherence}%).`;
   }
 
   if (lens === 'CLASSICAL') {
@@ -279,7 +279,7 @@ function describeTrialByLens(t: TimeDilationTrial, lens: ScienceLens): string {
         : t.ratio <= 0.96
           ? 'over-production (time felt faster)'
           : 'clock-aligned production';
-    return `${t.objectiveSec.toFixed(1)}s elapsed for ${t.targetSec}s target (${errSign}${errSec.toFixed(1)}s, ratio ${t.ratio.toFixed(2)}x -- ${dir}) · Coh ${t.meanCoherence}%.${sqiTag}`;
+    return `${t.objectiveSec.toFixed(1)}s elapsed for ${t.targetSec}s target (${errSign}${errSec.toFixed(1)}s, ratio ${t.ratio.toFixed(2)}x — ${dir}) · Coh ${t.meanCoherence}%.${sqiTag}`;
   }
 
   if (t.ratio >= 1.04) {
@@ -1604,7 +1604,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
         ctx.fillStyle = p.muted;
         ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
         ctx.fillText(
-          rPhase === 'CUEING' ? 'Stopwatch starts at chime' : 'Clock hidden · Tap Spacebar',
+          rPhase === 'CUEING' ? 'Stopwatch starts at chime' : 'Clock hidden · Tap Mark Done',
           cxAura,
           py + ph * 0.85
         );
@@ -1821,7 +1821,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
   const coachingCue = useMemo(() => {
     if (signalState.signalNoisy) {
       return isIntuitive
-        ? 'Heartbeat signal is noisy right now -- sit still for a few seconds before logging a calm comparison test.'
+        ? 'Heartbeat signal is noisy right now — sit still for a few seconds before logging a calm comparison test.'
         : `SQI degraded (${epochRejected ? 'epoch rejected' : `artifact rate ${signalState.artifactPct}%`}); pause physiological correlation capture until contact stabilizes.`;
     }
     if (avgPsi !== null && avgRatio !== null) {
@@ -1849,12 +1849,12 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
       }; deeper stillness often rotates subjective time above the clock horizon.`;
     }
     if (isIntuitive) {
-      return 'Pick 30s, press Start Test, close your eyes, and tap Spacebar when it feels done -- no mental counting.';
+      return 'Pick 30s, press Start Test, close your eyes, and tap Mark Done when it feels done — no mental counting.';
     }
     if (isClassical) {
       return 'Run a 30s blind interval production trial with eyes closed and no silent counting; compare baseline autonomic state vs. post-breathing calm state.';
     }
-    return 'Run a 30s blind interval with eyes closed -- rest in somatic stillness rather than mental counting to sample subjective time dilation.';
+    return 'Run a 30s blind interval with eyes closed — rest in somatic stillness rather than mental counting to sample subjective time dilation.';
   }, [
     signalState.signalNoisy,
     signalState.artifactPct,

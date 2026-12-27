@@ -210,7 +210,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
         primary={
           <>
             {canControlPacer && (
-              <button type="button" onClick={onTogglePacer} className={pacerRunning ? btnCls : primaryBtnCls}>
+              <button data-breath-twin="true" type="button" onClick={onTogglePacer} className={pacerRunning ? btnCls : primaryBtnCls}>
                 {pacerRunning ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
                 {pacerRunning
                   ? `Stop Guide${pacerRateBpm ? ` (${pacerRateBpm.toFixed(1)}/m)` : ''}`

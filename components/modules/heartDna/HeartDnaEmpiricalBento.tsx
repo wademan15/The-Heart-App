@@ -510,7 +510,7 @@ export const HeartDnaEmpiricalBento: React.FC<HeartDnaEmpiricalBentoProps> = ({
             {canPersist
               ? 'Recording verified hardware session bests...'
               : isSimulating
-                ? 'Simulator active -- hardware records are never overwritten by demo data.'
+                ? 'Simulator active — hardware records are never overwritten by demo data.'
                 : 'Connect live hardware to record persistent personal bests.'}
           </span>
         )}
@@ -581,7 +581,7 @@ export const HeartDnaEmpiricalBento: React.FC<HeartDnaEmpiricalBentoProps> = ({
 
     <DualLensPanel
       laymanTitle="Seeing Your Heart's Repeating Echoes (Exploratory Visual)"
-      laymanBody="When you breathe slowly and calmly near 6 breaths a minute, your heartbeat rhythm stops looking like flat noise and forms clean repeating echoes -- like harmonics on a guitar string. Each rung on the 3D braid shows one rhythm speed, and the app tests golden-ratio echoes against 199 random ratios so you can tell real structure from chance. The 3D DNA braid and golden-ratio score are exploratory visuals, not medical measurements."
+      laymanBody="When you breathe slowly and calmly near 6 breaths a minute, your heartbeat rhythm stops looking like flat noise and forms clean repeating echoes — like harmonics on a guitar string. Each rung on the 3D braid shows one rhythm speed, and the app tests golden-ratio echoes against 199 random ratios so you can tell real structure from chance. The 3D DNA braid and golden-ratio score are exploratory visuals, not medical measurements."
       laymanTakeaway="Intuitive cue: Bright blue rungs mean clean even echoes; 'Yes' on Clears chance? means golden echoes currently rise above the random baseline."
       classicalTitle="Empirical Spectral Overtones vs. 1/f-Detrended Null Baseline"
       classicalBody="Each target frequency (2f0, 3f0, and exploratory Phi*f0, Phi^2*f0) is scored by its peak power above the local flanking-bin median background ([f - 0.045, f + 0.045] Hz excluding +/-0.012 Hz, with global 1/f^beta fallback) inside non-overlapping windows so pink-noise slope cannot bias lower frequencies. The same local-SNR score is evaluated across fixed control ratios (1.30, 1.85, 2.30 x f0) and a 199-draw spectral null ensemble (p resolution 0.005). Phi structure is flagged only as an exploratory candidate when p < 0.05, z >= 1.65, and Phi exceeds control by >= 15 points. Cepstral quefrency reveals hidden periodic echoes."

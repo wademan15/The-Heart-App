@@ -534,7 +534,7 @@ export const TelemetryModule: React.FC<Props> = ({
         pushEvent(
           'gate',
           ev.gateReason === 'EPOCH_REJECTED'
-            ? '5m epoch rejected (<80% valid NN) -- persistence paused'
+            ? '5m epoch rejected (<80% valid NN) — persistence paused'
             : `Artifact gate active (${ev.effectiveArtifactPct.toFixed(1)}% > 20%)`
         );
       } else if (!ev.signalGated && gateOpenRef.current) {
@@ -591,7 +591,7 @@ export const TelemetryModule: React.FC<Props> = ({
     (text: string) => {
       if (!voiceOn) return;
       if (audioArbiter.isMuted()) {
-        flashAudioNotice('Master audio is muted -- unmute app audio to hear spoken telemetry.');
+        flashAudioNotice('Master audio is muted — unmute app audio to hear spoken telemetry.');
         return;
       }
       sensoryCueEngine.speak(text, { interrupt: true, force: true });
@@ -730,7 +730,7 @@ export const TelemetryModule: React.FC<Props> = ({
       return;
     }
     if (audioArbiter.isMuted()) {
-      flashAudioNotice('Master audio is muted -- unmute global app audio to enable telemetry tones.');
+      flashAudioNotice('Master audio is muted — unmute global app audio to enable telemetry tones.');
       return;
     }
     const ok = telemetryMonitorAudio.start();
@@ -759,7 +759,7 @@ export const TelemetryModule: React.FC<Props> = ({
       return;
     }
     if (audioArbiter.isMuted()) {
-      flashAudioNotice('Master audio is muted -- unmute global app audio to enable spoken telemetry.');
+      flashAudioNotice('Master audio is muted — unmute global app audio to enable spoken telemetry.');
       return;
     }
     setVoiceOn(true);
@@ -773,7 +773,7 @@ export const TelemetryModule: React.FC<Props> = ({
 
   const handleSpeakCheck = useCallback(() => {
     if (audioArbiter.isMuted()) {
-      flashAudioNotice('Master audio is muted -- unmute global app audio first.');
+      flashAudioNotice('Master audio is muted — unmute global app audio first.');
       return;
     }
     const srcText = provenance.isRealHardware
@@ -987,7 +987,7 @@ export const TelemetryModule: React.FC<Props> = ({
         const msg = !prov.hasStream
           ? live.isIntuitive
             ? 'Connect your strap or start demo mode to see signal history'
-            : 'Standby -- connect BLE strap or enable simulator to chart SQI'
+            : 'Standby — connect BLE strap or enable simulator to chart SQI'
           : ev.isWarmingUp
           ? live.isIntuitive
             ? `Getting ready (${ev.warmupBeats}/${ev.warmupTargetBeats} beats)...`
@@ -1124,7 +1124,7 @@ export const TelemetryModule: React.FC<Props> = ({
             ? 'Paused for inspection'
             : 'FROZEN'
           : live.isIntuitive
-          ? 'Stream stalled -- waiting for beats'
+          ? 'Stream stalled — waiting for beats'
           : 'STREAM STALLED';
         ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
         const tw = ctx.measureText(badgeText).width + 12;
@@ -1382,7 +1382,7 @@ export const TelemetryModule: React.FC<Props> = ({
       : `Buffering ${sqiEval.warmupBeats}/${sqiEval.warmupTargetBeats} beats`
     : sqiEval.isStale
     ? isIntuitive
-      ? 'Stream paused -- waiting for beats'
+      ? 'Stream paused — waiting for beats'
       : `Stale (${Math.round(sqiEval.staleMs / 1000)}s since beat)`
     : isIntuitive
     ? `Glitches: ${sqiEval.effectiveArtifactPct.toFixed(1)}%`

@@ -259,7 +259,7 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
             </button>
 
             {hasBreathPacerControl && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 aria-pressed={pacerActive}
                 onClick={onToggleBreathPacer}
@@ -304,8 +304,8 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         <IntuitiveBentoCard
-          title="NEAR-CHEST FIELD SHARE"
-          caption="Relative strength of your heart's magnetic bubble as you move outward from your chest."
+          title="FIELD LEFT AT THIS DISTANCE"
+          caption="How much of the field at your skin still reaches this far. It follows the distance you pick."
           isDarkMode={isDarkMode}
           rightHeader={
             <span
@@ -345,13 +345,13 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <span className={subtleText}>Heartbeat Pulse Drive</span>
+                <span className={subtleText}>Your spark next to a typical one</span>
                 <span className={`font-semibold tabular-nums ${headingText}`}>{summary.pulseDrivePct === null ? '--' : `${summary.pulseDrivePct}%`}</span>
               </div>
               <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${isDarkMode ? 'bg-teal-400' : 'bg-teal-600'}`}
-                  style={{ width: `${summary.pulseDrivePct ?? 0}%` }}
+                  style={{ width: `${Math.min(100, summary.pulseDrivePct ?? 0)}%` }}
                 />
               </div>
             </div>

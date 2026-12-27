@@ -62,14 +62,15 @@ export function computeSparkIntuitiveSummary(args: {
   let tierTone: SparkIntuitiveSummary['tierTone'] = 'slate';
   if (relaxedPacingPct !== null) {
     if (relaxedPacingPct >= 68) {
-      tierLabel = 'Calm & Unhurried';
+      tierLabel = activeBaseline ? 'Calm & Unhurried' : 'Long Gap';
       tierTone = 'teal';
     } else if (relaxedPacingPct >= 40) {
-      tierLabel = 'Balanced Pace';
+      tierLabel = activeBaseline ? 'Balanced Pace' : 'Middle Gap';
       tierTone = 'sky';
     } else {
-      tierLabel = 'Revved / Quick';
-      tierTone = 'amber';
+      // Quick for whom? Only a saved rest can say that
+      tierLabel = activeBaseline ? 'Quicker Than Rest' : 'Short Gap';
+      tierTone = activeBaseline ? 'amber' : 'sky';
     }
   } else if (sensorUnsupported) {
     tierLabel = 'Dual Stream Needed';
@@ -91,10 +92,10 @@ export function computeSparkIntuitiveSummary(args: {
         ? `${Math.round(gate.pepMs - activeBaseline.mean) >= 0 ? '+' : ''}${Math.round(gate.pepMs - activeBaseline.mean)} ms vs. your rest`
         : ready
           ? (relaxedPacingPct ?? 0) >= 68
-            ? 'Calm & unhurried'
+            ? 'On the long side'
             : (relaxedPacingPct ?? 0) >= 40
-              ? 'Balanced resting gap'
-              : 'Slightly quick right now'
+              ? 'In the middle'
+              : 'On the short side'
           : 'Waiting for steady beats';
 
   let directionValue = 'Gathering';
@@ -222,7 +223,7 @@ export function buildSparkIntuitiveCoaching(args: {
   }
   return {
     tone: (summary.relaxedPacingPct ?? 0) >= 68 ? 'teal' : 'sky',
-    text: 'Steady, balanced pacing between each electrical spark and chest beat.'
+    text: 'This is the wait between the electrical spark and the squeeze it starts. Save your rest to see when yours runs quick.'
   };
 }
 

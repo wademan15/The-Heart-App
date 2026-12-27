@@ -176,7 +176,7 @@ export function buildSpaceWeatherIntuitiveCoaching(
   }
   if (input.snapshotSource === 'CACHED') {
     return {
-      text: `Offline -- showing last saved NOAA sky reading from ${input.fetchedAgeLabel}.`,
+      text: `Offline — showing last saved NOAA sky reading from ${input.fetchedAgeLabel}.`,
       tone: 'amber'
     };
   }

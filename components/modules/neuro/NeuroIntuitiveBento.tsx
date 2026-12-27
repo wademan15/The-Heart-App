@@ -322,7 +322,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
               <span>{testPhase === 'idle' ? 'Start Brain Test' : 'Stop Test'}</span>
             </button>
             {canDrivePacer && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onTogglePacer}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
@@ -572,7 +572,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
               {testPhase === 'recovery' && canDrivePacer && !linkedPacerRunning && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <span className={subtleText}>Slow out-breaths ({personalRfBpm.toFixed(1)}/min) speed up rebound.</span>
-                  <button
+                  <button data-breath-twin="true"
                     type="button"
                     onClick={onTogglePacer}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 px-3 py-1 text-xs font-semibold"

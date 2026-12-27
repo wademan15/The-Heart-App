@@ -238,7 +238,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
               </button>
             )}
             {canControlPacer && (
-              <button type="button" onClick={onTogglePacer} className={utilBtnCls(pacerActive)}>
+              <button data-breath-twin="true" type="button" onClick={onTogglePacer} className={utilBtnCls(pacerActive)}>
                 {pacerActive ? <Square size={10} fill="currentColor" /> : <Wind size={12} />}
                 <span>{pacerActive ? 'Stop Guide' : '6/min Breath Guide'}</span>
               </button>

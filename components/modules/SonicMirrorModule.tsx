@@ -232,24 +232,24 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', SonicLensCopy> = {
     wobbleLabel: 'Pitch Wobble',
     formantLabel: 'Mouth Shape',
     syncTitle: 'Breath-Heart Hum Sync',
-    paganiBanner: 'Humming tag active -- calm stress scores pause while you speak or hum',
+    paganiBanner: 'Humming tag active — calm stress scores pause while you speak or hum',
     speechBtnOn: 'Humming / Speaking',
     speechBtnOff: 'Quiet Rest',
-    clippingBanner: 'Mic sound is too loud -- move slightly back from the mic for clear readings.',
+    clippingBanner: 'Mic sound is too loud — move slightly back from the mic for clear readings.',
     cardiacSqiBanner: pct =>
       `Heart strap signal is noisy (${pct}%). Heart-sync tracking and saved bests are paused until it settles.`,
     pacerTitle: 'Breathing Guide Sync',
     pacerStartLabel: 'Guide 6/min Exhale',
     pacerStopLabel: 'Stop Guide',
     pacerOpenLabel: 'Open Guide',
-    exhalePrompt: 'Breathe out slowly -- hum now',
+    exhalePrompt: 'Breathe out slowly — hum now',
     inhalePrompt: 'Breathe in gently',
     holdPrompt: 'Soft pause',
     logTitle: 'Your Hums This Session',
     logEmpty: `Each hum longer than ${HumTracker.MIN_HUM_SEC} seconds is logged automatically when you pause to breathe in.`,
     hardwarePrLabel: 'Best saved',
     demoPrNote: 'Session only (connect heart strap outside demo to save personal bests)',
-    mutedNotice: 'App sound is muted -- unmute global audio to hear the reference note.'
+    mutedNotice: 'App sound is muted — unmute global audio to hear the reference note.'
   },
   CLASSICAL: {
     title: 'Sonic Mirror (Vocal Vagal Spectrum)',
@@ -277,21 +277,21 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', SonicLensCopy> = {
     speechBtnOn: 'Mode: Speech / Humming (Tagged)',
     speechBtnOff: 'Mode: Silent Rest',
     clippingBanner:
-      'Acoustic clipping detected (>= 98% full scale) -- back off microphone to protect HNR, jitter, and shimmer accuracy.',
+      'Acoustic clipping detected (>= 98% full scale) — back off microphone to protect HNR, jitter, and shimmer accuracy.',
     cardiacSqiBanner: pct =>
-      `Cardiac SQI gate active (${pct}% artifact burden or rejected epoch) -- Cysarz sync & hardware PR persistence paused.`,
+      `Cardiac SQI gate active (${pct}% artifact burden or rejected epoch) — Cysarz sync & hardware PR persistence paused.`,
     pacerTitle: 'Unified Breath Pacer Link',
     pacerStartLabel: 'Start 6.0 BPM (38/62)',
     pacerStopLabel: 'Stop Pacer',
     pacerOpenLabel: 'Open Pacer',
-    exhalePrompt: 'Exhale phase -- sustain nasal hum',
-    inhalePrompt: 'Inhale phase -- silent recovery',
+    exhalePrompt: 'Exhale phase — sustain nasal hum',
+    inhalePrompt: 'Inhale phase — silent recovery',
     holdPrompt: 'Transitional hold',
     logTitle: 'Hum Session Log',
     logEmpty: `Each hum longer than ${HumTracker.MIN_HUM_SEC} s is logged automatically when you pause to breathe in.`,
     hardwarePrLabel: 'Hardware PRs',
-    demoPrNote: 'Session memory only -- hardware PR persistence requires connected strap (non-sim)',
-    mutedNotice: 'Master audio is muted -- unmute global audio in the top bar to play the reference hum.'
+    demoPrNote: 'Session memory only — hardware PR persistence requires connected strap (non-sim)',
+    mutedNotice: 'Master audio is muted — unmute global audio in the top bar to play the reference hum.'
   }
 };
 

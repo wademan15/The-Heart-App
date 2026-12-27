@@ -221,7 +221,7 @@ export function buildSpectralIntuitiveCoachingLine(params: {
     tone: 'neutral',
     text: pacerRunning
       ? 'Follow the 6/min breathing guide gently — scattered energy will gather into one tall calm peak.'
-      : 'Tap Start 6/min Breath Guide below to gather scattered rhythm waves into the Calm Sweet Spot.'
+      : 'Press Breathe at the top to gather scattered rhythm waves into the Calm Sweet Spot.'
   };
 }
 

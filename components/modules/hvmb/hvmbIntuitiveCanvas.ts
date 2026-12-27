@@ -171,8 +171,8 @@ export function buildHvmbIntuitiveCoaching(input: HvmbCoachingInput): HvmbLiveCo
     return {
       text:
         input.sqiReason === 'EXCESSIVE_MOTION'
-          ? 'Chest movement detected -- soften your shoulders and sit still briefly so the spiral squeeze timing settles cleanly.'
-          : 'Signal noise detected -- adjust your chest strap slightly and stay still while the rhythm clears.',
+          ? 'Chest movement detected — soften your shoulders and sit still briefly so the spiral squeeze timing settles cleanly.'
+          : 'Signal noise detected — adjust your chest strap slightly and stay still while the rhythm clears.',
       tone: 'amber'
     };
   }
@@ -196,13 +196,13 @@ export function buildHvmbIntuitiveCoaching(input: HvmbCoachingInput): HvmbLiveCo
   }
   if (input.mobiusState === 'PHASE_CONJUGATE') {
     return {
-      text: `Smooth spiral flow (${Math.round(input.spiralFlow)}%) -- slow out-breaths help your heart wring and refill in one unhurried wave.`,
+      text: `Smooth spiral flow (${Math.round(input.spiralFlow)}%) — slow out-breaths help your heart wring and refill in one unhurried wave.`,
       tone: 'teal'
     };
   }
   if (input.mobiusState === 'TURBULENT_VORTEX') {
     return {
-      text: 'Rhythm feels slightly choppy right now -- try the 6/min Breath guide to settle the squeeze and refill into one smooth wave.',
+      text: 'Rhythm feels slightly choppy right now — try the 6/min Breath guide to settle the squeeze and refill into one smooth wave.',
       tone: 'amber'
     };
   }

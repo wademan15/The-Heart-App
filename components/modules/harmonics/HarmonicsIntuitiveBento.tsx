@@ -136,7 +136,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
             </button>
 
             {canControlPacer && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onToggleLinkedPacer}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap ${

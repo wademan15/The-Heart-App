@@ -162,8 +162,8 @@ export function buildHeartDnaIntuitiveCoaching(
     return {
       text:
         input.sqiReason === 'EPOCH_REJECTED'
-          ? 'Strap signal had a brief bump -- sit softly still while the rhythm braid settles cleanly.'
-          : 'Signal noise detected -- stay still briefly and check strap moisture while the echoes clear.',
+          ? 'Strap signal had a brief bump — sit softly still while the rhythm braid settles cleanly.'
+          : 'Signal noise detected — stay still briefly and check strap moisture while the echoes clear.',
       tone: 'amber'
     };
   }
@@ -175,13 +175,13 @@ export function buildHeartDnaIntuitiveCoaching(
   }
   if (input.readinessState === 'STALE') {
     return {
-      text: 'Heartbeat updates paused -- check your chest strap connection to resume the live braid.',
+      text: 'Heartbeat updates paused — check your chest strap connection to resume the live braid.',
       tone: 'amber'
     };
   }
   if (input.readinessState === 'WARMUP') {
     return {
-      text: `Warming up (${Math.round(input.warmupPct)}%) -- breathe calmly near 6 breaths per minute as your first rhythm echoes gather.`,
+      text: `Warming up (${Math.round(input.warmupPct)}%) — breathe calmly near 6 breaths per minute as your first rhythm echoes gather.`,
       tone: 'sky'
     };
   }
@@ -195,18 +195,18 @@ export function buildHeartDnaIntuitiveCoaching(
   }
   if (input.fundamentalHz > 0 && input.fundamentalHz < 0.08) {
     return {
-      text: 'Your rhythm is slightly slower than the 10-second sweet spot -- breathe a touch lighter and easier.',
+      text: 'Your rhythm is slightly slower than the 10-second sweet spot — breathe a touch lighter and easier.',
       tone: 'sky'
     };
   }
   if (input.surrogateSignificant) {
     return {
-      text: 'Golden echo rungs currently rise above the random baseline -- keep breathing smooth and effortless.',
+      text: 'Golden echo rungs currently rise above the random baseline — keep breathing smooth and effortless.',
       tone: 'amber'
     };
   }
   return {
-    text: 'Steady rhythm near 6 breaths per minute -- even and golden echo rungs brighten as your heartbeat settles.',
+    text: 'Steady rhythm near 6 breaths per minute — even and golden echo rungs brighten as your heartbeat settles.',
     tone: 'teal'
   };
 }

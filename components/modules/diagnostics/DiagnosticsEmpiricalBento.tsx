@@ -303,7 +303,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
           </div>
           <div className={`text-[10px] font-mono tabular-nums leading-snug break-words ${mutedCls}`}>
             {isOffline
-              ? 'Standby -- connect hardware or simulator'
+              ? 'Standby — connect hardware or simulator'
               : spectrumSummary.ready
                 ? `Peak ${spectrumSummary.peakHz.toFixed(3)} Hz · VLF ${spectrumSummary.vlfPct.toFixed(0)}% · LF ${spectrumSummary.lfPct.toFixed(0)}% · HF ${spectrumSummary.hfPct.toFixed(0)}%`
                 : `Acquiring spectral buffer (${rrCount}/30 beats)`}

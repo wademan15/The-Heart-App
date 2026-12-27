@@ -208,3 +208,12 @@ test('A new page starts at the top at once, with no animated slide past its cont
   assert.match(app, /window\.scrollTo\(\{ top: 0, behavior: 'auto' \}\)/);
   assert.doesNotMatch(app, /window\.scrollTo\(\{ top: 0, behavior: 'smooth' \}\)/);
 });
+
+test('One breath, one button: instrument copies of the Breathe button hide while the header is in view', () => {
+  const css = fs.readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-suite-instrument-body="true"\] \[data-breath-twin="true"\] \{\s*display: none;/);
+});
+
+test('Every Lab suite opens with a question, in every suite card', () => {
+  for (const suite of INSTRUMENT_MAP) assert.match(suite.question, /\?$/, suite.id);
+});

@@ -327,7 +327,7 @@ export function buildReflexIntuitiveCoachingLine(input: ReflexCoachInput): {
     };
   }
   return {
-    text: 'Five brief everyday checks showing how smoothly your heart speeds up and settles. Educational only — stop anytime.',
+    text: 'Five brief everyday checks showing how smoothly your heart speeds up and settles. Stop anytime.',
     tone: 'sky'
   };
 }

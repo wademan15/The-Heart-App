@@ -229,7 +229,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
                 <span>{isCameraActive ? 'Camera Active' : 'Use Fingertip Camera'}</span>
               </button>
             ) : canDrivePacer ? (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onTogglePacer}
                 className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
@@ -263,7 +263,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
         controls={
           <>
             {cameraFirstPrimary && canDrivePacer && (
-              <button type="button" onClick={onTogglePacer} className={utilBtnCls(pacerRunning)}>
+              <button data-breath-twin="true" type="button" onClick={onTogglePacer} className={utilBtnCls(pacerRunning)}>
                 {pacerRunning ? <Square size={10} fill="currentColor" /> : <Wind size={12} />}
                 <span>{pacerRunning ? 'Stop Guide' : '6/min Breath Guide'}</span>
               </button>
