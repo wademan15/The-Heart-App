@@ -429,7 +429,7 @@ export interface MoltenHelixBundle {
   auraMaterial: THREE.ShaderMaterial;
 }
 
-export function sampleConceptCHelix(
+function sampleConceptCHelix(
   u: number,
   explode: number,
   netTwistRad: number,
@@ -547,9 +547,7 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
       uBeatPhase: { value: 0.28 },
       uPulse: { value: 0.45 },
       uTime: { value: 0.0 },
-      uExplode: { value: 0.0 },
-      // 1 is molten gold, 0 is sapphire: the gold is earned
-      uGoldBlend: { value: 1.0 }
+      uExplode: { value: 0.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -570,7 +568,6 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
       uniform float uPulse;
       uniform float uTime;
       uniform float uExplode;
-      uniform float uGoldBlend;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
@@ -600,13 +597,13 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
         float zAtten = 0.28 + 0.72 * zFront;
 
         vec3 deepBronze    = vec3(0.30, 0.11, 0.01);
-        vec3 liquidAmber   = vec3(0.88, 0.36, 0.02);
-        vec3 radiantGold   = vec3(1.00, 0.52, 0.05);
-        vec3 incandescent  = vec3(1.00, 0.86, 0.48);
+        vec3 liquidAmber   = vec3(0.92, 0.50, 0.08);
+        vec3 radiantGold   = vec3(0.99, 0.76, 0.24);
+        vec3 incandescent  = vec3(1.00, 0.94, 0.70);
 
         vec3 col = mix(deepBronze, liquidAmber, smoothstep(0.04, 0.52, ndotv) * fibers);
         col = mix(col, radiantGold, midBody * micro);
-        col = mix(col, incandescent, clamp(hotSpine * 0.30 + peristaltic * 0.20 + vortexBoost * 0.30, 0.0, 0.6));
+        col = mix(col, incandescent, clamp(hotSpine * 0.72 + peristaltic * 0.22 + vortexBoost * 0.42, 0.0, 0.86));
 
         // Crisp glowing amber-gold blown-glass outer wall edge
         col += vec3(1.00, 0.72, 0.24) * glassEdge * 0.46;
@@ -614,7 +611,6 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
         float endMelt = mix(smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x), 1.0, uExplode);
         // Tightly calibrated luminance so rich honey-gold texture & silky ribs stay razor-visible!
         float hdr = (0.68 + hotSpine * 0.42 + peristaltic * 0.22 + uPulse * 0.10 + vortexBoost * 0.22) * zAtten;
-        col = mix(col.bgr * vec3(0.72, 0.96, 1.10), col, uGoldBlend);
         gl_FragColor = vec4(col * hdr, endMelt * 0.92);
       }
     `,
@@ -627,8 +623,7 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
     uniforms: {
       uPulse: { value: 0.45 },
       uExplode: { value: 0.0 },
-      uAuraExpand: { value: 0.032 },
-      uGoldBlend: { value: 1.0 }
+      uAuraExpand: { value: 0.032 }
     },
     vertexShader: /* glsl */ `
       uniform float uAuraExpand;
@@ -649,7 +644,6 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
     fragmentShader: /* glsl */ `
       uniform float uPulse;
       uniform float uExplode;
-      uniform float uGoldBlend;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
@@ -659,7 +653,7 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
         float soft = pow(ndotv, 3.4);
         float zFront = mix(smoothstep(-0.30, 0.34, vLocalPos.z), 1.0, uExplode);
         float endMelt = mix(smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x), 1.0, uExplode);
-        vec3 col = mix(vec3(0.10, 0.55, 1.00), vec3(0.98, 0.62, 0.14), uGoldBlend);
+        vec3 col = vec3(0.98, 0.62, 0.14);
         float alpha = soft * (0.11 + uPulse * 0.07) * (0.30 + 0.70 * zFront) * endMelt;
         gl_FragColor = vec4(col, alpha);
       }
@@ -684,8 +678,7 @@ export function updateMoltenBuckbergHelix(
   systolicEnv: number,
   beatPhase: number,
   beatPulse: number,
-  nowSec: number,
-  gold = 1
+  nowSec: number
 ) {
   const posAttr = bundle.geometry.getAttribute('position') as THREE.BufferAttribute;
   const normAttr = bundle.geometry.getAttribute('normal') as THREE.BufferAttribute;
@@ -749,11 +742,9 @@ export function updateMoltenBuckbergHelix(
   bundle.material.uniforms.uPulse.value = beatPulse;
   bundle.material.uniforms.uTime.value = nowSec;
   bundle.material.uniforms.uExplode.value = explode;
-  bundle.material.uniforms.uGoldBlend.value = gold;
 
   bundle.auraMaterial.uniforms.uPulse.value = beatPulse;
   bundle.auraMaterial.uniforms.uExplode.value = explode;
-  bundle.auraMaterial.uniforms.uGoldBlend.value = gold;
   bundle.auraMaterial.uniforms.uAuraExpand.value = 0.030 * (1 + systolicEnv * 0.05);
 }
 
@@ -835,8 +826,7 @@ export function createMoltenAorticGlow(): MoltenAorticGlowBundle {
     uniforms: {
       uWaveFront: { value: 0.35 },
       uPulse: { value: 0.45 },
-      uOpacity: { value: 1.0 },
-      uGoldBlend: { value: 1.0 }
+      uOpacity: { value: 1.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -854,7 +844,6 @@ export function createMoltenAorticGlow(): MoltenAorticGlowBundle {
       uniform float uWaveFront;
       uniform float uPulse;
       uniform float uOpacity;
-      uniform float uGoldBlend;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
@@ -868,14 +857,13 @@ export function createMoltenAorticGlow(): MoltenAorticGlowBundle {
         float d = vUv.x - uWaveFront;
         float bolus = exp(-d * d * 20.0);
 
-        vec3 richHoney = vec3(0.90, 0.36, 0.02);
-        vec3 champagne = vec3(1.00, 0.54, 0.08);
-        vec3 cream     = vec3(1.00, 0.82, 0.44);
+        vec3 richHoney = vec3(0.95, 0.50, 0.08);
+        vec3 champagne = vec3(1.00, 0.76, 0.24);
+        vec3 cream     = vec3(1.00, 0.94, 0.70);
 
         vec3 col = mix(richHoney, champagne, cloud);
         col = mix(col, cream, clamp(core * 0.62 + bolus * 0.35, 0.0, 0.85));
 
-        col = mix(col.bgr * vec3(0.72, 0.96, 1.10), col, uGoldBlend);
         float hdr = 0.82 + bolus * 0.34 + uPulse * 0.16;
         float alpha = cloud * endFade * (0.72 + bolus * 0.22) * uOpacity;
         gl_FragColor = vec4(col * hdr, clamp(alpha, 0.0, 0.88));
@@ -914,13 +902,11 @@ export function updateMoltenAorticGlow(
   bundle: MoltenAorticGlowBundle,
   beatPhase: number,
   beatPulse: number,
-  opacity: number,
-  gold = 1
+  opacity: number
 ) {
   bundle.material.uniforms.uWaveFront.value = ((beatPhase - 0.08 + 1) % 1) * 1.35 - 0.15;
   bundle.material.uniforms.uPulse.value = beatPulse;
   bundle.material.uniforms.uOpacity.value = opacity;
-  bundle.material.uniforms.uGoldBlend.value = gold;
 }
 
 // ============================================================================
@@ -938,7 +924,6 @@ export function createCoronaryFiligree(): CoronaryFiligreeBundle {
   // Bespoke 24k Sunlit Liquid-Gold Filigree Shader (gleaming antique gold spine + crisp dark bronze contour!)
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uGoldBlend: { value: 1.0 },
       uOpacity: { value: 0.96 },
       uPulse: { value: 0.45 }
     },
@@ -953,7 +938,6 @@ export function createCoronaryFiligree(): CoronaryFiligreeBundle {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uGoldBlend;
       uniform float uOpacity;
       uniform float uPulse;
       varying vec3 vNormalView;
@@ -969,7 +953,6 @@ export function createCoronaryFiligree(): CoronaryFiligreeBundle {
         vec3 col = mix(darkContour, goldBody, smoothstep(0.10, 0.68, ndotv));
         col = mix(col, brightGlint, clamp(pow(ndotv, 3.0) * 0.48 + spec * 0.65, 0.0, 0.92));
         col *= (0.90 + uPulse * 0.22);
-        col = mix(col.bgr, col, uGoldBlend);
         gl_FragColor = vec4(col, uOpacity);
       }
     `,

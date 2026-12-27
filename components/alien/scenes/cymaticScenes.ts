@@ -5,7 +5,7 @@ import {
   TAU, glassPearl, glassTube, grains, hash, lightGrains, mix, smoothstep,
   type GlassTextures
 } from '../livingGlassKit.ts';
-import { createLandscape, horizonOf } from './landscape.ts';
+import { createLandscape, horizonOf, viewY } from './landscape.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 /** II-A: sand on a black glass plate. It gathers into a figure only when the rhythm holds together. */
@@ -28,7 +28,7 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
         float r = length(vP) / ${R.toFixed(2)};
         float streak = exp(-pow((vP.y - 1.15 + vP.x * 0.16) / 0.62, 2.0)) * 0.055 + exp(-pow((vP.y + 1.5) / 0.30, 2.0)) * 0.018;
         float lip = smoothstep(0.80, 1.0, r);
-        vec3 glow = mix(vec3(0.02, 0.10, 0.26), vec3(0.30, 0.11, 0.006), uGold);
+        vec3 glow = uGold < 0.5 ? mix(vec3(0.02, 0.10, 0.26), vec3(0.12, 0.10, 0.08), uGold * 2.0) : mix(vec3(0.12, 0.10, 0.08), vec3(0.30, 0.11, 0.006), uGold * 2.0 - 1.0);
         vec3 col = vec3(0.002, 0.004, 0.009) + vec3(0.42, 0.62, 0.95) * streak + glow * (lip * 0.34 + exp(-r * r * 9.0) * (0.35 + uPulse * 0.35));
         gl_FragColor = vec4(col, 1.0);
       }
@@ -40,12 +40,12 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
 
   // Each grain walks to the nearest still line of the plate, the way real sand does
   const sand = grains(
-    26000, { uR: { value: R }, uMorph: { value: 0 } },
+    40000, { uR: { value: R }, uMorph: { value: 0 } },
     /* glsl */ `
       uniform float uR, uMorph;
       float field(vec2 q) {
         // The still lines of a free plate: two crossed waves, traded against each other
-        vec2 s = q / uR * 3.7;
+        vec2 s = q / uR * 5.0;
         float one = cos(s.x) * cos(3.0 * s.y) - cos(3.0 * s.x) * cos(s.y);
         float two = cos(2.0 * s.x) * cos(3.0 * s.y) - cos(3.0 * s.x) * cos(2.0 * s.y);
         return mix(one, two, uMorph);
@@ -93,7 +93,7 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
   let turn = 0;
 
   return {
-    group, camera: { z: 9.4, y: 0.35 }, center: [0, 0],
+    group, camera: { z: 6.9, y: 0.5 }, center: [0, 0],
     update: (_f, L) => {
       lightGrains(sand.uniforms, L);
       sand.uniforms.uMorph.value = 0.5 + 0.5 * Math.sin(L.t * 0.05);
@@ -102,7 +102,7 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
       discMat.uniforms.uGold.value = L.gold;
       discMat.uniforms.uPulse.value = L.pulse;
       rim.shape(
-        (u, o) => { const a = u * TAU; const r = R + 0.16; o.set(Math.cos(a) * r, Math.sin(a) * r, 0.05 + L.loopWave(u) * 0.26); },
+        (u, o) => { const a = u * TAU; const r = R + 0.05; o.set(Math.cos(a) * r, Math.sin(a) * r, 0.04 + L.loopWave(u) * 0.20); },
         () => 0.13, () => 0.05
       );
       rim.light(L, { head: 0.9 });
@@ -151,7 +151,20 @@ function growTree(): { limbs: Limb[]; tips: THREE.Vector3[] } {
       grow(p, kd.normalize(), len * (tier === 0 ? 0.74 : 0.75 + next() * 0.10), r * 0.70, walked, tier + 1);
     }
   };
-  grow(new THREE.Vector3(0, -2.25, 0), new THREE.Vector3(0, 1, 0), 1.35, 0.17, 0, 0);
+  // Roots, spreading out and down from the foot of the trunk
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * TAU + next() * 0.5, long = 0.55 + next() * 0.75;
+    let p = new THREE.Vector3(Math.cos(a) * 0.05, -2.02, Math.sin(a) * 0.05), r = 0.115;
+    for (let i = 1; i <= 7; i++) {
+      const u = i / 7, w = a + Math.sin(u * 3 + k * 2.1) * 0.22;
+      const q = new THREE.Vector3(Math.cos(w) * (0.05 + long * u), -2.02 - 0.27 * Math.pow(u, 0.55), Math.sin(w) * (0.05 + long * u));
+      const nr = 0.115 * Math.pow(1 - u, 0.8) + 0.008;
+      limbs.push({ a: p, b: q, ra: r, rb: nr, pa: 0, pb: 0, tier: 0 });
+      p = q;
+      r = nr;
+    }
+  }
+  grow(new THREE.Vector3(0, -2.1, 0), new THREE.Vector3(0, 1, 0), 1.25, 0.18, 0, 0);
   return { limbs, tips };
 }
 
@@ -164,6 +177,8 @@ export function buildTree(tex: GlassTextures): GlassScene {
   const t = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3();
   for (const l of limbs) {
     t.subVectors(l.b, l.a).normalize();
+    // Each piece starts a little inside the last one, so no joint shows
+    l.a = l.a.clone().addScaledVector(t, -l.ra * 0.45);
     n.set(0, 0, 1).cross(t);
     if (n.lengthSq() < 0.01) n.set(1, 0, 0);
     n.normalize();
@@ -227,7 +242,7 @@ export function buildTree(tex: GlassTextures): GlassScene {
         float awake = smoothstep(vTier - 0.12, vTier + 0.10, uLit);
         float surge = 0.0;
         for (int k = 0; k < 5; k++) { float d = vPath - uAges[k] * 0.62; surge += exp(-d * d * 90.0) * exp(-uAges[k] * 0.35); }
-        float g = clamp(uGold * (1.25 - vTier * 0.35), 0.0, 1.0);
+        float g = smoothstep(0.0, 0.35, uGold * 1.4 - vPath * 0.95);
         vec3 deep = mix(vec3(0.004, 0.05, 0.17), vec3(0.26, 0.05, 0.001), g);
         vec3 body = mix(vec3(0.05, 0.34, 0.92), vec3(1.10, 0.34, 0.012), g);
         vec3 hot = mix(vec3(0.70, 0.96, 1.45), vec3(1.75, 1.12, 0.36), g);
@@ -261,14 +276,14 @@ export function buildTree(tex: GlassTextures): GlassScene {
   crown.add(leaves.points);
   group.add(crown);
 
-  const land = createLandscape({ water: false, horizon: horizonOf(0.5, 0, 8.6), sunX: 0.62 });
+  const land = createLandscape({ water: false, horizon: horizonOf(-1.35, 0.32, 8.4), hills: 0.8, sun: true, lamp: { y: viewY(-2.05, -1.35, 0.32, 8.4), power: 0.8, wide: 0.5 } });
   group.add(land.mesh);
   const root = glassPearl(0.06, tex, 16);
   root.group.position.set(0, -2.2, 0.1);
   group.add(root.group);
 
   return {
-    group, camera: { z: 8.6, y: 0.5 }, center: [0, 0.2], dust: 0.5,
+    group, camera: { z: 8.4, y: -1.35, lookY: 0.32 }, center: [0, 0.2], dust: 0.5,
     update: (_f, L, _w, aspect) => {
       land.light(L, aspect);
       uniforms.uT.value = L.t;

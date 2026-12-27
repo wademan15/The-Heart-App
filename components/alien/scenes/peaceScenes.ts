@@ -4,12 +4,11 @@ import * as THREE from 'three';
 import type { PeaceStarNode } from '../alienTypes.ts';
 import { partnerPresence } from '../renderers/renderChamber5Peace.ts';
 import {
-  NOISE_GLSL, TAU, clamp, fullView, glassPearl, glassTube, goldTint, grains, hash, lightGrains, mix, smoothstep,
+  NOISE_GLSL, TAU, clamp, fullView, glassPearl, goldTint, grains, hash, lightGrains, mix, smoothstep,
   type GlassTextures, type Living
 } from '../livingGlassKit.ts';
 import { isLand } from './landMask.ts';
 import type { GlassScene } from './sceneTypes.ts';
-import { glassHeart } from './vesselScenes.ts';
 
 const HALF_TURN = Math.PI / 2;
 
@@ -17,7 +16,7 @@ const HALF_TURN = Math.PI / 2;
 function savedStars(tex: GlassTextures, max: number, place: (s: PeaceStarNode, i: number, out: THREE.Vector3) => void) {
   const group = new THREE.Group();
   const sprites = Array.from({ length: max }, () => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.star, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.glow, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     s.visible = false;
     group.add(s);
     return s;
@@ -34,7 +33,7 @@ function savedStars(tex: GlassTextures, max: number, place: (s: PeaceStarNode, i
         const c = clamp(s.coherence / 100, 0, 1);
         goldTint(sp.material.color, smoothstep(0.25, 0.65, c));
         sp.material.opacity = 0.55 + c * 0.4;
-        sp.scale.setScalar((0.34 + c * 0.42) * (1 + Math.sin(L.t * 0.5 + i * 2.4) * 0.07));
+        sp.scale.setScalar((0.10 + c * 0.09) * (1 + Math.sin(L.t * 0.5 + i * 2.4) * 0.07));
       });
     }
   };
@@ -47,21 +46,22 @@ export function buildGalaxy(tex: GlassTextures): GlassScene {
   disc.rotation.x = -0.92;
   group.add(disc);
   const dust = grains(
-    16000, {}, '',
+    70000, {}, '',
     /* glsl */ `
       float k = pow(aRnd.x, 0.62);
       float r = 0.22 + k * 3.0;
       float arm = floor(aRnd.y * 3.0) / 3.0 * 6.28318;
-      float scatter = (aRnd.z - 0.5) * (aRnd.w - 0.5) * 4.0;
+      float haze = step(0.62, fract(aRnd.w * 17.3));
+      float scatter = mix((aRnd.z - 0.5) * (aRnd.w - 0.5) * 4.6, (aRnd.z - 0.5) * 6.28318, haze);
       float a = arm + log(r + 0.25) * 2.5 + scatter * (0.75 + 0.25 / r) - uT * 0.05 / (0.55 + r * 0.55);
       r *= 0.97 + uBreath * 0.06;
       float lift = 0.0; float surge = 0.0;
       for (int i = 0; i < 5; i++) { float d = r - uAges[i] * 1.15; float w = exp(-d * d * 9.0) * exp(-uAges[i] * 0.45); lift += w * 0.13; surge += w; }
       p = vec3(cos(a) * r, sin(a) * r, (aRnd.z - 0.5) * 0.22 * exp(-r * 0.7) * 2.0 + lift);
-      size = 0.46 + aRnd.w * aRnd.w * 1.0;
+      size = 0.20 + pow(aRnd.w, 6.0) * 0.9;
       float warm = clamp(uGold * 1.3 - k * 0.55 + exp(-r * 1.6) * 0.6, 0.0, 1.0);
       vColor = mix(mix(ICE, SAPPHIRE, k), mix(CHAMPAGNE, MOLTEN, k), warm);
-      vAlpha = (0.26 + 0.42 * exp(-r * 0.75) + surge * 0.42) * (1.0 - smoothstep(0.85, 1.0, k) * 0.7);
+      vAlpha = (0.13 + 0.40 * exp(-r * 0.9) + surge * 0.26) * mix(1.0, 0.42, haze) * (1.0 - smoothstep(0.85, 1.0, k) * 0.7);
     `
   );
   disc.add(dust.points);
@@ -74,74 +74,16 @@ export function buildGalaxy(tex: GlassTextures): GlassScene {
   const sun = glassPearl(0.2, tex, 11);
   sun.group.position.z = 0.1;
   disc.add(sun.group);
-  const hour = glassPearl(0.1, tex, 9);
-  disc.add(hour.group);
   return {
-    group, camera: { z: 9.9, y: 0.3 }, center: [0, 0.1],
+    group, camera: { z: 8.2, y: 0.3 }, center: [0, 0.1],
     update: (f, L) => {
       lightGrains(dust.uniforms, L);
-      const d = new Date();
-      const day = (d.getHours() + d.getMinutes() / 60) / 24;
-      const a = HALF_TURN - day * TAU;
-      hour.group.position.set(Math.cos(a) * 3.32, Math.sin(a) * 3.32, 0.02);
-      hour.light(L);
       stars.update(f.peaceStars, L);
       sun.light(L, Math.max(0.45, L.gold));
       group.position.y = 0.15;
     }
   };
 }
-
-/** V-C: two glass hearts. The bridge between them is made of the measured lock, and nothing else. */
-export function buildTwoHearts(tex: GlassTextures): GlassScene {
-  const group = new THREE.Group();
-  const X = 2.35;
-  const mine = glassHeart(0.82), theirs = glassHeart(0.82);
-  theirs.group.scale.set(-0.82, 0.82, 0.82);
-  group.add(mine.group, theirs.group);
-  const strands = Array.from({ length: 7 }, () => {
-    const t = glassTube(96, false, { radial: 12, fadeEnds: true });
-    group.add(t.group);
-    return t;
-  });
-  const meet = glassPearl(0.16, tex, 13);
-  group.add(meet.group);
-  let x = X;
-  return {
-    group, camera: { z: 8.8 }, center: [0, 0.15],
-    update: (f, L, visHalfW) => {
-      x = Math.min(X, visHalfW * 0.56);
-      const here = partnerPresence(f.dyadicPlv);
-      const lock = smoothstep(0.25, 0.9, f.dyadicPlv);
-      const near = x * (1 - lock * 0.08);
-      mine.group.position.set(-near, 0.05, 0);
-      theirs.group.position.set(near, 0.05, 0);
-      mine.group.rotation.y = 0.35 + Math.sin(L.t * 0.13) * 0.18;
-      theirs.group.rotation.y = -0.35 - Math.sin(L.t * 0.13) * 0.18;
-      mine.update(f, L);
-      theirs.update(f, L, here);
-      strands.forEach((s, i) => {
-        s.group.visible = here > 0.02;
-        if (!s.group.visible) return;
-        const ph = (i / strands.length) * TAU;
-        s.shape(
-          (u, o) => {
-            const env = Math.sin(Math.PI * u);
-            const twist = u * TAU * 1.5 + ph + L.t * 0.3;
-            const amp = env * (0.30 + L.breath * 0.12) * (1 + Math.sin(u * TAU * 3 - L.t * 0.6 + ph) * 0.3 * (1 - lock));
-            o.set(mix(-near + 0.55, near - 0.55, u), Math.cos(twist) * amp, Math.sin(twist) * amp);
-          },
-          (u) => (0.022 + 0.038 * Math.sin(Math.PI * u)) * (0.5 + lock * 0.6), (u) => (0.010 + 0.018 * Math.sin(Math.PI * u)) * (0.4 + lock * 0.6)
-        );
-        s.light(L, { gold: lock, hdr: 0.3 + lock * 1.2, reward: lock });
-      });
-      meet.group.visible = lock > 0.01;
-      meet.light(L, 1, lock);
-      group.position.y = 0.2;
-    }
-  };
-}
-
 
 /** V-A: two suns in one orbit. Yours burns; the other stays an ember until someone joins you, and then they feed each other. */
 export function buildTwoSuns(tex: GlassTextures): GlassScene {
@@ -161,14 +103,16 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
           ${NOISE_GLSL}
           void main() {
             float nv = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
-            vec3 s = vP * 3.2 + uSeed;
+            vec3 s = vP * 5.0 + uSeed;
             float warp = fbm(s + vec3(0.0, uT * 0.05, 0.0));
-            float cell = fbm(s * 1.7 + warp * 2.4 + uT * 0.03);
-            float vein = pow(1.0 - abs(cell * 2.0 - 1.0), 6.0);
-            vec3 body = mix(vec3(0.02, 0.24, 0.80), vec3(1.05, 0.34, 0.015), uGold);
-            vec3 hot = mix(vec3(0.60, 0.92, 1.40), vec3(1.75, 1.10, 0.36), uGold);
-            vec3 c = body * (0.30 + cell * 0.72) + hot * vein * (0.16 + uPulse * 0.22);
-            c = c * (0.35 + 0.65 * nv) + body * pow(1.0 - nv, 2.5) * 0.9;
+            float cell = fbm(s * 3.6 + warp * 2.2 + uT * 0.04);
+            float vein = pow(1.0 - abs(cell * 2.0 - 1.0), 5.0);
+            // White at the middle, deep colour at the edge, as a burning ball really looks. Gold starts inside
+            float g = smoothstep(0.0, 0.5, uGold * 1.5 - (1.0 - nv));
+            vec3 body = kindle(vec3(0.03, 0.30, 1.00), vec3(1.25, 0.36, 0.015), g);
+            vec3 hot = kindle(vec3(0.62, 1.00, 1.60), vec3(1.90, 1.25, 0.46), g);
+            float grain = smoothstep(0.20, 0.80, cell);
+            vec3 c = mix(body * 0.42, hot * 0.62, pow(nv, 1.2) * (0.55 + 0.40 * grain)) * (0.70 + 0.36 * grain + uPulse * 0.10) + hot * vein * nv * 0.22;
             vec3 ember = vec3(0.006, 0.012, 0.026) + vec3(0.020, 0.075, 0.170) * (vein * 0.8 + pow(1.0 - nv, 3.0));
             gl_FragColor = vec4(mix(ember, c, uLive), 1.0);
           }
@@ -182,21 +126,22 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
   });
   // The stream they share: a figure of eight around both suns, brightest where they give to each other
   const stream = grains(
-    22000, { uLink: { value: 0 }, uGap: { value: 1.6 } }, 'uniform float uLink, uGap;',
+    34000, { uLink: { value: 0 }, uGap: { value: 1.6 } }, 'uniform float uLink, uGap;',
     /* glsl */ `
       float share = step(0.42, aRnd.z);
       float a = aRnd.x * 6.28318 + uT * (0.16 + aRnd.y * 0.06);
       float spread = pow(aRnd.w, 1.6);
-      // Alone, a disc turns around your own sun
-      float rr = 1.02 + spread * 0.95 * (0.9 + uBreath * 0.25);
-      vec3 disc = vec3(-uGap + cos(a * 1.0) * rr, sin(uT * 0.3 + aRnd.x * 40.0) * 0.03 * rr, sin(a) * rr);
-      float g = 1.0 + spread * 0.42 + uBreath * 0.05;
+      // Alone, your sun keeps its light close, a corona on every side
+      float up = aRnd.y * 2.0 - 1.0, flat_ = sqrt(1.0 - up * up);
+      float rr = 0.80 + spread * 1.35 * (0.85 + uBreath * 0.35);
+      vec3 disc = vec3(-uGap + cos(a) * flat_ * rr, up * rr, sin(a) * flat_ * rr);
+      float g = 1.0 + spread * 0.30 + uBreath * 0.05;
       float s = sin(a), c = cos(a);
-      vec3 eight = vec3(c * (uGap + 1.05) * g, (aRnd.y - 0.5) * 0.10 * g + s * c * 0.12, s * c * 2.35 * g);
+      vec3 eight = vec3(c * (uGap + 1.05) * g, (aRnd.y - 0.5) * (0.12 + spread * 0.75) + s * c * 0.12, s * c * 2.35 * g);
       p = mix(disc, eight, smoothstep(aRnd.z * 0.5, aRnd.z * 0.5 + 0.5, uLink));
       float surge = 0.0;
       for (int i = 0; i < 5; i++) { float d = length(p + vec3(uGap, 0.0, 0.0)) - 0.8 - uAges[i] * 1.6; surge += exp(-d * d * 7.0) * exp(-uAges[i] * 0.5); }
-      size = 0.46 + aRnd.w * 0.62 + surge * 0.2;
+      size = 0.30 + aRnd.w * 0.40 + surge * 0.2;
       vColor = mix(mix(ICE, SAPPHIRE, spread), mix(CHAMPAGNE, MOLTEN, spread * 0.9), uGold);
       vAlpha = (0.34 * (1.0 - spread * 0.7) + surge * 0.34);
     `
@@ -361,17 +306,17 @@ export function buildEarth(tex: GlassTextures): GlassScene {
           float nv = clamp(dot(N, V), 0.0, 1.0);
           float day = smoothstep(-0.18, 0.30, dot(D, uSun));
           vec3 cool = vec3(0.04, 0.32, 0.92), warm = vec3(1.15, 0.42, 0.04);
-          vec3 tone = mix(cool, warm, smoothstep(0.2, 0.8, uGold));
+          vec3 tone = kindle(cool, warm, smoothstep(0.2, 0.8, uGold));
           vec2 at = vec2(atan(D.x, D.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(D.y, -1.0, 1.0)) / 3.14159265);
           float ground = smoothstep(0.35, 0.65, texture2D(uLand, at).r + (noise(D * 60.0) - 0.5) * 0.25);
           float rough = fbm(D * 9.0), high = fbm(D * 22.0 + 4.0);
-          float ice = smoothstep(0.80, 0.92, abs(D.y) + (rough - 0.5) * 0.12);
+          float ice = smoothstep(0.88, 0.94, abs(D.y) + (rough - 0.5) * 0.12);
           vec3 sea = vec3(0.0010, 0.0030, 0.009) + vec3(0.004, 0.030, 0.085) * day * (0.7 + 0.5 * rough);
-          vec3 soil = mix(vec3(0.050, 0.105, 0.150), vec3(0.210, 0.260, 0.270), smoothstep(0.35, 0.7, rough) * 0.7 + high * 0.3);
-          soil = mix(soil, mix(vec3(0.240, 0.120, 0.035), vec3(0.560, 0.360, 0.150), rough), uGold * 0.75);
+          vec3 soil = mix(vec3(0.030, 0.110, 0.095), vec3(0.260, 0.235, 0.170), smoothstep(0.35, 0.7, rough) * 0.7 + high * 0.3);
+          soil = mix(soil, mix(vec3(0.240, 0.120, 0.035), vec3(0.560, 0.360, 0.150), rough), uGold * 0.30);
           soil = mix(soil, vec3(0.62, 0.72, 0.82), ice);
-          vec3 c = mix(sea, soil * (0.055 + day * 0.80) * (0.55 + high * 0.9), ground);
-          float shore = 1.0 - abs(texture2D(uLand, at).r * 2.0 - 1.0);
+          vec3 c = mix(sea, soil * (0.055 + day * 0.80) * (0.55 + high * 0.9), max(ground, ice));
+          float shore = (1.0 - ice) * (1.0 - smoothstep(0.86, 0.92, abs(D.y))) * (1.0 - abs(texture2D(uLand, at).r * 2.0 - 1.0));
           c += tone * shore * 0.07;
           // Weather, thin and slow
           float cloud = smoothstep(0.50, 0.78, fbm(D * vec3(4.0, 7.5, 4.0) + vec3(0.0, 0.0, uDrift)));
@@ -386,12 +331,15 @@ export function buildEarth(tex: GlassTextures): GlassScene {
   );
   globe.add(ocean);
   // Lights scattered at random over the sphere, keeping only the ones that fall on land
-  const NET = 90000;
+  const NET = 260000;
   const spots: number[] = [];
   for (let i = 0; i < NET; i++) {
     const lat = Math.asin(1 - 2 * hash(i + 0.37)) / RAD;
     const lon = hash(i + 50000.61) * 360 - 180;
-    if (isLand(lat, lon)) spots.push(lat, lon);
+    if (Math.abs(lat) > 62 || !isLand(lat, lon)) continue;
+    // People gather: lights crowd into towns and thin out to nothing between them
+    const town = Math.sin(lat * 0.71 + 1.3) * Math.sin(lon * 0.53 + lat * 0.29) + 0.7 * Math.sin(lat * 1.93 - lon * 1.37) + 0.5 * Math.sin(lon * 3.1 + lat * 2.3);
+    if (hash(i + 90000.13) < Math.pow(clamp((town + 0.9) / 2.6, 0, 1), 2.2) * 1.4) spots.push(lat, lon);
   }
   const land = grains(
     spots.length / 2, shared, `uniform vec3 uFrom, uSun; uniform float uRipple[${RIPPLES}], uPower[${RIPPLES}];`,
@@ -404,9 +352,9 @@ export function buildEarth(tex: GlassTextures): GlassScene {
       vec3 ve = normalize(-(modelViewMatrix * vec4(p, 1.0)).xyz);
       float facing = smoothstep(0.02, 0.30, dot(vn, ve));
       float day = smoothstep(-0.18, 0.30, dot(D, uSun));
-      size = 0.26 + aRnd.w * aRnd.w * 0.62 + hit * 0.25;
+      size = 0.17 + pow(aRnd.w, 5.0) * 0.55 + hit * 0.22;
       vColor = mix(mix(SAPPHIRE, ICE, day * 0.8), mix(MOLTEN, CHAMPAGNE, day * 0.8), clamp(uGold * 1.15 + hit * 0.7 - ang * 0.12, 0.0, 1.0));
-      vAlpha = facing * (0.10 + (1.0 - day) * 0.34 + aRnd.x * 0.16 + uBreath * 0.08 + hit * 0.9);
+      vAlpha = facing * (0.02 + (1.0 - day) * (0.36 + aRnd.x * 0.20) + uBreath * 0.08 + hit * 0.9);
     `,
     (i, o) => { onGlobe(spots[i * 2], spots[i * 2 + 1], o); }
   );

@@ -2,11 +2,9 @@
 
 import * as THREE from 'three';
 import {
-  TAU, clamp, glassPearl, grains, hash, lightGrains, reflectGrains, smoothstep, type GlassTextures
+  TAU, clamp, fullView, glassPearl, grains, hash, lightGrains, reflectGrains, smoothstep, type GlassTextures
 } from '../livingGlassKit.ts';
 import type { GlassScene } from './sceneTypes.ts';
-import { createLandscape, horizonOf } from './landscape.ts';
-import { glassHeart } from './vesselScenes.ts';
 
 /** A limb: from, to, thickness at each end, and how flat it is front to back. */
 type Limb = readonly [number, number, number, number, number, number, number, number, number?];
@@ -183,13 +181,28 @@ export function buildBodyOfLight(tex: GlassTextures): GlassScene {
     `
   );
   fill(blood.points, b.made, b.pos, { aInfo: [b.info, 2] });
-  const heart = glassHeart(0.17, 1600);
-  heart.group.position.copy(HEART);
-  const glow = glassPearl(0.035, tex, 30);
+  const glow = glassPearl(0.055, tex, 20);
   glow.group.position.copy(HEART);
-  figure.add(outline.points, blood.points, heart.group, glow.group);
-  // They stand at the edge of still water, which gives them back upside down
-  const land = createLandscape({ water: true, horizon: horizonOf(0.1, -0.35, 9.6), sunX: -0.95 });
+  figure.add(outline.points, blood.points, glow.group);
+  // They stand on black water, alone in the dark, and the only light is their own
+  const land = fullView(
+    {}, '', /* glsl */ `
+      float foot = -0.725;
+      vec3 light = kindle(vec3(0.05, 0.22, 0.62), vec3(0.95, 0.40, 0.09), smoothstep(0.1, 0.9, uGold));
+      float mist = fbm(vec3(q.x * 1.3 + uT * 0.012, q.y * 1.5 - uT * 0.010, uT * 0.02));
+      if (q.y > foot) {
+        // Their warmth in the air around them, swelling with the breath
+        float d = length(vec2(q.x * 1.05, (q.y - 0.05) * 0.62));
+        col = vec3(0.0010, 0.0022, 0.0060) + light * exp(-d * 2.7) * (0.35 + mist * 1.1) * (0.12 + uBreath * 0.07 + uPulse * 0.03);
+        col *= smoothstep(-0.02, 0.35, q.y - foot) * 0.75 + 0.25;
+      } else {
+        float y = foot - q.y, far = 1.0 / (0.10 + y);
+        float a = noise(vec3(q.x * far * 1.3, far * 2.6, uT * 0.18)) - 0.5, b = noise(vec3(q.x * far * 4.0, far * 7.0, uT * 0.30)) - 0.5;
+        float d = length(vec2(q.x * 1.05 + a * 0.10, y * 1.1 + 0.42));
+        col = vec3(0.0008, 0.0018, 0.0050) + light * exp(-d * 2.9) * (0.11 + 0.26 * smoothstep(-0.05, 0.30, a + b * 0.7));
+      }
+    `
+  );
   group.add(land.mesh);
   const mirror = new THREE.Group();
   mirror.add(reflectGrains(outline.points, outline.uniforms, 0.34), reflectGrains(blood.points, blood.uniforms, 0.30));
@@ -197,7 +210,7 @@ export function buildBodyOfLight(tex: GlassTextures): GlassScene {
   mirror.scale.y = -1;
   group.add(mirror);
   return {
-    group, camera: { z: 9.6, y: 0.1, lookY: -0.35 }, center: [0, 1.2], dust: 0.4,
+    group, camera: { z: 9.9, y: 0.1, lookY: -0.12 }, center: [0, 1.2], dust: 0.4,
     update: (f, L, _w, aspect) => {
       land.light(L, aspect);
       figure.rotation.y = mirror.rotation.y = Math.sin(L.t * 0.10) * 0.55;
@@ -205,7 +218,6 @@ export function buildBodyOfLight(tex: GlassTextures): GlassScene {
       lightGrains(blood.uniforms, L);
       // The real delay from heart to pulse sets how fast the light runs, slowed so the eye can follow
       blood.uniforms.uSpeed.value = 2.6 * clamp(215 / Math.max(120, f.pttMs || 215), 0.6, 1.5);
-      heart.update(f, L);
       glow.light(L);
     }
   };
@@ -239,25 +251,44 @@ export function buildDustFigure(tex: GlassTextures): GlassScene {
     `
   );
   fill(dust.points, s.made, s.pos, { aNor: [s.nor, 3] });
-  const heart = glassHeart(0.19, 1800);
-  heart.group.position.copy(HEART);
-  const glow = glassPearl(0.04, tex, 30);
+  const glow = glassPearl(0.06, tex, 22);
   glow.group.position.copy(HEART);
-  figure.add(dust.points, heart.group, glow.group);
-  // The skyline behind them is their own heart rate
-  const land = createLandscape({ water: false, horizon: horizonOf(0.5, 0.02, 8.4), sunX: 0.85, hills: 1.25 });
-  group.add(land.mesh);
+  figure.add(dust.points, glow.group);
+  // One shaft of daylight falling into a dark room. Dust only shows where the light is
+  const room = fullView(
+    {}, '', /* glsl */ `
+      float g = smoothstep(0.0, 0.7, uGold * 1.6 - (0.9 - q.y) * 0.55);
+      vec3 light = kindle(vec3(0.10, 0.36, 0.92), vec3(1.25, 0.62, 0.20), g);
+      float slant = q.x - (q.y + 0.30) * 0.30;
+      float wide = 0.98 - (q.y + 0.62) * 0.26;
+      float shaft = pow(smoothstep(wide, 0.0, abs(slant)), 1.5);
+      float mote = 0.62 + 0.75 * fbm(vec3(q.x * 2.4 - uT * 0.02, q.y * 2.0 + uT * 0.015, uT * 0.03));
+      float floorY = -0.50;
+      if (q.y > floorY) {
+        col = vec3(0.0016, 0.0026, 0.0052) * (0.7 + 0.6 * noise(vec3(q * 5.0, 1.0)));
+        col += light * shaft * mote * (0.050 + 0.150 * smoothstep(-0.6, 1.0, q.y)) * (0.80 + uBreath * 0.35);
+      } else {
+        float far = 1.0 / (0.16 + floorY - q.y);
+        float stone = 0.55 + 0.75 * fbm(vec3(q.x * far * 0.9, far * 1.6, 2.0)) * (0.8 + 0.4 * noise(vec3(q.x * far * 9.0, far * 9.0, 0.0)));
+        float r = length(vec2(q.x * 1.05, (q.y + 0.70) * 3.6));
+        col = vec3(0.0014, 0.0022, 0.0045) * stone + light * smoothstep(1.05, 0.15, r) * stone * 0.105 * (0.85 + uBreath * 0.25);
+        // Their own shadow, soft under them
+        col *= 1.0 - 0.62 * uGoal * exp(-pow(length(vec2(q.x * 1.5, (q.y + 0.60) * 6.5)), 2.0) * 1.6);
+        col += light * shaft * mote * 0.030;
+      }
+    `
+  );
+  group.add(room.mesh);
   let tilt = 0;
   return {
-    group, camera: { z: 8.4, y: 0.5, lookY: 0.02 }, center: [0, 0], dust: 0.5,
+    group, camera: { z: 8.4, y: 0.5, lookY: 0.02 }, center: [0, 0], dust: 0.3,
     update: (f, L, _w, aspect) => {
-      land.light(L, aspect);
+      room.light(L, aspect);
       const lean = clamp((f.postureAngleDeg * Math.PI) / 180, -0.4, 0.4);
       tilt += (lean - tilt) * (L.reset ? 1 : 1 - Math.exp(-L.dt * 1.2));
       figure.rotation.set(0, Math.sin(L.t * 0.09) * 0.4, tilt * 0.6);
       lightGrains(dust.uniforms, L);
       dust.uniforms.uLoose.value = 1 - smoothstep(0.12, 0.88, L.goal);
-      heart.update(f, L);
       glow.light(L);
     }
   };

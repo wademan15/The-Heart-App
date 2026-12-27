@@ -32,8 +32,10 @@ export function buildRoseWindow(): GlassScene {
         vec3 warm = mix(vec3(0.420, 0.055, 0.010), vec3(1.050, 0.400, 0.030), a);
         warm = mix(warm, vec3(1.35, 0.95, 0.42), step(0.76, b) * 0.8);
         // Some sapphire always stays, so the gold has something to shine against
-        float turnGold = smoothstep(r * 0.75 - 0.10, r * 0.75 + 0.16, gold * 1.05) * (0.10 + 0.90 * step(0.26, b));
-        return mix(cool, warm, turnGold) * lamp;
+        // Each pane turns whole, one kind after another
+        float turn_ = fract(a * 7.13) * 0.62 + 0.14;
+        float turnGold = smoothstep(turn_, turn_ + 0.10, gold) * (0.06 + 0.94 * step(0.26, b));
+        return kindle(cool, warm, turnGold) * lamp;
       }
       vec3 window(vec2 p, float soft) {
         float r = length(p), ang = atan(p.y, p.x) / PI2;
@@ -45,30 +47,31 @@ export function buildRoseWindow(): GlassScene {
         if (r < 0.60) {
           vec3 s = star(p, 0.60, uStep, uTurn);
           edge = s.x;
-          c = glass(s.y * 3.0 + 1.0 + floor(mod(s.z, 2.0)) * 0.0, r / 0.86, uGold, lamp);
+          c = glass(s.y * 3.0 + 1.0 + floor(mod(s.z, 2.0)) * 0.0, r / 1.0, uGold, lamp);
           edge = min(edge, abs(r - 0.60));
         } else {
-          // Twelve petals, then the outer ring that carries the heart rate
+          // Twelve tall lights with pointed heads, then the rim, which is cut to the heart rate
           float k = fract(ang * 12.0 + 0.5 - uTurn * 12.0) - 0.5;
           float n = floor(ang * 12.0 + 0.5 - uTurn * 12.0);
-          vec2 cell = vec2(k * PI2 / 12.0 * r, r - 0.705);
-          // Pointed lights, each split by a mullion
-          float petal = length(vec2(abs(cell.x) + 0.030, cell.y)) - 0.104;
+          float side = k * PI2 / 12.0 * r, half_ = PI2 / 24.0 * r;
           float u = fract(ang + 0.25);
-          float ringR = 0.835 + wave(u) * 0.018 * smoothstep(1.0, 0.94, u);
-          if (r < 0.812) {
-            c = petal < 0.0 ? glass(40.0 + mod(n + 12.0, 3.0) * 7.0 + step(0.0, cell.x) * 3.0, r / 0.86, uGold, lamp * 1.1) : glass(70.0 + step(0.0, cell.y) * 5.0, r / 0.86, uGold, lamp * 0.6);
-            edge = min(petal < 0.0 ? min(-petal, abs(cell.x)) : petal, min(abs(r - 0.60), abs(r - 0.812)));
+          float ringR = 0.905 + wave(u) * 0.022 * smoothstep(1.0, 0.94, u);
+          float head = r - (0.845 - pow(abs(k) * 2.0, 1.8) * 0.135);
+          float bar = abs(fract((r - 0.60) / 0.082) - 0.5) * 0.082;
+          if (head < 0.0) {
+            float mid = abs(side) - 0.012 - 0.03 * smoothstep(0.60, 0.80, r);
+            float row = floor((r - 0.60) / 0.082);
+            c = mid < 0.0 ? glass(91.0 + mod(row + n, 2.0) * 3.0, r / 1.0, uGold, lamp * 1.15) : glass(40.0 + mod(row + step(0.0, k), 3.0) * 7.0, r / 1.0, uGold, lamp);
+            edge = min(min(-head, half_ - abs(side)), min(abs(mid), min(r - 0.60, 0.041 - bar + 0.0)));
           } else {
-            float seg = fract(ang * 48.0) - 0.5;
-            c = glass(120.0 + mod(floor(ang * 48.0) + 48.0, 4.0), r / 0.86, uGold, lamp * (0.8 + 0.8 * exp(-pow((r - ringR) / 0.010, 2.0))));
-            edge = min(min(abs(r - 0.812), abs(r - 0.872)), (0.5 - abs(seg)) * PI2 / 48.0 * r);
+            c = glass(r < ringR ? 70.0 : 77.0, r / 1.0, uGold, lamp * (0.75 + 0.9 * exp(-pow((r - ringR) / 0.012, 2.0))));
+            edge = min(min(head, abs(r - ringR)), abs(r - 0.955));
           }
         }
-        float pane = mix(smoothstep(0.0036, 0.0088, edge), 0.7, soft);
+        float pane = mix(smoothstep(0.0030, 0.0072, edge), 0.7, soft);
         c *= grain * pane * mix(0.40, 1.0, smoothstep(0.04, 0.24, r));
         c += c * exp(-edge * 60.0) * 0.35 * pane;
-        c *= smoothstep(0.878, 0.868 - soft * 0.1, r);
+        c *= smoothstep(0.962, 0.955, r);
         // The heart sits at the centre
         vec3 hot = mix(vec3(0.6, 0.9, 1.35), vec3(1.7, 1.1, 0.42), uGold);
         c += hot * (exp(-r * r * 1100.0) * (0.55 + uPulse * 0.5) + exp(-r * r * 90.0) * 0.07);
@@ -76,40 +79,54 @@ export function buildRoseWindow(): GlassScene {
       }
     `,
     /* glsl */ `
-      q /= min(1.0, uAspect * 1.10);
-      vec2 c = vec2(0.0, 0.17);
-      float size = 0.90;
-      vec2 p = (q - c) / size;
-      float floorY = -0.70;
-      vec3 stone = vec3(0.0035, 0.0045, 0.0075);
-      if (q.y > floorY) {
-        float r = length(p);
-        float carve = exp(-abs(r - 0.905) * 90.0) * 0.5 + exp(-abs(r - 0.955) * 120.0) * 0.3;
-        vec3 spill = mix(vec3(0.05, 0.18, 0.46), vec3(0.62, 0.24, 0.045), uGold);
-        col = stone * (0.7 + 0.5 * noise(vec3(q * 9.0, 0.0))) + spill * (carve * 0.16 + exp(-max(0.0, r - 0.88) * 5.0) * 0.055 * step(0.88, r));
-        // Piers rising either side
-        float pier = smoothstep(0.30, 0.0, abs(abs(q.x) - 1.42)) ;
-        col += spill * pier * 0.018 * (0.6 + 0.4 * cos(q.x * 90.0));
-        if (r < 0.88) col = window(p, 0.0);
+      // Standing on the floor of a dark nave, a little to one side, with the window above
+      q /= min(1.0, uAspect * 0.72);
+      vec3 eye = vec3(-1.75 + 0.10 * sin(uT * 0.05), 0.10, 3.75);
+      vec3 ahead = normalize(vec3(0.42, -0.30, 0.0) - eye), right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0))), up = cross(right, ahead);
+      vec3 ray = normalize(ahead + (right * q.x + up * q.y) * 0.425);
+      const vec3 HUB = vec3(0.0, 0.26, 0.0);
+      const float FLOOR = -1.02, SIZE = 1.02;
+      // Which way daylight falls in: down and toward us
+      const vec3 FALL = vec3(0.22, -1.05, 1.0);
+      vec3 cool = vec3(0.05, 0.21, 0.56), warm = vec3(0.90, 0.40, 0.08);
+      vec3 spill = kindle(cool, warm, smoothstep(0.35, 0.9, uGold));
+      float toWall = -eye.z / ray.z, toFloor = (FLOOR - eye.y) / ray.y;
+      bool onFloor = ray.y < 0.0 && (toFloor < toWall || ray.z >= 0.0);
+      vec3 at = eye + ray * (onFloor ? toFloor : toWall);
+      if (onFloor) {
+        // The whole window lies on the stones, stretched long by the slant of the light
+        vec2 back = (at - FALL * at.z).xy - HUB.xy;
+        vec2 p = back / SIZE;
+        float slab = min(abs(fract(at.x * 1.7) - 0.5), abs(fract(at.z * 1.7 + 0.5 * floor(at.x * 1.7)) - 0.5));
+        float stone = 0.62 + 0.45 * fbm(vec3(at.xz * 3.0, 1.0)) + 0.15 * noise(vec3(at.xz * 40.0, 2.0));
+        stone *= 0.55 + 0.45 * smoothstep(0.004, 0.016, slab);
+        vec3 thrown = length(p) < 0.97 ? window(p, 0.8) : vec3(0.0);
+        col = vec3(0.0016, 0.0024, 0.0046) * stone + spill * stone * exp(-max(0.0, length(p) - 0.9) * 1.6) * 0.020 + thrown * stone * 0.62;
       } else {
-        // The window falls across the floor
-        float z = 1.0 / (floorY - q.y + 0.055);
-        vec2 f = vec2(q.x * z * 0.105, (z - 3.2) * 0.075);
-        float along = (z - 8.0) / 11.0;
-        vec2 fp = vec2(q.x * z / 9.5, along * 1.25);
-        // Light through old glass lands soft
-        vec3 pool = vec3(0.0);
-        for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472 + h21(q * 91.0) * 1.05; vec2 o = fp + vec2(cos(a), sin(a)) * (0.05 + 0.07 * h21(q * 53.0 + float(i))); pool += window(o, 1.0) * smoothstep(0.90, 0.60, length(o)); }
-        pool *= 0.045;
-        float slab = smoothstep(0.02, 0.0, abs(fract(q.x * z * 0.35) - 0.5) - 0.485) ;
-        col = stone * 0.7 + pool * (0.35 + 0.65 * noise(vec3(q.x * z * 1.3, z * 1.3, 0.0)));
-        col *= 0.9 + 0.1 * slab;
+        vec2 p = (at - HUB).xy / SIZE;
+        float r = length(p);
+        // The stone is as thick as an arm: the tracery's far edge shows beside its near one
+        vec2 through = (at + ray * 0.075 / abs(ray.z) - HUB).xy / SIZE;
+        float block = min(abs(fract(at.y * 2.6) - 0.5), abs(fract(at.x * 1.3 + 0.5 * floor(at.y * 2.6)) - 0.5));
+        float stone = (0.55 + 0.6 * fbm(vec3(at.xy * 4.0, 3.0))) * mix(0.62, 1.0, smoothstep(0.0, 0.03, block));
+        col = vec3(0.0018, 0.0026, 0.0050) * stone;
+        // Light catches the thickness of the round opening
+        float cut = smoothstep(1.05, 0.965, r);
+        if (length(through) < 0.962) { col = window(through, 0.0) * smoothstep(1.02, 0.99, r); }
+        else if (r < 1.02) col += spill * (0.10 + 0.25 * cut) * stone;
+        // Ribs of the arch around it
+        float rib = exp(-pow((r - 1.10) / 0.022, 2.0)) + 0.6 * exp(-pow((r - 1.20) / 0.016, 2.0));
+        col += spill * rib * 0.035 * (0.6 + 0.4 * dot(normalize(p), vec2(0.6, 0.8))) + spill * stone * exp(-max(0.0, r - 1.0) * 5.0) * 0.012;
       }
-      // Dust hanging in the shafts of light
-      vec2 from = q - vec2(0.0, 0.25);
-      float shaft = noise(vec3(atan(from.x, -from.y + 1.9) * 26.0, uT * 0.04, 1.0));
-      vec3 beam = mix(vec3(0.05, 0.20, 0.50), vec3(0.70, 0.30, 0.06), uGold);
-      col += beam * pow(shaft, 2.5) * smoothstep(0.75, -0.55, q.y) * smoothstep(1.25, 0.2, abs(q.x)) * 0.10 * (0.6 + uBreath * 0.7);
+      // Dust in the long beams between the glass and the floor
+      float reach = min(onFloor ? toFloor : toWall, 6.0), beam = 0.0;
+      for (int i = 0; i < 9; i++) {
+        vec3 s = eye + ray * reach * (float(i) + 0.5) / 9.0;
+        vec2 b = ((s - FALL * s.z).xy - HUB.xy) / SIZE;
+        float n = noise(vec3(b * 5.5, 4.0)) * noise(vec3(b * 13.0, 9.0));
+        beam += smoothstep(1.0, 0.75, length(b)) * step(0.0, s.z) * n;
+      }
+      col += spill * beam / 9.0 * reach * 0.17 * (0.70 + uBreath * 0.55);
     `
   );
   group.add(view.mesh);
@@ -143,7 +160,7 @@ export function buildEclipse(): GlassScene {
       float ang = atan(p.y, p.x);
       vec2 dir = p / max(r, 1e-4);
       vec3 cool = vec3(0.34, 0.62, 1.10), warm = vec3(1.60, 0.82, 0.24);
-      vec3 tone = mix(cool, warm, total);
+      vec3 tone = kindle(cool, warm, total);
       col = mix(vec3(0.004, 0.012, 0.034), vec3(0.010, 0.006, 0.008), total) * (1.2 - q.y * 0.5);
       // Stars come out as the day goes dark
       col += vec3(0.8, 0.9, 1.1) * stars(q) * (0.10 + total * 0.55) * step(R, r);
@@ -156,13 +173,13 @@ export function buildEclipse(): GlassScene {
       float corona = exp(-h / reach) * (0.30 + thread * 1.25);
       for (int i = 0; i < 5; i++) { float d = h - uAges[i] * 0.42; corona += exp(-d * d * 22.0) * exp(-uAges[i] * 1.4) * thread * 0.16; }
       float seen = mix(0.10, 1.0, total);
-      col += tone * corona * seen * step(R * 0.98, max(r, m)) * 0.95;
-      col += tone * exp(-r * r * 2.6) * (0.10 + total * 0.12);
+      col += tone * corona * seen * step(R * 0.98, max(r, m)) * mix(0.95, 0.68, total);
+      col += tone * exp(-r * r * 2.6) * (0.10 + total * 0.03);
       // The face of the sun, and the moon crossing it
       float face = smoothstep(R + 0.003, R - 0.003, r);
       float shade = smoothstep(R * 1.012 - 0.003, R * 1.012 + 0.003, m);
       float limb = sqrt(max(0.0, 1.0 - r * r / (R * R)));
-      vec3 sun = mix(vec3(0.42, 0.80, 1.45), vec3(1.15, 0.62, 0.18), total) * (0.55 + 0.75 * limb) * (0.86 + 0.24 * fbm(vec3(p * 9.0, uT * 0.03)));
+      vec3 sun = mix(vec3(0.62, 1.05, 1.75), vec3(1.15, 0.62, 0.18), total) * (0.55 + 0.75 * limb) * (0.86 + 0.24 * fbm(vec3(p * 9.0, uT * 0.03)));
       col = mix(col, sun, face * shade);
       float disc = 1.0 - shade;
       // Off the sun the moon is only sky; you see it by what it hides
@@ -177,16 +194,11 @@ export function buildEclipse(): GlassScene {
       // Prominences, small and red, only at totality
       float flare = pow(noise(vec3(dir * 6.0, 8.0)), 5.0) * exp(-h * 38.0) * step(R * 1.012, m);
       col += vec3(1.5, 0.28, 0.12) * flare * total * 3.0;
-      // Land below, with a line of dawn all the way round
-      float hill = -0.72 + 0.045 * fbm(vec3(q.x * 2.1, 0.0, 4.0)) + 0.035 * wave(clamp(q.x / (2.0 * uAspect) + 0.5, 0.0, 1.0));
-      vec3 dawn = mix(vec3(0.03, 0.11, 0.28), vec3(0.95, 0.34, 0.07), total);
-      col += dawn * exp(-max(0.0, q.y - hill) * 8.5) * 0.36;
-      col = mix(col, vec3(0.0012, 0.0018, 0.0035), smoothstep(hill + 0.003, hill - 0.003, q.y));
       // Clouds while you count, so nothing on the sky can tell you the time
       float cloud = fbm(vec3(q * 1.5 + vec2(uT * 0.03, 0.0), uT * 0.03));
       vec3 mist = mix(vec3(0.0025, 0.0065, 0.017), vec3(0.018, 0.046, 0.098), pow(cloud, 1.8)) * (0.75 + uBreath * 0.45);
       mist += cool * exp(-r * r * 5.0) * 0.07 * (0.8 + uBreath * 0.5);
-      col = mix(col, mist, uVeil * smoothstep(hill - 0.02, hill + 0.10, q.y));
+      col = mix(col, mist, uVeil);
     `
   );
   group.add(view.mesh);
@@ -208,67 +220,50 @@ export function buildEclipse(): GlassScene {
   };
 }
 
-/** IV-D: dark water seen from above. The heart rings it from the middle, the voice from the edge, and in tune they weave one figure. */
+/** IV-D: light on the floor of a clear pool. The heart rings it from the middle, the voice from the edge, and in tune they weave one figure. */
 export function buildWaterSong(): GlassScene {
   const group = new THREE.Group();
   const view = fullView(
     { uVoice: { value: 0 }, uTone: { value: 0.5 }, uJoin: { value: 0 } },
     /* glsl */ `
       uniform float uVoice, uTone, uJoin;
-      vec3 sky(float x, float y) {
-        vec3 light = mix(vec3(0.16, 0.42, 0.95), vec3(1.45, 0.66, 0.14), uGold);
-        float d = length(vec2(x * 0.75, y - 0.10));
-        float cloud = fbm(vec3(x * 1.1 + uT * 0.006, y * 4.5, 2.0));
-        return vec3(0.0015, 0.004, 0.012) + light * (exp(-d * 3.0) * 0.42 + exp(-y * 3.4) * 0.07) * (0.45 + 1.1 * cloud);
-      }
-      // Height of the water at a place on the pond. Far water is smoother, so nothing shimmers.
-      float water(vec2 w, float fine) {
+      // How the surface gathers light over a place on the bottom: many waves of one voice crossing
+      float weave(vec2 w, float k, float seed) {
         float loose = 1.0 - uJoin;
-        vec2 at = w + vec2(3.37, 1.91);
-        float k = mix(9.0, 14.0, uTone), song = 0.0;
-        // Six waves of one voice crossing: scattered while they disagree, a lattice when they agree
+        w += 0.050 * (0.35 + loose) * (vec2(noise(vec3(w * 2.1, uT * 0.17 + seed)), noise(vec3(w * 2.1 + 7.0, uT * 0.17 + seed))) - 0.5) * 2.0;
+        w += 0.16 * loose * (vec2(noise(vec3(w * 0.9 + 3.0, uT * 0.10)), noise(vec3(w * 0.9 + 13.0, uT * 0.10))) - 0.5) * 2.0;
+        float s = 0.0;
         for (int i = 0; i < 6; i++) {
-          float fi = float(i);
-          float a = fi * 0.5235988 + 0.2 + loose * 0.5 * sin(fi * 2.7 + 0.6);
-          float kk = k * (1.0 + loose * 0.32 * sin(fi * 4.1 + 1.0));
-          float ph = dot(at, vec2(cos(a), sin(a))) * kk + loose * (fi * 1.7 + uT * 0.35);
-          song += cos(ph) + 0.22 * cos(ph * 2.0 + 0.7) + 0.10 * cos(ph * 3.0 + uT * 0.2);
+          float fi = float(i), a = fi * 0.5235988 + 0.2 + seed + loose * 0.4 * sin(fi * 2.7 + 0.6);
+          s += cos(dot(w, vec2(cos(a), sin(a))) * k * (1.0 + loose * 0.22 * sin(fi * 4.1 + 1.0)) + loose * fi * 1.7 + 0.25 * sin(uT * 0.21 + fi));
         }
-        float slow = 0.80 + 0.20 * cos(uT * 0.5);
-        float h = song * 0.030 * uVoice * slow * fine;
-        h += (noise(vec3(w * 1.1, uT * 0.16)) - 0.5) * 0.30 * (0.5 + loose * 0.6) + (noise(vec3(w * 3.3, uT * 0.24)) - 0.5) * 0.10 * fine * loose;
-        // A beat lifts the whole pond from the far side toward you, one soft swell
-        for (int i = 0; i < 5; i++) { float d = w.y - 11.0 + uAges[i] * 3.6 + 0.5 * sin(w.x * 0.4); h += exp(-d * d * 0.8) * exp(-uAges[i] * 0.35) * 0.24; }
-        return h;
+        return abs(s) * 0.408;
       }
     `,
     /* glsl */ `
-      float y = q.y - 0.50;
-      if (y > 0.0) {
-        col = sky(q.x, y);
-        col += vec3(0.8, 0.9, 1.1) * stars(q) * smoothstep(0.05, 0.4, y) * 0.8;
-        float hill = 0.035 + wave(clamp(q.x / (2.0 * uAspect) + 0.5, 0.0, 1.0)) * 0.030 + 0.05 * fbm(vec3(q.x * 2.0, 4.0, 0.0));
-        col = mix(sky(q.x, 0.05) * 0.10, col, smoothstep(-0.002, 0.002, y - hill));
-      } else {
-        float far = 1.7 / (0.085 - y);
-        vec2 w = vec2(q.x * far, far);
-        float fine = smoothstep(9.0, 2.6, far);
-        float e = 0.012 * far;
-        float h = water(w, fine), hx = water(w + vec2(e, 0.0), fine), hy = water(w + vec2(0.0, e), fine);
-        float lx = water(w - vec2(e, 0.0), fine), ly = water(w - vec2(0.0, e), fine);
-        vec2 slope = vec2(hx - lx, hy - ly) / (2.0 * e);
-        float focus = clamp((4.0 * h - hx - hy - lx - ly) / (e * e) * 0.055, -0.6, 2.6);
-        vec3 body = mix(vec3(0.016, 0.190, 0.560), vec3(0.900, 0.330, 0.030), uGold);
-        vec3 hot = mix(vec3(0.500, 0.860, 1.300), vec3(1.650, 1.020, 0.340), uGold);
-        vec3 back = sky(q.x + slope.x * 0.20, max(0.0, -y * 0.8 + slope.y * 0.30));
-        float fres = mix(0.30, 1.0, smoothstep(-1.2, 0.0, y));
-        col = back * fres + body * 0.030;
-        // Light from under the water, gathered by its own crests
-        float under = uVoice * (0.35 + uJoin * 0.65) * smoothstep(9.0, 2.0, far);
-        col += body * pow(max(focus, 0.0), 1.5) * 0.34 * under + hot * pow(max(focus - 0.8, 0.0), 2.0) * 0.38 * under;
-        col += hot * pow(clamp(slope.y * 1.4 + 0.1, 0.0, 1.0), 3.0) * exp(-abs(q.x) * 1.5) * 0.35;
-      }
-      col *= 0.92 + uBreath * 0.14;
+      // Looking down through clear water at a floor of sand. All the light there is has come through the surface
+      float swell = 0.0;
+      // A beat passes under it all as one soft swell from corner to corner
+      for (int i = 0; i < 5; i++) { float d = dot(q, vec2(0.80, 0.60)) + 2.0 - uAges[i] * 1.5; swell += exp(-d * d * 5.0) * exp(-uAges[i] * 0.35); }
+      vec2 w = q * (1.0 - swell * 0.012) + vec2(2.37, 1.31);
+      float k = mix(15.0, 22.0, uTone);
+      float a = weave(w, k, 0.0), b = weave(w * 1.07 + 0.31, k * 0.5, 1.1);
+      // Bright threads where the waves cancel, soft light around them
+      float thin = mix(4.2, 8.5, uJoin);
+      float net = exp(-a * thin) + 0.45 * exp(-b * thin * 0.9), haze = exp(-a * 1.7) * 0.6 + exp(-b * 1.6) * 0.4;
+      float middle = length(q * vec2(0.62, 0.9));
+      float g = smoothstep(0.0, 0.30, uGold * 1.55 - middle - (b - 0.5) * 0.16);
+      vec2 slope = vec2(b - 0.4);
+      vec2 bed = q * 1.4 + slope * 0.05;
+      float rib = 0.5 + 0.5 * sin(dot(bed, vec2(4.0, 19.0)) + fbm(vec3(bed * 1.7, 2.0)) * 9.0);
+      float grit = 0.72 + 0.34 * noise(vec3(bed * 90.0, 1.0)) + 0.20 * rib;
+      vec3 deep = kindle(vec3(0.002, 0.026, 0.080), vec3(0.075, 0.026, 0.005), g);
+      vec3 body = kindle(vec3(0.012, 0.150, 0.420), vec3(0.620, 0.230, 0.030), g);
+      vec3 hot = kindle(vec3(0.360, 0.780, 1.150), vec3(1.450, 0.900, 0.310), g);
+      float sung = (0.30 + uVoice * 0.70) * (0.55 + uJoin * 0.45);
+      col = (deep * 0.55 + body * 0.26 * haze * sung) * grit;
+      col += (body * 0.55 * net + hot * 0.62 * net * net) * mix(grit, 1.0, 0.4) * sung * (1.0 + swell * 0.7);
+      col *= mix(1.0, 0.22, smoothstep(0.35, 1.25, middle)) * (0.88 + uBreath * 0.20);
     `
   );
   group.add(view.mesh);

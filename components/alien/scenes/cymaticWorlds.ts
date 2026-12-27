@@ -2,9 +2,8 @@
 
 import * as THREE from 'three';
 import {
-  WAVE_GLSL, clamp, createWaveStrip, fullView, grains, lightGrains, smoothstep
+  NOISE_GLSL, WAVE_GLSL, clamp, createWaveStrip, fullView, grains, lightGrains, smoothstep
 } from '../livingGlassKit.ts';
-import { createLandscape } from './landscape.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 /** II-C: a murmuration. The path it flies is the person's heart rate drawn against its own past. */
@@ -12,37 +11,47 @@ export function buildFlock(): GlassScene {
   const group = new THREE.Group();
   const strip = createWaveStrip();
   const flock = grains(
-    42000, { uWave: { value: strip.tex }, uLoose: { value: 1 } },
-    `uniform float uLoose; ${WAVE_GLSL}
-     vec3 path(float u) { return vec3(wave(u), wave(u - 0.095), wave(u - 0.19)); }`,
+    46000, { uWave: { value: strip.tex }, uLoose: { value: 1 } }, `uniform float uLoose; ${WAVE_GLSL}`,
     /* glsl */ `
-      float back = pow(aRnd.x, 1.35);
-      float u = 1.0 - back * 0.44;
-      vec3 c = path(u);
-      // The flock fills the inside of its own turn: birds cut across to where the others were
-      c *= 1.0 - 0.92 * fract(aRnd.w * 13.7);
-      c += vec3(sin(c.y * 2.6 + uT * 0.21), sin(c.x * 2.2 - uT * 0.17) * 0.7, 0.0) * 0.30;
-      vec3 T = normalize(path(u + 0.01) - path(u - 0.01) + vec3(1e-4));
-      vec3 N = normalize(cross(T, vec3(0.2, 0.3, 0.93)));
-      vec3 B = cross(T, N);
-      // A sheet of birds that folds over on itself as it turns
-      float v = (aRnd.y - 0.5) * 2.0;
-      float roll = u * 21.0 + uT * 0.22 + v * 0.9;
-      float wide = (0.34 + 0.30 * sin(u * 34.0 + uT * 0.31)) * (0.75 + uBreath * 0.5);
-      p = c + (N * cos(roll) + B * sin(roll)) * v * wide + (N * sin(roll * 1.7) + B * cos(roll * 1.3)) * (aRnd.z - 0.5) * 0.30;
-      // Out of tune, every bird keeps its own idea of where to go
-      vec3 own = vec3(sin(aRnd.x * 91.0 + uT * 0.23 + p.y * 1.7), cos(aRnd.y * 77.0 - uT * 0.19 + p.z * 1.9), sin(aRnd.z * 83.0 + uT * 0.27 + p.x * 1.3));
-      p += own * uLoose * (0.12 + aRnd.w * aRnd.w * 0.85);
-      p *= vec3(2.05, 1.55, 1.7);
+      // The flock is one sheet of birds. Its spine is the heart rate, now at the head, older toward the tail
+      float u = aRnd.x, v = aRnd.y * 2.0 - 1.0;
+      float t = uT * 0.32;
+      float body = pow(sin(3.14159 * pow(u, 0.72)), 0.75) * (0.62 + 0.30 * sin(u * 7.0 - t * 1.6)) * (0.88 + uBreath * 0.26);
+      float spine = wave(1.0 - u * 0.62);
+      // It rolls along its length, and where it turns edge-on the birds crowd into a dark fold
+      float roll = u * 5.2 - t * 1.1 + 0.8 * sin(u * 3.0 + t);
+      float across = v * body, bow = (1.0 - v * v) * body * 0.45 * sin(u * 4.0 - t * 1.3);
+      p = vec3(2.55 - u * 5.1, spine * 0.62 + 0.42 * sin(u * 3.4 - t), 0.5 * cos(u * 2.6 + t * 0.7));
+      p.y += across * cos(roll) - bow * sin(roll);
+      p.z += across * sin(roll) + bow * cos(roll);
+      p.x += 0.35 * across * sin(u * 5.0 + t);
+      p += (aRnd.xzw - 0.5) * vec3(0.05, 0.07, 0.07);
+      // Out of tune, each bird keeps its own idea of where to go
+      vec3 own = vec3(sin(aRnd.z * 91.0 + uT * 0.23), cos(aRnd.w * 77.0 - uT * 0.19), sin(aRnd.x * 383.0 + uT * 0.27));
+      p = mix(p, p * 0.75 + own * vec3(2.5, 1.35, 1.2) * (0.25 + aRnd.w * 0.75), uLoose * 0.80);
       float surge = 0.0;
-      for (int i = 0; i < 5; i++) { float d = back * 3.6 - uAges[i]; surge += exp(-d * d * 5.0) * exp(-uAges[i] * 0.25); }
-      float fold = pow(abs(cos(roll)), 3.0);
-      size = 0.44 + aRnd.w * aRnd.w * 0.62 + surge * 0.2;
-      vColor = mix(mix(SAPPHIRE, ICE, aRnd.z * 0.7 + surge * 0.3), mix(MOLTEN, CHAMPAGNE, aRnd.z * 0.6 + surge * 0.4), clamp(uGold * 1.3 - back * 0.3, 0.0, 1.0));
-      vAlpha = (0.13 + fold * 0.24 + surge * 0.30) * (1.0 - back * 0.55) * smoothstep(0.0, 0.05 + aRnd.w * 0.05, back);
+      for (int i = 0; i < 5; i++) { float d = u * 3.4 - uAges[i] * 1.2; surge += exp(-d * d * 9.0) * exp(-uAges[i] * 0.4); }
+      size = 0.24 + aRnd.w * aRnd.w * 0.34;
+      vColor = mix(mix(SAPPHIRE, ICE, 0.35 + surge * 0.6), mix(MOLTEN, CHAMPAGNE, 0.30 + surge * 0.7), uGold);
+      vAlpha = 0.20 + surge * 0.34;
     `
   );
-  const dusk = createLandscape({ water: true, horizon: -0.62, sunX: 0.95, hills: 0.7 });
+  // Looking straight up into evening: high thin cloud, lit from somewhere below the edge of the world
+  const dusk = fullView(
+    {}, '', /* glsl */ `
+      float up = q.y * 0.5 + 0.5;
+      // Cloud drawn out in long combed streets
+      vec2 c = vec2(q.x * 0.8 + q.y * 0.55, q.y * 2.3 - q.x * 0.35);
+      float bank = fbm(vec3(c * vec2(0.9, 1.5) + vec2(uT * 0.010, 0.0), uT * 0.006));
+      float g = smoothstep(0.0, 0.50, uGold * 1.65 - up * 1.10 - abs(q.x - 0.7) * 0.10 + (bank - 0.5) * 0.25);
+      vec3 low = kindle(vec3(0.020, 0.095, 0.260), vec3(0.560, 0.200, 0.036), g);
+      col = mix(low, vec3(0.0016, 0.0050, 0.0170), smoothstep(-0.10, 0.95, up)) * (0.46 + uBreath * 0.08);
+      float comb = fbm(vec3(c * vec2(2.4, 9.0) + bank * 2.0, 3.0));
+      float cloud = smoothstep(0.42, 0.78, bank * 0.75 + comb * 0.35);
+      col += low * cloud * (0.22 + comb * 0.42) * smoothstep(1.05, 0.10, up);
+      col += vec3(0.75, 0.86, 1.05) * stars(q) * smoothstep(0.35, 0.9, up) * (1.0 - cloud) * 0.6;
+    `
+  );
   group.add(dusk.mesh, flock.points);
   return {
     group, camera: { z: 7.6 }, center: [0, 0], dust: 0,
@@ -51,7 +60,9 @@ export function buildFlock(): GlassScene {
       strip.update(L);
       lightGrains(flock.uniforms, L);
       flock.uniforms.uLoose.value = 1 - smoothstep(0.1, 0.9, L.goal);
-      group.rotation.set(-0.35 + Math.sin(L.t * 0.07) * 0.18, Math.sin(L.t * 0.05) * 0.45, 0);
+      group.rotation.set(0, Math.sin(L.t * 0.05) * 0.35, 0);
+      group.position.y = 0.10;
+      group.scale.setScalar(1.22);
     }
   };
 }
@@ -63,7 +74,7 @@ export function buildGreatEye(): GlassScene {
   const view = fullView(
     { uScale: { value: scales } }, 'uniform float uScale[5];',
     /* glsl */ `
-      q *= 0.92 / min(1.0, uAspect * 0.92);
+      q *= 0.62;
       q += vec2(sin(uT * 0.11), cos(uT * 0.13)) * 0.012;
       float r = length(q);
       vec2 dir = q / max(r, 1e-4);
@@ -90,7 +101,7 @@ export function buildGreatEye(): GlassScene {
       float inner = smoothstep(ruff + 0.05, ruff - 0.05, s);
       float glow = 0.0;
       for (int i = 0; i < 5; i++) { float d = s - uAges[i] * 0.62; glow += exp(-d * d * 70.0) * exp(-uAges[i] * 0.55); }
-      float spread = smoothstep(s * 0.95 - 0.16, s * 0.95 + 0.16, uGold * 1.12 - 0.02 + (coarse - 0.5) * 0.22);
+      float spread = smoothstep(s * 0.95 - 0.16, s * 0.95 + 0.16, uGold * 1.12 - 0.02 + (coarse - 0.5) * 0.22) * smoothstep(0.02, 0.15, uGold);
       vec3 deep = mix(vec3(0.003, 0.040, 0.150), vec3(0.130, 0.032, 0.002), spread);
       vec3 body = mix(vec3(0.030, 0.300, 0.820), vec3(1.050, 0.390, 0.030), spread);
       vec3 hot = mix(vec3(0.550, 0.880, 1.300), vec3(1.650, 1.060, 0.360), spread);
@@ -101,12 +112,6 @@ export function buildGreatEye(): GlassScene {
       col *= mix(1.0, 0.10, smoothstep(0.80, 1.0, s));
       float outside = smoothstep(rim - 0.01, rim + 0.05, r);
       col = mix(col, body * 0.030 * exp(-(r - rim) * 3.2), outside);
-      // The wet curve of the eye: one soft window, and its faint echo below
-      vec2 w = q - vec2(-0.27, 0.34);
-      w = mat2(0.94, 0.34, -0.34, 0.94) * w;
-      float pane = smoothstep(0.17, 0.12, abs(w.x)) * smoothstep(0.115, 0.075, abs(w.y)) * (0.72 + 0.28 * smoothstep(-0.1, 0.1, w.y));
-      col += vec3(0.60, 0.78, 1.05) * pane * 0.20;
-      col += vec3(0.30, 0.45, 0.70) * smoothstep(0.34, 0.0, length((q - vec2(0.26, -0.42)) * vec2(1.0, 2.2))) * 0.07;
       // Deep in the pupil, the heart
       float spark = exp(-r * r * 2600.0) + exp(-r * r * 420.0) * 0.05;
       col += mix(vec3(0.5, 0.85, 1.3), vec3(1.6, 1.0, 0.35), uGold) * spark * (0.5 + uPulse * 0.8);
@@ -130,13 +135,14 @@ export function buildSea(): GlassScene {
     { uStorm: { value: 0 } }, 'uniform float uStorm;',
     /* glsl */ `
       float y = q.y - 0.17;
-      vec3 night = vec3(0.004, 0.010, 0.026), dusk = mix(vec3(0.015, 0.085, 0.230), vec3(0.420, 0.130, 0.018), uGold);
+      float gone = smoothstep(0.0, 1.0, uGold * 2.2 - length(vec2(q.x * 0.62, y * 1.4)));
+      vec3 night = vec3(0.004, 0.010, 0.026), dusk = kindle(vec3(0.015, 0.085, 0.230), vec3(0.420, 0.130, 0.018), gone);
       col = mix(dusk, night, smoothstep(0.0, 0.62, y));
       float cloud = fbm(vec3(q.x * 1.1 + uT * 0.012, y * 4.6, uT * 0.01));
       col *= 1.0 - smoothstep(0.42, 0.72, cloud) * (0.35 + uStorm * 0.5) * smoothstep(0.02, 0.3, y);
       vec2 sun = vec2(q.x, y - 0.03 - uGold * 0.10);
       float d = length(sun);
-      vec3 light = mix(vec3(0.42, 0.72, 1.15), vec3(1.70, 0.92, 0.26), uGold);
+      vec3 light = mix(vec3(0.42, 0.72, 1.15), vec3(1.70, 0.92, 0.26), smoothstep(0.05, 0.45, uGold));
       col += light * (exp(-d * d * 1500.0) * 0.0 + smoothstep(0.074, 0.066, d) * (0.75 + uGold * 1.1) + exp(-d * 6.5) * (0.12 + uGold * 0.40) + exp(-abs(y) * 16.0) * exp(-abs(q.x) * 0.9) * (0.10 + uGold * 0.25));
       col += vec3(0.7, 0.85, 1.1) * stars(q) * smoothstep(0.18, 0.6, y) * (0.5 - uGold * 0.2) * (1.0 - uStorm * 0.6);
       col *= 0.94 + uBreath * 0.12;
@@ -162,8 +168,9 @@ export function buildSea(): GlassScene {
       for (int i = 0; i < 6; i++) {
         vec2 d = vec2(cos(a), sin(a));
         float s = sin(dot(w, d) * k + t * sqrt(k) * 1.5);
-        chop += (1.0 - abs(s)) * amp;
-        w += d * s * amp * 0.9;
+        // Rounded backs with a soft crest, not folded paper
+        chop += (1.0 - sqrt(s * s + 0.05 + 0.10 * float(i))) * amp;
+        w += d * s * amp * 0.55;
         amp *= 0.60; k *= 1.72; a += 2.17;
       }
       h += chop * (0.10 + uStorm * 1.65) * (1.0 - uIce);
@@ -187,7 +194,7 @@ export function buildSea(): GlassScene {
         }
       `,
       fragmentShader: /* glsl */ `
-        varying vec3 vW; ${FIELD}
+        varying vec3 vW; ${FIELD} ${NOISE_GLSL}
         void main() {
           vec2 p = vW.xz;
           float dist = length(vW - cameraPosition);
@@ -201,20 +208,21 @@ export function buildSea(): GlassScene {
           float nv = clamp(-dot(v, n), 0.0, 1.0);
           float fres = 0.03 + 0.97 * pow(1.0 - nv, 5.0);
           vec3 r = reflect(v, n); r.y = abs(r.y);
-          vec3 dusk = mix(vec3(0.018, 0.105, 0.280), vec3(0.520, 0.170, 0.024), uGold);
+          float g = smoothstep(0.0, 0.55, uGold * 1.75 - abs(p.x) / max(1.0, dist) * 1.7);
+          vec3 dusk = kindle(vec3(0.018, 0.105, 0.280), vec3(0.520, 0.170, 0.024), g);
           vec3 sky = mix(dusk, vec3(0.004, 0.010, 0.026), smoothstep(0.0, 0.42, r.y));
           vec3 sun = normalize(vec3(0.0, 0.055 + uGold * 0.05, -1.0));
-          vec3 light = mix(vec3(0.42, 0.72, 1.15), vec3(1.75, 0.90, 0.22), uGold);
+          vec3 light = mix(vec3(0.42, 0.72, 1.15), vec3(1.75, 0.90, 0.22), g);
           float glint = pow(max(dot(r, sun), 0.0), 260.0) * 2.6 + pow(max(dot(r, sun), 0.0), 26.0) * 0.30;
-          vec3 deep = mix(vec3(0.001, 0.012, 0.034), vec3(0.020, 0.008, 0.006), uGold);
+          vec3 deep = mix(vec3(0.001, 0.012, 0.034), vec3(0.020, 0.008, 0.006), g);
           // Light shines through the thin top of each wave
           float crest = smoothstep(0.05, 0.62, h) * pow(clamp(dot(v, vec3(0.0, 0.0, -1.0)), 0.0, 1.0), 2.0);
-          vec3 through = mix(vec3(0.010, 0.220, 0.420), vec3(0.720, 0.250, 0.020), uGold);
+          vec3 through = mix(vec3(0.010, 0.220, 0.420), vec3(0.720, 0.250, 0.020), g);
           vec3 c = deep + through * crest * (0.22 + uBreath * 0.16) * (1.0 - uIce) + sky * fres + light * glint * (0.45 + uGold * 0.85);
           float foam = smoothstep(0.24, 0.52, h - 0.10) * uStorm * (0.5 + 0.5 * sin(p.x * 19.0 + sin(p.y * 23.0) * 2.0));
           c += vec3(0.30, 0.44, 0.62) * foam * 0.30;
-          vec2 g = fract(p * 0.55 + vec2(floor(p.y * 0.55) * 0.5, 0.0)) - 0.5;
-          float crack = smoothstep(0.455, 0.5, max(abs(g.x), abs(g.y)));
+          vec2 plate = fract(p * 0.55 + vec2(floor(p.y * 0.55) * 0.5, 0.0)) - 0.5;
+          float crack = smoothstep(0.455, 0.5, max(abs(plate.x), abs(plate.y)));
           c = mix(c, vec3(0.045, 0.110, 0.190) + sky * 0.7 + light * glint * 0.4 + vec3(0.15, 0.55, 1.0) * crack * 0.5, uIce);
           // Each beat leaves you as a line of light on the water
           float reach = length(p - vec2(0.0, 3.2));

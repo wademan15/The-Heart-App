@@ -1,158 +1,137 @@
-/** Chamber III, The Living Vessel: the body around the heart, and how still it can become. */
+/** Chamber III, The Living Vessel: the field around the heart, a lake that holds the sky, and the heart itself. */
 
 import * as THREE from 'three';
-
-import {
-  createSmokedBackWallMaterial,
-  createSmokedObsidianShaderMaterial
-} from '../glassHeartAnatomy.ts';
-import type { AlienRenderFrame } from '../alienTypes.ts';
-import { createHeartLight } from '../heartLight.ts';
-import { buildSeamlessConceptCHeartMesh } from '../smokedHeartSdf.ts';
-import { clamp, type Living } from '../livingGlassKit.ts';
-import { createLandscape, horizonOf } from './landscape.ts';
+import { createBandHeart } from '../bandHeart.ts';
+import { clamp, fullView, glassPearl, grains, lightGrains, smoothstep, type GlassTextures } from '../livingGlassKit.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
-let heartGeo: THREE.BufferGeometry | null = null;
-
-/** How hard the heart is squeezing at this point of the beat, 0..1. */
-export function squeeze(phase: number): number {
-  if (phase < 0.16) return 0.25 * (phase / 0.16);
-  if (phase < 0.44) return 0.25 + 0.75 * Math.sin(((phase - 0.16) / 0.28) * Math.PI * 0.68);
-  if (phase < 0.56) return (1 - (phase - 0.44) / 0.12) * 0.84;
-  return 0;
-}
-
-/** The glass heart with its living light, small enough to sit inside another scene. */
-export function glassHeart(scale: number, count = 7000) {
-  // Cloned so each scene can free its own copy
-  heartGeo ??= buildSeamlessConceptCHeartMesh(44).geometry;
-  const geo = heartGeo.clone();
-  const front = createSmokedObsidianShaderMaterial();
-  const back = createSmokedBackWallMaterial();
-  const light = createHeartLight(count, scale);
+/** III-A: the heart's field, and you are inside it. Lines of light leave from one end and come home to the other. */
+export function buildHeartField(tex: GlassTextures): GlassScene {
   const group = new THREE.Group();
-  const backMesh = new THREE.Mesh(geo, back);
-  backMesh.renderOrder = 1;
-  const frontMesh = new THREE.Mesh(geo, front);
-  frontMesh.renderOrder = 5;
-  group.add(backMesh, light.points, frontMesh);
-  group.scale.setScalar(scale);
+  const field = new THREE.Group();
+  field.rotation.set(0.25, 0, -0.62);
+  group.add(field);
+  const lines = grains(
+    90000, { uCalm: { value: 0 } }, 'uniform float uCalm;',
+    /* glsl */ `
+      const float LINES = 150.0;
+      float line = floor(aRnd.x * LINES);
+      float seed = fract(line * 0.61803), seed2 = fract(line * 0.7548777);
+      // Each line is a true dipole line: out from one pole, around, and back into the other
+      float reach = 0.9 + pow(seed, 1.4) * 6.4;
+      float way = fract(aRnd.y + uT * 0.018 * (1.3 - seed * 0.6));
+      float th = 0.10 + way * 2.9416;
+      float s = sin(th);
+      float r = reach * s * s * (0.95 + uBreath * 0.11);
+      float phi = seed2 * 6.28318 + uT * 0.03 + (th - 1.57) * 0.55;
+      float rough = 1.0 - uCalm;
+      phi += rough * 0.55 * sin(th * 5.0 + line * 1.7 + uT * 0.30) * s;
+      r *= 1.0 + rough * 0.20 * sin(th * 7.0 + line * 2.3 - uT * 0.36);
+      vec3 q = vec3(cos(phi) * r * s, r * cos(th), sin(phi) * r * s);
+      p = q + (aRnd.zxw - 0.5) * (0.010 + 0.035 * rough);
+      float surge = 0.0;
+      for (int i = 0; i < 5; i++) { float d = length(q) - uAges[i] * 2.3; surge += exp(-d * d * 3.2) * exp(-uAges[i] * 0.55); }
+      float near = exp(-length(q) * 0.85);
+      float mouth = smoothstep(0.05, 1.0, length(q));
+      size = 0.16 + aRnd.w * aRnd.w * 0.24 + surge * 0.12;
+      vColor = mix(mix(SAPPHIRE, ICE, near + surge * 0.4), mix(MOLTEN, CHAMPAGNE, near + surge * 0.4), uGold);
+      vAlpha = (0.15 + near * 0.30 + surge * 0.46) * (1.0 - 0.45 * seed) * (0.10 + 0.90 * mouth);
+    `
+  );
+  field.add(lines.points);
+  const source = glassPearl(0.10, tex, 26);
+  group.add(source.group);
   return {
-    group,
-    update: (f: AlienRenderFrame, L: Living, presence = 1) => {
-      const env = squeeze(f.beatPhase);
-      const twist = ((clamp(f.hvmbTwistDeg || 15, 6, 26) * Math.PI) / 180) * env;
-      light.update(f, L, env, twist, L.gold, presence);
-      for (const m of [front, back]) {
-        m.uniforms.uPulse.value = L.pulse * presence;
-        m.uniforms.uNetTwistRad.value = twist;
-        m.uniforms.uSystolicEnv.value = env;
-        m.uniforms.uOpacity.value = 0.3 + presence * 0.7;
-      }
+    group, camera: { z: 7.2 }, center: [0, 0], dust: 0.4,
+    update: (f, L) => {
+      field.rotation.y = L.t * 0.05;
+      lightGrains(lines.uniforms, L);
+      lines.uniforms.uCalm.value = smoothstep(0.1, 0.9, (clamp(f.stillness, 0, 1) + L.goal) * 0.5);
+      source.light(L);
     }
   };
 }
 
-/** III-B: your heart above black water. Each beat ripples it; when the body is still, the water shows the heart whole. */
+/** III-B: a lake at night. While you move, the wind breaks the sky into pieces. Be still and it holds every star. */
 export function buildStillPool(): GlassScene {
   const group = new THREE.Group();
-  const WATER = -0.95;
-  const HEART_Y = 0.78;
-  const heart = glassHeart(0.72);
-  heart.group.position.y = HEART_Y;
-  const mirrored = glassHeart(0.72, 4000);
-  mirrored.group.scale.set(0.72, -0.72, 0.72);
-  mirrored.group.position.y = 2 * WATER - HEART_Y;
-  group.add(heart.group, mirrored.group);
-
-  const uniforms: Record<string, THREE.IUniform> = {
-    uT: { value: 0 }, uAges: { value: [99, 99, 99, 99, 99] }, uStill: { value: 0 }, uGold: { value: 0 }, uBreath: { value: 0.5 },
-    uPulse: { value: 0 }
-  };
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(60, 40),
-    new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: /* glsl */ `
-        varying vec3 vW;
-        void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uT, uStill, uGold, uBreath, uPulse; uniform float uAges[5];
-        varying vec3 vW;
-        vec2 slope(vec2 p) {
-          float r = length(p) + 1e-3;
-          float s = 0.0;
-          for (int i = 0; i < 5; i++) {
-            float front = uAges[i] * 1.55;
-            float d = r - front;
-            s -= d * exp(-d * d * 1.1) * 0.55 * exp(-uAges[i] * 0.42) / (0.6 + r * 0.35);
-          }
-          vec2 ring = p / r * s * 0.16;
-          float n = 1.0 - uStill;
-          vec2 fuss = vec2(
-            sin(p.x * 5.1 + p.y * 2.3 + uT * 1.3) + sin(p.x * 9.7 - p.y * 4.1 - uT * 1.7) * 0.6,
-            cos(p.y * 6.3 - p.x * 1.9 + uT * 1.1) + cos(p.y * 11.0 + p.x * 3.7 + uT * 1.5) * 0.6
-          ) * 0.075 * n * n;
-          return ring + fuss + vec2(sin(p.x * 1.3 + uT * 0.3), cos(p.y * 1.1 + uT * 0.26)) * 0.010;
-        }
-        // Everything the water can see: the glow of the heart and the ring of breath around it
-        vec3 seen(vec3 o, vec3 d) {
-          vec3 c = vec3(0.0, ${HEART_Y.toFixed(2)}, 0.0);
-          vec3 oc = c - o;
-          float along = max(0.0, dot(oc, d));
-          float miss = length(oc - d * along);
-          vec3 ember = mix(vec3(0.02, 0.26, 0.90), vec3(1.20, 0.46, 0.05), uGold);
-          vec3 col = ember * exp(-miss * miss * 2.2) * (0.42 + uPulse * 0.30);
-          // The sky behind, and the low light off to one side
-          float side = d.x / max(0.05, -d.z);
-          col += mix(vec3(0.010, 0.050, 0.135), vec3(0.42, 0.15, 0.03), uGold) * exp(-abs(d.y) * 3.4) * (0.35 + 0.65 * exp(-pow(side + 0.36, 2.0) * 9.0));
-          return col + vec3(0.010, 0.020, 0.042) * exp(-abs(d.y) * 5.0);
-        }
-        void main() {
-          vec2 s = slope(vW.xz);
-          vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
-          vec3 v = normalize(vW - cameraPosition);
-          vec3 r = reflect(v, n);
-          float f = pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 3.0);
-          vec3 col = seen(vW, r) * (0.42 + f * 0.6);
-          float crest = clamp(dot(n, normalize(vec3(0.0, 0.5, -0.85))) - 0.50, 0.0, 1.0);
-          col += mix(vec3(0.20, 0.42, 0.80), vec3(0.95, 0.52, 0.16), uGold * 0.8) * pow(clamp(length(s) * 3.4, 0.0, 1.0), 1.7) * (0.10 + crest * 0.45) * exp(-length(vW.xz) * 0.22);
-          float dist = length(vW.xz);
-          col *= exp(-max(0.0, dist - 3.0) * 0.16);
-          // Clear water lets the mirrored heart through; troubled water hides it
-          float clear = smoothstep(0.35, 0.95, uStill) * exp(-dist * dist * 0.10) * (1.0 - clamp(length(s) * 2.2, 0.0, 0.8));
-          gl_FragColor = vec4(col, (1.0 - clear * 0.72) * smoothstep(9.5, 3.5, dist));
-        }
-      `,
-      transparent: true,
-      depthWrite: false
-    })
+  const view = fullView(
+    { uStill: { value: 0 } },
+    /* glsl */ `
+      uniform float uStill;
+      // The Milky Way standing up out of the lake
+      vec3 heavens(vec2 p, float soft) {
+        vec2 c = p - vec2(0.10, 0.0);
+        float a = 1.02;
+        vec2 m = vec2(c.x * sin(a) - c.y * cos(a), c.x * cos(a) + c.y * sin(a));
+        float wander = (fbm(vec3(m.y * 1.6, 2.0, 0.0)) - 0.5) * 0.22;
+        float d = m.x - wander;
+        float band = exp(-d * d * 14.0);
+        float cloud = fbm(vec3(m * 3.4, 1.0)), fine = fbm(vec3(m * 9.0, 4.0));
+        float rift = smoothstep(0.42, 0.66, fbm(vec3(m.x * 5.5, m.y * 2.4, 7.0))) * exp(-pow((d + 0.02) / 0.13, 2.0));
+        float bulge = exp(-dot(c - vec2(0.02, 0.26), c - vec2(0.02, 0.26)) * 9.0);
+        float g = smoothstep(0.0, 0.7, uGold * 1.8 - length(c - vec2(0.02, 0.26)) * 1.05 - (cloud - 0.5) * 0.7);
+        vec3 cool = vec3(0.085, 0.190, 0.420), warm = vec3(0.640, 0.330, 0.105);
+        vec3 col = vec3(0.0016, 0.0042, 0.0125) + kindle(cool, warm, g) * 0.055 * exp(-p.y * 2.6);
+        float beat = 0.0;
+        for (int i = 0; i < 5; i++) { float w = length(c - vec2(0.02, 0.26)) - uAges[i] * 0.55; beat += exp(-w * w * 9.0) * exp(-uAges[i] * 0.8); }
+        float milk = band * (0.22 + 0.95 * cloud * cloud) * (0.55 + 0.75 * fine) + bulge * (0.40 + uPulse * 0.12);
+        col += kindle(cool, warm, g) * milk * (1.0 - rift * 0.86) * (0.80 + uBreath * 0.30 + beat * 0.55);
+        float s = stars(p) + stars(p * 1.7 + 5.0) * 0.5 + (stars(p * 2.6 + 11.0) + stars(p * 3.7 + 23.0)) * band * 0.9;
+        col += mix(vec3(0.80, 0.90, 1.10), vec3(1.25, 1.00, 0.68), g * 0.8) * s * (1.0 - rift * 0.6) * soft;
+        return col;
+      }
+    `,
+    /* glsl */ `
+      float shore = -0.04;
+      float y = q.y - shore;
+      float land = 0.030 + 0.034 * wave(clamp(q.x / (2.0 * uAspect) + 0.5, 0.0, 1.0)) + 0.050 * fbm(vec3(q.x * 2.3, 1.0, 0.0)) + 0.006 * noise(vec3(q.x * 70.0, 3.0, 0.0));
+      if (y > 0.0) {
+        col = mix(vec3(0.0006, 0.0012, 0.0026), heavens(vec2(q.x, y), 1.0), smoothstep(-0.002, 0.002, y - land));
+      } else {
+        float far = 1.0 / (0.045 - y);
+        vec2 w = vec2(q.x * far, far);
+        float wind = 1.0 - uStill;
+        // Wind over water: small steep waves near, a shimmer far off
+        vec2 n = vec2(noise(vec3(w * vec2(1.6, 1.3), uT * 0.35)), noise(vec3(w * vec2(1.5, 1.7) + 9.0, uT * 0.32))) - 0.5;
+        n += 0.55 * (vec2(noise(vec3(w * vec2(4.1, 3.2), uT * 0.55)), noise(vec3(w * vec2(3.9, 3.6) + 5.0, uT * 0.6))) - 0.5);
+        float amp = (0.004 + wind * 0.17) * smoothstep(0.0, 0.5, -y + 0.06);
+        vec2 r = vec2(q.x + n.x * amp * 0.9, max(0.0, -y + n.y * amp * 2.2));
+        float landR = land + n.y * amp;
+        vec3 sky = heavens(r, 1.0 - wind * 0.65);
+        col = mix(vec3(0.0006, 0.0012, 0.0026), sky, smoothstep(-0.003 - wind * 0.02, 0.003 + wind * 0.02, r.y - landR));
+        col *= mix(0.86, 0.60, smoothstep(0.0, 1.0, -y));
+        col += vec3(0.0008, 0.0022, 0.0052);
+      }
+      // Mist lying along the far shore, breathing
+      col += mix(vec3(0.020, 0.055, 0.125), vec3(0.200, 0.095, 0.030), uGold) * exp(-abs(y) * 26.0) * (0.25 + uBreath * 0.45) * (0.5 + fbm(vec3(q.x * 1.6 + uT * 0.01, y * 9.0, 1.0)));
+    `
   );
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = WATER;
-  water.renderOrder = 8;
-  group.add(water);
-
-  const land = createLandscape({ water: true, horizon: horizonOf(1.15, -0.05, 9.6), sunX: -1.05, hills: 0.8 });
-  group.add(land.mesh);
-  // The water is drawn after what it mirrors and before what stands above it
-  heart.group.traverse((o) => { o.renderOrder += 10; });
+  group.add(view.mesh);
+  let still = 0;
   return {
-    group, camera: { z: 9.6, y: 1.15, lookY: -0.05 }, center: [0, HEART_Y], dust: 0.5,
+    group, camera: { z: 9 }, center: [0, 0.6], dust: 0,
     update: (f, L, _w, aspect) => {
-      land.light(L, aspect);
-      const still = clamp(f.stillness, 0, 1);
-      heart.group.rotation.y = mirrored.group.rotation.y = Math.sin(L.t * 0.12) * 0.4;
+      view.light(L, aspect);
+      const want = smoothstep(0.15, 0.95, clamp(f.stillness, 0, 1));
+      still += (want - still) * (L.reset ? 1 : 1 - Math.exp(-L.dt * 0.9));
+      view.uniforms.uStill.value = still;
+    }
+  };
+}
+
+/** III-E: the heart as it really is, one band of muscle wound into a double helix. */
+export function buildGlassHeart(): GlassScene {
+  const group = new THREE.Group();
+  const heart = createBandHeart(1.3, 14000);
+  group.add(heart.group);
+  return {
+    group, camera: { z: 7.4, y: 0.25 }, center: [0, 0], dust: 1,
+    update: (f, L) => {
+      heart.group.rotation.y = Math.sin(L.t * 0.11) * 0.75;
+      heart.group.scale.setScalar(1.3 * (1 + (L.breath - 0.5) * 0.04));
+      heart.group.position.set(0.12, -0.30, 0);
       heart.update(f, L);
-      mirrored.update(f, L);
-      uniforms.uT.value = L.t;
-      uniforms.uStill.value = still;
-      uniforms.uGold.value = L.gold;
-      uniforms.uBreath.value = L.breath;
-      uniforms.uPulse.value = L.pulse;
-      for (let i = 0; i < 5; i++) uniforms.uAges.value[i] = L.beatAges[i];
     }
   };
 }

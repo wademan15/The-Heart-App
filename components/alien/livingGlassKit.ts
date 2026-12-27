@@ -117,9 +117,14 @@ export function createGlassTextures(): GlassTextures {
 }
 
 const COOL = new THREE.Color(0x38bdf8);
+const DAWN = new THREE.Color(0xfff0d4);
 const GOLD = new THREE.Color(0xffab3d);
 
-export const goldTint = (out: THREE.Color, gold: number) => out.copy(COOL).lerp(GOLD, clamp(gold, 0, 1));
+/** Blue to gold by way of warm white, since the straight road between them is grey. */
+export const goldTint = (out: THREE.Color, gold: number) => {
+  const g = clamp(gold, 0, 1);
+  return g < 0.5 ? out.copy(COOL).lerp(DAWN, g * 2) : out.copy(DAWN).lerp(GOLD, g * 2 - 1);
+};
 
 function shellMaterials(thick: number) {
   const back = createSmokedGlassBackMaterial({ tintHex: 0x0b366a, opacity: 0.56 });
@@ -273,14 +278,14 @@ export function grains(
   geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 4));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 60);
   const all: Record<string, THREE.IUniform> = {
-    uT: { value: 0 }, uBreath: { value: 0.5 }, uPulse: { value: 0 }, uGold: { value: 0 }, uGoal: { value: 0 },
+    uT: { value: 0 }, uBreath: { value: 0.5 }, uPulse: { value: 0 }, uGoldAll: { value: 0 }, uGoal: { value: 0 },
     uPx: { value: 1 }, uDim: { value: 1 }, uAges: { value: new Array<number>(BEAT_SLOTS).fill(NO_BEAT) },
     ...uniforms
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: all,
     vertexShader: /* glsl */ `
-      uniform float uT, uBreath, uPulse, uGold, uGoal, uPx, uDim;
+      uniform float uT, uBreath, uPulse, uGoldAll, uGoal, uPx, uDim;
       uniform float uAges[${BEAT_SLOTS}];
       attribute vec4 aRnd;
       varying vec3 vColor;
@@ -295,6 +300,8 @@ export function grains(
         float size = 1.0;
         vColor = SAPPHIRE;
         vAlpha = 1.0;
+        // Each grain turns to gold in its own time, so halfway there is some of each and never a muddy mix
+        float uGold = smoothstep(aRnd.z * 0.72, aRnd.z * 0.72 + 0.28, uGoldAll);
         ${body}
         vAlpha *= uDim;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -352,13 +359,18 @@ export const NOISE_GLSL = /* glsl */ `
                mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
   }
   float fbm(vec3 p) { return noise(p) * 0.52 + noise(p * 2.03 + 3.1) * 0.27 + noise(p * 4.1 + 7.7) * 0.14 + noise(p * 8.3 + 1.3) * 0.07; }
+  // From blue to gold by way of candle white, so nothing in between turns to mud
+  vec3 kindle(vec3 cool, vec3 warm, float g) {
+    vec3 mid = vec3(1.0, 0.86, 0.68) * dot(cool + warm, vec3(0.23, 0.45, 0.17));
+    return g < 0.5 ? mix(cool, mid, smoothstep(0.0, 0.5, g)) : mix(mid, warm, smoothstep(0.5, 1.0, g));
+  }
   // Stars scattered at random, none of them on a grid
   float stars(vec2 p) {
     float sum = 0.0;
     for (int k = 0; k < 2; k++) {
       vec2 s = p * (24.0 + float(k) * 17.0) + float(k) * 31.7, g = floor(s);
       float d = length(s - g - 0.15 - 0.7 * vec2(h21(g + 3.1), h21(g + 57.7)));
-      sum += step(0.72, h21(g + 141.3)) * exp(-d * d * (700.0 - float(k) * 260.0)) * pow(h21(g + 9.4), 2.0) * 1.5;
+      sum += step(0.90, h21(g + 141.3)) * exp(-d * d * (700.0 - float(k) * 260.0)) * pow(h21(g + 9.4), 2.0) * 1.5;
     }
     return sum;
   }
@@ -437,7 +449,7 @@ export function lightGrains(u: Record<string, THREE.IUniform>, L: Living, gold =
   u.uT.value = L.t;
   u.uBreath.value = L.breath;
   u.uPulse.value = L.pulse;
-  u.uGold.value = gold;
+  u.uGoldAll.value = gold;
   u.uGoal.value = L.goal;
   for (let i = 0; i < BEAT_SLOTS; i++) u.uAges.value[i] = L.beatAges[i];
 }

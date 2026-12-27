@@ -1276,7 +1276,6 @@ function buildLook1CSpectralHarp(
       const norm = (i / 48) * 2 - 1;
       pts.push(new THREE.Vector3(norm * SPAN_X * 0.51, sign * (2.18 + norm * norm * 0.34), -0.02));
     }
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), railMat));
   }
 
   // 3. 24 Dark Smoked-Crystal Anchor Beads + 10 Live Oscillating HRV Frequency Filaments
@@ -1301,7 +1300,6 @@ function buildLook1CSpectralHarp(
     const botBead = new THREE.Mesh(beadGeo, bMat);
     botBead.position.set(x, -yTop - 0.04, 0);
     botBead.renderOrder = 6;
-    group.add(topBead, botBead);
 
     if (!isGold && !isSap) {
       const strMat = createHarpOuterStringMaterial();
@@ -1480,6 +1478,8 @@ function buildLook1CSpectralHarp(
     acousticRings.scale.setScalar(0.92 + f.breathVal * 0.10 + harpReward * 0.04);
   };
 
+  // The strings run on past the top and bottom of the view
+  group.scale.set(1.12, 1.5, 1.12);
   return { group, update, anchors };
 }
 
@@ -1586,6 +1586,7 @@ function buildLook1DWaveCanyon(
       depthWrite: false
     })
   );
+  starPoints.visible = false;
   group.add(starPoints);
 
   // 4. Razor-Sharp Golden Solar-Eclipse Ring resting cleanly in the misty canyon horizon!
@@ -1713,6 +1714,7 @@ function buildLook1DWaveCanyon(
   mistCloud.renderOrder = 5;
   eclipseGroup.add(mistCloud);
 
+  eclipseGroup.visible = false;
   group.add(eclipseGroup);
 
   // 5. Blazing 6-Strand Additive Fiber-Optic Molten-Gold & Electric Ice-Sapphire Valley River (+ mirror reflection!)
