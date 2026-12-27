@@ -1,6 +1,10 @@
-import React from 'react';
+import React, { useContext, useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useCalmAdvice, useCalmReadout, useSpokenLine } from '../../../hooks/useCalmReadout';
+import { useInstrumentJourney } from '../../../hooks/useInstrumentJourney';
 import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
+import { getActiveThemeCanvasPalette } from '../../../services/themeRuntime';
+import { ModuleIdContext } from '../../ModuleWrapper';
 
 export interface IntuitiveLiveCoaching {
   text: string;
@@ -153,46 +157,32 @@ export const IntuitiveBentoCard: React.FC<{
   );
 };
 
+/**
+ * One quiet line for a card's own score. It stays in the breath colour however high it reads and
+ * turns gold only while the open instrument is at its goal (config/instrumentJourneys.ts).
+ */
 export const SegmentedReserveBar: React.FC<{
   pct: number | null;
   isDarkMode: boolean;
   ariaLabel?: string;
-}> = ({ pct: livePct, isDarkMode, ariaLabel = 'Segmented reserve gauge' }) => {
+}> = ({ pct: livePct, isDarkMode, ariaLabel = 'Score' }) => {
   const pct = useCalmReadout(livePct);
-  const filledSegs = pct !== null ? Math.max(1, Math.round(Math.max(0, Math.min(100, pct)) / 10)) : 0;
+  const live = useInstrumentJourney().getLive();
+  const atGoal = live.atGoal && live.id === useContext(ModuleIdContext);
+  const palette = getActiveThemeCanvasPalette();
   return (
     <div
-      className="grid grid-cols-10 gap-1.5"
+      className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/75' : 'bg-slate-200/85'}`}
       role="img"
       aria-label={pct === null ? ariaLabel : `${ariaLabel}, ${Math.round(pct)} percent`}
     >
-      {Array.from({ length: 10 }, (_, idx) => {
-        const lit = idx < filledSegs;
-        return (
-          <div
-            key={idx}
-            className={`h-6 rounded-md transition-all duration-300 ${
-              lit
-                ? 'shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
-                : isDarkMode
-                  ? 'bg-slate-800/75'
-                  : 'bg-slate-200/85'
-            }`}
-            style={
-              lit
-                ? {
-                    backgroundColor:
-                      idx >= 7
-                        ? 'var(--ht-wave-2)'
-                        : idx >= 4
-                          ? 'var(--ht-wave-1)'
-                          : 'var(--ht-wave-0)'
-                  }
-                : undefined
-            }
-          />
-        );
-      })}
+      <div
+        className="h-full rounded-full transition-[width,background-color] duration-700"
+        style={{
+          width: `${pct === null ? 0 : Math.max(0, Math.min(100, pct))}%`,
+          backgroundColor: atGoal ? palette.goal : palette.breathLine
+        }}
+      />
     </div>
   );
 };
@@ -322,25 +312,43 @@ export const IntuitiveCommandBar: React.FC<{
   const { cardSurface } = getIntuitiveBentoSurface(isDarkMode);
   const coaching = useCalmAdvice(liveCoaching);
   const adviceRow = useSteadyHeight<HTMLDivElement>(coaching?.text);
+  // A phone shows the sentence and the main action; the rest is one tap deeper
+  const [showMore, setShowMore] = useState(false);
+  const moreId = useId();
+  const moreCls = showMore ? '' : 'max-sm:hidden';
   const coachingStyles = coaching ? getCoachingToneClasses(coaching.tone, isDarkMode) : null;
   return (
     <div
       data-intuitive-command-bar="true"
       className={`rounded-2xl border px-3 py-2 flex flex-col gap-2 min-w-0 ${cardSurface}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+      <div id={moreId} className="flex flex-wrap items-center justify-between max-sm:justify-start gap-2 min-w-0">
         {primary && (
-          <div data-intuitive-primary="true" className="flex flex-wrap items-center gap-2 min-w-0">
+          <div data-intuitive-primary="true" className="flex max-sm:contents flex-wrap items-center gap-2 min-w-0">
             {primary}
           </div>
         )}
-        {controls && <div className="flex flex-wrap items-center gap-2 min-w-0">{controls}</div>}
-        {utilities && <div className="flex flex-wrap items-center gap-2 ml-auto">{utilities}</div>}
+        {(controls || utilities) && (
+          <button
+            type="button"
+            onClick={() => setShowMore(v => !v)}
+            aria-expanded={showMore}
+            aria-controls={moreId}
+            className={`sm:hidden ml-auto h-9 px-2.5 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium whitespace-nowrap ${
+              isDarkMode ? 'text-slate-300' : 'text-slate-700'
+            }`}
+          >
+            <span>{showMore ? 'Less' : 'More'}</span>
+            <ChevronDown size={13} aria-hidden="true" className={showMore ? 'rotate-180' : ''} />
+          </button>
+        )}
+        {controls && <div className={`flex flex-wrap items-center gap-2 min-w-0 ${moreCls}`}>{controls}</div>}
+        {utilities && <div className={`flex flex-wrap items-center gap-2 ml-auto ${moreCls}`}>{utilities}</div>}
       </div>
       {coaching && coachingStyles && (
         <div
           ref={adviceRow}
-          className={`relative pt-1.5 border-t flex items-center gap-2 text-xs leading-snug min-w-0 ${
+          className={`relative max-sm:order-first sm:pt-1.5 sm:border-t max-sm:text-sm flex items-center gap-2 text-xs leading-snug min-w-0 ${
             isDarkMode ? 'border-slate-800/75' : 'border-slate-200'
           } ${coachingStyles.text}`}
         >

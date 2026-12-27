@@ -716,8 +716,28 @@ html[data-motion='calm'] *::after {
     order: 10;
   }
 
+  /* The second column holds the living picture and its small tiles: unfold it, too. */
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]) > div:not([data-intuitive-bento-card]),
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]) > div:not([data-intuitive-bento-card]) {
+    display: contents;
+  }
+
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]) > div:not([data-intuitive-bento-card]) > *,
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]) > div:not([data-intuitive-bento-card]) > * {
+    order: 10;
+  }
+
+  /* The living picture leads; the score dial follows it. A card marked data-mobile-primary-picture
+     leads instead where the first card is the living picture. */
   [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > :first-child,
   [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > :first-child {
+    order: 0;
+  }
+
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > [data-intuitive-bento-card="true"]:nth-child(2),
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > [data-intuitive-bento-card="true"]:nth-child(2),
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > div:not([data-intuitive-bento-card]) > :first-child,
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]):not(:has(> [data-mobile-primary-picture="true"])) > div:not([data-intuitive-bento-card]) > :first-child {
     order: -20;
   }
 

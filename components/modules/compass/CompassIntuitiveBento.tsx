@@ -384,6 +384,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Live Nervous-System Compass + Calm vs Drive Balance Bar */}
         <IntuitiveBentoCard
+          mobilePrimaryPicture
           title="Live Nervous-System Compass"
           caption="Shows whether your calming brake or stress drive is leading right now."
           rightHeader={

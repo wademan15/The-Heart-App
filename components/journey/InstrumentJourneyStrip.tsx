@@ -1,32 +1,65 @@
 import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
+import { useCalmReadout } from '../../hooks/useCalmReadout';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
-import { MIN_VISIT_SEC, formatJourneyValue, viewJourney } from '../../services/instrumentJourney';
+import { MIN_VISIT_SEC, formatJourneyValue, goalInWords, viewJourney } from '../../services/instrumentJourney';
+import { getActiveThemeCanvasPalette } from '../../services/themeRuntime';
 import { useLens } from '../shared/lens';
 import { InstrumentJourneyDetail } from './InstrumentJourneyDetail';
 
 const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
-/** Small "Step 2 of 5" in the title row; it brings the journey under the picture into view. */
-export const JourneyStepChip: React.FC<{ id: string; isDarkMode: boolean }> = ({ id, isDarkMode }) => {
+/**
+ * Where you are and where the goal is, in the title row. It brings the journey into view.
+ * An instrument with no goal, or no reading yet, keeps its own readout beside it.
+ */
+export const JourneyGoalChip: React.FC<{ id: string; isDarkMode: boolean; readout?: React.ReactNode }> = ({
+  id,
+  isDarkMode,
+  readout
+}) => {
   const journey = useInstrumentJourney();
+  const { isIntuitive } = useLens();
+  const live = journey.getLive();
+  const value = useCalmReadout(live.id === id ? live.value : null);
   const spec = INSTRUMENT_JOURNEYS[id];
-  if (!spec) return null;
+  if (!spec) return <>{readout}</>;
+
   const view = viewJourney(spec, journey.visitsOf(id));
-  const place = Math.min(view.current + 1, view.steps.length);
+  const measure = isIntuitive ? spec.label.plain : spec.label.exact;
+  const atGoal = live.id === id && live.atGoal;
+  const place = goalInWords(spec, view.goal, view.range, isIntuitive);
+  const showsValue = value !== null && view.goal !== null;
   return (
-    <button
-      type="button"
-      onClick={() => document.getElementById(`journey-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-      aria-label={`Your journey: step ${place} of ${view.steps.length}`}
-      title="Show your journey"
-      className={`text-[11px] tabular-nums whitespace-nowrap underline-offset-2 hover:underline ${
-        isDarkMode ? 'text-slate-400' : 'text-slate-600'
-      }`}
-    >
-      {`Step ${place}/${view.steps.length}`}
-    </button>
+    <>
+      {!showsValue && readout}
+      <button
+        type="button"
+        onClick={() => document.getElementById(`journey-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+        aria-label={`${measure}${showsValue ? ` ${formatJourneyValue(spec, value, isIntuitive)}` : ''}. ${atGoal ? 'At your goal' : place}. Show your journey`}
+        title="Show your journey"
+        className={`inline-flex items-baseline gap-1.5 text-[11px] tabular-nums whitespace-nowrap underline-offset-2 hover:underline ${
+          isDarkMode ? 'text-slate-400' : 'text-slate-600'
+        }`}
+      >
+        {showsValue && (
+          <>
+            <span className={measure.length > 20 ? 'max-sm:hidden' : ''}>{measure}</span>
+            <span className={`font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              {formatJourneyValue(spec, value, isIntuitive)}
+            </span>
+          </>
+        )}
+        {atGoal ? (
+          <span className="font-semibold" style={{ color: getActiveThemeCanvasPalette().goal }}>
+            At your goal
+          </span>
+        ) : (
+          <span>{place}</span>
+        )}
+      </button>
+    </>
   );
 };
 
@@ -118,7 +151,7 @@ export const InstrumentJourneyStrip: React.FC<{ id: string; isDarkMode: boolean;
       )}
       {!open && view.goal !== null && (
         <p className={`text-[11px] ${muted}`}>
-          {`${view.normal === null ? 'First goal' : 'Your goal'}: ${formatJourneyValue(spec, view.goal)} ${spec.direction === 'down' ? 'or lower' : 'or higher'}`}
+          {`${view.normal === null ? 'First goal' : 'Your goal'}: ${formatJourneyValue(spec, view.goal, isIntuitive)} ${spec.direction === 'down' ? 'or lower' : 'or higher'}`}
         </p>
       )}
     </section>

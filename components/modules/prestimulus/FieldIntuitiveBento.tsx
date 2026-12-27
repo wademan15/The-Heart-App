@@ -136,6 +136,7 @@ export const FieldIntuitiveBento: React.FC<FieldIntuitiveBentoProps> = props => 
 
       <IntuitiveBentoCard
         title="HEART FIELD"
+        className="!order-[-20]"
         caption="A stream of random bits, 200 every second. Aim them up or down with a steady heart, and see if they follow."
         isDarkMode={isDarkMode}
       >
@@ -151,7 +152,7 @@ export const FieldIntuitiveBento: React.FC<FieldIntuitiveBentoProps> = props => 
         </div>
       </IntuitiveBentoCard>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 min-w-0">
+      <div className="flex flex-col md:grid md:grid-cols-2 gap-3.5 min-w-0">
         <IntuitiveBentoCard title="THIS RUN" isDarkMode={isDarkMode}>
           <div className={`text-2xl font-bold tabular-nums leading-tight ${headingText}`}>{thisRun.headline}</div>
           <p className={`text-xs leading-snug ${subtleText}`}>{thisRun.detail}</p>
