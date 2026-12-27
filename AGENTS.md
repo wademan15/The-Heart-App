@@ -14,4 +14,5 @@
 - **Domain Contracts (Read Before Editing Matching Files):**
   - WebGL, Three.js, `components/alien/`, Canvas bloom, `beatPipeline.ts` IPC, or Tailwind CSS: obey [docs/PERFORMANCE_CONTRACT.md](docs/PERFORMANCE_CONTRACT.md).
   - Polar H10 BLE/PMD, ECG/SCG/ACC, HRV/spectral/nonlinear DSP, Web Worker resets, simulator/hardware isolation, or visualizer motion: obey [docs/DSP_AND_HARDWARE_CONTRACT.md](docs/DSP_AND_HARDWARE_CONTRACT.md).
+  - Anything a person sees, hears or feels (screens, charts, colors, type, sound, goals, pacers): obey [docs/COHESION_CONTRACT.md](docs/COHESION_CONTRACT.md).
   - UI, CSS, header, tab, theme, or visualizer changes: verify live after deploy via [.agents/skills/heart-live-qa/SKILL.md](.agents/skills/heart-live-qa/SKILL.md) (`node scripts/live-qa.mjs`).
