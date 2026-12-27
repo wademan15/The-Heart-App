@@ -212,13 +212,13 @@ export function buildSonicIntuitiveCoaching(input: SonicCoachingInput): SonicLiv
   }
   if (input.clipping) {
     return {
-      text: 'Voice is a bit loud for the mic -- step back slightly or hum softer for a clear reading.',
+      text: 'Voice is a bit loud for the mic — step back slightly or hum softer for a clear reading.',
       tone: 'rose'
     };
   }
   if (input.gated) {
     return {
-      text: 'Listen to the reference note -- hum it back softly as it fades.',
+      text: 'Listen to the reference note — hum it back softly as it fades.',
       tone: 'amber'
     };
   }

@@ -216,7 +216,7 @@ export function buildHarmonicsIntuitiveCoaching(
   }
   if (input.opState === 'STALE') {
     return {
-      text: 'Heartbeat signal paused briefly -- waiting for fresh beats to continue your chord.',
+      text: 'Heartbeat signal paused briefly — waiting for fresh beats to continue your chord.',
       tone: 'amber'
     };
   }
@@ -235,13 +235,13 @@ export function buildHarmonicsIntuitiveCoaching(
   }
   if (input.opState === 'RIGID_FLAT_RR') {
     return {
-      text: 'Your beats are nearly identical right now -- gentle, longer exhales help restore natural ebb and flow.',
+      text: 'Your beats are nearly identical right now — gentle, longer exhales help restore natural ebb and flow.',
       tone: 'amber'
     };
   }
   if (input.opState === 'PURE_LOCK' || input.opState === 'CONSONANT') {
     return {
-      text: `Your heartbeat is stepping cleanly through a ${input.dominantName || 'sweet interval'} -- keep your exhale unforced.`,
+      text: `Your heartbeat is stepping cleanly through a ${input.dominantName || 'sweet interval'} — keep your exhale unforced.`,
       tone: 'teal'
     };
   }

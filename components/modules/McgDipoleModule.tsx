@@ -1481,7 +1481,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
   const handleSpeakPlainProbe = useCallback(() => {
     if (audioArbiter.isMuted()) {
-      flashAudioNotice('App sound is muted -- unmute global audio to hear spoken readings.');
+      flashAudioNotice('App sound is muted — unmute global audio to hear spoken readings.');
       return;
     }
     const sharePct = Math.pow(R0_CM / Math.max(R0_CM, probeCm), 3) * 100;

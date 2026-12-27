@@ -425,7 +425,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
                   </div>
                 ) : timelineMarks.length <= 1 ? (
                   <p className={`text-xs ${subtleText}`}>
-                    Heartbeats arriving -- waiting for timing markers from active sensors.
+                    Heartbeats arriving — waiting for timing markers from active sensors.
                   </p>
                 ) : (
                   <>

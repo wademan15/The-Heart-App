@@ -1,4 +1,5 @@
-import React, { useContext, useId, useState } from 'react';
+import React, { useContext, useEffect, useId, useRef, useState } from 'react';
+import { adviceNamesAction } from '../../../utils/adviceNamesAction';
 import { ChevronDown } from 'lucide-react';
 import { useCalmAdvice, useCalmReadout, useSpokenLine } from '../../../hooks/useCalmReadout';
 import { useInstrumentJourney } from '../../../hooks/useInstrumentJourney';
@@ -315,14 +316,31 @@ export const IntuitiveCommandBar: React.FC<{
   // A phone shows the sentence and the main action; the rest is one tap deeper
   const [showMore, setShowMore] = useState(false);
   const moreId = useId();
-  const moreCls = showMore ? '' : 'max-sm:hidden';
+  const extras = useRef<HTMLDivElement | null>(null);
+  // The sentence never points at a button the phone has tucked away: that one comes out
+  const [namesExtra, setNamesExtra] = useState(false);
+  const advice = coaching?.text ?? '';
+  useEffect(() => {
+    let found = false;
+    extras.current?.querySelectorAll<HTMLButtonElement>('[data-more-actions] button').forEach(b => {
+      const named = adviceNamesAction(advice, b.textContent ?? '');
+      b.toggleAttribute('data-named', named);
+      found = found || named;
+    });
+    setNamesExtra(found);
+  }, [advice]);
+  const moreCls = showMore
+    ? ''
+    : namesExtra
+      ? 'max-sm:contents max-sm:[&_button:not([data-named])]:hidden'
+      : 'max-sm:hidden';
   const coachingStyles = coaching ? getCoachingToneClasses(coaching.tone, isDarkMode) : null;
   return (
     <div
       data-intuitive-command-bar="true"
       className={`rounded-2xl border px-3 py-2 flex flex-col gap-2 min-w-0 ${cardSurface}`}
     >
-      <div id={moreId} className="flex flex-wrap items-center justify-between max-sm:justify-start gap-2 min-w-0">
+      <div ref={extras} id={moreId} className="flex flex-wrap items-center justify-between max-sm:justify-start gap-2 min-w-0">
         {primary && (
           <div data-intuitive-primary="true" className="flex max-sm:contents flex-wrap items-center gap-2 min-w-0">
             {primary}
@@ -342,8 +360,8 @@ export const IntuitiveCommandBar: React.FC<{
             <ChevronDown size={13} aria-hidden="true" className={showMore ? 'rotate-180' : ''} />
           </button>
         )}
-        {controls && <div className={`flex flex-wrap items-center gap-2 min-w-0 ${moreCls}`}>{controls}</div>}
-        {utilities && <div className={`flex flex-wrap items-center gap-2 ml-auto ${moreCls}`}>{utilities}</div>}
+        {controls && <div data-more-actions="true" className={`flex flex-wrap items-center gap-2 min-w-0 ${moreCls}`}>{controls}</div>}
+        {utilities && <div data-more-actions="true" className={`flex flex-wrap items-center gap-2 ml-auto ${moreCls}`}>{utilities}</div>}
       </div>
       {coaching && coachingStyles && (
         <div

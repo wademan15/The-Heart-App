@@ -629,7 +629,7 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                           : 'Connect a live chest strap to run this 30-second check.'}
                     </div>
                     <p className={`text-[11px] leading-relaxed ${subtleText}`}>
-                      Tap Run 30s Strap Check in the top bar while sitting comfortably. Passing saves your latest verified strap score on this device.
+                      Tap Run 30s Strap Check while sitting comfortably. Passing saves your latest verified strap score on this device.
                     </p>
                   </div>
                 )}

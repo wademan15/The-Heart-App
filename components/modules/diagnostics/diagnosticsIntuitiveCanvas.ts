@@ -138,7 +138,7 @@ export function buildDiagnosticsIntuitiveCoaching(
 ): DiagnosticsLiveCoaching {
   if (input.exportFeedback) {
     return {
-      text: `${input.exportFeedback} -- your background readings snapshot is ready.`,
+      text: `${input.exportFeedback} — your background readings snapshot is ready.`,
       tone: 'teal'
     };
   }
@@ -168,13 +168,13 @@ export function buildDiagnosticsIntuitiveCoaching(
   }
   if (input.isSimulating) {
     return {
-      text: `Demo stream is active -- ${input.activeMetricCount} preview readings are live and settled every 3 seconds.`,
+      text: `Demo stream is active — ${input.activeMetricCount} preview readings are live and settled every 3 seconds.`,
       tone: 'slate'
     };
   }
   const clarityText = Number.isFinite(input.sqiPct) ? `${Math.round(input.sqiPct)}% clear` : 'clear';
   return {
-    text: `Signal is ${clarityText} -- ${input.activeMetricCount} live background readings are active and settled every 3 seconds.`,
+    text: `Signal is ${clarityText} — ${input.activeMetricCount} live background readings are active and settled every 3 seconds.`,
     tone: 'teal'
   };
 }

@@ -215,7 +215,7 @@ export function buildTwoHeartSyncIntuitiveCoaching(
   }
   if (input.readinessStatus === 'WARMING_UP') {
     return {
-      text: `Listening to both hearts -- about ${input.warmupRemainingSec}s until your first sync reading.`,
+      text: `Listening to both hearts — about ${input.warmupRemainingSec}s until your first sync reading.`,
       tone: 'sky'
     };
   }
@@ -223,7 +223,7 @@ export function buildTwoHeartSyncIntuitiveCoaching(
     return {
       text:
         input.dyadicContext === 'CONVERSATION'
-          ? 'Your waves are moving opposite -- completely normal when taking turns speaking and listening.'
+          ? 'Your waves are moving opposite — completely normal when taking turns speaking and listening.'
           : 'Your heart waves are moving opposite. Start an exhale together with Breathe Together to line them up.',
       tone: 'amber'
     };

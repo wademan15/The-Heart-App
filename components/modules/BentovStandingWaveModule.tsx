@@ -229,10 +229,10 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
       `Your chest pulse echo is ringing smoothly at ${peakHz.toFixed(2)} Hz (${purity}% clarity). Stay softly still to let the wave hold steady.`,
     coachingOpen: (isWarmup, left) =>
       isWarmup
-        ? `Listening to your chest motion -- ${Math.ceil(left)}s left before the echo graph settles.`
+        ? `Listening to your chest motion — ${Math.ceil(left)}s left before the echo graph settles.`
         : 'Relax your shoulders and let a gentle, effortless pause follow your exhale so your natural ~7 Hz chest pulse echo can rise clearly.',
     coachingNoisy:
-      'Movement or strap noise detected. Sit still and check strap contact -- streaks and records are paused until the signal settles.'
+      'Movement or strap noise detected. Sit still and check strap contact — streaks and records are paused until the signal settles.'
   },
   CLASSICAL: {
     title: 'Thoracic BCG / Aortic Standing-Wave Lab',
@@ -257,7 +257,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
         ? `Filling 4.0 s zero-phase Butterworth + Goertzel window (${Math.ceil(left)} s remaining for full narrowband resolution).`
         : 'Soften the ribcage and allow a brief, effortless post-exhale stillness so the ~7 Hz aortic pressure reflection emerges above thoracic motion noise.',
     coachingNoisy:
-      'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) -- lock streaks and record persistence paused.'
+      'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) — lock streaks and record persistence paused.'
   }
 };
 
@@ -424,8 +424,8 @@ const ProtocolStepperBar: React.FC<{
             <span className="leading-snug break-words">
               {isSqiGated
                 ? isIntuitive
-                  ? 'Signal noisy -- pausing echo sampling until stillness returns...'
-                  : 'SQI gated -- pausing clean standing-wave sampling until signal settles...'
+                  ? 'Signal noisy — pausing echo sampling until stillness returns...'
+                  : 'SQI gated — pausing clean standing-wave sampling until signal settles...'
                 : elapsedSec < 2.2
                   ? isIntuitive
                     ? 'Letting your chest settle into stillness...'
@@ -1453,7 +1453,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     if (!completedSummary || loggedToMemory) return;
 
     if (isSimulating) {
-      flashSaveNotice('Demo mode active -- simulated results are not saved to Coherence Memory');
+      flashSaveNotice('Demo mode active — simulated results are not saved to Coherence Memory');
       return;
     }
     if (!isConnected) {
@@ -1461,7 +1461,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       return;
     }
     if (sqiGate.gated || !completedSummary.sqiClean) {
-      flashSaveNotice('Signal noise detected during protocol -- repeat with a clean signal to save');
+      flashSaveNotice('Signal noise detected during protocol — repeat with a clean signal to save');
       return;
     }
 

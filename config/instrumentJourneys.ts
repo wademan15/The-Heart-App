@@ -47,7 +47,7 @@ const pct = (
 export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
   // Vagal hub
   vagal_dynamics: {
-    label: { plain: 'Calming brake strength', exact: 'Deceleration capacity' },
+    label: { plain: 'Brake strength', exact: 'Deceleration capacity' },
     unit: 'ms',
     decimals: 1,
     direction: 'up',
@@ -110,7 +110,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     mode: 'live'
   },
   cardiopulmonary: pct('Heart and breath together', 'Cardiopulmonary coupling', 60, { ownCue: true }),
-  pacer: pct('Heart follows the breath', 'Phase lock', 60, { read: d => positive(d.lissajousLock) }),
+  pacer: pct('Heart with breath', 'Phase lock', 60, { read: d => positive(d.lissajousLock) }),
   // ECG
   ecg: {
     label: { plain: 'Beat recovery time', exact: 'QTc' },
@@ -148,9 +148,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => (d.oddBeats && d.oddBeats.beats >= 20 ? (1 - d.oddBeats.odd / d.oddBeats.beats) * 100 : null)
   }),
   // Nonlinear
-  resilience: pct('Variety in your beats', 'Distribution entropy', 70, {
-    read: d => (d.distEntropy?.ready ? positive(d.distEntropy.distEn * 100) : null)
-  }),
+  resilience: pct('Adaptability score', 'Multiscale adaptability', 70),
   lorenz: {
     label: { plain: 'Orbit complexity', exact: 'Attractor dimension' },
     unit: 'D2',

@@ -180,7 +180,7 @@ export function buildMcgIntuitiveCoaching(input: McgCoachingInput): McgLiveCoach
     return {
       text:
         input.warmupPct > 0
-          ? `Syncing live heartbeat trace (${Math.round(input.warmupPct)}%) -- move the distance pills to explore how quickly the bubble fades.`
+          ? `Syncing live heartbeat trace (${Math.round(input.warmupPct)}%) — move the distance pills to explore how quickly the bubble fades.`
           : 'Waiting for your chest strap or demo mode while the reference field explorer stays ready.',
       tone: 'sky'
     };
@@ -195,13 +195,13 @@ export function buildMcgIntuitiveCoaching(input: McgCoachingInput): McgLiveCoach
   const probeIn = clampedCm / 2.54;
   if (input.audioActive && !input.masterMuted) {
     return {
-      text: `Proximity tone playing at ${probeIn.toFixed(1)} inches -- slide closer to your chest to warm the pitch upward.`,
+      text: `Proximity tone playing at ${probeIn.toFixed(1)} inches — slide closer to your chest to warm the pitch upward.`,
       tone: 'teal'
     };
   }
   if (clampedCm <= 7) {
     return {
-      text: 'Right at your chest, the heart creates its strongest faint magnetic bubble -- double the distance and it drops to one-eighth.',
+      text: 'Right at your chest, the heart creates its strongest faint magnetic bubble — double the distance and it drops to one-eighth.',
       tone: 'teal'
     };
   }
@@ -213,7 +213,7 @@ export function buildMcgIntuitiveCoaching(input: McgCoachingInput): McgLiveCoach
   }
   if (clampedCm <= 50) {
     return {
-      text: `At ${Math.round(probeIn)} inches away, the field has faded dramatically -- only sensitive lab gear could sense it here.`,
+      text: `At ${Math.round(probeIn)} inches away, the field has faded dramatically — only sensitive lab gear could sense it here.`,
       tone: 'sky'
     };
   }

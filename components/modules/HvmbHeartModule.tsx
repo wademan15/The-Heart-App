@@ -327,9 +327,9 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     scalarLabel: 'Beats Cancel',
     scalarTip: 'Lay a heartbeat upside down on your average heartbeat and this much of it disappears. The more alike your beats are, the closer it comes to 100%.',
     sqiMotionNotice:
-      'Chest movement detected -- sit still briefly so the chest-motion timing settles cleanly. Streaks and personal baselines are paused.',
+      'Chest movement detected — sit still briefly so the chest-motion timing settles cleanly. Streaks and personal baselines are paused.',
     sqiArtifactNotice:
-      'Signal noise detected -- adjust your chest strap and stay still briefly. Coherent streaks and saved baselines are paused until beats clean up.',
+      'Signal noise detected — adjust your chest strap and stay still briefly. Coherent streaks and saved baselines are paused until beats clean up.',
     pacerStartLabel: 'Slow Breath',
     pacerRunningPrefix: 'Breathing Guide',
     timelineTitle: 'One Heartbeat Timeline',
@@ -389,9 +389,9 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     scalarLabel: 'Self-Cancellation',
     scalarTip: 'Share of an ECG beat (R +/- 100 ms) that vanishes when the averaged beat is added in opposite phase: 1 - rms(beat - average) / rms(average), median of the last 20 s. Drives the Scalar Torus.',
     sqiMotionNotice:
-      'Gross thoracic motion (>0.45 G dynamic RMS) -- SCG recoil modulation, coherent streaks & baseline persistence paused.',
+      'Gross thoracic motion (>0.45 G dynamic RMS) — SCG recoil modulation, coherent streaks & baseline persistence paused.',
     sqiArtifactNotice:
-      'Signal quality gate active (>20% beat artifacts or epoch rejection) -- coherent streaks & hardware baseline persistence paused.',
+      'Signal quality gate active (>20% beat artifacts or epoch rejection) — coherent streaks & hardware baseline persistence paused.',
     pacerStartLabel: 'Pace 6.0/m',
     pacerRunningPrefix: 'Pacer',
     timelineTitle: 'Cardiac Electromechanical Cycle',
@@ -910,7 +910,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     (patch: Partial<HvmbAudioPrefs>) => {
       if (patch.valveAudio === true) {
         if (audioArbiter.isMuted()) {
-          flashAudioNotice('Master audio is muted -- unmute global app audio to enable valve sound.');
+          flashAudioNotice('Master audio is muted — unmute global app audio to enable valve sound.');
           return;
         }
         const started = hvmbHeartAudio.start({
@@ -1004,7 +1004,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         empirical: 'Live Timing Stream (Model · Unsaved)'
       },
       STANDBY: {
-        intuitive: 'No live strap yet -- click any stage to explore',
+        intuitive: 'No live strap yet — click any stage to explore',
         empirical: 'Standby · Resting Anatomy (Click any stage to scrub)'
       }
     };
@@ -1727,13 +1727,13 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     }
     if (hvmb.mobiusState === 'PHASE_CONJUGATE') {
       if (isIntuitive) {
-        return `Smooth spiral lock (${hvmb.spiralFlow.toFixed(0)}%) with ~${hvmb.apicalTwistDeg.toFixed(1)}° estimated twist -- your heart is wringing and recoiling smoothly.`;
+        return `Smooth spiral lock (${hvmb.spiralFlow.toFixed(0)}%) with ~${hvmb.apicalTwistDeg.toFixed(1)}° estimated twist — your heart is wringing and recoiling smoothly.`;
       }
       return `Coherent helical mechanics (${hvmb.apicalTwistDeg.toFixed(1)}° modeled CCW twist · QTcF ${hvmb.qtcFridericia > 0 ? `${hvmb.qtcFridericia.toFixed(0)} ms` : '--'} · ${provenance.hasMeasuredScg ? `SCG PEP ${hvmb.pepMs} ms` : 'ECG/model timing'}).`;
     }
     if (hvmb.mobiusState === 'TURBULENT_VORTEX') {
       if (isIntuitive) {
-        return 'Rhythm feels slightly choppy right now -- try slowing your out-breath with the Breathing Guide so the squeeze and refill settle into one smooth wave.';
+        return 'Rhythm feels slightly choppy right now — try slowing your out-breath with the Breathing Guide so the squeeze and refill settle into one smooth wave.';
       }
       return `Elevated beat-to-beat irregularity disrupting systolic-diastolic timing (${hvmb.apicalTwistDeg.toFixed(1)}° modeled twist); slow resonant breathing (~6/min) stabilizes phase coupling.`;
     }
@@ -1912,13 +1912,13 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
   const handlePreviewValvePair = useCallback(() => {
     const ok = hvmbHeartAudio.previewValvePair(hvmb.pepMs ?? 92, hvmb.lvetMs ?? 285);
     if (!ok) {
-      flashAudioNotice('Master audio is muted -- unmute global app audio to preview.');
+      flashAudioNotice('Master audio is muted — unmute global app audio to preview.');
     }
   }, [hvmb.pepMs, hvmb.lvetMs, flashAudioNotice]);
 
   const handlePreviewVoice = useCallback(() => {
     if (audioArbiter.isMuted()) {
-      flashAudioNotice('Master audio is muted -- unmute global app audio to preview voice.');
+      flashAudioNotice('Master audio is muted — unmute global app audio to preview voice.');
       return;
     }
     const previewDesc = isIntuitive
