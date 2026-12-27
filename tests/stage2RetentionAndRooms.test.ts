@@ -11,6 +11,7 @@ import {
   undoCalmEntry,
   updateCalmEntryMeta
 } from '../services/calmSessionJournal.ts';
+import type { CalmPracticeEntry, PracticeSource } from '../services/calmSessionJournal.ts';
 import { getVibrationPatternForPhase, palmHaptics } from '../services/palmHaptics.ts';
 import { getTutorialForLook } from '../components/alien/alienTutorialData.ts';
 import type { AlienChamberId, AlienLookIndex } from '../components/alien/alienTypes.ts';
@@ -95,7 +96,7 @@ test('computeRhythmPath protects single rest day and computeComfortBand stays wa
     protocolId: 'rapid_sigh',
     protocolLabel: 'Rapid Sigh',
     cadenceBpm: 6.0,
-    source: 'demo' as const,
+    source: 'hardware' as const,
     beforeBpm: 70,
     afterBpm: 64,
     beforeBalance: 55,
@@ -116,6 +117,90 @@ test('computeRhythmPath protects single rest day and computeComfortBand stays wa
   assert.equal(band.count7d, 3);
   assert.ok(band.low >= 0 && band.high <= 100 && band.low < band.high);
   assert.match(band.summaryText, /7-day comfort band/i);
+});
+
+test('computeRhythmPath excludes demo sessions while preserving other sources, legacy entries, and storage', () => {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const base = Date.UTC(2026, 11, 23, 12, 0, 0);
+  const mkEntry = (daysAgo: number, source?: PracticeSource): CalmPracticeEntry => {
+    const entry: CalmPracticeEntry = {
+      id: `e-${daysAgo}-${source ?? 'legacy'}`,
+      timestamp: base - daysAgo * dayMs,
+      dateKey: new Date(base - daysAgo * dayMs).toISOString().slice(0, 10),
+      durationSec: 120,
+      protocolId: 'rapid_sigh',
+      protocolLabel: 'Rapid Sigh',
+      cadenceBpm: 6.0,
+      source: source ?? 'hardware',
+      beforeBpm: 70,
+      afterBpm: 64,
+      beforeBalance: 55,
+      afterBalance: 74,
+      beforeHrvMs: 40,
+      afterHrvMs: 52
+    };
+    if (source === undefined) {
+      delete (entry as Partial<CalmPracticeEntry>).source;
+    }
+    return entry;
+  };
+
+  // Demo-only journal matches an empty journal
+  const demoOnly = [mkEntry(0, 'demo'), mkEntry(1, 'demo'), mkEntry(2, 'demo')];
+  const emptyRhythm = computeRhythmPath([], base);
+  assert.deepEqual(computeRhythmPath(demoOnly, base), emptyRhythm);
+  assert.equal(emptyRhythm.statusLabel, 'Ready Whenever You Are');
+
+  // Demo days cannot bridge a gap between real days
+  const bridgedRhythm = computeRhythmPath(
+    [mkEntry(0, 'hardware'), mkEntry(1, 'demo'), mkEntry(2, 'demo'), mkEntry(3, 'camera')],
+    base
+  );
+  assert.equal(bridgedRhythm.activeDays7d, 2);
+  assert.equal(bridgedRhythm.activeDays14d, 2);
+  assert.equal(bridgedRhythm.chainDays, 1);
+  assert.equal(bridgedRhythm.restDayProtected, false);
+  assert.equal(bridgedRhythm.statusLabel, 'Building Rhythm');
+
+  // Demo day cannot extend a real chain; pulse_tap and legacy entries without source still count
+  const extendedRhythm = computeRhythmPath(
+    [mkEntry(0, 'demo'), mkEntry(1, 'pulse_tap'), mkEntry(2, undefined)],
+    base
+  );
+  assert.equal(extendedRhythm.activeDays7d, 2);
+  assert.equal(extendedRhythm.activeDays14d, 2);
+  assert.equal(extendedRhythm.chainDays, 2);
+  assert.equal(extendedRhythm.restDayProtected, true);
+  assert.equal(extendedRhythm.statusLabel, 'Building Rhythm');
+
+  // Real session and demo session on the same day still count as one active day
+  const sameDayRhythm = computeRhythmPath([mkEntry(0, 'hardware'), mkEntry(0, 'demo')], base);
+  assert.equal(sameDayRhythm.activeDays7d, 1);
+  assert.equal(sameDayRhythm.activeDays14d, 1);
+  assert.equal(sameDayRhythm.chainDays, 1);
+  assert.equal(sameDayRhythm.restDayProtected, false);
+  assert.equal(sameDayRhythm.statusLabel, 'Building Rhythm');
+
+  // Demo entries remain in computeComfortBand and journal storage
+  assert.equal(computeComfortBand(demoOnly, 74, base).count7d, 3);
+  withMockStorage(() => {
+    appendCalmEntry({
+      durationSec: 120,
+      protocolId: 'rapid_sigh',
+      protocolLabel: 'Rapid Sigh',
+      cadenceBpm: 6.0,
+      source: 'demo',
+      beforeBpm: 70,
+      afterBpm: 64,
+      beforeBalance: 55,
+      afterBalance: 74,
+      beforeHrvMs: 40,
+      afterHrvMs: 52
+    });
+    const stored = loadCalmJournal();
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].source, 'demo');
+  });
 });
 
 test('time-of-day suggestion and daily 3D spotlight return valid deterministic specs', () => {

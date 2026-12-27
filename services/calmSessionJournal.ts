@@ -243,9 +243,10 @@ export function computeRhythmPath(
   entries: CalmPracticeEntry[],
   nowMs: number = Date.now()
 ): RhythmPathSummary {
+  const realEntries = entries.filter(e => e.source !== 'demo');
   const todayNum = dayNumberFromKey(toDateKey(nowMs));
   const activeDayNums = new Set<number>();
-  for (const e of entries) {
+  for (const e of realEntries) {
     activeDayNums.add(dayNumberFromKey(e.dateKey || toDateKey(e.timestamp)));
   }
 
@@ -297,7 +298,7 @@ export function computeRhythmPath(
   const statusLabel: RhythmPathSummary['statusLabel'] =
     chainDays >= 3 || activeDays7d >= 4
       ? 'Steady Momentum'
-      : activeDays7d >= 1 || entries.length > 0
+      : activeDays7d >= 1 || realEntries.length > 0
         ? 'Building Rhythm'
         : 'Ready Whenever You Are';
 
