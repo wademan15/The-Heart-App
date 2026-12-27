@@ -166,7 +166,7 @@ def max_internal_silence_sec(audio: np.ndarray, sr: int) -> float:
 def calc_max_tokens(max_chars: int) -> int: return math.ceil(CODEC_HZ * (1.0 + 0.13 * max_chars * 1.25))
 
 # Words that sound the same: the checker can only guess the spelling, so either one is right.
-SAME_SOUND = {"wait": "weight", "waits": "weights", "brake": "break", "won": "1", "too": "to", "two": "2", "for": "4", "four": "4",
+SAME_SOUND = {"wait": "weight", "waits": "weights", "brake": "break", "won": "1", "too": "to",  
               "modeled": "mottled", "suite": "sweet", "hertz": "hz"}
 
 
