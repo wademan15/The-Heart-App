@@ -305,7 +305,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     sensorNote: 'Polar H10 130 Hz ECG · Simulator Ready',
     accentColor: '#22c55e',
     steps: [
-      'Check that the green/cyan trace has a flat baseline with sharp, upright R-peaks and clean T-waves.',
+      'Check that the heartbeat trace has a flat baseline with sharp, upright R-peaks and clean T-waves.',
       'Use the timebase / gain / freeze controls to inspect individual P-QRS-T complexes closely.',
       'If you see baseline wander or jagged 50/60 Hz noise, moisten the Polar H10 strap electrodes and sit still.'
     ],
@@ -574,7 +574,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     accentColor: '#3b82f6',
     steps: [
       'Start in Strata Stack: the 60 s trend shows each layer’s share of signal energy, updated gently once per second.',
-      'If the grey Surface layer grows, relax your shoulders, jaw and chest; if the blue slow layer dominates, sit still and snug the strap.',
+      'If the Surface layer grows, relax your shoulders, jaw and chest; if the slow baseline layer dominates, sit still and snug the strap.',
       'Switch to Scalogram and tap a layer to isolate it and see that layer rebuilt on top of the ECG window.'
     ]
   },

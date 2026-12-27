@@ -70,6 +70,8 @@ import {
 } from '../../services/carrierDsp';
 import { CarrierEmpiricalBento } from './carrier/CarrierEmpiricalBento';
 import { CarrierIntuitiveBento } from './carrier/CarrierIntuitiveBento';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface CarrierWaveModuleProps {
   id: string;
@@ -123,7 +125,7 @@ const DEFAULT_AUDIO_PREFS: AudioPrefs = {
 interface NoticeBanner {
   title: string;
   detail: string;
-  tone: 'teal' | 'amber' | 'violet';
+  tone: 'teal' | 'amber' | 'sky';
 }
 
 const ENV_COLS = CARRIER_WINDOW_SEC * 4 + 1; // 181 screen-space columns (0.25 s spacing)
@@ -174,29 +176,22 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensBadgeMap> = {
   }
 };
 
-const STATE_ACCENT_DARK: Record<CarrierOperationalState, string> = {
-  DISCONNECTED: '#64748b',
-  NO_ECG: '#64748b',
-  WARMUP_ENVELOPE: '#94a3b8',
-  WARMUP_EDR: '#38bdf8',
-  STALE: '#f59e0b',
-  SQI_GATED: '#f59e0b',
-  LOCKED: '#2dd4bf',
-  JITTER: '#fbbf24',
-  FRACTURED: '#f43f5e'
+type CarrierStatusTone = 'heart' | 'attention' | 'muted';
+
+const STATE_TONE: Record<CarrierOperationalState, CarrierStatusTone> = {
+  DISCONNECTED: 'muted',
+  NO_ECG: 'muted',
+  WARMUP_ENVELOPE: 'muted',
+  WARMUP_EDR: 'muted',
+  STALE: 'attention',
+  SQI_GATED: 'attention',
+  LOCKED: 'heart',
+  JITTER: 'attention',
+  FRACTURED: 'attention'
 };
 
-const STATE_ACCENT_LIGHT: Record<CarrierOperationalState, string> = {
-  DISCONNECTED: '#64748b',
-  NO_ECG: '#64748b',
-  WARMUP_ENVELOPE: '#475569',
-  WARMUP_EDR: '#0284c7',
-  STALE: '#d97706',
-  SQI_GATED: '#d97706',
-  LOCKED: '#0d9488',
-  JITTER: '#d97706',
-  FRACTURED: '#e11d48'
-};
+const resolveCarrierToneColor = (c: ChartColors, tone: CarrierStatusTone): string =>
+  tone === 'heart' ? c.heart : tone === 'attention' ? c.attention : c.muted;
 
 export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   id,
@@ -230,6 +225,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const isIntuitive = globalLens === 'INTUITIVE';
@@ -712,7 +708,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           provenance.sourceMode === 'DEMO_SIMULATOR'
             ? `Anchored ${val.toFixed(2)} mV for this preview. Demo values are not saved to hardware storage.`
             : `Anchored ${val.toFixed(2)} mV in memory (connect verified Polar H10 PMD to persist).`,
-          'violet'
+          'sky'
         );
       }
     }
@@ -779,54 +775,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [visualModel, provenance.sourceMode, evalState.edrBpm, evalState.jitterPct, evalState.rsaCoupling]);
 
-  // Responsive high-contrast Dark + Light canvas palette
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148, 163, 184, 0.11)',
-            axis: '#64748b',
-            muted: '#94a3b8',
-            strong: '#e2e8f0',
-            dot: 'rgba(148, 163, 184, 0.55)',
-            corridor: 'rgba(45, 212, 191, 0.08)',
-            anchor: 'rgba(251, 191, 36, 0.78)',
-            edr: '#a78bfa',
-            edrSoft: 'rgba(167, 139, 250, 0.62)',
-            pacer: 'rgba(56, 189, 248, 0.45)',
-            gaugeTrack: 'rgba(148, 163, 184, 0.13)',
-            specFillTop: 'rgba(167, 139, 250, 0.30)',
-            specFillBot: 'rgba(167, 139, 250, 0.02)',
-            sigLine: 'rgba(251, 191, 36, 0.55)',
-            accMarker: '#38bdf8',
-            probeBg: 'rgba(15, 23, 42, 0.94)',
-            probeBorder: 'rgba(148, 163, 184, 0.32)'
-          }
-        : {
-            grid: 'rgba(15, 23, 42, 0.08)',
-            axis: '#94a3b8',
-            muted: '#475569',
-            strong: '#0f172a',
-            dot: 'rgba(71, 85, 105, 0.48)',
-            corridor: 'rgba(13, 148, 136, 0.08)',
-            anchor: 'rgba(217, 119, 6, 0.80)',
-            edr: '#7c3aed',
-            edrSoft: 'rgba(124, 58, 237, 0.58)',
-            pacer: 'rgba(2, 132, 199, 0.42)',
-            gaugeTrack: 'rgba(15, 23, 42, 0.08)',
-            specFillTop: 'rgba(124, 58, 237, 0.22)',
-            specFillBot: 'rgba(124, 58, 237, 0.02)',
-            sigLine: 'rgba(217, 119, 6, 0.62)',
-            accMarker: '#0284c7',
-            probeBg: 'rgba(255, 255, 255, 0.96)',
-            probeBorder: 'rgba(100, 116, 139, 0.32)'
-          },
-    [isDarkMode]
-  );
-
-  const accent = isDarkMode
-    ? STATE_ACCENT_DARK[evalState.opState]
-    : STATE_ACCENT_LIGHT[evalState.opState];
+  const accent = resolveCarrierToneColor(chart, STATE_TONE[evalState.opState]);
 
   // Shared snapshot ref for 60 fps canvas draw callbacks (never restarts rAF)
   const drawRef = useRef({
@@ -836,9 +785,6 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     provenance,
     uiPrefs,
     baselineMv: activeBaselineMv,
-    accent,
-    pal,
-    isDarkMode,
     isIntuitive,
     lensCopy,
     frozen: Boolean(frozenMetrics)
@@ -850,9 +796,6 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     provenance,
     uiPrefs,
     baselineMv: activeBaselineMv,
-    accent,
-    pal,
-    isDarkMode,
     isIntuitive,
     lensCopy,
     frozen: Boolean(frozenMetrics)
@@ -869,13 +812,14 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         provenance: prov,
         uiPrefs: prefs,
         baselineMv: refMv,
-        accent: lineAccent,
-        pal: p,
-        isDarkMode: dark,
         isIntuitive: intuitive,
         lensCopy: copy,
         frozen
       } = drawRef.current;
+
+      const c = getChartColors();
+      const isAttentionState = STATE_TONE[ev.opState] === 'attention';
+      const lineAccent = isAttentionState ? c.attention : c.heart;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -888,7 +832,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       const plotH = Math.max(48, height - padT - padB);
 
       // Horizontal & vertical subtle gridlines
-      ctx.strokeStyle = p.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       for (let i = 0; i <= 2; i++) {
         const y = padT + (plotH * i) / 2;
@@ -906,15 +850,16 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       }
 
       // Header plot title
-      ctx.fillStyle = p.muted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body');
       ctx.textAlign = 'left';
       ctx.fillText(copy.plotTitle, padL + 2, padT - 7);
+      const plotTitleW = ctx.measureText(copy.plotTitle).width;
 
       // Warmup / waiting empty state
       if (model.count < 4) {
-        ctx.fillStyle = p.muted;
-        ctx.font = '11px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body');
         ctx.textAlign = 'center';
         ctx.fillText(
           intuitive
@@ -1006,7 +951,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       if (prefs.showCorridor) {
         const yTop = mapY(meanMv * 1.1);
         const yBot = mapY(meanMv * 0.9);
-        ctx.fillStyle = p.corridor;
+        ctx.fillStyle = c.zoneFill;
         ctx.fillRect(padL, yTop, plotW, Math.max(2, yBot - yTop));
       }
 
@@ -1016,14 +961,14 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         if (yRef >= padT && yRef <= padT + plotH) {
           ctx.save();
           ctx.setLineDash([4, 3]);
-          ctx.strokeStyle = p.anchor;
+          ctx.strokeStyle = c.neutral;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(padL, yRef);
           ctx.lineTo(padL + plotW, yRef);
           ctx.stroke();
-          ctx.fillStyle = p.anchor;
-          ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+          ctx.fillStyle = c.neutral;
+          setChartFont(ctx, 10, 'number');
           ctx.textAlign = 'left';
           ctx.fillText(`Anchor ${refMv.toFixed(2)} mV`, padL + 4, Math.max(padT + 10, yRef - 4));
           ctx.restore();
@@ -1047,7 +992,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         }
         if (pCnt >= 2) {
           ctx.save();
-          ctx.strokeStyle = p.pacer;
+          ctx.strokeStyle = fade(c.breath, 0.5);
           ctx.setLineDash([3, 3]);
           ctx.lineWidth = 1.3;
           ctx.beginPath();
@@ -1057,7 +1002,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         }
       }
 
-      // Optional EDR OLS fitted breath wave (cached outside loop; rendered smoothly at 60 fps)
+      // Optional EDR OLS fitted breath wave (dashed when drawn over the heart line)
       if (prefs.showEdr && model.edrFit && ev.edrBpm > 0) {
         const fit = model.edrFit;
         const eXs = edrXsRef.current;
@@ -1077,7 +1022,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           }
           if (eCnt >= 2) {
             ctx.save();
-            ctx.strokeStyle = p.edrSoft;
+            ctx.strokeStyle = c.breath;
+            ctx.setLineDash([6, 4]);
             ctx.lineWidth = 2.4;
             ctx.lineJoin = 'round';
             ctx.beginPath();
@@ -1089,7 +1035,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       }
 
       // Raw measured beat markers at exact beat timestamps
-      ctx.fillStyle = p.dot;
+      ctx.fillStyle = fade(c.muted, 0.55);
       for (let i = 0; i < model.count; i++) {
         const wallAge = beatLagSec - model.timesSecRel[i];
         if (wallAge < 0 || wallAge > CARRIER_WINDOW_SEC) continue;
@@ -1119,15 +1065,9 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
           fillGrad.addColorStop(
             0,
-            ev.opState === 'SQI_GATED' || ev.opState === 'STALE'
-              ? dark
-                ? 'rgba(245, 158, 11, 0.14)'
-                : 'rgba(217, 119, 6, 0.10)'
-              : dark
-                ? 'rgba(45, 212, 191, 0.16)'
-                : 'rgba(13, 148, 136, 0.12)'
+            fade(lineAccent, c.isDark ? (isAttentionState ? 0.14 : 0.16) : isAttentionState ? 0.10 : 0.12)
           );
-          fillGrad.addColorStop(1, 'rgba(45, 212, 191, 0.0)');
+          fillGrad.addColorStop(1, fade(lineAccent, 0));
           ctx.fillStyle = fillGrad;
           ctx.beginPath();
           ctx.moveTo(xs[0], padT + plotH);
@@ -1184,8 +1124,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       }
 
       // Y-axis numeric bounds
-      ctx.fillStyle = p.muted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number');
       ctx.textAlign = 'right';
       ctx.fillText(maxV.toFixed(2), padL - 6, padT + 8);
       ctx.fillText(meanMv.toFixed(2), padL - 6, padT + plotH / 2 + 3);
@@ -1196,16 +1136,16 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       if (
         prefs.showEdr &&
         ev.edrReady &&
-        ctx.measureText(copy.plotTitle).width + ctx.measureText(edrBadge).width + 12 <= plotW
+        plotTitleW + ctx.measureText(edrBadge).width + 12 <= plotW
       ) {
-        ctx.fillStyle = p.edr;
+        ctx.fillStyle = c.breathText;
         ctx.textAlign = 'right';
         ctx.fillText(edrBadge, padL + plotW, padT - 7);
       }
 
       // Bottom time axis ticks
-      ctx.fillStyle = p.muted;
-      ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number');
       ctx.textAlign = 'left';
       ctx.fillText(`-${CARRIER_WINDOW_SEC}s`, padL, height - 6);
       ctx.textAlign = 'center';
@@ -1226,20 +1166,20 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         const gTop = padT;
         const gH = plotH;
 
-        ctx.fillStyle = p.gaugeTrack;
+        ctx.fillStyle = c.track;
         ctx.fillRect(gx, gTop, gw, gH);
 
         const mNorm = Math.min(1, Math.max(0, gMod / 0.3));
-        ctx.fillStyle = p.edrSoft;
+        ctx.fillStyle = c.breath;
         ctx.fillRect(gx, gTop + gH * (1 - mNorm), gw, gH * mNorm);
 
-        ctx.fillStyle = p.muted;
-        ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body');
         ctx.textAlign = 'center';
         ctx.fillText(intuitive ? 'swell' : 'm', gx + gw / 2, height - 6);
 
-        ctx.fillStyle = p.strong;
-        ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 10, 'number');
         ctx.textAlign = 'center';
         ctx.fillText(
           ev.envelopeReady ? (intuitive ? `${Math.round(gMod * 100)}%` : gMod.toFixed(2)) : '--',
@@ -1253,25 +1193,25 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         const r = 18;
         ctx.lineWidth = 4;
         ctx.lineCap = 'round';
-        ctx.strokeStyle = p.gaugeTrack;
+        ctx.strokeStyle = c.track;
         ctx.beginPath();
         ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI);
         ctx.stroke();
 
         if (gCoh > 0.01) {
-          ctx.strokeStyle = dark ? '#2dd4bf' : '#0d9488';
+          ctx.strokeStyle = c.heart;
           ctx.beginPath();
           ctx.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * Math.min(1, gCoh));
           ctx.stroke();
         }
         ctx.lineCap = 'butt';
 
-        ctx.fillStyle = p.strong;
-        ctx.font = '600 11px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 11, 'number', 600);
         ctx.textAlign = 'center';
         ctx.fillText(ev.edrReady ? `${Math.round(gCoh * 100)}%` : '--', cx, cy - 4);
-        ctx.fillStyle = p.muted;
-        ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body');
         ctx.fillText(intuitive ? 'in sync' : 'RSA coh', cx, cy + 12);
         ctx.textAlign = 'left';
       }
@@ -1286,7 +1226,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         if (val !== null) {
           const py = mapY(val);
           ctx.save();
-          ctx.strokeStyle = p.axis;
+          ctx.strokeStyle = c.cursor;
           ctx.setLineDash([2, 2]);
           ctx.beginPath();
           ctx.moveTo(px, padT);
@@ -1304,15 +1244,15 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
               ? ` (${val - refMv >= 0 ? '+' : ''}${(val - refMv).toFixed(2)})`
               : '';
           const label = `-${wallAge.toFixed(1)}s · ${val.toFixed(2)} mV${deltaStr}`;
-          ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+          setChartFont(ctx, 10, 'number');
           const tw = ctx.measureText(label).width + 12;
           const bx = Math.min(padL + plotW - tw - 2, Math.max(padL + 2, px + 8));
           const by = padT + 4;
-          ctx.fillStyle = p.probeBg;
-          ctx.strokeStyle = p.probeBorder;
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
           ctx.fillRect(bx, by, tw, 18);
           ctx.strokeRect(bx, by, tw, 18);
-          ctx.fillStyle = p.strong;
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, bx + 6, by + 12);
           ctx.restore();
@@ -1330,12 +1270,11 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       const {
         spectrum: spec,
         evalState: ev,
-        pal: p,
-        isDarkMode: dark,
         isIntuitive: intuitive,
         frozen
       } = drawRef.current;
 
+      const c = getChartColors();
       ctx.clearRect(0, 0, width, height);
 
       const padL = 36;
@@ -1350,7 +1289,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       const xOfF = (f: number) => padL + ((f - fMin) / (fMax - fMin)) * w;
 
       // Subtle respiratory band ticks (6, 12, 18, 24 br/min = 0.1, 0.2, 0.3, 0.4 Hz)
-      ctx.strokeStyle = p.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       [0.1, 0.2, 0.3, 0.4].forEach(f => {
         const x = xOfF(f);
@@ -1358,15 +1297,15 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         ctx.moveTo(x, padT);
         ctx.lineTo(x, padT + h);
         ctx.stroke();
-        ctx.fillStyle = p.muted;
-        ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number');
         ctx.textAlign = 'center';
         ctx.fillText(intuitive ? `${Math.round(f * 60)}/m` : `${f.toFixed(1)} Hz`, x, height - 5);
       });
 
       if (!spec.ready) {
-        ctx.fillStyle = p.muted;
-        ctx.font = '10.5px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body');
         ctx.textAlign = 'center';
         ctx.fillText(
           intuitive
@@ -1395,14 +1334,14 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       const ySig = yOf(spec.sigThreshold);
       ctx.save();
       ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = p.sigLine;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(padL, ySig);
       ctx.lineTo(padL + w, ySig);
       ctx.stroke();
-      ctx.fillStyle = p.sigLine;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.neutral;
+      setChartFont(ctx, 10, 'body');
       ctx.textAlign = 'left';
       ctx.fillText(
         intuitive ? 'clear breath threshold' : `Scargle gate R²=${spec.sigThreshold.toFixed(2)}`,
@@ -1426,8 +1365,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
 
       // Area fill + monotone spline stroke
       const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-      grad.addColorStop(0, p.specFillTop);
-      grad.addColorStop(1, p.specFillBot);
+      grad.addColorStop(0, fade(c.breath, c.isDark ? 0.30 : 0.22));
+      grad.addColorStop(1, fade(c.breath, 0));
       ctx.beginPath();
       ctx.moveTo(xs[0], padT + h);
       traceMonotoneSpline(ctx, xs, ys, n, true);
@@ -1436,7 +1375,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       ctx.fillStyle = grad;
       ctx.fill();
 
-      ctx.strokeStyle = p.edr;
+      ctx.strokeStyle = c.breath;
       ctx.lineWidth = 2;
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, n);
@@ -1449,14 +1388,14 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           const ax = xOfF(accHz);
           ctx.save();
           ctx.setLineDash([2, 3]);
-          ctx.strokeStyle = p.accMarker;
+          ctx.strokeStyle = c.neutral;
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.moveTo(ax, padT);
           ctx.lineTo(ax, padT + h);
           ctx.stroke();
-          ctx.fillStyle = p.accMarker;
-          ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+          ctx.fillStyle = c.neutral;
+          setChartFont(ctx, 10, 'number');
           ctx.textAlign = ax > padL + w * 0.72 ? 'right' : 'left';
           ctx.fillText(
             `ACC ${ev.chestRespValidBpm.toFixed(1)}/m`,
@@ -1476,15 +1415,25 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             : (peakHzGlideRef.current = targetPeak);
         const px = xOfF(gPeak);
         const py = yOf(sf.sampleAt(gPeak));
-        ctx.fillStyle = spec.isSignificant ? (dark ? '#2dd4bf' : '#0d9488') : p.edr;
+        ctx.fillStyle = spec.isSignificant ? c.breath : fade(c.breath, 0.55);
         ctx.beginPath();
         ctx.arc(px, py, 3.6, 0, Math.PI * 2);
         ctx.fill();
+        if (spec.isSignificant) {
+          ctx.fillStyle = c.breathText;
+          setChartFont(ctx, 10, 'number', 600);
+          ctx.textAlign = px > padL + w * 0.78 ? 'right' : 'left';
+          ctx.fillText(
+            `${(gPeak * 60).toFixed(1)}/m`,
+            px > padL + w * 0.78 ? px - 6 : px + 6,
+            Math.max(padT + 10, py - 6)
+          );
+        }
       }
 
       // Y-axis ticks
-      ctx.fillStyle = p.muted;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number');
       ctx.textAlign = 'right';
       ctx.fillText(`${Math.round(ceil * 100)}%`, padL - 5, padT + 8);
       ctx.fillText('0%', padL - 5, padT + h);
@@ -1497,28 +1446,28 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         const px = padL + hx * w;
         const py = yOf(pwr);
         ctx.save();
-        ctx.strokeStyle = p.axis;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, padT);
         ctx.lineTo(px, padT + h);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = p.edr;
+        ctx.fillStyle = c.breath;
         ctx.beginPath();
         ctx.arc(px, py, 3.2, 0, Math.PI * 2);
         ctx.fill();
 
         const label = `${(freq * 60).toFixed(1)}/m (${freq.toFixed(3)} Hz) · R² ${(pwr * 100).toFixed(0)}%`;
-        ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
+        setChartFont(ctx, 10, 'number');
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
         const by = padT + 2;
-        ctx.fillStyle = p.probeBg;
-        ctx.strokeStyle = p.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 17);
         ctx.strokeRect(bx, by, tw, 17);
-        ctx.fillStyle = p.strong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 11.5);
         ctx.restore();
@@ -1728,8 +1677,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${
               isDarkMode
-                ? 'border-violet-500/40 bg-violet-950/25 text-violet-200'
-                : 'border-violet-300 bg-violet-50 text-violet-900'
+                ? 'border-sky-500/40 bg-sky-950/25 text-sky-200'
+                : 'border-sky-300 bg-sky-50 text-sky-900'
             }`}
           >
             <span className="font-medium break-words">
@@ -1737,7 +1686,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 ? 'Demo Mode active — previewing simulated heartbeat strength and breath waves. Anchors and bests stay temporary until a Polar H10 strap connects.'
                 : 'Demo Simulator (130 Hz synthetic ECG model) — all readouts tagged MODEL; hardware anchor and personal best persistence remain disabled.'}
             </span>
-            <span className="font-mono text-[10px] shrink-0 uppercase tracking-wider">
+            <span className="text-[10px] shrink-0 uppercase tracking-wider">
               MODEL PREVIEW
             </span>
           </div>
@@ -1776,10 +1725,10 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 ? isDarkMode
                   ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
                   : 'border-amber-300 bg-amber-50 text-amber-900'
-                : notice.tone === 'violet'
+                : notice.tone === 'sky'
                   ? isDarkMode
-                    ? 'border-violet-500/40 bg-violet-950/25 text-violet-200'
-                    : 'border-violet-300 bg-violet-50 text-violet-900'
+                    ? 'border-sky-500/40 bg-sky-950/25 text-sky-200'
+                    : 'border-sky-300 bg-sky-50 text-sky-900'
                   : isDarkMode
                     ? 'border-teal-500/40 bg-teal-950/25 text-teal-200'
                     : 'border-teal-300 bg-teal-50 text-teal-900'
@@ -1791,7 +1740,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="text-[10px] font-mono opacity-75 hover:opacity-100 shrink-0"
+              className="text-[10px] opacity-75 hover:opacity-100 shrink-0"
             >
               Dismiss
             </button>
@@ -1806,7 +1755,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 ariaLabel="Carrier instrument view mode"
                 value={viewMode}
                 onChange={setViewMode}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
                   { value: 'FOCUS', label: isIntuitive ? 'Focus View' : 'Focus' },
@@ -1818,7 +1767,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 onClick={() => setUiPrefs(p => ({ ...p, showCorridor: !p.showCorridor }))}
                 icon={<Layers className="w-3.5 h-3.5" />}
                 label={isIntuitive ? 'Normal Range' : '±10% Band'}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
@@ -1826,7 +1775,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 onClick={() => setUiPrefs(p => ({ ...p, showEdr: !p.showEdr }))}
                 icon={<Wind className="w-3.5 h-3.5" />}
                 label={isIntuitive ? 'Breath Wave' : 'EDR Fit'}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             </>
@@ -1849,7 +1798,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                           : 'Pace 6.0/m'
                         : 'Breath Studio'
                   }
-                  accent="violet"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title="Links directly to the app's unified Breath Pacer (never spawns a duplicate pacer)"
                 />
@@ -1879,7 +1828,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 onClick={() => setShowAudioDrawer(v => !v)}
                 icon={activeAudioCount > 0 ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                 label={audioBtnLabel}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
@@ -1968,7 +1917,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => updateAudioPrefs({ carrierTone: !audioPrefs.carrierTone })}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 ${
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 ${
                     isDarkMode
                       ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                       : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -2012,7 +1961,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                     }
                     sensoryCueEngine.playChime('lock', { gainScale: 0.28, force: true });
                   }}
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 ${
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 ${
                     isDarkMode
                       ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                       : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -2028,11 +1977,11 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         {/* Primary Stage: Strict PMD ECG Gate vs 60 fps Superfluid Envelope */}
         {!provenance.canMeasureEcg ? (
           <div
-            className={`w-full rounded-xl border px-5 py-9 text-center ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+            className={`w-full rounded-xl border px-5 py-9 text-center heart-bento-card ${
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider mb-3 border-slate-700/60 text-slate-400">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[10px] uppercase tracking-wider mb-3 border-slate-700/60 text-slate-400">
               <Radio size={11} />
               <span>{provenanceBadgeText}</span>
             </div>
@@ -2098,7 +2047,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                           ? evalState.warmupEnvelopeProgress
                           : evalState.warmupEdrProgress) * 100
                       )}%`,
-                      backgroundColor: evalState.isWarmingEnvelope ? '#38bdf8' : '#a78bfa'
+                      backgroundColor: evalState.isWarmingEnvelope ? chart.heart : chart.breath
                     }}
                   />
                 </div>
@@ -2108,7 +2057,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             {/* 60 fps Hero Envelope Stage */}
             <div
               className={`w-full h-52 sm:h-56 rounded-xl border overflow-hidden relative ${
-                isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
               }`}
               onPointerMove={handleEnvPointer}
               onPointerLeave={() => {
@@ -2116,6 +2065,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
               }}
             >
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawEnvelope}
@@ -2131,7 +2081,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
 
             {/* Compact Provenance & Linked Pacer Status Strip */}
             <div
-              className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono px-1 ${subtleCls}`}
+              className={`flex flex-wrap items-center justify-between gap-2 text-[10px] px-1 ${subtleCls}`}
             >
               <span className="inline-flex items-center gap-1.5 break-words">
                 <span
@@ -2141,7 +2091,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 />
                 <span>{provenanceBadgeText}</span>
               </span>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
                 {linkedPacerRunning && (
                   <span className={isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
                     Pacer: {bridgeSnap?.phaseLabel || pacerState?.phase || 'Active'}
@@ -2170,16 +2120,19 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         {viewMode === 'LAB' && provenance.canMeasureEcg && (
           <div className="flex flex-col gap-3 min-w-0">
             <div
-              className={`rounded-xl border p-3 flex flex-col gap-2 ${
-                isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
+              className={`rounded-xl border p-3 flex flex-col gap-2 heart-bento-card ${
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`text-[11px] font-mono font-semibold ${headingCls}`}>
+                <span className={`text-[11px] font-semibold ${headingCls}`}>
                   {lensCopy.spectrumTitle}
                 </span>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
-                  <span className={subtleCls}>
+                <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                  <span
+                    className={`font-mono tabular-nums ${subtleCls}`}
+                    style={amSpectrum.ready && amSpectrum.isSignificant ? { color: chart.breathText } : undefined}
+                  >
                     {amSpectrum.ready
                       ? `Peak ${amSpectrum.peakBpm.toFixed(1)}/m (${amSpectrum.peakHz.toFixed(3)} Hz) · R² ${(amSpectrum.peakPower * 100).toFixed(0)}%`
                       : 'Awaiting >= 12 clean beats'}
@@ -2188,7 +2141,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                     type="button"
                     onClick={handleExportCsv}
                     disabled={visualModel.count < 2}
-                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-mono disabled:opacity-40 ${
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] disabled:opacity-40 ${
                       isDarkMode
                         ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                         : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -2206,6 +2159,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 }}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={handleDrawSpectrum}
@@ -2265,8 +2219,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
 
             {isHardwareLive &&
               (records.bestLockedStreakSec > 0 || records.totalLockedSec > 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono px-1">
-                  <span className={subtleCls}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] px-1">
+                  <span className={`font-mono tabular-nums ${subtleCls}`}>
                     Saved Polar H10 totals: {fmtDuration(records.totalLockedSec)} locked · Best RSA sync{' '}
                     {records.bestRsaCouplingPct}%
                   </span>
@@ -2335,13 +2289,9 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             accentColor={
               !evalState.envelopeReady || provenance.isStale
                 ? undefined
-                : evalState.jitterPct > 15
-                  ? '#f43f5e'
-                  : evalState.jitterPct >= 6
-                    ? '#fbbf24'
-                    : isDarkMode
-                      ? '#2dd4bf'
-                      : '#0d9488'
+                : evalState.jitterPct >= 6
+                  ? chart.attention
+                  : chart.heart
             }
             isDarkMode={isDarkMode}
           />
@@ -2361,7 +2311,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                     : 'needs 24+ beats & 15 s'
             }
             provenance="MODEL"
-            accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+            accentColor={chart.breath}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2396,7 +2346,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                     : 'bias-corrected Welch'
             }
             provenance={couplingProvenance}
-            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
           />
         </div>

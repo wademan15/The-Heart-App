@@ -4,7 +4,7 @@ import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
 import { useCalmReadout } from '../../hooks/useCalmReadout';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
 import { MIN_VISIT_SEC, formatJourneyValue, goalInWords, viewJourney } from '../../services/instrumentJourney';
-import { getActiveThemeCanvasPalette } from '../../services/themeRuntime';
+import { getChartColors } from '../../services/chartColors';
 import { useLens } from '../shared/lens';
 import { InstrumentJourneyDetail } from './InstrumentJourneyDetail';
 
@@ -52,7 +52,7 @@ export const JourneyGoalChip: React.FC<{ id: string; isDarkMode: boolean; readou
           </>
         )}
         {atGoal ? (
-          <span className="font-semibold" style={{ color: getActiveThemeCanvasPalette().goal }}>
+          <span className="font-semibold" style={{ color: getChartColors('card').goalText }}>
             At your goal
           </span>
         ) : (

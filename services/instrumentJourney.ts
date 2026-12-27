@@ -389,6 +389,11 @@ export class InstrumentJourneyService {
     return this.live;
   }
 
+  /** The one test for gold in an instrument's picture: it is open and at the person's current goal. */
+  isAtGoal(id: string): boolean {
+    return this.live.id === id && this.live.atGoal;
+  }
+
   /** How close the open instrument is to its goal, for the sound that follows it. */
   goalProgress(id: string | null): number | null {
     return id !== null && this.live.id === id ? this.live.progress : null;

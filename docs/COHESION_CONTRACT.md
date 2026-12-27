@@ -8,7 +8,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 
 ## 1. Look
 
-- **The theme reaches into the picture.** Charts, canvases and 3D scenes in the workspace take their colors from `getActiveThemeCanvasPalette()` in `services/themeRuntime.ts`, never from fixed color codes. Redraw when `subscribeActiveTheme` fires. The Alien world keeps its own dark glass palette in every theme.
+- **The theme reaches into the picture.** Charts, canvases and 3D scenes in the workspace take their colors from `getActiveThemeCanvasPalette()` in `services/themeRuntime.ts`, never from fixed color codes. Redraw when `subscribeActiveTheme` fires. The easy way is `getChartColors()` in `services/chartColors.ts`, which names colors by meaning (heart, breath, attention, goal), with `setChartFont()` and `<CanvasStage themed>`. Live Heartbeat & Rhythm is the example. The Alien world keeps its own dark glass palette in every theme.
 - **A color means one thing.**
 
 | Meaning | In the workspace (palette field) | In Alien |
@@ -19,7 +19,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 | Goal reached | `goal` | Molten gold |
 | Needs attention | `warmthHex` | Not used |
 
-- **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached. The one exception is the theme's own wave gradient (`waveStops`), which Home's wave uses as approved.
+- **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached: a dial is gold only while `instrumentJourney.isAtGoal(id)` is true, and a dial that measures something other than its instrument's journey never is. The one exception is the theme's own wave gradient (`waveStops`), which Home's wave uses as approved.
 - **Keep it real.** No flat concentric rings as decoration, in any scene, goal moment, replay or heart form. Show depth, material and light, shaped by the person's own beats and breath. A ring stays only when it is the instrument itself, such as a score dial or a real 3D object.
 - **Red never means "heart".** A normal pulse is not drawn as an alarm.
 - **Clean top.** One line: name, where you are and where the goal is, audio, guide, info, full screen. The living picture is next and the score dial comes after it, never in its place. On a phone the sentence and the main action stay in view and other controls sit behind More. Settings and extra numbers sit below it.

@@ -220,7 +220,7 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   strata: {
     title: 'Peeling Your Heartbeat Signal into Layers',
     body: 'Your ECG is a mix of things happening at different speeds: the sharp electrical spike of each beat, the softer shape around it, slow drift from breathing and movement, and fast buzz from tense muscles. This module separates those layers so you can see how much of the signal is really your heart.',
-    takeaway: 'Intuitive cue: A big orange heartbeat layer with a thin grey muscle layer means a clean, relaxed reading.'
+    takeaway: 'Intuitive cue: A big heartbeat layer with a thin muscle layer means a clean, relaxed reading.'
   },
 
   neuro: {

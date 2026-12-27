@@ -1,6 +1,7 @@
 import { traceMonotoneSpline, traceMonotoneSplineReverse } from '../../../services/superfluidSpectrum.ts';
 import { PATTERN_HOLD_BEATS } from '../../../services/twaAnalyzer.ts';
 import type { AlternansEffectiveVerdict } from '../../../services/alternansDsp.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -156,7 +157,7 @@ export function buildAlternansIntuitiveCoachingLine(input: AlternansSteadinessIn
 }
 
 /**
- * 60 fps concentric twin-ring harmony dial (inner teal Beat A, outer sky Beat B).
+ * 60 fps concentric twin-ring harmony dial (inner Beat A, outer Beat B).
  * Rings slide apart when every other beat differs and sit on one centre when they match.
  */
 export function drawBeatSteadinessDialCanvas(args: {
@@ -170,8 +171,9 @@ export function drawBeatSteadinessDialCanvas(args: {
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, elapsed, steadinessPct, tone, progress, isDarkMode, isFrozen } = args;
-  const steady = steadinessPct !== null && tone === 'teal';
+  const { ctx, width, height, elapsed, steadinessPct, tone, progress, isFrozen } = args;
+  const c = getChartColors();
+  const waiting = steadinessPct === null;
   const uneven = steadinessPct !== null && tone === 'amber';
   ctx.clearRect(0, 0, width, height);
 
@@ -180,12 +182,7 @@ export function drawBeatSteadinessDialCanvas(args: {
   const outerR = Math.min(width, height) * 0.4;
   const innerR = outerR - 13;
 
-  const trackColor = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const tealColor = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const skyColor = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amberColor = isDarkMode ? '#fbbf24' : '#b45309';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
+  const trackColor = c.track;
 
   const t = isFrozen ? 0 : elapsed;
   const frac = steadinessPct !== null ? steadinessPct / 100 : clamp(progress, 0, 1);
@@ -193,18 +190,7 @@ export function drawBeatSteadinessDialCanvas(args: {
   const driftPx = uneven ? Math.sin(t * 2.1) * mismatch * 5.2 : Math.sin(t * 1.4) * 0.6;
   const startAngle = -Math.PI / 2;
 
-  // Soft radial halo when locked steady
-  if (steady) {
-    const glow = ctx.createRadialGradient(cx, cy, innerR * 0.35, cx, cy, outerR + 18);
-    glow.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.12)' : 'rgba(13,148,136,0.08)');
-    glow.addColorStop(1, 'rgba(45,212,191,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerR + 18, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Outer Ring (Beat B - sky)
+  // Outer Ring (Beat B)
   ctx.lineWidth = 8.5;
   ctx.strokeStyle = trackColor;
   ctx.beginPath();
@@ -212,14 +198,14 @@ export function drawBeatSteadinessDialCanvas(args: {
   ctx.stroke();
 
   if (frac > 0.01) {
-    ctx.strokeStyle = uneven ? amberColor : skyColor;
+    ctx.strokeStyle = waiting ? c.muted : uneven ? c.attention : c.heartSoft;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx + driftPx * 0.45, cy, outerR, startAngle, startAngle + Math.PI * 2 * frac);
     ctx.stroke();
   }
 
-  // Inner Ring (Beat A - teal)
+  // Inner Ring (Beat A)
   ctx.lineWidth = 8.5;
   ctx.strokeStyle = trackColor;
   ctx.beginPath();
@@ -227,7 +213,7 @@ export function drawBeatSteadinessDialCanvas(args: {
   ctx.stroke();
 
   if (frac > 0.01) {
-    ctx.strokeStyle = uneven ? amberColor : tealColor;
+    ctx.strokeStyle = waiting ? c.muted : uneven ? c.attention : c.heart;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx - driftPx * 0.45, cy, innerR, startAngle, startAngle + Math.PI * 2 * frac);
@@ -237,22 +223,22 @@ export function drawBeatSteadinessDialCanvas(args: {
   // Center Readout
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = ink;
-  ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 32, 'number', 700);
   ctx.fillText(steadinessPct !== null ? `${steadinessPct}%` : '--', cx, cy - 8);
 
-  ctx.fillStyle = muted;
-  ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(steadinessPct !== null ? 'EVEN-ODD MATCH' : 'WARMING UP', cx, cy + 16);
 
   // Subtle inline A/B legend inside bottom arc area
   const legY = cy + 32;
-  ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = tealColor;
+  setChartFont(ctx, 10, 'body', 600);
+  ctx.fillStyle = c.heartText;
   ctx.fillText('A', cx - 12, legY);
-  ctx.fillStyle = muted;
+  ctx.fillStyle = c.muted;
   ctx.fillText('/', cx, legY);
-  ctx.fillStyle = skyColor;
+  ctx.fillStyle = c.heartSoftText;
   ctx.fillText('B', cx + 12, legY);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -291,9 +277,9 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
     progress,
     validBeats,
     tone,
-    isDarkMode,
     isFrozen
   } = args;
+  const c = getChartColors();
   const uneven = tone === 'amber';
 
   ctx.clearRect(0, 0, width, height);
@@ -304,15 +290,8 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   const plotW = Math.max(20, width - padX * 2);
   const plotH = Math.max(20, height - padT - padB);
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#b45309';
-  const grid = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
-  const ink = isDarkMode ? '#e2e8f0' : '#0f172a';
-
   // Soft baseline grid
-  ctx.strokeStyle = grid;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   for (let r = 0; r <= 2; r++) {
     const gy = padT + (plotH * r) / 2;
@@ -330,22 +309,22 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
 
     ctx.beginPath();
     ctx.arc(cx, cy, 17 + pulse * 6, 0, Math.PI * 2);
-    ctx.strokeStyle = isDarkMode ? `rgba(45,212,191,${0.25 + pulse * 0.2})` : `rgba(13,148,136,${0.22 + pulse * 0.18})`;
+    ctx.strokeStyle = fade(c.muted, 0.25 + pulse * 0.2);
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = teal;
+    ctx.fillStyle = c.muted;
     ctx.fill();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = ink;
-    ctx.font = '600 11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('Comparing even and odd recovery hills...', cx, cy + 34);
 
-    ctx.fillStyle = muted;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number');
     ctx.fillText(`${Math.round(progress * 100)}% ready - ${validBeats} clean beats gathered`, cx, cy + 50);
     ctx.textAlign = 'left';
     return;
@@ -396,20 +375,15 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
     traceMonotoneSpline(ctx, wxs, wey, wxs.length, false);
     traceMonotoneSplineReverse(ctx, wxs, woy, wxs.length, true);
     ctx.closePath();
-    ctx.fillStyle =
-      uneven
-        ? isDarkMode
-          ? 'rgba(251,191,36,0.22)'
-          : 'rgba(180,83,9,0.14)'
-        : isDarkMode
-          ? 'rgba(45,212,191,0.18)'
-          : 'rgba(13,148,136,0.13)';
+    ctx.fillStyle = uneven
+      ? fade(c.attention, c.isDark ? 0.22 : 0.14)
+      : fade(c.heart, c.isDark ? 0.18 : 0.13);
     ctx.fill();
   }
 
   // Even beats wave
   ctx.lineWidth = 2.6;
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -418,42 +392,42 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
 
   // Odd beats wave
   ctx.lineWidth = 2.2;
-  ctx.strokeStyle = uneven ? amber : sky;
+  ctx.strokeStyle = uneven ? c.attention : c.heartSoft;
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, oYs, n, false);
   ctx.stroke();
 
   // Top legend
-  ctx.font = '600 10px Inter, system-ui, sans-serif';
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'left';
-  ctx.fillStyle = teal;
+  ctx.fillStyle = c.heartText;
   ctx.fillText('Even Beats', padX, 16);
-  ctx.fillStyle = uneven ? amber : sky;
+  ctx.fillStyle = uneven ? c.attentionText : c.heartSoftText;
   ctx.fillText('Odd Beats', padX + 78, 16);
   const legendRight = padX + 78 + ctx.measureText('Odd Beats').width;
 
   if (tone === 'teal') {
     const fullBadge = 'One Single Line = Steady';
-    ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+    setChartFont(ctx, 10, 'body', 600);
     const fits = legendRight + 8 + ctx.measureText(fullBadge).width + 16 <= width - padX;
     const badge = fits ? fullBadge : 'Steady';
     const bw = ctx.measureText(badge).width + 16;
     const bx = width - padX - bw;
-    ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.14)' : 'rgba(13,148,136,0.10)';
-    ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.4)' : 'rgba(13,148,136,0.35)';
+    ctx.fillStyle = fade(c.heart, c.isDark ? 0.14 : 0.1);
+    ctx.strokeStyle = fade(c.heart, 0.4);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(bx, 4, bw, 18, 9);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = teal;
+    ctx.fillStyle = c.heartText;
     ctx.textAlign = 'center';
     ctx.fillText(badge, bx + bw * 0.5, 16.2);
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = muted;
-  ctx.font = '9.5px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body');
   ctx.fillText('Heartbeat recovery wave (every beat aligned)', width * 0.5, height - 6);
   ctx.textAlign = 'left';
 }
@@ -473,7 +447,8 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
   hoverX: number | null;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, points, hoverX, isDarkMode } = args;
+  const { ctx, width, height, points, hoverX } = args;
+  const c = getChartColors();
   ctx.clearRect(0, 0, width, height);
 
   const padL = 34;
@@ -483,42 +458,37 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
   const plotW = Math.max(20, width - padL - padR);
   const plotH = Math.max(20, height - padT - padB);
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const grid = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.10)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-
   const yOf = (pct: number) =>
     padT + (1 - (Math.max(TREND_FLOOR_PCT, pct) - TREND_FLOOR_PCT) / (100 - TREND_FLOOR_PCT)) * plotH;
 
-  // Soft teal target zone
-  ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.10)' : 'rgba(13,148,136,0.08)';
+  // Soft target zone
+  ctx.fillStyle = c.zoneFill;
   ctx.fillRect(padL, padT, plotW, yOf(STEADY_FROM_PCT) - padT);
 
   // Horizontal percentage guides
-  ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'right';
   for (const pct of [100, 90, 80, 70, 60]) {
     const gy = yOf(pct);
-    ctx.strokeStyle = grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, gy);
     ctx.lineTo(width - padR, gy);
     ctx.stroke();
-    ctx.fillStyle = muted;
+    ctx.fillStyle = c.muted;
     ctx.fillText(`${pct}%`, padL - 6, gy + 3);
   }
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = teal;
-  ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.zoneText;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(`Steady Zone (${STEADY_FROM_PCT}-100%)`, padL + 6, padT + 11);
 
   if (points.length < 2) {
     ctx.textAlign = 'center';
-    ctx.fillStyle = muted;
-    ctx.font = '11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body');
     ctx.fillText('Trend line fills smoothly as clean beats accumulate.', padL + plotW * 0.5, padT + plotH * 0.55);
     ctx.textAlign = 'left';
     return;
@@ -539,8 +509,8 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
 
   // Fill under curve
   const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  grad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.28)' : 'rgba(13,148,136,0.20)');
-  grad.addColorStop(1, 'rgba(45,212,191,0.0)');
+  grad.addColorStop(0, fade(c.heart, c.isDark ? 0.28 : 0.2));
+  grad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   ctx.moveTo(xs[0], padT + plotH);
   traceMonotoneSpline(ctx, xs, ys, xs.length, true);
@@ -551,14 +521,14 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
 
   // Curve stroke
   ctx.lineWidth = 2.2;
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, ys, xs.length, false);
   ctx.stroke();
 
   // X-axis time ticks
-  ctx.fillStyle = muted;
-  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'center';
   for (const m of [6, 4, 2, 0]) {
     const tx = padL + (1 - (m * 60) / maxAge) * plotW;
@@ -576,7 +546,7 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
         best = i;
       }
     }
-    ctx.strokeStyle = isDarkMode ? 'rgba(226,232,240,0.35)' : 'rgba(15,23,42,0.25)';
+    ctx.strokeStyle = c.cursor;
     ctx.setLineDash([2, 2]);
     ctx.beginPath();
     ctx.moveTo(xs[best], padT);
@@ -584,22 +554,22 @@ export function drawIntuitiveSteadinessTrendCanvas(args: {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = teal;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(xs[best], ys[best], 3.8, 0, Math.PI * 2);
     ctx.fill();
 
     const tip = `${pcts[best]}% match`;
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 600);
     const tw = ctx.measureText(tip).width + 12;
     const bx = Math.min(width - padR - tw, Math.max(padL, xs[best] - tw * 0.5));
-    ctx.fillStyle = isDarkMode ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
-    ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.45)' : 'rgba(13,148,136,0.4)';
+    ctx.fillStyle = c.tipBg;
+    ctx.strokeStyle = c.tipBorder;
     ctx.beginPath();
     ctx.roundRect(bx, padT + 2, tw, 18, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = ink;
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'left';
     ctx.fillText(tip, bx + 6, padT + 14.5);
   }

@@ -72,6 +72,8 @@ import { ChronobiologySuitePanel } from './research/ChronobiologySuitePanel';
 import { StrataEmpiricalBento } from './strata/StrataEmpiricalBento';
 import { StrataIntuitiveBento } from './strata/StrataIntuitiveBento';
 import { CalmText } from '../shared/CalmText';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface ChronoStrataModuleProps {
   id: string;
@@ -131,59 +133,32 @@ const EMPTY_WARMUP: StrataBufferWarmup = {
   fs: 0
 };
 
-interface StratumPalette {
-  strokeDark: string;
-  strokeLight: string;
-  fillDarkTop: string;
-  fillDarkBottom: string;
-  fillLightTop: string;
-  fillLightBottom: string;
-  heatDark: [number, number, number];
-  heatLight: [number, number, number];
-}
-
-const STRATUM_COLORS: Record<StratumKey, StratumPalette> = {
-  SURFACE: {
-    strokeDark: '#94a3b8',
-    strokeLight: '#475569',
-    fillDarkTop: 'rgba(148,163,184,0.62)',
-    fillDarkBottom: 'rgba(148,163,184,0.34)',
-    fillLightTop: 'rgba(71,85,105,0.52)',
-    fillLightBottom: 'rgba(100,116,139,0.28)',
-    heatDark: [148, 163, 184],
-    heatLight: [71, 85, 105]
-  },
-  QRS: {
-    strokeDark: '#fb923c',
-    strokeLight: '#ea580c',
-    fillDarkTop: 'rgba(251,146,60,0.68)',
-    fillDarkBottom: 'rgba(251,146,60,0.38)',
-    fillLightTop: 'rgba(234,88,12,0.58)',
-    fillLightBottom: 'rgba(234,88,12,0.32)',
-    heatDark: [251, 146, 60],
-    heatLight: [234, 88, 12]
-  },
-  SLOPE: {
-    strokeDark: '#a78bfa',
-    strokeLight: '#7c3aed',
-    fillDarkTop: 'rgba(167,139,250,0.62)',
-    fillDarkBottom: 'rgba(167,139,250,0.34)',
-    fillLightTop: 'rgba(124,58,237,0.52)',
-    fillLightBottom: 'rgba(124,58,237,0.28)',
-    heatDark: [167, 139, 250],
-    heatLight: [124, 58, 237]
-  },
-  SLOW: {
-    strokeDark: '#38bdf8',
-    strokeLight: '#0284c7',
-    fillDarkTop: 'rgba(56,189,248,0.60)',
-    fillDarkBottom: 'rgba(56,189,248,0.32)',
-    fillLightTop: 'rgba(2,132,199,0.52)',
-    fillLightBottom: 'rgba(2,132,199,0.26)',
-    heatDark: [56, 189, 248],
-    heatLight: [2, 132, 199]
-  }
+const STRATUM_FILL_ALPHA: Record<StratumKey, { dark: [number, number]; light: [number, number] }> = {
+  SURFACE: { dark: [0.62, 0.34], light: [0.52, 0.28] },
+  QRS: { dark: [0.68, 0.38], light: [0.58, 0.32] },
+  SLOPE: { dark: [0.62, 0.34], light: [0.52, 0.28] },
+  SLOW: { dark: [0.60, 0.32], light: [0.52, 0.26] }
 };
+
+function stratumColor(key: StratumKey, c: ChartColors = getChartColors()): {
+  stroke: string;
+  text: string;
+  fillTop: string;
+  fillBottom: string;
+} {
+  const stroke =
+    key === 'QRS' ? c.heart : key === 'SLOPE' ? c.heartSoft : key === 'SLOW' ? c.breath : c.neutral;
+  const text =
+    key === 'QRS'
+      ? c.heartText
+      : key === 'SLOPE'
+        ? c.heartSoftText
+        : key === 'SLOW'
+          ? c.breathText
+          : c.muted;
+  const [aTop, aBot] = c.isDark ? STRATUM_FILL_ALPHA[key].dark : STRATUM_FILL_ALPHA[key].light;
+  return { stroke, text, fillTop: fade(stroke, aTop), fillBottom: fade(stroke, aBot) };
+}
 
 const STRATUM_LABELS: Record<'INTUITIVE' | 'CLASSICAL', Record<StratumKey, string>> = {
   INTUITIVE: {
@@ -397,6 +372,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const plain = globalLens === 'INTUITIVE';
@@ -951,7 +927,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   // =========================================================================
   const drawStack = (ctx: CanvasRenderingContext2D, width: number, height: number, dt: number) => {
     const cfg = drawCfgRef.current;
-    const dark = cfg.isDarkMode;
+    const c = getChartColors();
     const fc = cfg.focus;
     const hist = historyRef.current;
 
@@ -970,7 +946,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     }
 
     // Horizontal reference grid
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (const g of [0.25, 0.5, 0.75]) {
       const y = padT + h * g;
@@ -981,8 +957,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     }
 
     // Time axis labels
-    ctx.fillStyle = dark ? '#64748b' : '#64748b';
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, cfg.plain ? 'body' : 'number');
     ctx.textAlign = 'left';
     ctx.fillText(cfg.plain ? '1 min ago' : '-60 s', padL, height - 5);
     if (width >= 260) {
@@ -1097,11 +1073,11 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     ];
 
     for (const band of bands) {
-      const pal = STRATUM_COLORS[band.key];
+      const pal = stratumColor(band.key, c);
       const alpha = fa[band.key];
       const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-      grad.addColorStop(0, dark ? pal.fillDarkTop : pal.fillLightTop);
-      grad.addColorStop(1, dark ? pal.fillDarkBottom : pal.fillLightBottom);
+      grad.addColorStop(0, pal.fillTop);
+      grad.addColorStop(1, pal.fillBottom);
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1115,16 +1091,16 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       // Subtle upper crest line for crisp visual separation
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, band.top, count, false);
-      ctx.strokeStyle = dark ? pal.strokeDark : pal.strokeLight;
+      ctx.strokeStyle = pal.stroke;
       ctx.lineWidth = fc === band.key ? 1.8 : 0.9;
       ctx.globalAlpha = fc === band.key ? 1 : alpha * 0.65;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Mark SQI-gated history segments along top edge in amber so noise epochs are transparent
+    // Mark SQI-gated history segments along top edge so noise epochs are transparent
     ctx.save();
-    ctx.fillStyle = dark ? 'rgba(251,191,36,0.55)' : 'rgba(217,119,6,0.6)';
+    ctx.fillStyle = fade(c.attention, c.isDark ? 0.55 : 0.6);
     const colW = w / (STACK_COLUMNS - 1) + 0.8;
     for (let j = 0; j < count; j++) {
       if (sc.tSqi[validStart + j]) {
@@ -1144,14 +1120,14 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       ];
       // Prevent vertical text collision by enforcing >= 13 px spacing top-to-bottom
       let prevY = padT - 4;
-      ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'left';
       for (const item of centers) {
         const y = Math.max(prevY + 13, Math.min(padT + h - 2, item.y + 3));
         if (y > padT + h + 2) continue;
         prevY = y;
-        const pal = STRATUM_COLORS[item.key];
-        ctx.fillStyle = dark ? pal.strokeDark : pal.strokeLight;
+        const pal = stratumColor(item.key, c);
+        ctx.fillStyle = pal.text;
         ctx.globalAlpha = fa[item.key];
         ctx.fillText(`${pct(item.share)}%`, padL + w + 6, y);
       }
@@ -1166,7 +1142,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       const probed = sampleHistoryAtAge(hist, anchorWallMs, ageSec);
 
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.38)';
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -1183,7 +1159,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           `${cfg.labels.SLOPE}: ${pct(probed.SLOPE)}%`,
           `${cfg.labels.SLOW}: ${pct(probed.SLOW)}%`
         ];
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number');
         let maxW = 0;
         for (const line of tipLines) maxW = Math.max(maxW, ctx.measureText(line).width);
         const boxW = maxW + 14;
@@ -1191,8 +1167,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
         const boxX = hoverX + 10 + boxW > padL + w ? Math.max(padL + 2, hoverX - 10 - boxW) : hoverX + 10;
         const boxY = padT + 4;
 
-        ctx.fillStyle = dark ? 'rgba(7,10,17,0.92)' : 'rgba(255,255,255,0.95)';
-        ctx.strokeStyle = dark ? 'rgba(148,163,184,0.35)' : 'rgba(15,23,42,0.22)';
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.lineWidth = 1;
         drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, 6);
         ctx.fill();
@@ -1200,10 +1176,10 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
 
         tipLines.forEach((line, i) => {
           if (i === 0) {
-            ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+            ctx.fillStyle = c.ink;
           } else {
             const key = STRATUM_ORDER[i - 1];
-            ctx.fillStyle = dark ? STRATUM_COLORS[key].strokeDark : STRATUM_COLORS[key].strokeLight;
+            ctx.fillStyle = stratumColor(key, c).text;
           }
           ctx.fillText(line, boxX + 7, boxY + 14 + i * 13);
         });
@@ -1217,7 +1193,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     if (!f) return;
 
     const cfg = drawCfgRef.current;
-    const dark = cfg.isDarkMode;
+    const c = getChartColors();
     const fc = cfg.focus;
     const levels = f.levels;
 
@@ -1249,12 +1225,12 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     // 1. Time-Frequency Wavelet Scalogram Rows
     for (let r = 0; r < levels.length; r++) {
       const lv = levels[r];
-      const c = lv.coeffs;
+      const coeffs = lv.coeffs;
       const smoothRow = scalogramCellsRef.current[r];
 
       let mx = 0;
-      for (let k = 0; k < c.length; k++) {
-        const av = Math.abs(c[k]);
+      for (let k = 0; k < coeffs.length; k++) {
+        const av = Math.abs(coeffs[k]);
         if (av > mx) mx = av;
       }
 
@@ -1267,18 +1243,17 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       heatMaxRef.current[r] = nextMax;
       const norm = nextMax > 1e-9 ? nextMax : 1;
 
-      const pal = STRATUM_COLORS[lv.stratum];
-      const [cr, cg, cb] = dark ? pal.heatDark : pal.heatLight;
+      const pal = stratumColor(lv.stratum, c);
       const dim = fa[lv.stratum];
-      const cellW = width / Math.max(1, c.length);
+      const cellW = width / Math.max(1, coeffs.length);
       const yRow = r * rowH;
 
-      for (let k = 0; k < c.length; k++) {
-        const targetNorm = Math.min(1, Math.abs(c[k]) / norm);
+      for (let k = 0; k < coeffs.length; k++) {
+        const targetNorm = Math.min(1, Math.abs(coeffs[k]) / norm);
         const cur = glide(smoothRow[k], targetNorm, 12, dt);
         smoothRow[k] = cur;
-        const intensity = (dark ? 0.06 + 0.86 * Math.sqrt(cur) : 0.07 + 0.78 * Math.sqrt(cur)) * dim;
-        ctx.fillStyle = `rgba(${cr},${cg},${cb},${intensity.toFixed(3)})`;
+        const intensity = (c.isDark ? 0.06 + 0.86 * Math.sqrt(cur) : 0.07 + 0.78 * Math.sqrt(cur)) * dim;
+        ctx.fillStyle = fade(pal.stroke, intensity);
         ctx.fillRect(k * cellW, yRow, Math.ceil(cellW) + 0.5, Math.max(1, rowH - 1));
       }
 
@@ -1286,17 +1261,17 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       const rowLabel = cfg.plain
         ? cfg.labels[lv.stratum]
         : `${lv.name} ${formatBandHz([lv.loHz, lv.hiHz])}`;
-      ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 600);
       const labelW = ctx.measureText(rowLabel).width + 8;
-      ctx.fillStyle = dark ? 'rgba(7,10,17,0.72)' : 'rgba(248,250,252,0.82)';
+      ctx.fillStyle = fade(c.surface, c.isDark ? 0.78 : 0.86);
       ctx.fillRect(3, yRow + 1, Math.min(width * 0.65, labelW), Math.min(rowH - 2, 13));
-      ctx.fillStyle = dark ? 'rgba(226,232,240,0.92)' : 'rgba(15,23,42,0.88)';
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(rowLabel, 7, yRow + Math.min(rowH - 3, 10.5));
     }
 
     // Divider line between scalogram and waveform strip
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.12)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, heatH + 4);
@@ -1320,7 +1295,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     const mid = traceTop + traceH * 0.5;
 
     // Zero baseline
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.11)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, mid);
@@ -1354,25 +1329,25 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
 
     plotSeries(
       sig,
-      dark ? 'rgba(148,163,184,0.38)' : 'rgba(71,85,105,0.42)',
+      fade(c.neutral, 0.42),
       fc === 'ALL' ? 1.35 : 1.0,
       false
     );
 
     const isolated = fc !== 'ALL' && reconMap ? reconMap[fc] : null;
     if (fc !== 'ALL' && isolated) {
-      const strokeColor = dark ? STRATUM_COLORS[fc].strokeDark : STRATUM_COLORS[fc].strokeLight;
-      plotSeries(isolated, strokeColor, 1.8, fc === 'SLOW' || fc === 'SLOPE');
-      ctx.fillStyle = strokeColor;
-      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      const pal = stratumColor(fc, c);
+      plotSeries(isolated, pal.stroke, 1.8, fc === 'SLOW' || fc === 'SLOPE');
+      ctx.fillStyle = pal.text;
+      setChartFont(ctx, 10, 'body', 600);
       ctx.fillText(
         cfg.plain ? `${cfg.labels[fc]} on its own` : `${cfg.labels[fc]} inverse Haar trace`,
         6,
         traceTop + 11
       );
     } else {
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body');
       ctx.fillText(
         cfg.plain
           ? `Last ${f.windowSec.toFixed(1)} s of heartbeat trace`
@@ -1395,7 +1370,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           : -1;
 
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.4)';
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -1417,7 +1392,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
         lines.push(`${cfg.labels[fc]}: ${isoMv >= 0 ? '+' : ''}${isoMv.toFixed(3)} mV`);
       }
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number');
       let maxW = 0;
       for (const ln of lines) maxW = Math.max(maxW, ctx.measureText(ln).width);
       const boxW = maxW + 14;
@@ -1425,14 +1400,14 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       const boxX = hoverX + 10 + boxW > width - 4 ? Math.max(4, hoverX - 10 - boxW) : hoverX + 10;
       const boxY = Math.min(height - boxH - 4, Math.max(4, hoverY < heatH ? 6 : traceTop + 4));
 
-      ctx.fillStyle = dark ? 'rgba(7,10,17,0.92)' : 'rgba(255,255,255,0.95)';
-      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.35)' : 'rgba(15,23,42,0.22)';
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       drawRoundedRectPath(ctx, boxX, boxY, boxW, boxH, 6);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+      ctx.fillStyle = c.ink;
       lines.forEach((ln, i) => {
         ctx.fillText(ln, boxX + 7, boxY + 14 + i * 13);
       });
@@ -1465,12 +1440,10 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
         : '--';
   const headerUnit = gate.isWarmingUp ? '% cal' : '%';
   const headerAccent = gate.sqiGated
-    ? '#f59e0b'
+    ? chart.attention
     : gate.isWarmingUp
-      ? '#94a3b8'
-      : isDarkMode
-        ? '#fb923c'
-        : '#ea580c';
+      ? chart.muted
+      : chart.heart;
 
   // Honest source provenance badge copy
   const sourceBadge = useMemo(() => {
@@ -1478,10 +1451,10 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       return {
         label: `${gate.deviceName} · ${gate.sampleRateHz || 130} Hz PMD ECG`,
         tag: 'Measured',
-        dot: 'bg-emerald-400',
+        dot: 'bg-teal-400',
         cls: isDarkMode
-          ? 'border-emerald-500/35 bg-emerald-950/25 text-emerald-300'
-          : 'border-emerald-500/50 bg-emerald-50 text-emerald-800'
+          ? 'border-teal-500/35 bg-teal-950/25 text-teal-300'
+          : 'border-teal-500/50 bg-teal-50 text-teal-800'
       };
     }
     if (gate.sourceMode === 'SIMULATOR_130HZ' || gate.isSimulating) {
@@ -1574,8 +1547,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       }
       coachingCue={plain ? undefined : coachingCue}
       coachingPrefix={plain ? undefined : copy.qualityLabels[gate.quality]}
-      coachingAccentColor={gate.sqiGated ? '#f59e0b' : '#38bdf8'}
-      haloAccentHex={gate.sqiGated ? '#f59e0b' : '#38bdf8'}
+      coachingAccentColor={gate.sqiGated ? chart.attention : chart.heart}
+      haloAccentHex={gate.sqiGated ? chart.attention : chart.heart}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,
@@ -1672,7 +1645,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${sourceBadge.dot}`} aria-hidden="true" />
-                <span className="font-mono text-[10px] uppercase tracking-wider font-semibold shrink-0">
+                <span className="text-[10px] uppercase tracking-wider font-semibold shrink-0">
                   {sourceBadge.tag}
                 </span>
                 <span className="leading-snug break-words">{sourceBadge.label}</span>
@@ -1762,7 +1735,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setStatusNotice(null)}
-                  className="text-[10px] font-mono underline shrink-0"
+                  className="text-[10px] underline shrink-0"
                 >
                   Dismiss
                 </button>
@@ -1791,7 +1764,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                     onClick={handleToggleAudio}
                     icon={audioActive ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                     label={audioActive ? (plain ? 'Sound On' : 'Monitor On') : (plain ? 'Sound Off' : 'Monitor Off')}
-                    accent="emerald"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                     title="Opt-in harmonic audio monitor: off by default, softens surface buzz as chest relaxes"
                   />
@@ -1825,7 +1798,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             {/* Single 60 FPS Fluid Multi-Band Viewport (Zero Duplicate Charts) */}
             <div
               className={`relative w-full h-56 sm:h-60 rounded-xl border overflow-hidden cursor-crosshair ${
-                isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
               }`}
               onPointerMove={handleCanvasPointer}
               onPointerLeave={() => {
@@ -1834,6 +1807,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             >
               {showLiveCanvas ? (
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={handleDraw}
@@ -1847,7 +1821,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center">
-                  <span className={`text-xs font-mono ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <span className={`text-xs ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
                     {gate.quality === 'FLAT'
                       ? plain
                         ? 'The line is flat. Check that the strap touches your skin.'
@@ -1868,7 +1842,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                               ? 'Waiting for a heartbeat trace from a Polar H10 chest strap or demo mode.'
                               : 'Awaiting raw ECG stream (Polar H10 PMD 130 Hz or ODE simulator).'}
                   </span>
-                  <span className={`text-[10px] font-mono ${subtle}`}>
+                  <span className={`text-[10px] ${subtle}`}>
                     {plain ? 'Point at or touch the live chart to inspect each layer' : '60 fps Haar multiresolution stage'}
                   </span>
                 </div>
@@ -1882,8 +1856,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
               aria-label="Live stratum proportion bar"
             >
               {STRATUM_ORDER.map(k => {
-                const pal = STRATUM_COLORS[k];
-                const bg = isDarkMode ? pal.strokeDark : pal.strokeLight;
+                const bg = stratumColor(k, chart).stroke;
                 const widthPct = shares && gate.hasLiveSignal ? shares[k] * 100 : 0;
                 const dimmed = focus !== 'ALL' && focus !== k;
                 return (
@@ -1926,7 +1899,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                       gate.sqiGated
                         ? 'text-amber-700 dark:text-amber-500'
                         : cleanStreakSec >= 30
-                          ? 'text-emerald-700 dark:text-emerald-500'
+                          ? 'text-teal-700 dark:text-teal-500'
                           : heading
                     }`}
                   >
@@ -1938,7 +1911,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                     <span className={`text-[10px] font-sans ${subtle}`}>
                       {plain ? 'Chest breath' : 'ACC resp'}
                     </span>
-                    <span className={`font-semibold ${isDarkMode ? 'text-violet-300' : 'text-violet-700'}`}>
+                    <span className={`font-semibold ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
                       {chestRespBpm.toFixed(1)}/m
                     </span>
                   </div>
@@ -1950,15 +1923,15 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 {linkedPacerRunning ? (
                   <>
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono ${
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] ${
                         isDarkMode
-                          ? 'border-violet-500/40 bg-violet-950/30 text-violet-300'
-                          : 'border-violet-400 bg-violet-50 text-violet-800'
+                          ? 'border-sky-500/40 bg-sky-950/30 text-sky-300'
+                          : 'border-sky-400 bg-sky-50 text-sky-800'
                       }`}
                     >
                       <Wind size={11} />
                       {linkedPhaseLabel || 'Pacer'}
-                      {linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}
+                      {linkedRateBpm ? <span className="font-mono tabular-nums">{` · ${linkedRateBpm.toFixed(1)}/m`}</span> : ''}
                     </span>
                     {(onStopPacer || bridgeSnap?.onToggleRun) && (
                       <button type="button" onClick={handleStopLinkedPacer} className={btnClass}>
@@ -2032,7 +2005,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             {/* Active Reference Delta Strip (Hardware Saved vs Demo Unsaved) */}
             {activeReference && baselineDelta && gate.hasLiveSignal && (
               <div
-                className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${
+                className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] ${
                   isDarkMode
                     ? 'border-slate-800/70 bg-slate-900/40 text-slate-300'
                     : 'border-slate-200 bg-white text-slate-700'
@@ -2043,17 +2016,17 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                     ? 'vs Demo Ref (unsaved)'
                     : `vs Saved Polar H10 Baseline (${new Date(activeReference.savedAt).toLocaleDateString()})`}
                 </span>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span className={baselineDelta.qrsDeltaPct >= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
+                  <span className={baselineDelta.qrsDeltaPct >= 0 ? 'text-teal-700 dark:text-teal-500' : 'text-amber-700 dark:text-amber-500'}>
                     {labels.QRS} {baselineDelta.qrsDeltaPct >= 0 ? '+' : ''}
                     {baselineDelta.qrsDeltaPct.toFixed(1)}%
                   </span>
-                  <span className={baselineDelta.surfaceDeltaPct <= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
+                  <span className={baselineDelta.surfaceDeltaPct <= 0 ? 'text-teal-700 dark:text-teal-500' : 'text-amber-700 dark:text-amber-500'}>
                     {labels.SURFACE} {baselineDelta.surfaceDeltaPct >= 0 ? '+' : ''}
                     {baselineDelta.surfaceDeltaPct.toFixed(1)}%
                   </span>
                   {baselineDelta.emgDelta !== null && (
-                    <span className={baselineDelta.emgDelta <= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
+                    <span className={baselineDelta.emgDelta <= 0 ? 'text-teal-700 dark:text-teal-500' : 'text-amber-700 dark:text-amber-500'}>
                       EMG {baselineDelta.emgDelta >= 0 ? '+' : ''}
                       {baselineDelta.emgDelta.toFixed(0)}
                     </span>
@@ -2066,8 +2039,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
               {STRATUM_ORDER.map(k => {
                 const unobservable = k === 'SURFACE' && frame !== null && !frame.surfaceObservable;
-                const pal = STRATUM_COLORS[k];
-                const accent = isDarkMode ? pal.strokeDark : pal.strokeLight;
+                const accent = stratumColor(k, chart).stroke;
                 const valueStr =
                   !shares || !gate.hasLiveSignal || unobservable
                     ? '--'
@@ -2113,15 +2085,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 provenance="MODEL"
                 sublabel={copy.emgSub}
                 tooltip="Derived index: Surface EMG energy divided by (Surface + QRS core). Lower values indicate relaxed chest musculature and crisp QRS definition."
-                accentColor={
-                  emg !== null && emg > 25
-                    ? isDarkMode
-                      ? '#fbbf24'
-                      : '#b45309'
-                    : isDarkMode
-                      ? '#94a3b8'
-                      : '#475569'
-                }
+                accentColor={emg !== null && emg > 25 ? chart.attention : chart.neutral}
                 isDarkMode={isDarkMode}
               />
 
@@ -2138,7 +2102,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 provenance="EXPLORATORY"
                 sublabel={copy.entropySub}
                 tooltip="Normalized Shannon wavelet entropy across all dyadic levels: 0 = energy focused into one clean band; 1 = energy spread evenly across every band (broadband noise)."
-                accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+                accentColor={chart.heartSoft}
                 isDarkMode={isDarkMode}
               />
             </div>
@@ -2147,7 +2111,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             <DualLensPanel
               laymanTitle="Peeling Your Heartbeat Signal into Layers"
               laymanBody="Your heartbeat signal carries several speeds at once: sharp electrical sparks from each beat, softer recovery waves, slow drift from breathing or movement, and fast static from tense chest muscles. Splitting them into separate layers lets you see immediately when relaxing your shoulders makes your heart signal clearer."
-              laymanTakeaway="Intuitive cue: A tall orange heartbeat layer over a thin grey muscle layer means a calm, clean reading."
+              laymanTakeaway="Intuitive cue: A tall heartbeat layer over a thin muscle layer means a calm, clean reading."
               classicalTitle="Haar Discrete Wavelet Transform: Multiresolution Filter Bank"
               classicalBody="The most recent power-of-two ECG window (~4 s, 512 samples at 130 Hz) is mean-removed and decomposed by an orthonormal Haar DWT whose dyadic edges follow the median inter-sample rate (using the onboard Polar H10 crystal clock when available, immune to BLE packet gaps). Levels are grouped by center frequency: Surface/EMG >= 30 Hz (D1 32.5-65 Hz at 130 Hz), QRS/Cardiac core 7-30 Hz (including D2 16.25-32.5 Hz), QRS-T slope 2.5-7 Hz, and the final approximation (< 2.5 Hz). Parseval energy fractions are time-invariant EMA smoothed (tau = 3.5 s), pre-reconstructed per band outside the 60 fps canvas loop, and gated cleanly on flatline, stale buffers, or > 20% beat artifacts."
               classicalFormula="E_j = sum_k d_j[k]^2  |  share_s = E_s / E_total  |  H_w = -sum_l p_l ln(p_l) / ln(M)"

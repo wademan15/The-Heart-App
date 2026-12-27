@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   computeCarrierIntuitiveSummary,
   drawCarrierClarityDialCanvas,
@@ -143,16 +144,13 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
     deltaMv
   }));
 
-  const isLocked = opState === 'LOCKED';
   const dialRef = useRef({
     clarityPct: summary.clarityPct,
-    isLocked,
     isDarkMode,
     isFrozen
   });
   dialRef.current = {
     clarityPct: summary.clarityPct,
-    isLocked,
     isDarkMode,
     isFrozen
   };
@@ -165,7 +163,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
       height,
       elapsed,
       clarityPct: d.clarityPct,
-      isLocked: d.isLocked,
+      atGoal: instrumentJourney.isAtGoal('carrier'),
       isDarkMode: d.isDarkMode,
       isFrozen: d.isFrozen
     });
@@ -301,6 +299,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[200px] sm:h-[216px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -343,6 +342,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
                 onPointerLeave={onEnvPointerLeave}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={onDrawEnvelope}

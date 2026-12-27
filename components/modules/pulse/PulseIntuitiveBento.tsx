@@ -9,6 +9,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
@@ -118,6 +119,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
     cleanCount: cleanCountNow
   });
   const bpm = useShownHeartRate(bpmNow) ?? 0;
+  const chart = useChartColors();
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const isTouch = useCoarsePointer();
 
@@ -249,7 +251,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
                 key={w}
                 type="button"
                 onClick={() => onChangeWindowBeats(w)}
-                className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors ${
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                   windowBeats === w
                     ? isDarkMode
                       ? 'bg-slate-800 text-teal-300'
@@ -305,6 +307,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[196px] sm:h-[212px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -327,9 +330,9 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
 
             {showWarmupStrip && (
               <div className="space-y-1 pt-1">
-                <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleText}`}>
+                <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
                   <span>Settling 30s normal</span>
-                  <span>
+                  <span className="font-mono tabular-nums">
                     {warmupSec} / {baselineWindowSec}s
                   </span>
                 </div>
@@ -350,7 +353,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
             title="Live Beat-by-Beat Pulse Wave"
             caption={`${isTouch ? 'Touch' : 'Hover'} anywhere on the wave to inspect individual heartbeats.`}
             rightHeader={
-              <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${subtleText}`}>
+              <span className={`text-[10px] tabular-nums whitespace-nowrap ${subtleText}`}>
                 {isFrozen ? 'Paused' : `${windowBeats} beats`}
               </span>
             }
@@ -363,6 +366,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
               onPointerLeave={onPlotPointerLeave}
             >
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={onDrawTachogram}
@@ -394,7 +398,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
                     <svg width={68} height={18} viewBox="0 0 68 18" aria-label="Recent resting heart rate trend">
                       <polyline
                         fill="none"
-                        stroke={isDarkMode ? '#2dd4bf' : '#0d9488'}
+                        stroke={chart.heart}
                         strokeWidth="1.6"
                         strokeLinecap="round"
                         strokeLinejoin="round"

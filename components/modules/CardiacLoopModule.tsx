@@ -70,7 +70,8 @@ import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
 import { LoopEmpiricalBento } from './loop/LoopEmpiricalBento';
 import { LoopIntuitiveBento } from './loop/LoopIntuitiveBento';
 import { CalmText } from '../shared/CalmText';
-import { readableInk } from '../../services/themeRuntime';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface CardiacLoopModuleProps {
   id: string;
@@ -215,16 +216,18 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LoopLensCopy> = {
   }
 };
 
+type LoopQualityTone = 'heart' | 'attention' | 'muted';
+
 const QUALITY_BADGE: Record<
   'GOOD' | 'FAIR' | 'POOR' | 'WARMING_UP' | 'STALE' | 'NO_SIGNAL',
-  { label: string; dark: string; light: string }
+  { label: string; tone: LoopQualityTone }
 > = {
-  GOOD: { label: 'Good', dark: '#34d399', light: '#059669' },
-  FAIR: { label: 'Fair', dark: '#fbbf24', light: '#b45309' },
-  POOR: { label: 'Poor', dark: '#fb7185', light: '#e11d48' },
-  WARMING_UP: { label: 'Acquiring', dark: '#38bdf8', light: '#0284c7' },
-  STALE: { label: 'Stale', dark: '#94a3b8', light: '#64748b' },
-  NO_SIGNAL: { label: 'Standby', dark: '#64748b', light: '#64748b' }
+  GOOD: { label: 'Good', tone: 'heart' },
+  FAIR: { label: 'Fair', tone: 'attention' },
+  POOR: { label: 'Poor', tone: 'attention' },
+  WARMING_UP: { label: 'Acquiring', tone: 'muted' },
+  STALE: { label: 'Stale', tone: 'muted' },
+  NO_SIGNAL: { label: 'Standby', tone: 'muted' }
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -294,64 +297,6 @@ function niceRingMv(radiusPx: number, pxPerMv: number): number {
   return best;
 }
 
-function makeCanvasPalette(dark: boolean) {
-  return dark
-    ? {
-        bg: '#070a11',
-        grid: 'rgba(148, 163, 184, 0.14)',
-        gridStrong: 'rgba(148, 163, 184, 0.26)',
-        diag: 'rgba(148, 163, 184, 0.18)',
-        text: '#94a3b8',
-        textStrong: '#e2e8f0',
-        dim: '#64748b',
-        qrs: '#2dd4bf',
-        qrsRgb: '45, 212, 191',
-        tWave: '#38bdf8',
-        tWaveRgb: '56, 189, 248',
-        prBase: 'rgba(148, 163, 184, 0.42)',
-        odd: '#fb7185',
-        oddRgb: '251, 113, 133',
-        tpl: 'rgba(251, 191, 36, 0.72)',
-        comet: '#fbbf24',
-        cometCore: '#fef9c3',
-        axisLine: 'rgba(251, 191, 36, 0.35)',
-        pillBg: 'rgba(15, 23, 42, 0.88)',
-        pillBorder: 'rgba(148, 163, 184, 0.30)',
-        areaLine: '#fbbf24',
-        areaFillTop: 'rgba(251, 191, 36, 0.20)',
-        areaFillBot: 'rgba(251, 191, 36, 0.0)',
-        corrFillTop: 'rgba(45, 212, 191, 0.20)',
-        corrFillBot: 'rgba(45, 212, 191, 0.0)'
-      }
-    : {
-        bg: '#fafbfd',
-        grid: 'rgba(15, 23, 42, 0.09)',
-        gridStrong: 'rgba(15, 23, 42, 0.22)',
-        diag: 'rgba(15, 23, 42, 0.15)',
-        text: '#475569',
-        textStrong: '#0f172a',
-        dim: '#64748b',
-        qrs: '#0f766e',
-        qrsRgb: '15, 118, 110',
-        tWave: '#0369a1',
-        tWaveRgb: '3, 105, 161',
-        prBase: 'rgba(71, 85, 105, 0.36)',
-        odd: '#e11d48',
-        oddRgb: '225, 29, 72',
-        tpl: 'rgba(180, 83, 9, 0.72)',
-        comet: '#b45309',
-        cometCore: '#ffffff',
-        axisLine: 'rgba(180, 83, 9, 0.36)',
-        pillBg: 'rgba(255, 255, 255, 0.94)',
-        pillBorder: 'rgba(15, 23, 42, 0.18)',
-        areaLine: '#b45309',
-        areaFillTop: 'rgba(180, 83, 9, 0.14)',
-        areaFillBot: 'rgba(180, 83, 9, 0.0)',
-        corrFillTop: 'rgba(15, 118, 110, 0.14)',
-        corrFillBot: 'rgba(15, 118, 110, 0.0)'
-      };
-}
-
 export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   id,
   index,
@@ -380,6 +325,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const isIntuitive = globalLens === 'INTUITIVE';
@@ -811,9 +757,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       opts?: { exportMode?: boolean }
     ) => {
       const s = liveRef.current;
-      const dark = s.isDarkMode;
+      const c = getChartColors();
       const plain = s.globalLens === 'INTUITIVE';
-      const pal = makeCanvasPalette(dark);
       const copy = plain ? LENS_COPY.INTUITIVE : LENS_COPY.CLASSICAL;
       const tracker = trackerRef.current;
       const tpl = templatePtsRef.current;
@@ -822,7 +767,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       const frozen = s.frozenSnap;
 
       // Background
-      ctx.fillStyle = pal.bg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
 
       const cx = width / 2;
@@ -911,7 +856,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       const scale = scaleRef.current;
 
       // Calibrated polar reticle + axes + identity diagonal V(t) = V(t - tau)
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.5, 0, Math.PI * 2);
@@ -926,7 +871,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       // Identity diagonal
       ctx.save();
       ctx.setLineDash([2, 4]);
-      ctx.strokeStyle = pal.diag;
+      ctx.strokeStyle = fade(c.muted, 0.24);
       ctx.beginPath();
       ctx.moveTo(cx - radius * 0.72, cy + radius * 0.72);
       ctx.lineTo(cx + radius * 0.72, cy - radius * 0.72);
@@ -939,14 +884,14 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         const rCal = ringMv * scale;
         if (rCal > 18 && rCal <= radius * 1.02) {
           ctx.save();
-          ctx.strokeStyle = pal.gridStrong;
+          ctx.strokeStyle = c.gridStrong;
           ctx.setLineDash([1.5, 3]);
           ctx.beginPath();
           ctx.arc(cx, cy, rCal, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = pal.dim;
-          ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'number');
           ctx.textAlign = 'left';
           const lbl = `${ringMv >= 1 ? ringMv.toFixed(1) : ringMv.toFixed(2)} mV`;
           const lx = cx + rCal * 0.71 + 3;
@@ -964,8 +909,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           : overlay.length > 0;
 
       if (!hasData || scale <= 0) {
-        ctx.fillStyle = pal.dim;
-        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body');
         ctx.textAlign = 'center';
         const emptyText =
           s.status.sourceMode === 'BLE_HRM'
@@ -1006,12 +951,12 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
-      // 1. Saved Template / Demo Ref overlay (amber dashed smooth spline)
+      // 1. Saved Template / Demo Ref overlay (neutral dashed smooth spline)
       if (tpl) {
         const { xs, ys, len } = projectBeat(tpl);
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = pal.tpl;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.6;
         traceCatmullRom2D(ctx, xs, ys, 0, len - 1);
         ctx.stroke();
@@ -1025,7 +970,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           const rad = (newest.axisAngleDeg * Math.PI) / 180;
           const axLen = radius * 0.88;
           ctx.save();
-          ctx.strokeStyle = pal.axisLine;
+          ctx.strokeStyle = fade(c.neutral, 0.5);
           ctx.setLineDash([2, 5]);
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -1046,8 +991,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
           if (!isNewest || b.odd || !s.phaseColorOn) {
             const alpha = isNewest ? 0.96 : 0.14 + ageNorm * 0.34;
-            const rgb = b.odd ? pal.oddRgb : pal.qrsRgb;
-            ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(2)})`;
+            const hex = b.odd ? c.attention : isNewest ? c.heart : c.heartSoft;
+            ctx.strokeStyle = fade(hex, alpha);
             ctx.lineWidth = isNewest ? 2.15 : 1.1;
             traceCatmullRom2D(ctx, xs, ys, 0, len - 1);
             ctx.stroke();
@@ -1061,7 +1006,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             const tStart = clamp(LOOP_T_START_INDEX - tau, qrsEnd, len - 2);
 
             // PR baseline & ST link
-            ctx.strokeStyle = pal.prBase;
+            ctx.strokeStyle = fade(c.neutral, 0.48);
             ctx.lineWidth = 1.45;
             if (qrsStart > 0) {
               traceCatmullRom2D(ctx, xs, ys, 0, qrsStart);
@@ -1074,22 +1019,22 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
             // Inner T-wave repolarization loop
             if (len - 1 > tStart) {
-              ctx.strokeStyle = pal.tWave;
+              ctx.strokeStyle = c.heartSoft;
               ctx.lineWidth = 1.9;
               traceCatmullRom2D(ctx, xs, ys, tStart, len - 1);
               ctx.stroke();
             }
 
             // Outer QRS depolarization orbit with soft phosphor bloom
-            if (dark) {
+            if (c.isDark) {
               ctx.save();
-              ctx.strokeStyle = `rgba(${pal.qrsRgb}, ${(0.24 + 0.24 * bloom).toFixed(2)})`;
+              ctx.strokeStyle = fade(c.heart, 0.24 + 0.24 * bloom);
               ctx.lineWidth = 5.0 + 2.5 * bloom;
               traceCatmullRom2D(ctx, xs, ys, qrsStart, qrsEnd);
               ctx.stroke();
               ctx.restore();
             }
-            ctx.strokeStyle = pal.qrs;
+            ctx.strokeStyle = c.heart;
             ctx.lineWidth = 2.25 + 0.4 * bloom;
             traceCatmullRom2D(ctx, xs, ys, qrsStart, qrsEnd);
             ctx.stroke();
@@ -1105,7 +1050,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
               const px = xs[rIdx];
               const py = ys[rIdx];
               const sz = 4.6;
-              ctx.fillStyle = pal.qrs;
+              ctx.fillStyle = c.heart;
               ctx.beginPath();
               ctx.moveTo(px + ux * sz, py + uy * sz);
               ctx.lineTo(px - ux * sz * 0.7 - uy * sz * 0.65, py - uy * sz * 0.7 + ux * sz * 0.65);
@@ -1135,13 +1080,13 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           const b = Math.min(n - 1, Math.floor((bnd + 1) * span) + 1);
           if (b <= a) continue;
           const age = (bnd + 1) / bands;
-          if (dark && bnd === bands - 1) {
-            ctx.strokeStyle = `rgba(${pal.qrsRgb}, 0.25)`;
+          if (c.isDark && bnd === bands - 1) {
+            ctx.strokeStyle = fade(c.heart, 0.25);
             ctx.lineWidth = 4.8;
             traceCatmullRom2D(ctx, xs, ys, a, b);
             ctx.stroke();
           }
-          ctx.strokeStyle = `rgba(${pal.qrsRgb}, ${(0.14 + age * 0.82).toFixed(2)})`;
+          ctx.strokeStyle = fade(c.heart, 0.14 + age * 0.82);
           ctx.lineWidth = 1.05 + age * 1.25;
           traceCatmullRom2D(ctx, xs, ys, a, b);
           ctx.stroke();
@@ -1151,35 +1096,35 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         const hx = xs[n - 1];
         const hy = ys[n - 1];
         const halo = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, 9);
-        halo.addColorStop(0, pal.comet);
-        halo.addColorStop(0.55, dark ? 'rgba(251, 191, 36, 0.28)' : 'rgba(180, 83, 9, 0.22)');
-        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        halo.addColorStop(0, c.heart);
+        halo.addColorStop(0.55, fade(c.heart, c.isDark ? 0.30 : 0.22));
+        halo.addColorStop(1, fade(c.heart, 0));
         ctx.fillStyle = halo;
         ctx.beginPath();
         ctx.arc(hx, hy, 9, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = pal.comet;
+        ctx.fillStyle = c.heart;
         ctx.beginPath();
         ctx.arc(hx, hy, 3.4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = pal.cometCore;
+        ctx.fillStyle = c.ink;
         ctx.beginPath();
         ctx.arc(hx, hy, 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // 4. Axis labels (edge-safe)
-      ctx.fillStyle = pal.text;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body');
       ctx.textAlign = 'right';
-      ctx.fillText(copy.axisXLabel, width - 10, cy - 6);
+      ctx.fillText(copy.axisXLabel, width - 10, height - 9);
       ctx.textAlign = 'left';
       ctx.fillText(copy.axisYLabel, clamp(cx + 6, 8, width - 115), 14);
 
       // 5. Compact corner legend (bottom-left, non-overlapping)
       if (width >= 260) {
-        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'body');
         let lx = 10;
         const ly = height - 9;
         const drawDotItem = (color: string, text: string) => {
@@ -1187,39 +1132,39 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           ctx.beginPath();
           ctx.arc(lx + 3, ly - 3, 2.5, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = pal.text;
+          ctx.fillStyle = c.muted;
           ctx.fillText(text, lx + 9, ly);
           lx += ctx.measureText(text).width + 18;
         };
         if (s.view === 'beat' && s.phaseColorOn) {
-          drawDotItem(pal.qrs, 'QRS');
-          drawDotItem(pal.tWave, 'T');
-          drawDotItem(pal.odd, plain ? 'Odd' : 'Outlier');
+          drawDotItem(c.heart, 'QRS');
+          drawDotItem(c.heartSoft, 'T');
+          drawDotItem(c.attention, plain ? 'Odd' : 'Outlier');
         } else {
-          drawDotItem(pal.qrs, plain ? 'Live' : 'Orbit');
-          if (s.view === 'beat') drawDotItem(pal.odd, plain ? 'Odd' : 'Outlier');
+          drawDotItem(c.heart, plain ? 'Live' : 'Orbit');
+          if (s.view === 'beat') drawDotItem(c.attention, plain ? 'Odd' : 'Outlier');
         }
         if (tpl && lx + 56 < width) {
-          drawDotItem(pal.comet, plain ? 'Normal' : 'Template');
+          drawDotItem(c.neutral, plain ? 'Normal' : 'Template');
         }
       }
 
       // 6. Optional Status Pill (top-left, never overlaps Y-axis label)
       let statusPill: { label: string; color: string } | null = null;
       if (frozen) {
-        statusPill = { label: 'FROZEN', color: pal.comet };
+        statusPill = { label: 'FROZEN', color: c.muted };
       } else if (s.status.isStale) {
-        statusPill = { label: 'STALE', color: pal.comet };
+        statusPill = { label: 'STALE', color: c.attentionText };
       } else if (s.status.sqiGated) {
-        statusPill = { label: 'SQI GATE', color: pal.odd };
+        statusPill = { label: 'SQI GATE', color: c.attentionText };
       } else if (s.status.isWarmingUp) {
-        statusPill = { label: `WARMUP ${s.status.warmupPct}%`, color: pal.tWave };
+        statusPill = { label: `WARMUP ${s.status.warmupPct}%`, color: c.muted };
       }
       if (statusPill && !opts?.exportMode) {
-        ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'body', 600);
         const tw = ctx.measureText(statusPill.label).width + 12;
-        ctx.fillStyle = pal.pillBg;
-        ctx.strokeStyle = pal.pillBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.lineWidth = 1;
         ctx.fillRect(8, 8, tw, 17);
         ctx.strokeRect(8, 8, tw, 17);
@@ -1234,7 +1179,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         const vy = (cy - hover.y) / scale;
         const mag = Math.hypot(vx, vy);
         ctx.save();
-        ctx.strokeStyle = pal.gridStrong;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1245,16 +1190,16 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number');
         const txt = `V(t) ${vx >= 0 ? '+' : ''}${vx.toFixed(2)} · V(t-${tauMs}) ${vy >= 0 ? '+' : ''}${vy.toFixed(2)} mV · |P| ${mag.toFixed(2)}`;
         const tw = ctx.measureText(txt).width + 12;
         const bx = clamp(hover.x + 10, 8, width - tw - 8);
         const by = clamp(hover.y - 24, 8, height - 26);
-        ctx.fillStyle = pal.pillBg;
-        ctx.strokeStyle = pal.pillBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 18);
         ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.fillText(txt, bx + 6, by + 12.5);
         ctx.restore();
       }
@@ -1274,9 +1219,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   // ---------------------------------------------------------------------------
   const handleDrawTrend = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
-      const dark = liveRef.current.isDarkMode;
-      const pal = makeCanvasPalette(dark);
-      ctx.fillStyle = pal.bg;
+      const c = getChartColors();
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
 
       const trend = stats.trend;
@@ -1289,7 +1233,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
       // Reference 80% outlier threshold line
       const y80 = padT + (1 - (80 - 50) / 50) * plotH;
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1298,8 +1242,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = pal.dim;
+      setChartFont(ctx, 10, 'number');
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'right';
       ctx.fillText('100%', padL - 4, padT + 4);
       ctx.fillText('80%', padL - 4, y80 + 3);
@@ -1308,8 +1252,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
       const compared = trend.filter(p => p.corrPct !== null);
       if (compared.length < 2) {
-        ctx.fillStyle = pal.dim;
-        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body');
         ctx.textAlign = 'center';
         ctx.fillText(
           isIntuitive ? 'Collecting beats for loop trend...' : 'Buffering >= 2 compared beats for trend...',
@@ -1337,7 +1281,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         xs[i] = padL + (i / Math.max(1, n - 1)) * plotW;
         ys[i] = padT + plotH - clamp(compared[i].area / (maxArea * 1.15), 0, 1) * plotH;
       }
-      ctx.strokeStyle = pal.areaLine;
+      ctx.strokeStyle = c.heartSoft;
       ctx.globalAlpha = 0.55;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
@@ -1347,13 +1291,13 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
       // Primary Morphology Consistency (%) monotone spline
       for (let i = 0; i < n; i++) {
-        const c = clamp(compared[i].corrPct ?? 50, 50, 100);
-        ys[i] = padT + (1 - (c - 50) / 50) * plotH;
+        const corrVal = clamp(compared[i].corrPct ?? 50, 50, 100);
+        ys[i] = padT + (1 - (corrVal - 50) / 50) * plotH;
       }
 
       const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      fillGrad.addColorStop(0, pal.corrFillTop);
-      fillGrad.addColorStop(1, pal.corrFillBot);
+      fillGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.20 : 0.14));
+      fillGrad.addColorStop(1, fade(c.heart, 0));
       ctx.fillStyle = fillGrad;
       ctx.beginPath();
       ctx.moveTo(xs[0], padT + plotH);
@@ -1362,7 +1306,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = pal.qrs;
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 1.85;
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, n);
@@ -1371,17 +1315,18 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       // Highlight outlier beats directly on the trend curve
       for (let i = 0; i < n; i++) {
         if (!compared[i].odd) continue;
-        ctx.fillStyle = pal.odd;
+        ctx.fillStyle = c.attention;
         ctx.beginPath();
         ctx.arc(xs[i], ys[i], 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // Legend header
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = pal.qrs;
+      setChartFont(ctx, 10, 'body');
+      ctx.fillStyle = c.heartText;
       ctx.fillText(isIntuitive ? 'Beat Match %' : 'Morphology rho %', padL, 11);
-      ctx.fillStyle = pal.areaLine;
+      setChartFont(ctx, 10, 'number');
+      ctx.fillStyle = c.heartSoftText;
       ctx.textAlign = 'right';
       ctx.fillText(
         `QRS Area (max ${maxArea.toFixed(2)} mV²) · ${n} beats`,
@@ -1410,14 +1355,15 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const c = getChartColors();
     const exportSim = frozenSnap ? frozenSnap.isSimulating : effectiveSim;
     const exportSrc = frozenSnap ? frozenSnap.sourceLabel : sourceLabel;
     const tauMs = tauStepsState * GRID_STEP_MS;
 
-    ctx.fillStyle = isDarkMode ? '#05080f' : '#ffffff';
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, W, headerH);
-    ctx.fillStyle = isDarkMode ? '#e2e8f0' : '#0f172a';
-    ctx.font = 'bold 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 16, 'body', 700);
     ctx.fillText(
       exportSim
         ? 'Cardiac Phase Loop VCG Proxy [SIMULATED — NOT LIVE HARDWARE]'
@@ -1425,8 +1371,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       16,
       25
     );
-    ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+    setChartFont(ctx, 12, 'number');
+    ctx.fillStyle = c.muted;
     ctx.fillText(
       `${new Date().toLocaleString()} | ${exportSrc} | tau ${tauMs} ms | Match ${stats.consistency !== null ? `${Math.round(stats.consistency)}%` : '--'} | Area ${stats.area !== null ? stats.area.toFixed(3) : '--'} mV² | Openness ${stats.openness !== null ? `${Math.round(stats.openness)}%` : '--'}`,
       16,
@@ -1489,7 +1435,18 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           : '';
 
   const qBadge = QUALITY_BADGE[isFrozen ? 'GOOD' : status.effectiveQuality];
-  const qBadgeColor = isDarkMode ? qBadge.dark : qBadge.light;
+  const qBadgeDotColor =
+    qBadge.tone === 'heart'
+      ? chart.heart
+      : qBadge.tone === 'attention'
+        ? chart.attention
+        : chart.muted;
+  const qBadgeTextColor =
+    qBadge.tone === 'heart'
+      ? chart.heartText
+      : qBadge.tone === 'attention'
+        ? chart.attentionText
+        : chart.muted;
 
   const primaryProvenance: MetricProvenance = isFrozen
     ? frozenSnap.isSimulating
@@ -1500,40 +1457,35 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
   const tplAge = activeTemplate ? new Date(activeTemplate.createdAt).toLocaleDateString() : null;
 
-  const accentTeal = isDarkMode ? '#2dd4bf' : '#0f766e';
-  const accentAmber = isDarkMode ? '#fbbf24' : '#b45309';
-  const accentRose = isDarkMode ? '#fb7185' : '#e11d48';
-  const accentSky = isDarkMode ? '#38bdf8' : '#0369a1';
-
   // Dual-lens Coaching Cue
   let coachingPrefix = isIntuitive ? 'Beat Loop' : 'Phase Loop';
-  let coachingColor = accentTeal;
+  let coachingColor = chart.heart;
   let coachingCue: string;
 
   if (status.sourceMode === 'BLE_HRM' && !isFrozen) {
     coachingPrefix = isIntuitive ? 'Pulse Only' : 'PMD ECG Required';
-    coachingColor = accentAmber;
+    coachingColor = chart.attention;
     coachingCue = L.bleHrmMsg;
   } else if (status.isStale && !isFrozen) {
     coachingPrefix = isIntuitive ? 'Signal Paused' : 'Stream Stale';
-    coachingColor = accentAmber;
+    coachingColor = chart.attention;
     coachingCue = L.staleBanner;
   } else if (status.sqiGated && !isFrozen) {
     coachingPrefix = isIntuitive ? 'Signal Noise' : 'SQI Gate Active';
-    coachingColor = accentRose;
+    coachingColor = chart.attention;
     coachingCue = L.sqiBanner;
   } else if (stats.beats === 0 || (status.isWarmingUp && !isFrozen)) {
     coachingPrefix = isIntuitive ? 'Warming Up' : 'Acquiring Beats';
-    coachingColor = accentSky;
+    coachingColor = chart.muted;
     coachingCue = isIntuitive
       ? 'Sit still for a few seconds. Loops stack cleanly once the first few heartbeats arrive.'
       : 'Waiting for initial R-peaks (-250..+450 ms beat segmentation) before scoring rolling template correlation.';
   } else if (cons !== null && cons < 85) {
     coachingPrefix = isIntuitive ? 'Loops Scattered' : 'Low Morphology Match';
-    coachingColor = accentRose;
+    coachingColor = chart.attention;
     coachingCue = isIntuitive
       ? 'Your loops are not lining up. Check strap contact, moisten the electrodes, and stay still.'
-      : `Mean template correlation ${(cons / 100).toFixed(2)} over the last ${LOOP_OVERLAY_BEATS} beats. Likely motion artifact, electrode noise, or ectopy (rose loops).`;
+      : `Mean template correlation ${(cons / 100).toFixed(2)} over the last ${LOOP_OVERLAY_BEATS} beats. Likely motion artifact, electrode noise, or ectopy (flagged outlier loops).`;
   } else if (!activeTemplate) {
     coachingPrefix = isIntuitive ? 'Steady Loops' : 'Ready for Template';
     coachingCue = isIntuitive
@@ -1551,10 +1503,10 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       : isDemoRefActive
         ? 'Demo Ref Active'
         : 'Template Comparison';
-    coachingColor = accentAmber;
+    coachingColor = chart.heart;
     coachingCue = isIntuitive
-      ? 'Teal loops landing on the amber outline mean each beat fires the same way as your reference shape.'
-      : 'Amber dashed = median reference template. Outlier beats (rho < 0.80 or amplitude outside 0.6-1.6x) are drawn in rose.';
+      ? 'Live loops landing on the dashed outline mean each beat fires the same way as your reference shape.'
+      : 'Dashed outline = median reference template. Outlier beats (rho < 0.80 or amplitude outside 0.6-1.6x) are highlighted separately.';
   }
 
   const headingCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
@@ -1563,8 +1515,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     ? 'border-slate-800/90 bg-slate-950/60'
     : 'border-slate-200 bg-slate-50/80';
   const cardCls = isDarkMode
-    ? 'border-slate-800 bg-[#0c1119]'
-    : 'border-slate-200 bg-white';
+    ? 'border-slate-800 heart-bento-card'
+    : 'border-slate-200 heart-bento-card';
 
   const baselliActive = Boolean(
     diagnostics?.baselliClosedLoop?.ready && diagnostics?.hemo?.cameraState === 'MEASURING'
@@ -1594,7 +1546,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         <div className="flex items-center gap-2">
           {effectiveSim && (
             <span
-              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider border ${
+              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider border ${
                 isDarkMode
                   ? 'border-amber-500/40 bg-amber-950/40 text-amber-300'
                   : 'border-amber-400 bg-amber-50 text-amber-800'
@@ -1604,17 +1556,17 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             </span>
           )}
           <span
-            className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono"
-            style={{ color: readableInk(qBadgeColor) }}
+            className="hidden sm:inline-flex items-center gap-1 text-[10px]"
+            style={{ color: qBadgeTextColor }}
           >
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qBadgeColor }} />
+            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qBadgeDotColor }} />
             {qBadge.label}
           </span>
           <HeaderStatusReadout
             label={L.headerMetricLabel}
             value={headerValue}
             unit={headerUnit}
-            accentColor={status.isWarmingUp && !isFrozen ? accentSky : accentTeal}
+            accentColor={status.isWarmingUp && !isFrozen ? chart.muted : chart.heart}
           />
         </div>
       }
@@ -1645,7 +1597,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           : {
               summary:
                 'Single-lead Takens delay-embedding phase portrait V(t) x V(t - tau) at 60 fps with QRS/T segment coloring, SQI-protected median templates, and beat-to-beat morphology trend.',
-              target: 'Morphology rho >= 0.90 · Clean overlapping teal QRS orbits',
+              target: 'Morphology rho >= 0.90 · Clean overlapping QRS orbits',
               steps: [
                 'Verify Polar H10 PMD 130 Hz ECG (or Demo Simulator) is active and wait for the initial 3-beat warmup to finish.',
                 'Use Beat-locked mode to overlay the last 8 beats, or switch to Live sweep for a smooth 60 fps phase trajectory.',
@@ -1711,7 +1663,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="font-mono text-[10px] underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -1723,13 +1675,9 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              status.sqiGateKind === 'ECG_POOR' || status.sqiGateKind === 'HIGH_OUTLIER_BURDEN'
-                ? isDarkMode
-                  ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
-                  : 'border-rose-400 bg-rose-50 text-rose-900'
-                : isDarkMode
-                  ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -1766,7 +1714,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 ariaLabel="Cardiac Loop panel mode"
                 value={panelMode}
                 onChange={setPanelMode}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
                   { value: 'FOCUS' as PanelMode, label: isIntuitive ? 'Focus View' : 'Focus' },
@@ -1788,7 +1736,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 ariaLabel="Embedding delay tau"
                 value={tauOption}
                 onChange={setTauOption}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
                   { value: 'auto' as TauOption, label: L.tauAutoLabel },
@@ -1806,7 +1754,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 onClick={handleToggleAudio}
                 icon={audioOn ? <Volume2 size={11} /> : <VolumeX size={11} />}
                 label={audioOn ? (isIntuitive ? 'Tone On' : 'Ping On') : 'Muted'}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title={
                   audioOn
@@ -1820,7 +1768,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   onClick={handleClearTemplate}
                   icon={confirmClear ? <Check size={11} /> : <Trash2 size={11} />}
                   label={confirmClear ? L.confirmClearLabel : L.clearLabel}
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title={
                     isIntuitive
@@ -1891,15 +1839,15 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                     : 'Live Conveyor Phase Sweep V(t) x V(t - tau) · 60 fps'}
               </span>
               <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border ${
                   status.sourceMode === 'SIMULATOR'
                     ? isDarkMode
                       ? 'border-amber-500/40 bg-amber-950/35 text-amber-300'
                       : 'border-amber-400 bg-amber-50 text-amber-800'
                     : status.sourceMode === 'POLAR_PMD'
                       ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
-                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                        ? 'border-teal-500/40 bg-teal-950/35 text-teal-300'
+                        : 'border-teal-400 bg-teal-50 text-teal-800'
                       : isDarkMode
                         ? 'border-slate-700 bg-slate-900 text-slate-400'
                         : 'border-slate-300 bg-white text-slate-600'
@@ -1909,7 +1857,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
               </span>
               {isDemoRefActive && (
                 <span
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] border ${
                     isDarkMode
                       ? 'border-amber-500/35 bg-amber-950/25 text-amber-300'
                       : 'border-amber-300 bg-amber-50 text-amber-800'
@@ -1928,7 +1876,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   label={isIntuitive ? 'QRS / T Color' : 'QRS/T Split'}
                   accent="cyan"
                   isDarkMode={isDarkMode}
-                  title="Color-code QRS depolarization (teal) and T-wave repolarization (blue) on the newest beat"
+                  title="Distinguish QRS depolarization and T-wave repolarization on the newest beat"
                 />
               )}
             </div>
@@ -1975,6 +1923,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             }}
           >
             <CanvasStage
+              themed
               mode={isFrozen ? 'ondemand' : 'continuous'}
               redrawKey={`${isFrozen}-${view}-${tauStepsState}-${phaseColorOn}-${isDarkMode}-${globalLens}-${activeTemplate?.createdAt ?? 0}-${focusedModuleId}-${frozenHoverTick}`}
               maxFps={60}
@@ -2019,7 +1968,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                         : 'vs rolling median'
             }
             tooltip="Pearson correlation across the QRS +/-100 ms window against your reference template (or rolling median). Beat #1 without a saved template is excluded so warmup never reports a false 100%."
-            accentColor={cons !== null && cons < 85 ? accentRose : accentTeal}
+            accentColor={cons !== null && cons < 85 ? chart.attention : chart.heart}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2029,7 +1978,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             provenance={proxyProvenance}
             sublabel={L.areaSub}
             tooltip="Shoelace enclosed area of the single-lead delay portrait V(t) x V(t - tau) across +/-60 ms around R. Single-lead VCG proxy (not a 3-lead Frank VCG)."
-            accentColor={accentAmber}
+            accentColor={chart.heartSoft}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2061,7 +2010,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 : `${fs} Hz · tau ${tauMs} ms`
             }
             tooltip="Beats deviating in QRS shape (rho < 0.80) or amplitude (< 0.6x or > 1.6x reference) within the rolling 30-beat window."
-            accentColor={showLiveMetrics && stats.oddCount > 2 ? accentRose : undefined}
+            accentColor={showLiveMetrics && stats.oddCount > 2 ? chart.attention : undefined}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -2107,11 +2056,11 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                     {L.trendTitle}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-1 text-[10px] uppercase tracking-wider ${
                       primaryProvenance === 'MEASURED'
                         ? isDarkMode
-                          ? 'text-emerald-400/90'
-                          : 'text-emerald-700'
+                          ? 'text-teal-400/90'
+                          : 'text-teal-700'
                         : isDarkMode
                           ? 'text-cyan-400/90'
                           : 'text-cyan-700'
@@ -2119,7 +2068,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        primaryProvenance === 'MEASURED' ? 'bg-emerald-400' : 'bg-cyan-400'
+                        primaryProvenance === 'MEASURED' ? 'bg-teal-400' : 'bg-cyan-400'
                       }`}
                       aria-hidden="true"
                     />
@@ -2155,6 +2104,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 }`}
               >
                 <CanvasStage
+                  themed
                   mode="ondemand"
                   redrawKey={`${stats.beats}-${stats.consistency}-${stats.area}-${tauStepsState}-${isDarkMode}-${globalLens}-${focusedModuleId}`}
                   onDraw={handleDrawTrend}
@@ -2166,14 +2116,14 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
               {/* Dipole Axis & Respiratory Modulation Strip (read-only link to central Breath Pacer) */}
               <div
-                className={`flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t text-[11px] font-mono tabular-nums ${
+                className={`flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t text-[11px] ${
                   isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'
                 }`}
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                   <span className={subtleCls}>
                     {isIntuitive ? 'Main Angle' : 'QRS Axis'}:{' '}
-                    <strong className={headingCls}>
+                    <strong className={`font-mono tabular-nums ${headingCls}`}>
                       {showLiveMetrics && stats.axisAngleDeg !== null
                         ? `${stats.axisAngleDeg >= 0 ? '+' : ''}${stats.axisAngleDeg.toFixed(1)}°`
                         : '--'}
@@ -2181,7 +2131,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   </span>
                   <span className={subtleCls}>
                     {isIntuitive ? 'Breath Drift' : 'Axis Swing'}:{' '}
-                    <strong className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
+                    <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
                       {showLiveMetrics && stats.axisSpreadDeg !== null
                         ? `+/-${stats.axisSpreadDeg.toFixed(1)}°`
                         : '--'}
@@ -2189,7 +2139,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   </span>
                   <span className={subtleCls}>
                     QRS p-p:{' '}
-                    <strong className={headingCls}>
+                    <strong className={`font-mono tabular-nums ${headingCls}`}>
                       {showLiveMetrics && stats.p2pMv !== null ? `${stats.p2pMv.toFixed(2)} mV` : '--'}
                     </strong>
                   </span>
@@ -2197,12 +2147,12 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2 text-[10px]">
                   {effectiveChestRespBpm !== undefined && effectiveChestRespBpm > 0 && (
-                    <span className={subtleCls}>
+                    <span className={`font-mono tabular-nums ${subtleCls}`}>
                       Chest ACC {effectiveChestRespBpm.toFixed(1)}/m
                     </span>
                   )}
                   {linkedPacer.running && linkedPacer.rateBpm !== null && (
-                    <span className={isDarkMode ? 'text-violet-300' : 'text-violet-700'}>
+                    <span className={`font-mono tabular-nums ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
                       Pacer {linkedPacer.rateBpm.toFixed(1)}/m
                     </span>
                   )}
@@ -2226,7 +2176,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
 
             {/* Baselli Closed-Loop Inactive Notice (when optical PPG is off) */}
             {!baselliActive && (
-              <div className={`p-3 rounded-xl border font-mono text-xs min-w-0 ${cardCls}`}>
+              <div className={`p-3 rounded-xl border text-xs min-w-0 ${cardCls}`}>
                 <div className={`text-[10px] uppercase tracking-wide ${subtleCls}`}>
                   {L.baselliInactiveTitle}
                 </div>
@@ -2241,7 +2191,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
         <DualLensPanel
           laymanTitle="The Electrical Loop Shape of Every Single Heartbeat"
           laymanBody="Instead of drawing your ECG as a flat scrolling line, this folds each heartbeat into a loop by plotting the signal against itself a few milliseconds earlier. Healthy, steady beats trace nearly identical loops right on top of each other. The large outer loop is the main ventricular spark (QRS) and the smaller inner loop is the recovery wave (T)."
-          laymanTakeaway="Intuitive cue: Clean, overlapping teal loops confirm a steady heart spark and good chest-strap contact. Rose loops mark beats that look different."
+          laymanTakeaway="Intuitive cue: Clean, overlapping loops confirm a steady heart spark and good chest-strap contact. Highlighted outlier loops mark beats that look different."
           classicalTitle="Single-Lead Delay Embedding (VCG Proxy)"
           classicalBody="A true vectorcardiogram requires orthogonal leads (e.g., Frank X/Y/Z); with one chest lead (Polar H10 PMD at 130 Hz) we reconstruct a 2D Takens phase portrait by plotting V(t) against V(t - tau). Each beat is high-pass filtered at 0.5 Hz, segmented -250..+450 ms around its Pan-Tompkins R peak, PR-baseline corrected, resampled onto a uniform 200 Hz grid, polarity-normalized, and aligned (+/-20 ms) to a median template; morphology is scored over QRS +/-100 ms so rate-dependent T-wave shifts do not trigger false outliers. tau Auto selects the first 1/e crossing of the beat autocorrelation."
           classicalFormula="P(t) = [V(t), V(t - tau)]   ·   A = 1/2 |sum(x_k y_{k+1} - x_{k+1} y_k)|   ·   rho = corr(beat, template)"
