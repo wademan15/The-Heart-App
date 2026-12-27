@@ -289,7 +289,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
   provPillStyle
 }) => {
   const renderSpectralStage = () => (
-    <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 max-sm:order-[-20] ${cardCls}`}>
+    <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 order-[-20] ${cardCls}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="min-w-0">
           <div className={`text-xs font-semibold leading-snug break-words ${headingCls}`}>
@@ -325,7 +325,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
 
       {spectralView === 'LIVE_PSD' ? (
         <div
-          className={`relative w-full h-40 rounded-lg overflow-hidden border cursor-crosshair max-sm:order-[-20] ${
+          className={`relative w-full h-40 rounded-lg overflow-hidden border cursor-crosshair order-[-20] ${
             isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
           }`}
           onPointerMove={handleSpecPointerMove}
@@ -627,7 +627,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
 
         {/* ======================== FOCUS VIEW ======================== */}
         {viewMode === 'FOCUS' && (
-          <div className="flex flex-col gap-3.5 min-w-0 max-sm:order-[-20]">
+          <div className="flex flex-col gap-3.5 min-w-0 order-[-20]">
             {/* 6 Precision MetricReadout KPIs with explicit MEASURED / MODEL / EXPLORATORY provenance */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               <MetricReadout
@@ -801,7 +801,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
 
         {/* ======================== LAB INSPECTOR VIEW ======================== */}
         {viewMode === 'LAB' && (
-          <div className="flex flex-col gap-3.5 min-w-0 max-sm:order-[-20]">
+          <div className="flex flex-col gap-3.5 min-w-0 order-[-20]">
             <CGraspGuardrailBanner metrics={snapMetrics} isDarkMode={isDarkMode} />
 
             {/* Unified 60 fps Spectral Monitor / Waterfall Stage */}

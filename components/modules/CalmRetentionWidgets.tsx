@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { instrumentJourney } from '../../services/instrumentJourney';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { createPortal } from 'react-dom';
 import {
@@ -52,7 +53,7 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
 }) => {
   const suggestion = useMemo(() => getTimeOfDaySuggestion(new Date()), []);
   const spotlight = useMemo(() => getDaily3DSpotlight(new Date()), []);
-  const rhythm = useMemo(() => computeRhythmPath(journal), [journal]);
+  const rhythm = useMemo(() => computeRhythmPath(journal, Date.now(), instrumentJourney.allDayKeys()), [journal]);
   const band = useMemo(() => computeComfortBand(journal, latestBalance), [journal, latestBalance]);
 
   const cardCls = isDarkMode

@@ -497,7 +497,7 @@ test('resolveResilienceBreathContext prioritizes central Breath Pacer, falls bac
     bridgeRunning: true,
     bridgeRateBpm: 5.5,
     bridgePhaseLabel: 'Exhale',
-    bridgeOrbScale: 0.65,
+    bridgeOrbScale: 0.64,
     chestRespBpm: 13
   });
   assert.equal(fromBridge.source, 'PACER');

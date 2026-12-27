@@ -2162,6 +2162,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       coachingAccentColor={
         gate.signalNoisy ? '#f59e0b' : status === 'COMPLETE' ? '#10b981' : '#ec4899'
       }
+      journeyValue={shown ? shown.smoothness * 100 : null}
       headerContent={
         <HeaderStatusReadout
           label={status === 'SCANNING' ? `${stepNumber}/${plannedSteps}` : undefined}

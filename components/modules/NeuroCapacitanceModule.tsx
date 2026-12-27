@@ -838,7 +838,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         if (neuroCapacitanceAudio.isActive()) {
           let breathVol: number | null = null;
           if (inp.dockedBreath?.isRunning && Number.isFinite(inp.dockedBreath.orbScale)) {
-            breathVol = clamp((inp.dockedBreath.orbScale - 0.3) / 0.7, 0, 1);
+            breathVol = clamp((inp.dockedBreath.orbScale - 0.28) / 0.72, 0, 1);
           } else if (inp.pacerState) {
             const p = clamp(inp.pacerState.progress, 0, 1);
             if (inp.pacerState.phase === 'Inhale') breathVol = 0.5 - 0.5 * Math.cos(Math.PI * p);

@@ -25,6 +25,12 @@ export interface DockedBreathSnapshot {
   } | null;
 }
 
+/** The app's one pacer, as instruments steer it. */
+export interface CentralPacerController {
+  setRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  stop: () => void;
+}
+
 type Listener = (snapshot: DockedBreathSnapshot | null) => void;
 
 class BreathSessionBridge {
@@ -38,6 +44,26 @@ class BreathSessionBridge {
   public publish(next: DockedBreathSnapshot | null): void {
     this.snapshot = next;
     this.listeners.forEach(fn => fn(next));
+  }
+
+  private controller: CentralPacerController | null = null;
+
+  public setController(controller: CentralPacerController): () => void {
+    this.controller = controller;
+    return () => {
+      if (this.controller === controller) this.controller = null;
+    };
+  }
+
+  /** Tunes the header pacer, and starts it when asked. False when no pacer is there to steer. */
+  public requestRate(rateBpm: number, startIfStopped = false, inhaleFrac = 0.42): boolean {
+    if (!this.controller) return false;
+    this.controller.setRate(rateBpm, startIfStopped, inhaleFrac);
+    return true;
+  }
+
+  public requestStop(): void {
+    this.controller?.stop();
   }
 
   public subscribe(listener: Listener): () => void {

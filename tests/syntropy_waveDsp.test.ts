@@ -336,7 +336,7 @@ test('resolveBreathPacing honors priority order: Central Pacer > Chest ACC > Res
   // 1. Bridge snapshot active
   const fromBridge = resolveBreathPacing({
     bridgeRunning: true,
-    bridgeOrbScale: 0.65, // (0.65 - 0.30) / 0.70 = 0.50
+    bridgeOrbScale: 0.64, // (0.64 - 0.28) / 0.72 = 0.50
     bridgeRateBpm: 5.5,
     bridgePhaseLabel: 'Inhale',
     chestRespBpm: 12,

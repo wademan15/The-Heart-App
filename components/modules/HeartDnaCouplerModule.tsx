@@ -2131,10 +2131,10 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
             unit={readiness.isReady && heartDna.fundamentalHz > 0 ? (plain ? '/min' : 'Hz') : undefined}
             accentColor={isDarkMode ? '#34d399' : '#059669'}
           />
-          <span className={isDarkMode ? 'text-slate-600' : 'text-slate-400'} aria-hidden="true">
+          <span className={`max-sm:hidden ${isDarkMode ? 'text-slate-600' : 'text-slate-400'}`} aria-hidden="true">
             ·
           </span>
-          <span style={{ color: readableInk(modeColor) }} className="font-semibold whitespace-nowrap">
+          <span style={{ color: readableInk(modeColor) }} className="max-sm:hidden font-semibold whitespace-nowrap">
             {modeLabel}
           </span>
         </div>

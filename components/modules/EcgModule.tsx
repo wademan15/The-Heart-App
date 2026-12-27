@@ -1516,7 +1516,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         )}
 
         {/* Primary 60 fps Calibrated Lead-I ECG Strip Stage */}
-        <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 max-sm:order-[-20] ${panelCls}`}>
+        <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 order-[-20] ${panelCls}`}>
           {/* Strip Header: Source Provenance + Sweep / Caliper Tools */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -1621,7 +1621,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className={`w-full h-56 rounded-lg border overflow-hidden max-sm:order-[-20] ${
+            className={`w-full h-56 rounded-lg border overflow-hidden order-[-20] ${
               isFrozen
                 ? 'cursor-crosshair border-amber-500/60 touch-none'
                 : isDarkMode

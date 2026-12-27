@@ -315,7 +315,7 @@ test('layoutTimelineMarks keeps every label clear of its neighbours on a phone',
 
 test('resolves linked central Breath Pacer from bridge snapshot or fallback props and exports CSV', () => {
   const fromBridge = resolveLinkedBreathPacer({
-    bridgeSnap: { isRunning: true, orbScale: 0.65, phaseLabel: 'Exhale', rateBpm: 5.5 }
+    bridgeSnap: { isRunning: true, orbScale: 0.64, phaseLabel: 'Exhale', rateBpm: 5.5 }
   });
   assert.ok(fromBridge);
   assert.equal(fromBridge.running, true);

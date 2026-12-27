@@ -1,8 +1,9 @@
 /**
  * Pure canvas & coaching helpers for ProvocativeReflexBattery (5-Min Reflex Check).
- * Zero React/DOM imports so unit tests run cleanly under Node.
+ * No JSX or DOM access at import time, so unit tests run cleanly under Node.
  */
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
+import { breathSessionBridge } from '../../../services/breathSessionBridge.ts';
 
 export type ReflexStepId =
   | 'deep_breath'
@@ -116,6 +117,22 @@ export interface ReflexResponseCurveCanvasInput {
   calm: CanvasDrawContext['calm'];
 }
 
+/**
+ * Where the deep-breath step stands in its 5 s in, 5 s out cycle. The header pacer leads, so
+ * the cue here and the pacer always turn together; the step's own timer fills in without it.
+ */
+export function deepBreathCycleSec(elapsedSec: number): number {
+  const snap = breathSessionBridge.getSnapshot();
+  if (snap?.isRunning) {
+    const p = Math.max(0, Math.min(0.999, snap.progress));
+    if (/inhale/i.test(snap.phaseLabel)) return p * 5;
+    if (/full/i.test(snap.phaseLabel)) return 4.99;
+    if (/exhale/i.test(snap.phaseLabel)) return 5 + p * 5;
+    if (/empty/i.test(snap.phaseLabel)) return 9.99;
+  }
+  return elapsedSec % 10;
+}
+
 export function computeReflexSubPhase(
   stepId: ReflexStepId,
   elapsedSec: number,
@@ -134,7 +151,7 @@ export function computeReflexSubPhase(
   }
 
   if (stepId === 'deep_breath') {
-    const cyc = elapsedSec % 10;
+    const cyc = deepBreathCycleSec(elapsedSec);
     const inhaling = cyc < 5;
     const rem = inhaling ? 5 - cyc : 10 - cyc;
     return {

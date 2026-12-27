@@ -448,12 +448,20 @@ export function evaluateFocusFromDiagnostics(
       break;
     }
     case 'interoception_lab': {
+      // Soft and low, so the beat you feel stays louder than the music
       coherence = baseCoh;
+      stillness = clamp(0.75 + 0.25 * baseStillness, 0, 1);
+      pip = Math.min(basePip, 24);
       summaryText = `Interoception Focus`;
       break;
     }
     case 'prestimulus_lab': {
-      coherence = baseCoh;
+      // Even and quiet: the sound must not hint at the trial that comes next
+      coherence = 0.6;
+      mayerLock = 0.4;
+      consonance = 0.6;
+      stillness = 0.9;
+      pip = 20;
       summaryText = `Anticipation Baseline`;
       break;
     }
@@ -488,16 +496,27 @@ export function evaluateFocusFromDiagnostics(
       break;
     }
     case 'space_weather': {
-      geomagneticKpNorm = clamp(0.28 + (1 - baseCoh) * 0.25, 0, 1);
       coherence = baseCoh;
       summaryText = `Earth Field ${Math.round(coherence * 100)}%`;
       break;
     }
     case 'ecg':
-    case 'pulse':
     case 'loop': {
-      coherence = baseCoh;
+      // The electrical shape leads: a clean, repeating beat opens the harmony
+      const shape = d.oddBeats?.beats
+        ? 1 - d.oddBeats.odd / d.oddBeats.beats
+        : clamp((d.carrierIntegrity || baseCoh * 100) / 100, 0, 1);
+      coherence = clamp(0.6 * shape + 0.4 * baseCoh, 0, 1);
+      consonance = shape;
       summaryText = bpm > 0 ? `${Math.round(bpm)} BPM · ${Math.round(rrIntervalMs)} ms` : `ECG Ready`;
+      break;
+    }
+    case 'pulse': {
+      // The pace itself leads: a slower, easier pulse sits softer
+      const ease = clamp((95 - (bpm > 25 ? bpm : 70)) / 45, 0, 1);
+      coherence = clamp(0.6 * baseCoh + 0.4 * ease, 0, 1);
+      stillness = clamp(0.5 * baseStillness + 0.5 * ease, 0.15, 1);
+      summaryText = bpm > 0 ? `${Math.round(bpm)} BPM · ${Math.round(rrIntervalMs)} ms` : `Pulse Ready`;
       break;
     }
     case 'vascular': {
@@ -571,6 +590,7 @@ class ModuleAudioFocusService {
   private focusId: string | null = null;
   private listeners = new Set<(focusId: string | null) => void>();
   private modulations = new Map<string, PushedModulation>();
+  private goalProgressSource: ((id: string | null) => number | null) | null = null;
   private detectedVoicePitchHz: number | null = null;
   private detectedVoiceUpdatedAtMs = 0;
 
@@ -630,7 +650,28 @@ class ModuleAudioFocusService {
     this.modulations.delete(moduleId);
   }
 
+  /** 0..1 toward the focused instrument's own goal, from its journey. */
+  setGoalProgressSource(source: ((id: string | null) => number | null) | null): void {
+    this.goalProgressSource = source;
+  }
+
   resolveCurrentVector(diagnostics: DiagnosticsMetrics, bpm = 0): SoundStudioSteeringVector {
+    return this.leanTowardGoal(this.resolveMeasuredVector(diagnostics, bpm));
+  }
+
+  /** The harmony opens and the tension eases as this instrument's own number nears its goal. */
+  private leanTowardGoal(vec: SoundStudioSteeringVector): SoundStudioSteeringVector {
+    const p = this.goalProgressSource?.(this.focusId) ?? null;
+    if (p === null) return vec;
+    return {
+      ...vec,
+      coherence: clamp(vec.coherence * 0.6 + p * 0.4, 0, 1),
+      consonance: clamp(vec.consonance * 0.7 + p * 0.3, 0, 1),
+      pip: clamp(vec.pip * (1.1 - 0.35 * p), 0, 100)
+    };
+  }
+
+  private resolveMeasuredVector(diagnostics: DiagnosticsMetrics, bpm: number): SoundStudioSteeringVector {
     const base = evaluateFocusFromDiagnostics(this.focusId, diagnostics, bpm);
     const activeKey = this.focusId || 'holistic_dashboard';
     const pushed = this.modulations.get(activeKey);

@@ -156,7 +156,7 @@ test('resolveLinkedBreathPacer unifies bridge and App props with zero competing 
     modeLabel: 'Standard',
     isRunning: true,
     phaseLabel: 'Exhale',
-    orbScale: 0.65,
+    orbScale: 0.64,
     progress: 0.5,
     timeText: '3.0s',
     metaText: '5.5/m',

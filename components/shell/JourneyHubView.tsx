@@ -22,6 +22,8 @@ import type { StoredRecording } from '../../services/recordingVault';
 import { formatLength } from '../../utils/formatLength';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
+import { InstrumentJourneysCard } from '../journey/InstrumentJourneysCard';
+import { instrumentJourney } from '../../services/instrumentJourney';
 import { PatternsCard } from '../journey/PatternsCard';
 import { formatZoneTime, swingLine } from '../../services/coherenceTraining';
 import { TrainingPathCard } from '../journey/TrainingPathCard';
@@ -49,6 +51,7 @@ interface JourneyHubViewProps {
   onUndoEntry: (id: string) => void;
   onOpenSweetSpot: () => void;
   onOpenCoherenceMemory: () => void;
+  onOpenInstrument: (id: string) => void;
   onExportSessionPng: () => void;
   isConnected: boolean;
   isSimulating: boolean;
@@ -75,6 +78,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
   onUndoEntry,
   onOpenSweetSpot,
   onOpenCoherenceMemory,
+  onOpenInstrument,
   onExportSessionPng,
   isConnected,
   isSimulating,
@@ -95,7 +99,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const rhythm = useMemo(() => computeRhythmPath(calmJournal), [calmJournal]);
+  const rhythm = useMemo(() => computeRhythmPath(calmJournal, Date.now(), instrumentJourney.allDayKeys()), [calmJournal, section]);
   const comfort = useMemo(() => computeComfortBand(calmJournal), [calmJournal]);
   const personalProfile = useMemo(() => getPersonalResonanceProfile(), [calmJournal.length]);
   const optimalRec = useMemo(() => {
@@ -223,6 +227,12 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
           </div>
 
           <TrainingPathCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
+
+          <InstrumentJourneysCard
+            isDarkMode={isDarkMode}
+            primaryColor={primaryColor}
+            onOpenInstrument={onOpenInstrument}
+          />
 
           <PatternsCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 
