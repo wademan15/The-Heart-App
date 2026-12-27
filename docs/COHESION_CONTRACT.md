@@ -16,6 +16,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 | Needs attention | `warmthHex` | Not used |
 
 - **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached. The one exception is the theme's own wave gradient (`waveStops`), which Home's wave uses as approved.
+- **Keep it real.** No flat concentric rings as decoration, in any scene, goal moment, replay or heart form. Show depth, material and light, shaped by the person's own beats and breath. A ring stays only when it is the instrument itself, such as a score dial or a real 3D object.
 - **Red never means "heart".** A normal pulse is not drawn as an alarm.
 - **Clean top.** One line: name, one live value, audio, guide, info, full screen. The live picture is next. Settings and extra numbers sit below it.
 - **One set of parts.** Cards, wells, buttons, segmented controls and sliders come from `components/shared/ModuleTemplatePrimitives.tsx` and the `heart-*` classes in `index.css`.
@@ -34,7 +35,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 Reaching a goal feels the same everywhere:
 
 1. The music hushes.
-2. Gold spreads slowly from the heart outward.
+2. Gold spreads slowly from the heart outward. It moves through the form itself, not as flat rings drawn around it.
 3. One full chord rises. It plays once per arrival.
 4. While the goal is held, the picture stays gold and quietly alive.
 5. When it is lost, the gold fades. There is no failure sound and no warning.
