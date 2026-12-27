@@ -217,7 +217,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               item: {
                 id: 'act-lens-intuitive',
                 label: 'Switch All Cards to Intuitive Lens',
-                sublabel: 'Show approachable everyday explanations & simplified cues across all 44 modules',
+                sublabel: 'Show approachable everyday explanations & simplified cues on every instrument',
                 category: 'Action' as const,
                 onSelect: () => {
                   onChangeGlobalLens('INTUITIVE');
@@ -234,7 +234,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               item: {
                 id: 'act-lens-classical',
                 label: 'Switch All Cards to Empirical Lens',
-                sublabel: 'Show clinical physiology, DSP math & frontier biophysics across all 44 modules',
+                sublabel: 'Show clinical physiology, DSP math & frontier biophysics on every instrument',
                 category: 'Action' as const,
                 onSelect: () => {
                   onChangeGlobalLens('CLASSICAL');
@@ -275,7 +275,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         item: {
           id: 'act-voice',
           label: sensoryCueEngine.getConfig().voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On',
-          sublabel: 'Toggle spoken eyes-closed guidance across all 44 instruments',
+          sublabel: 'Toggle spoken eyes-closed guidance on every instrument',
           category: 'Action',
           onSelect: () => {
             const next = !sensoryCueEngine.getConfig().voiceEnabled;

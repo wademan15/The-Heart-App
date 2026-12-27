@@ -323,18 +323,25 @@ async function resolveSuiteSelector(page, fallbackName) {
     const list = page.locator('[data-suite-picker-list="true"]:visible').first();
     await list.waitFor({ state: 'visible', timeout: 10000 });
     const options = list.locator('button[data-suite-picker-option]');
-    const nTabs = await options.count();
+    const nDoors = await options.count();
     const tabNames = [];
     const tabIds = [];
-    for (let k = 0; k < nTabs; k++) {
+    const tabDoors = [];
+    for (let k = 0; k < nDoors; k++) {
       const opt = options.nth(k);
       const raw = ((await opt.textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
-      tabNames.push(raw.replace(/^\d+\.\s*/, ''));
-      tabIds.push((await opt.getAttribute('data-suite-picker-option')) || '');
+      // Look-alike instruments share a door: visit every view inside it
+      const viewIds = ((await opt.getAttribute('data-view-ids')) || '').split(' ').filter(Boolean);
+      for (const viewId of viewIds) {
+        tabNames.push(`${raw.replace(/^\d+\.\s*/, '')}${viewIds.length > 1 ? ` [${viewId}]` : ''}`);
+        tabIds.push(viewId);
+        tabDoors.push(k);
+      }
     }
+    const nTabs = tabIds.length;
     await page.keyboard.press('Escape');
     await list.waitFor({ state: 'hidden', timeout: 5000 });
-    return { kind: 'picker', picker, suiteName, nTabs, tabNames, tabIds };
+    return { kind: 'picker', picker, suiteName, nTabs, nDoors, tabNames, tabIds, tabDoors };
   }
 
   const suiteName = (await tl.getAttribute('aria-label')) || fallbackName;
@@ -416,18 +423,20 @@ async function openLabModule(page, suiteHandle, tabIndex) {
     await suiteHandle.picker.click({ timeout: 20000 });
     const list = page.locator('[data-suite-picker-list="true"]:visible').first();
     await list.waitFor({ state: 'visible', timeout: 10000 });
-    const opt = list.locator('button[data-suite-picker-option]').nth(tabIndex);
+    const opt = list.locator('button[data-suite-picker-option]').nth(suiteHandle.tabDoors[tabIndex]);
     await opt.scrollIntoViewIfNeeded({ timeout: 10000 });
     await opt.click({ timeout: 20000 });
     await list.waitFor({ state: 'hidden', timeout: 10000 });
     panel = page.locator('[role="tabpanel"]:visible').first();
+    const viewBtn = panel.locator(`button[data-door-view="${suiteHandle.tabIds[tabIndex]}"]`);
+    if (await viewBtn.count()) await viewBtn.click({ timeout: 20000 });
     await panel
       .locator('h2, h3:visible')
       .first()
       .waitFor({ state: 'attached', timeout: 15000 });
     await page.waitForTimeout(850);
     const pickerText = ((await suiteHandle.picker.textContent()) || '').trim();
-    const expectedPlace = `${tabIndex + 1} of ${suiteHandle.nTabs}`;
+    const expectedPlace = `${suiteHandle.tabDoors[tabIndex] + 1} of ${suiteHandle.nDoors}`;
     if (!pickerText.includes(expectedPlace)) {
       throw new Error(`picker did not select ${expectedPlace} (got "${pickerText}")`);
     }

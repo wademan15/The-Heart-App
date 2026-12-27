@@ -8,6 +8,8 @@ import {
   SuiteHeaderTitleSlotContext
 } from '../ModuleWrapper';
 import { GlobalLensContext, LensText, pickLens } from '../shared/lens';
+import { doorOf, INSTRUMENT_MAP } from '../../config/instrumentMap';
+import { DoorViewSwitch } from '../shell/DoorViewSwitch';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import {
   INITIAL_SUITE_PICKER_STATE,
@@ -85,10 +87,15 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
   const { focusedModuleId, setFocusedModuleId } = useContext(ModuleFocusContext);
   const titleSlot = useContext(SuiteHeaderTitleSlotContext);
   const resolvedTab = tabs.find(t => t.id === activeTabId) || tabs[0];
+  const doors = INSTRUMENT_MAP.find(s => s.id === id)?.doors ?? [];
+  const activeDoor = doorOf(resolvedTab.id);
   const resolvedIndex = Math.max(
     0,
-    tabs.findIndex(t => t.id === resolvedTab?.id)
+    doors.findIndex(d => d.id === activeDoor?.id)
   );
+  // A door opens on the view it was left on
+  const lastViewRef = useRef<Record<string, string>>({});
+  if (activeDoor) lastViewRef.current[activeDoor.id] = resolvedTab.id;
   const isTabFocusedInOverlay = Boolean(resolvedTab && focusedModuleId === resolvedTab.id);
 
   const [pickerState, dispatchPicker] = useReducer(
@@ -106,8 +113,14 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
 
   const suiteTitleLabel = resolveLabel(title);
   const suiteAriaLabel = typeof title === 'string' ? title : title.empirical;
-  const activeTabLabel = resolvedTab ? resolveLabel(resolvedTab.label) : '';
-  const pickerButtonText = formatSuitePickerLabel(activeTabLabel, resolvedIndex, tabs.length);
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const activeTabLabel = activeDoor
+    ? isIntuitive
+      ? activeDoor.intuitiveTitle
+      : activeDoor.title
+    : resolveLabel(resolvedTab.label);
+  const doorCountText = `${doors.length} ${doors.length === 1 ? 'instrument' : 'instruments'}`;
+  const pickerButtonText = formatSuitePickerLabel(activeTabLabel, resolvedIndex, doors.length);
 
   const handleSelectFromPicker = useCallback(
     (tabId: string) => {
@@ -151,7 +164,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
       aria-expanded={pickerOpen}
       aria-controls={pickerOpen ? pickerDialogId : undefined}
       aria-label={pickerButtonText}
-      title={`${suiteTitleLabel}: ${tabs.length} instruments`}
+      title={`${suiteTitleLabel}: ${doorCountText}`}
       onClick={() => dispatchPicker({ type: 'TOGGLE' })}
       className={`min-h-[40px] rounded-lg text-left inline-flex items-center gap-1.5 min-w-0 max-w-full transition-colors ${
         isDarkMode ? 'text-slate-100 hover:bg-white/5' : 'text-slate-900 hover:bg-slate-900/5'
@@ -165,7 +178,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
         aria-hidden="true"
         className={`shrink-0 opacity-70 transition-transform ${pickerOpen ? 'rotate-180' : ''}`}
       />
-      <span className="sr-only">{`, ${resolvedIndex + 1} of ${tabs.length}`}</span>
+      <span className="sr-only">{`, ${resolvedIndex + 1} of ${doors.length}`}</span>
     </button>
   );
 
@@ -201,6 +214,15 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
         {/* Active Sub-Instrument Viewport */}
         {resolvedTab && (
           <div role="tabpanel" className="min-w-0 flex flex-col gap-2.5 sm:gap-3 order-2">
+            {activeDoor && (
+              <DoorViewSwitch
+                door={activeDoor}
+                activeId={resolvedTab.id}
+                onSelect={onSelectTab}
+                isDarkMode={isDarkMode}
+                className={titleSlot ? 'px-1 -mb-2.5 sm:-mb-3' : ''}
+              />
+            )}
             {isTabFocusedInOverlay ? (
               <div
                 className={`rounded-xl border p-6 text-center text-xs font-mono flex flex-col items-center gap-2 ${
@@ -267,7 +289,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{suiteTitleLabel}</div>
                   <div className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {`${tabs.length} instruments`}
+                    {doorCountText}
                   </div>
                 </div>
                 <button
@@ -301,16 +323,17 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
               </div>
 
               <div className="overflow-y-auto overflow-x-hidden p-2 space-y-1">
-                {tabs.map((tab, tabIdx) => {
-                  const active = resolvedTab?.id === tab.id;
-                  const label = resolveLabel(tab.label);
+                {doors.map((door, doorIdx) => {
+                  const active = activeDoor?.id === door.id;
+                  const label = isIntuitive ? door.intuitiveTitle : door.title;
                   return (
                     <button
-                      key={tab.id}
+                      key={door.id}
                       type="button"
-                      data-suite-picker-option={tab.id}
+                      data-suite-picker-option={door.id}
+                      data-view-ids={door.views.map(v => v.id).join(' ')}
                       aria-current={active ? 'true' : undefined}
-                      onClick={() => handleSelectFromPicker(tab.id)}
+                      onClick={() => handleSelectFromPicker(lastViewRef.current[door.id] ?? door.id)}
                       className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 min-w-0 transition-colors ${
                         active
                           ? isDarkMode
@@ -333,10 +356,15 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                                 : 'text-slate-500'
                           }`}
                         >
-                          {tabIdx + 1}.
+                          {doorIdx + 1}.
                         </span>
                         <span className="text-[13px] leading-snug break-words min-w-0">
                           {label}
+                          {door.views.length > 1 && (
+                            <span className={`block text-[11px] font-normal ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                              {door.views.map(v => (isIntuitive ? v.viewTitle.plain : v.viewTitle.exact)).join(', ')}
+                            </span>
+                          )}
                         </span>
                       </span>
                       {active && (

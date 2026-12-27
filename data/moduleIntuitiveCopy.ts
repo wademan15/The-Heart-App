@@ -98,11 +98,11 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Resonance & Breath Suite',
     shortTitle: 'Resonance & Breath Suite',
     howTo: {
-      summary: 'Five unified breathing and rhythm instruments — 10-Second Wave, Pace Finder, Rhythm Equalizer, Breath-Heart Sync, and Breath Studio.',
-      target: 'Consistent Intuitive Bento cards across all 5 breath and calm-wave views',
+      summary: 'Four breathing instruments: 10-Second Wave (with Breath sync inside), Pace Finder, Rhythm Equalizer, and Breath Studio.',
+      target: 'A heart that rises and falls with your breath',
       steps: [
-        'Switch tabs to ride your 10-second calm wave, find your personal best breathing pace, and view your Heart Rhythm Equalizer.',
-        'Use Breath-Heart Sync to fold your heart and lungs into one repeating oval loop.',
+        'Tap the instrument name to move between your 10-second wave, your best breathing pace, and the Rhythm Equalizer.',
+        'In 10-Second Wave, open Breath sync to fold your heart and lungs into one repeating oval loop.',
         'Open Breath Studio anytime for guided breathing with optional ocean waves and fade-out timers.'
       ]
     }
@@ -214,12 +214,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     shortTitle: 'Resilience & Phase Patterns',
     howTo: {
       summary:
-        'Five unified pattern and flexibility instruments: Adaptability, 3D Rhythm Shape, Pattern Echoes, Spread & Calm, and Order vs. Chaos.',
+        'Two instruments: Adaptability (time scales, order, spread) and Rhythm Shape (beat cloud, 3D shape, echoes).',
       target: 'Rich multi-scale patterns, repeating breath stripes, and calm heartbeat room',
       steps: [
         'Start in Adaptability to check how rich and flexible your heartbeat stays from single beats out to minute waves.',
-        'Explore 3D Rhythm Shape and Pattern Echoes while following the 6/min Breath Guide to watch smooth looping stripes emerge.',
-        'Check Spread & Calm and Order vs. Chaos to track relaxed timing room and sweet-spot organized flow.'
+        'Open Rhythm Shape and try 3D shape and Echoes while following the 6/min Breath Guide to watch smooth looping stripes emerge.',
+        'In Adaptability, open Spread and Order to track relaxed timing room and sweet-spot organized flow.'
       ]
     }
   },
@@ -255,12 +255,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Live Heartbeat & Rhythm',
     shortTitle: 'Live Heartbeat & Rhythm',
     howTo: {
-      summary: 'Six unified heartbeat and daily rhythm instruments: Heartbeat Trace, Pulse & Rhythm, Beat Steadiness, Heart Loop, Breath Envelope, and Signal Layers & Body Clock.',
+      summary: 'Four heartbeat instruments: Heartbeat Trace (with Loop and Breath envelope inside), Pulse & Rhythm, Beat Steadiness, and Signal Layers & Body Clock.',
       target: 'Clear, steady signals across every heartbeat and rhythm view',
       steps: [
         'Start in Heartbeat Trace or Pulse & Rhythm to confirm your chest strap has clean, steady contact.',
-        'Check Beat Steadiness and Heart Loop to see how evenly each heartbeat fires and recovers.',
-        'Explore Breath Envelope and Signal Layers & Body Clock to watch breathing waves and daily rhythm patterns.'
+        'Check Beat Steadiness and the Loop inside Heartbeat Trace to see how evenly each heartbeat fires and recovers.',
+        'Explore Breath envelope and Signal Layers & Body Clock to watch breathing waves and daily rhythm patterns.'
       ]
     }
   },
@@ -554,10 +554,10 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     shortTitle: 'Vagal & Nervous System Hub',
     howTo: {
       summary:
-        'Eight unified instruments — Calming Brake, Autonomic Compass, Brain Battery, Calm Age, Bounce-Back Loop, Beat Scatter, Rhythm Smoothness, and 5-Min Reflex Check.',
-      target: 'Consistent Intuitive Bento cards across all 8 nervous-system views',
+        'Seven instruments: Vagal Brake, Autonomic Compass, Beat Smoothness, Recovery Loop, Vagal Age, Focus Reserve, and 5-Min Reflex Check.',
+      target: 'A nervous system that settles quickly and recovers well',
       steps: [
-        'Switch cleanly among all 8 tabs to view calming brake strength, balance, reserve battery, calm age, recovery, flexibility, smoothness, and guided checks.',
+        'Tap the instrument name to move between brake strength, balance, smoothness, recovery, vagal age, reserve, and the guided check.',
         'Use the shared Slow Breath Guide anytime to practice slow, unhurried recovery.',
         'Toggle the top header lens whenever you want underlying equations and empirical clinical benchmarks.'
       ]

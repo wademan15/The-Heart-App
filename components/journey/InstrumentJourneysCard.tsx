@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
-import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT } from '../../config/instrumentMap';
+import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, instrumentName } from '../../config/instrumentMap';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
 import { viewJourney } from '../../services/instrumentJourney';
 import { useLens } from '../shared/lens';
@@ -30,14 +30,16 @@ export const InstrumentJourneysCard: React.FC<InstrumentJourneysCardProps> = ({
   const suites = useMemo(
     () =>
       INSTRUMENT_MAP.map(suite => {
-        const rows = suite.instruments.map(inst => {
+        const rows = suite.doors.flatMap(d => d.views).map(inst => {
           const spec = INSTRUMENT_JOURNEYS[inst.id];
           const visits = journey.visitsOf(inst.id);
           const view = viewJourney(spec, visits);
           const state = !view.latest ? 'new' : Date.now() - view.latest.at > QUIET_MS ? 'quiet' : 'growing';
           return { inst, spec, visits, view, state };
         });
-        return { suite, rows, started: rows.filter(r => r.state !== 'new').length };
+        // Counted by door: any view of it that has been visited starts it
+        const begun = new Set(rows.filter(r => r.state !== 'new').map(r => r.inst.id));
+        return { suite, rows, started: suite.doors.filter(d => d.views.some(v => begun.has(v.id))).length };
       }),
     [journey, version]
   );
@@ -69,7 +71,7 @@ export const InstrumentJourneysCard: React.FC<InstrumentJourneysCardProps> = ({
             >
               <span className={`text-xs font-medium ${strong}`}>{isIntuitive ? suite.intuitiveTitle : suite.title}</span>
               <span className={`flex items-center gap-2 text-xs tabular-nums shrink-0 ${muted}`}>
-                {`${suiteStarted} of ${rows.length}`}
+                {`${suiteStarted} of ${suite.doors.length}`}
                 <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${suiteOpen ? 'rotate-180' : ''}`} />
               </span>
             </button>
@@ -78,7 +80,7 @@ export const InstrumentJourneysCard: React.FC<InstrumentJourneysCardProps> = ({
               <ul className="pb-1">
                 {rows.map(({ inst, spec, visits, view, state }) => {
                   const isPicked = picked === inst.id;
-                  const name = isIntuitive ? inst.intuitiveTitle : inst.title;
+                  const name = instrumentName(inst.id, isIntuitive) ?? inst.title;
                   const measure = isIntuitive ? spec.label.plain : spec.label.exact;
                   const step = view.steps[view.current];
                   return (

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
-import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../config/instrumentMap.ts';
+import { doorOf, INSTRUMENT_MAP, instrumentName, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../config/instrumentMap.ts';
 
 /**
  * Shell organization contract: every control has one home.
@@ -119,8 +119,20 @@ test('Instrument map is truthful: every catalog instrument sits in exactly one L
     assert.equal(seen.get(m.id), 1, `${m.id} must appear in exactly one suite of the instrument map`);
   }
   assert.equal(LAB_SUITE_COUNT, INSTRUMENT_MAP.length);
-  assert.equal(LAB_INSTRUMENT_COUNT, [...seen.values()].reduce((a, b) => a + b, 0));
-  assert.ok(LAB_INSTRUMENT_COUNT >= MODULE_CATALOG.length);
+  assert.equal(LAB_INSTRUMENT_COUNT, INSTRUMENT_MAP.reduce((n, s) => n + s.doors.length, 0));
+});
+
+test('Look-alikes share a door: 35 doors, and every instrument is still behind exactly one', () => {
+  assert.equal(LAB_INSTRUMENT_COUNT, 35);
+  for (const suite of INSTRUMENT_MAP) {
+    const behindDoors = suite.doors.flatMap(d => d.views.map(v => v.id));
+    assert.deepEqual([...behindDoors].sort(), suite.instruments.map(i => i.id).sort(), suite.id);
+    for (const door of suite.doors) assert.equal(door.id, door.views[0].id);
+  }
+  assert.equal(INSTRUMENT_MAP.flatMap(s => s.doors).filter(d => d.views.length > 1).length, 7);
+  assert.equal(doorOf('loop')?.id, 'ecg');
+  assert.equal(instrumentName('loop', true), 'Heartbeat Trace: Loop');
+  assert.equal(instrumentName('pulse', true), 'Pulse & Rhythm');
 });
 
 test('Lab has two views and no legacy workspace presets anywhere in the shell', () => {
@@ -149,7 +161,7 @@ test('An open instrument has one title row, and its name opens the whole suite l
   assert.match(lab, /data-instrument-title-row="true"/);
   assert.match(shell, /titleSlot \? createPortal\(pickerButton, titleSlot\) : pickerButton/);
   assert.doesNotMatch(shell, /role="tablist"/, 'One way to change instrument: its name');
-  assert.match(shell, /tabs\.map\(\(tab, tabIdx\)/, 'The list holds every instrument of the suite');
+  assert.match(shell, /doors\.map\(\(door, doorIdx\)/, 'The list holds every instrument of the suite');
   assert.doesNotMatch(lab, /suite\.intuitiveSubtitle : suite\.subtitle\) : ''/, 'No subtitle above the picture');
 });
 
