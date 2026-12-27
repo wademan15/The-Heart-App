@@ -41,6 +41,8 @@ import {
   loadCoherenceSessions
 } from './services/coherenceMemory';
 import { synthesizeHolisticState } from './services/holisticDashboardDsp';
+import { guideLog, lungAngle } from './services/guideLock';
+import { KEEP_BEATS_MS, noteSilence, timedBeats } from './services/timedBeats';
 import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
 import { heartbeatAudioEngine } from './services/heartbeatAudioEngine';
@@ -553,7 +555,7 @@ export const App: React.FC = () => {
     const curBpm = pulseTapBpm !== null && isPulseTapMode ? pulseTapBpm : hrmBpmRef.current;
     const cyc = breathConfigRef.current.inhale + breathConfigRef.current.holdIn + breathConfigRef.current.exhale + breathConfigRef.current.holdOut;
     const fallbackRate = cyc > 1 ? Number((60 / cyc).toFixed(1)) : 6.0;
-    const curBal = getLiveHolisticBalanceScore(curBpm, snap?.cadenceBpm || fallbackRate);
+    const curBal = getRestingBalance(curBpm, snap?.cadenceBpm || fallbackRate);
     const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
     const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
       ? getPhoneHeartKind() ?? 'hardware'
@@ -569,8 +571,9 @@ export const App: React.FC = () => {
       source,
       beforeBpm: snap?.bpm || curBpm,
       afterBpm: curBpm,
-      beforeBalance: snap?.balance || curBal,
+      beforeBalance: snap?.balance ?? 0,
       afterBalance: curBal,
+      restBalance: true,
       beforeHrvMs: snap?.rmssd || curRmssd,
       afterHrvMs: curRmssd,
       context: source === 'demo' ? undefined : captureCosmicContext(), // sky and Earth stamp, real sessions only
@@ -707,7 +710,7 @@ export const App: React.FC = () => {
     setSessionElapsedSec(0);
     beforeSnapshotRef.current = {
       bpm: hrmBpmRef.current,
-      balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateBpm),
+      balance: getRestingBalance(hrmBpmRef.current, rateBpm),
       rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
       protocolId: spec.id,
       protocolLabel: spec.shortLabel,
@@ -860,7 +863,8 @@ export const App: React.FC = () => {
   syntropyMetricsRef.current = syntropyMetrics;
   const waveformLenRef = useRef(waveform.length);
   waveformLenRef.current = waveform.length;
-  const getLiveHolisticBalanceScore = (curBpm: number, cadenceBpm: number): number => {
+  /** The resting balance, also at the end of a guided session, so before and after are the same measure. */
+  const getRestingBalance = (curBpm: number, cadenceBpm: number): number => {
       const diag = diagnosticsMetricsRef.current;
       const epochRej = Boolean(diag.sanitizerReport?.epochRejected);
       const artRate = diag.sanitizerReport ? Math.max(0, 1 - diag.sanitizerReport.validEpochPct / 100) : 0;
@@ -872,7 +876,6 @@ export const App: React.FC = () => {
           mayer: mayerMetricsRef.current,
           syntropy: syntropyMetricsRef.current,
           targetBreathBpm: cadenceBpm,
-          pacerActive: isPacerRunningRef.current,
           epochRejected: epochRej,
           artifactRate: artRate,
           hasLiveSignal: curBpm > 0 && waveformLenRef.current > 0
@@ -881,10 +884,10 @@ export const App: React.FC = () => {
   };
   // Live beats for the daily reading. Demo and replay publish no source.
   const liveHeartSource = isConnected && !isSimulating && !isReplaying && hrmData.rrFlagPresent ? getPhoneHeartKind() ?? 'hardware' : null;
-  useEffect(() => publishLiveHeart({ source: liveHeartSource, bpm: hrmData.bpm, rrIntervals: hrmData.rrIntervals, rrAt: hrmData.timestamp, isPaced: isPacerRunning, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 6) }), [liveHeartSource, hrmData, isPacerRunning]);
-  // Training levels: the live balance once a second while a guided breath runs. Replay counts as demo.
+  useEffect(() => publishLiveHeart({ source: liveHeartSource, bpm: hrmData.bpm, rrIntervals: hrmData.rrIntervals, rrAt: hrmData.timestamp, isPaced: isPacerRunning, getBalance: () => getRestingBalance(hrmBpmRef.current, 6) }), [liveHeartSource, hrmData, isPacerRunning]);
+  // Training levels: how the heart follows the guide, once a second while a guided breath runs. Replay counts as demo.
   const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
-  useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBalance: () => getLiveHolisticBalanceScore(hrmBpmRef.current, 60 / Math.max(1, breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)) }));
+  useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBeats: () => (isReplaying && replaySpeed !== 1 ? null : timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences)) }));
   const harmonicMetricsRef = useRef(harmonicMetrics);
   harmonicMetricsRef.current = harmonicMetrics;
   const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
@@ -1361,8 +1364,9 @@ export const App: React.FC = () => {
           for (let s = 0; s < steps; s++) {
               const prevSampleT = simClockMs;
               simClockMs += DT_MS;
-              const packet = sim.nextSample(DT_SEC);
               const sampleT = simClockMs;
+              sim.followGuide(guideLog.startedAtMs === null ? null : lungAngle(guideLog.phaseAt(sampleT), breathConfigRef.current));
+              const packet = sim.nextSample(DT_SEC);
 
               rawEcgBufferRef.current.push(packet.voltage);
               ecgBufferRef.current.push({ i: sampleT, v: packet.voltage });
@@ -1523,9 +1527,14 @@ export const App: React.FC = () => {
       setHrmData(prev => {
           const rrIntervals = rrMs.length > 0 ? (startOver ? rrMs : [...prev.rrIntervals, ...rrMs]).slice(-1500) : prev.rrIntervals;
           rrBufferRef.current = rrIntervals;
+          const silences =
+              rrMs.length === 0 || startOver || prev.rrIntervals.length === 0
+                  ? rrMs.length === 0 ? prev.silences : undefined
+                  : noteSilence(prev.silences ?? [], timestampMs - prev.timestamp, rrMs);
           return {
               bpm,
               rrIntervals,
+              silences,
               timestamp: beats.length > 0 ? Math.min(timestampMs, Date.now()) : prev.timestamp, // a 2x replay runs ahead
               rrFlagPresent,
               heartRateOnly
@@ -1544,10 +1553,11 @@ export const App: React.FC = () => {
           zeroRrWarmupCountRef.current += 1;
       }
       const heartRateOnly = !hasNativeRrRef.current && zeroRrWarmupCountRef.current >= 8;
-      const isReconnectGap = rrMs.length > 0 && lastBleRrArrivalMsRef.current > 0 && timestampMs - lastBleRrArrivalMsRef.current > BEAT_GAP_MS;
-      if (isReconnectGap) {
+      const gapMs = rrMs.length > 0 && lastBleRrArrivalMsRef.current > 0 ? timestampMs - lastBleRrArrivalMsRef.current : 0;
+      const startOver = gapMs > KEEP_BEATS_MS;
+      if (gapMs > BEAT_GAP_MS) {
           // Wipe stale Worker/Main caches and ECG/ACC rings before pushing post-gap intervals
-          linkHandlersRef.current.resetEngine();
+          linkHandlersRef.current.resetEngine({ keepReadings: !startOver });
       }
       if (rrMs.length > 0) lastBleRrArrivalMsRef.current = timestampMs;
       if (rrMs.length > 0 || heartRateOnly) {
@@ -1559,7 +1569,7 @@ export const App: React.FC = () => {
           timestampMs,
           rrFlagPresent: hasNativeRrRef.current,
           heartRateOnly,
-          startOver: isReconnectGap
+          startOver
       });
   }, [applyHeartRate]);
 
@@ -1780,14 +1790,15 @@ export const App: React.FC = () => {
       const ctrl = new FlightReplayController(rec, {
           onEcgBatch: feedEcg,
           onAccBatch: feedAcc,
-          onHrEvent: ({ afterGap, ...ev }) => {
-              if (afterGap) linkHandlersRef.current.resetEngine();
+          onHrEvent: ({ afterGap, gapMs, ...ev }) => {
+              const startOver = gapMs > KEEP_BEATS_MS;
+              if (afterGap) linkHandlersRef.current.resetEngine({ keepReadings: !startOver });
               // Recordings from heart-rate-only straps made before December 2026 hold made-up intervals
               applyHeartRate({
                   ...ev,
                   rrMs: ev.rrFlagPresent ? ev.rrMs : [],
                   heartRateOnly: !ev.rrFlagPresent,
-                  startOver: afterGap
+                  startOver
               });
           },
           onPacerEvent: ev => {
@@ -2177,6 +2188,7 @@ export const App: React.FC = () => {
               suiteActiveTabsRef.current.resonance_suite === 'pacer');
 
       if (!isPacerRunning) {
+          guideLog.stop(Date.now());
           const curSnap = breathSessionBridge.getSnapshot();
           if (curSnap?.mode === 'STANDARD' && !isBreathStudioMounted()) {
               breathSessionBridge.publish(null);
@@ -2203,6 +2215,7 @@ export const App: React.FC = () => {
           let timeLeft = 0;
           let orbScale = 0.28;
 
+          guideLog.note(now, elapsed / cycleDur, cycleDur);
           if (elapsed < inhale * 1000) {
               phase = 'Inhale';
               phaseDur = inhale * 1000;
@@ -2298,7 +2311,7 @@ export const App: React.FC = () => {
           const rateRounded = Number(curRate.toFixed(1));
           beforeSnapshotRef.current = {
               bpm: hrmBpmRef.current,
-              balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateRounded),
+              balance: getRestingBalance(hrmBpmRef.current, rateRounded),
               rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
               protocolId: activeProtocol,
               protocolLabel: 'Guided Breath',
@@ -2341,7 +2354,7 @@ export const App: React.FC = () => {
               setSessionElapsedSec(0);
               beforeSnapshotRef.current = {
                   bpm: hrmBpmRef.current,
-                  balance: getLiveHolisticBalanceScore(hrmBpmRef.current, rateBpm),
+                  balance: getRestingBalance(hrmBpmRef.current, rateBpm),
                   rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
                   protocolId: 'custom_header',
                   protocolLabel: `${next.inhale}-${next.holdIn}-${next.exhale}-${next.holdOut}`,
@@ -2851,7 +2864,6 @@ export const App: React.FC = () => {
             onSetPacerRate={setGlobalPacerRate}
             onStopPacer={stopGlobalPacer}
             onOpenSuite={handleOpenSuite}
-            chestRespBpm={chestRespBpm}
             isConnected={isConnected}
             isSimulating={isSimulating || isReplaying}
             epochRejected={epochRejected}
@@ -3045,7 +3057,7 @@ export const App: React.FC = () => {
       case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} takensInfoFlow={safeDiagnostics.takensInfoFlow} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} hasNativeRr={!hrmData.heartRateOnly} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} diagnostics={safeDiagnostics} rrIntervals={hrmData.rrIntervals} onSetTuningSystem={setTuningSystem} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} isSimulating={isSimulating || isReplaying} isConnected={isConnected} hasNativeRr={!hrmData.heartRateOnly} epochRejected={epochRejected} artifactRate={artifactRate} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onOpenBreathPacer={handleOpenBreathPacer} chestRespBpm={chestRespBpm} {...commonProps} />;
-      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} spectrum={visualizerSpectrum} coherenceScore={spectralMetrics.coherenceScore} coherence60s={safeDiagnostics.coherence60s} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} chestRespBpm={chestRespBpm} {...commonProps} />;
+      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} spectrum={visualizerSpectrum} coherenceScore={spectralMetrics.coherenceScore} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} chestRespBpm={chestRespBpm} {...commonProps} />;
       case 'bentov_wave':
         return (
           <BentovStandingWaveModule
@@ -3377,9 +3389,6 @@ export const App: React.FC = () => {
             <SweetSpotWizardModal
               isOpen={showSweetSpotWizard}
               onClose={() => setShowSweetSpotWizard(false)}
-              coherenceScore={spectralMetrics.coherenceScore}
-              bpm={hrmData.bpm}
-              rmssd={vagalMetrics.rmssd}
               isConnected={isConnected}
               isDarkMode={isDarkMode}
               onSetPacerRate={setGlobalPacerRate}

@@ -1,9 +1,10 @@
 /**
  * Coherence training levels.
  *
- * During a guided breath session the live Balance score is sorted into three zones once a
- * second. Time in the top zone earns the next level, and after ten real sessions the zone
- * limits come from the person's own scores. Only real sensor sessions are ever stored.
+ * During a guided breath session the score, how much of the heart's movement follows the guide
+ * (services/guideLock.ts), is sorted into three zones once a second. Time in the top zone earns the
+ * next level, and after ten real sessions the zone limits come from the person's own scores. Only real
+ * sensor sessions are ever stored.
  */
 import {
   loadCalmJournal,
@@ -12,6 +13,7 @@ import {
   type CalmPracticeEntry,
   type PracticeSource
 } from './calmSessionJournal.ts';
+import { GUIDE_MIN_SEC } from './guideLock.ts';
 
 export type TrainingZone = 'low' | 'mid' | 'high';
 export type TrainingCue = 'high' | 'low';
@@ -40,6 +42,8 @@ export interface TrainingSession {
   longestHighSec: number;
   /** Median score after the first minute; null when the session was too short to settle. */
   settledScore: number | null;
+  /** Set when the score was the guide lock. Sessions from before then used another scale. */
+  guideScored?: true;
   leveledUp: boolean;
   levelBefore: number;
   streakBefore: number;
@@ -66,8 +70,9 @@ const MAX_SESSIONS = 400;
 /** Personal limits follow the most recent sessions, so they keep moving with the person. */
 const PERSONAL_WINDOW = 30;
 /** A session with more than a quarter of the minimum lost to dropouts proves nothing either way. */
-const MIN_COUNTED_SEC = MIN_SESSION_SEC * 0.75;
-const SETTLE_SEC = 60;
+const MIN_COUNTED_SEC = (MIN_SESSION_SEC - GUIDE_MIN_SEC) * 0.75;
+/** Scores begin after 45 s of guided breathing; from here on they are past the first minute. */
+const SETTLE_SEC = 60 - GUIDE_MIN_SEC;
 const LEVEL_STEP = 2;
 const MAX_HIGH = 90;
 const MIN_ZONE_GAP = 5;
@@ -76,14 +81,14 @@ const MAX_TICK_GAP_MS = 2500;
 const LOW_CUE_AFTER_SEC = 10;
 
 /**
- * Starting limits. On real H10 recordings the guided-session score sits near 25 awake at rest
- * and 32 asleep, both without paced breathing, so every level asks for more than sitting still.
+ * Starting limits. In 208 public recordings of 35 people, those who followed the guide were at 60 or
+ * above 83 to 87% of the time, and 0.6% of the time when they breathed freely.
  */
 const FIXED_THRESHOLDS: readonly { mid: number; high: number }[] = [
-  { mid: 42, high: 55 },
-  { mid: 46, high: 60 },
-  { mid: 50, high: 65 },
-  { mid: 54, high: 70 }
+  { mid: 40, high: 60 },
+  { mid: 45, high: 70 },
+  { mid: 50, high: 80 },
+  { mid: 55, high: 85 }
 ];
 
 const RANK: Record<TrainingZone, number> = { low: 0, mid: 1, high: 2 };
@@ -170,6 +175,7 @@ export class ZoneTally {
   paused = true;
   private readonly classifier: ZoneClassifier;
   private readonly scores: number[] = [];
+  private readonly swings: number[] = [];
   private lastMs: number | null = null;
   private highRunSec = 0;
   private lowRunSec = 0;
@@ -189,7 +195,7 @@ export class ZoneTally {
   }
 
   /** `score` is null whenever there is no trustworthy reading: the count pauses. */
-  tick(score: number | null, nowMs: number): TrainingCue | null {
+  tick(score: number | null, nowMs: number, swingBpm: number | null = null): TrainingCue | null {
     if (score === null || !Number.isFinite(score)) {
       this.pause();
       return null;
@@ -205,6 +211,7 @@ export class ZoneTally {
     const before = this.classifier.zone;
     const zone = this.classifier.update(score, nowMs);
     this.scores.push(score);
+    if (swingBpm !== null) this.swings.push(swingBpm);
     const sec = gapMs > 0 && gapMs <= MAX_TICK_GAP_MS ? gapMs / 1000 : 0;
     this.zoneSec[zone] += sec;
 
@@ -223,6 +230,15 @@ export class ZoneTally {
     return Math.round(quantile(this.scores.slice(SETTLE_SEC), 0.5));
   }
 
+  averageScore(): number | null {
+    return this.scores.length === 0 ? null : Math.round(this.scores.reduce((a, b) => a + b, 0) / this.scores.length);
+  }
+
+  /** The middle swing of the session, in beats a minute with each breath. */
+  middleSwing(): number | null {
+    return this.swings.length === 0 ? null : Math.round(quantile(this.swings, 0.5));
+  }
+
   private pause(): void {
     this.paused = true;
     this.lastMs = null;
@@ -237,12 +253,12 @@ export function emptyTrainingRecord(): TrainingRecord {
 }
 
 export function settledScoresOf(record: TrainingRecord): number[] {
-  return record.sessions.flatMap(s => (s.settledScore === null ? [] : [s.settledScore]));
+  return record.sessions.flatMap(s => (s.settledScore === null || !s.guideScored ? [] : [s.settledScore]));
 }
 
 export type FinishedTraining = Pick<
   TrainingSession,
-  'id' | 'timestamp' | 'dateKey' | 'durationSec' | 'level' | 'zoneSec' | 'longestHighSec' | 'settledScore'
+  'id' | 'timestamp' | 'dateKey' | 'durationSec' | 'level' | 'zoneSec' | 'longestHighSec' | 'settledScore' | 'guideScored'
 >;
 
 /** True or false for a session that counts toward the next level, null for one too short to count. */
@@ -366,6 +382,9 @@ export interface TrainingFeed {
   source: PracticeSource | null;
   /** Null while the reading cannot be trusted. */
   score: number | null;
+  swingBpm?: number | null;
+  /** The first 45 s of a guide, before there is a score. */
+  settling?: boolean;
 }
 
 /** What the last finished session did, for its summary card. Demo sessions appear here and nowhere else. */
@@ -376,6 +395,8 @@ export interface TrainingSummary {
   zoneSec: ZoneSeconds;
   longestHighSec: number;
   leveledUp: boolean;
+  averageScore: number | null;
+  swingBpm: number | null;
 }
 
 export interface TrainingState {
@@ -383,6 +404,8 @@ export interface TrainingState {
   thresholds: ZoneThresholds;
   running: boolean;
   paused: boolean;
+  /** The guide has not run long enough for a score yet. */
+  settling: boolean;
   isDemo: boolean;
   zone: TrainingZone | null;
   zoneSec: ZoneSeconds;
@@ -402,6 +425,7 @@ export class TrainingEngine {
   private tallySource: PracticeSource | null = null;
   private sessionKey: number | null = null;
   private running = false;
+  private settling = false;
   private pending: ZoneTally | null = null;
   private lastSummary: TrainingSummary | null = null;
   private journalIds = new Set(loadCalmJournal().map(e => e.id));
@@ -425,6 +449,7 @@ export class TrainingEngine {
   tick(feed: TrainingFeed, nowMs: number): void {
     const wasRunning = this.running;
     this.running = feed.running;
+    this.settling = feed.running && Boolean(feed.settling);
     if (!feed.running) {
       if (wasRunning) this.publish(nowMs);
       return;
@@ -436,20 +461,25 @@ export class TrainingEngine {
       this.sessionKey = feed.sessionKey;
     }
     if (feed.source !== null) this.tallySource = feed.source;
-    const cue = this.tally.tick(feed.source === null ? null : feed.score, nowMs);
+    const cue = this.tally.tick(feed.source === null ? null : feed.score, nowMs, feed.swingBpm ?? null);
     if (cue && this.record.cuesEnabled) this.onCue?.(cue);
     this.publish(nowMs);
   }
 
   /** Ends the running count. Returns the journal fields, which are empty unless a real sensor was used. */
-  finish(source: PracticeSource): Pick<CalmPracticeEntry, 'zoneSec' | 'trainingLevel'> {
+  finish(source: PracticeSource): Pick<CalmPracticeEntry, 'zoneSec' | 'trainingLevel' | 'guideScore' | 'swingBpm'> {
     const tally = this.tally;
     this.tally = null;
     this.running = false;
     this.pending = tally && tally.countedSec >= 1 && this.tallySource === source ? tally : null;
     this.tallySource = null;
     if (!this.pending || !isReal(source)) return {};
-    return { zoneSec: roundZones(this.pending.zoneSec), trainingLevel: this.pending.level };
+    return {
+      zoneSec: roundZones(this.pending.zoneSec),
+      trainingLevel: this.pending.level,
+      guideScore: this.pending.averageScore() ?? undefined,
+      swingBpm: this.pending.middleSwing() ?? undefined
+    };
   }
 
   /** Books the finished count against its saved journal entry. */
@@ -471,7 +501,8 @@ export class TrainingEngine {
             level: tally.level,
             zoneSec,
             longestHighSec,
-            settledScore: tally.settledScore()
+            settledScore: tally.settledScore(),
+            guideScored: true
           })
         );
       }
@@ -481,7 +512,9 @@ export class TrainingEngine {
         level: tally.level,
         zoneSec,
         longestHighSec,
-        leveledUp: real && this.record.sessions[0].leveledUp
+        leveledUp: real && this.record.sessions[0].leveledUp,
+        averageScore: tally.averageScore(),
+        swingBpm: tally.middleSwing()
       };
     }
     this.publish(Date.now());
@@ -528,6 +561,7 @@ export class TrainingEngine {
       thresholds: this.tally?.thresholds ?? this.currentThresholds(),
       running: this.running,
       paused: this.tally?.paused ?? true,
+      settling: this.settling,
       isDemo: this.tallySource !== null && !isReal(this.tallySource),
       zone: this.running ? this.tally?.zone ?? null : null,
       zoneSec: this.running && this.tally ? { ...this.tally.zoneSec } : { low: 0, mid: 0, high: 0 },
@@ -553,5 +587,9 @@ export function formatZoneTime(sec: number): string {
 }
 
 export const ZONE_NAMES: Record<TrainingZone, string> = { low: 'Settling', mid: 'Steady', high: 'In sync' };
+
+/** "Your heart swings 19 beats with each breath", or null when there is nothing to say. */
+export const swingLine = (swingBpm: number | null | undefined): string | null =>
+  swingBpm && Math.round(swingBpm) > 1 ? `Your heart swings ${Math.round(swingBpm)} beats with each breath` : null;
 
 export const trainingEngine = new TrainingEngine();

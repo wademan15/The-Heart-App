@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   RESONANCE_STEPS,
+  paceBelowWinner,
   RESONANCE_PROTOCOL_PRESETS,
   RESONANCE_MIN_LIVE_BEATS,
   RESONANCE_TRACE_WINDOW_SEC,
@@ -60,6 +61,7 @@ import {
 import { appendCoherenceSession } from '../../services/coherenceMemory';
 import {
   getPersonalResonanceProfile,
+  isPaceCheckDue,
   savePersonalResonanceProfile,
   subscribePersonalResonanceProfile,
   type PersonalResonanceProfile
@@ -741,6 +743,14 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       setPlannedSteps(p => p + 1);
     }
 
+    const slower = queueRef.current.length === 0 && step.pass === 'sweep'
+      ? paceBelowWinner(nextOutcome?.best, list.filter(r => r.pass === 'sweep').map(r => r.frequency))
+      : null;
+    if (slower !== null) {
+      queueRef.current.push({ frequency: slower, pass: 'sweep', retry: false });
+      setPlannedSteps(p => p + 1);
+    }
+
     // Queue +-0.25 BPM refine pass after coarse sweep completes
     if (!queueRef.current.length && step.pass === 'sweep' && prefsRef.current.refine && nextOutcome) {
       const measured = new Set(list.map(r => r.frequency));
@@ -780,7 +790,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       }
       if (audioPrefsRef.current.spokenGuide) {
         sensoryCueEngine.speak(
-          `Sweep complete. Best pace is ${nextOutcome.refined.toFixed(2)} breaths per minute.`,
+          `Sweep complete. Your best pace today is ${nextOutcome.refined.toFixed(2)} breaths per minute.`,
           { interrupt: true, force: true }
         );
       }
@@ -1585,7 +1595,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const plotW = Math.max(20, width - padL - padR);
     const plotH = Math.max(20, height - padT - padB);
     const baseY = padT + plotH;
-    const fMin = 4.25;
+    const fMin = Math.min(4.25, ...prep.freqs.map(f => f - 0.2));
     const fMax = 7.25;
     const xOf = (f: number) => padL + ((fMax - f) / (fMax - fMin)) * plotW;
     const yOf = (s: number) => baseY - Math.min(1, Math.max(0, s)) * plotH;
@@ -1877,7 +1887,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     });
 
     const prof = savedProfileRef.current;
-    if (prof && prof.rateBpm >= 4.25 && prof.rateBpm <= 7.25) {
+    if (prof && prof.rateBpm >= 4 && prof.rateBpm <= 7.25) {
       ctx.save();
       ctx.strokeStyle = dark ? 'rgba(16,185,129,0.4)' : 'rgba(5,150,105,0.4)';
       ctx.setLineDash([3, 3]);
@@ -2012,7 +2022,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     }
     if (status === 'COMPLETE' && outcome) {
       return intuitive
-        ? `Best pace: ${outcome.refined.toFixed(2)}/min`
+        ? `Best pace today: ${outcome.refined.toFixed(2)}/min`
         : `Peak ${outcome.refined.toFixed(2)} BPM · conf ${Math.round(outcome.confidence * 100)}%`;
     }
     if (status === 'NO_SIGNAL') {
@@ -2049,16 +2059,16 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     }
     if (status === 'COMPLETE' && outcome) {
       return intuitive
-        ? `Your heart responded most smoothly near ${outcome.refined.toFixed(2)} breaths/min. Apply it to Breath Studio to practice daily.`
+        ? `Your best pace today is ${outcome.refined.toFixed(2)} breaths/min. It moves a little from day to day, so check again in two weeks.`
         : `Sweep converged at ${outcome.refined.toFixed(2)} BPM (coarse peak ${outcome.best.toFixed(2)} BPM, confidence ${Math.round(outcome.confidence * 100)}%).`;
     }
     if (savedProfile) {
       return intuitive
-        ? `Your saved breathing pace (${savedProfile.rateBpm.toFixed(2)} breaths/min) is synced across Breath Studio and Mayer Wave. Run a fresh sweep anytime.`
+        ? `Your saved breathing pace (${savedProfile.rateBpm.toFixed(2)} breaths/min) is used across the app. ${isPaceCheckDue(savedProfile) ? 'It is two weeks old or more, and the best pace moves: find today\'s.' : 'Run a fresh sweep anytime.'}`
         : `Personal RF profile (${savedProfile.rateBpm.toFixed(2)} BPM · ${savedProfile.source === 'MAYER' ? 'Mayer Wave' : 'Resonance Sweep'}) synced with shared profile store.`;
     }
     return intuitive
-      ? 'Start a sweep to test slow paces from 7.0 down to 4.5 breaths/min and discover your personal calmest rhythm.'
+      ? 'Start a sweep to test slow paces from 7.0 down to 4.5 breaths/min and find your best pace today.'
       : 'Start a Lehrer-Vaschillo sweep (7.0 -> 4.5 BPM) driven through the central Breath Pacer to calibrate your personal RF.';
   })();
 

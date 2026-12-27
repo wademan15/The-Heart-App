@@ -57,7 +57,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     },
     physics: {
       description: "Combines 0.1 Hz baroreflex resonance tracking, quadratic DDFA-2 scaling alpha(t), Berntson orthogonal autonomic axes, HDIG point-process drive with slow-breathing LF compensation, short-term PRSA deceleration capacity, and bivariate I(RR; ACC) / 3-channel Gaussian O-Information.",
-      equation: "Balance = Mode-Aware f(Vagal, Smoothness, MayerLock, Coh, 1/f) · DDFA-2 alpha(t)",
+      equation: "Guided: 100 · share of HR variance locked to the guide · Resting: Vagal Reserve · (0.75 + 0.25 · Smoothness)",
       variables: [
         { label: "Resonance Lock", value: "0–100% 0.1 Hz rhythm coherence, peak alignment & wave purity" },
         { label: "DDFA-2 alpha(t)", value: "Quadratic-detrended fractal scaling vs HRVT1 (0.75) & HRVT2 (0.50)" },

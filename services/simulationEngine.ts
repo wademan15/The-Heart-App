@@ -4,6 +4,7 @@
 // the gap after T shrinks, while PR, QRS and the push of the chest keep their pace.
 
 import type { SimPreset } from '../types';
+import { shortestTurn } from './guideLock.ts';
 import { StrapFilter } from './strapFilter.ts';
 
 export interface SimulationState {
@@ -134,6 +135,8 @@ const QTC_MS = 398;
 const QT_LAG_SEC = 30;
 /** With "Skipped beats", this beat of every round is the extra one. */
 const EXTRA_BEAT_NR = 23;
+/** A started guide is caught up with to a twentieth in three times this, about 8 s. */
+const GUIDE_PULL_SEC = 2.7;
 /** Bend of a wave: the tangent of its falling side meets the line two widths after the top. */
 const T_WAVE = { mv: 0.34, rise: 48, fall: 32 };
 
@@ -181,6 +184,17 @@ export class BioSimEngine {
 
   public static setBreathPauseActive(active: boolean) {
     BioSimEngine.breathPauseMode = active ? 'EXHALE_PAUSE' : 'NONE';
+  }
+
+  /** Lung angle of the running breathing guide, now and one sample ago (services/guideLock.ts `lungAngle`). */
+  private guide: number | null = null;
+  private guideBefore: number | null = null;
+  /** How far a slow guided breath has taken over the blood-pressure wave, 0 to 1. */
+  private guided = 0;
+
+  /** The demo heart breathes with a running guide. Set it before every sample; null when no guide runs. */
+  public followGuide(lungRad: number | null): void {
+    this.guide = lungRad;
   }
 
   // Smoothly interpolated live parameters
@@ -275,7 +289,16 @@ export class BioSimEngine {
     const activeLfHz = isDongChirp ? 0.09 + 0.02 * dongMod : 0.10;
     const activeHfHz = isDongChirp ? 0.25 + 0.02 * dongMod : this.respHz;
 
-    this.breathPhase += 2 * Math.PI * activeHfHz * dt;
+    if (this.guide !== null && this.guideBefore !== null) {
+      // Move as the guide moves, and close the distance to it over a breath. The lungs are empty at -90 degrees here.
+      const turn = (rad: number) => 2 * Math.PI * shortestTurn(rad / (2 * Math.PI));
+      this.breathPhase += turn(this.guide - this.guideBefore);
+      this.breathPhase += turn(this.guide - Math.PI / 2 - this.breathPhase) * Math.min(1, dt / GUIDE_PULL_SEC);
+    } else {
+      this.breathPhase += 2 * Math.PI * activeHfHz * dt;
+    }
+    this.guided += ((this.guide !== null ? 1 : 0) - this.guided) * Math.min(1, dt / GUIDE_PULL_SEC);
+    this.guideBefore = this.guide;
     this.mayerPhase += 2 * Math.PI * activeLfHz * dt;
     this.vlfPhase += 2 * Math.PI * 0.018 * dt;
     this.phiPhase += 2 * Math.PI * (0.10 * PHI) * dt;
@@ -310,8 +333,10 @@ export class BioSimEngine {
     const respDamp = 1 - this.pauseEnvelope * 0.85;
 
     // Instantaneous Heart Rate (BPM)
-    const rsaMod = Math.sin(this.breathPhase) * this.rsaGain * respDamp;
-    const mayerMod = Math.sin(this.mayerPhase) * this.mayerGain;
+    // Near its own pace, slow breathing carries the blood-pressure wave along
+    const carried = 0.7 * this.guided * this.mayerGain;
+    const rsaMod = Math.sin(this.breathPhase) * (this.rsaGain + carried) * respDamp;
+    const mayerMod = Math.sin(this.mayerPhase) * (this.mayerGain - carried);
     const vlfMod = isDongChirp ? Math.sin(this.vlfPhase) * 2.8 : 0;
     const phiMod =
       (Math.sin(this.phiPhase) * 0.65 + Math.sin(this.phi2Phase) * 0.35) * this.phiHarmonic;

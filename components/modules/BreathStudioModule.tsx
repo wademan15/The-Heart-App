@@ -54,6 +54,7 @@ import {
   NOISE_PROFILES,
   NOISE_PROFILE_MAP
 } from '../../services/breathAudioEngine';
+import { getGuideLock, guideLog } from '../../services/guideLock';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, DockedBreathMode } from '../../services/breathSessionBridge';
 import {
@@ -86,6 +87,7 @@ import {
   computeLungEnvelope,
   computePacerBioStats,
   detectRrShift,
+  AUTO_PACE_HOLD_MS,
   evaluateAutoPaceStep,
   roundHalf,
   roundTenth
@@ -127,7 +129,6 @@ interface Props {
   resonantFreq?: number;
   bpm?: number;
   coherenceScore?: number;
-  coherence60s?: number;
   rrIntervals?: number[];
   spectrum?: { f: number; p: number }[];
   /** Optional SQI, hardware provenance, and chest-ACC respiration props */
@@ -292,7 +293,6 @@ export const BreathStudioModule: React.FC<Props> = ({
   resonantFreq = 6.0,
   bpm = 0,
   coherenceScore = 0,
-  coherence60s,
   rrIntervals = [],
   spectrum = [],
   epochRejected = false,
@@ -381,9 +381,7 @@ export const BreathStudioModule: React.FC<Props> = ({
   const [biofeedbackOn, setBiofeedbackOn] = useState<boolean>(false);
   const [biofeedbackNote, setBiofeedbackNote] = useState<string>('Ready');
   const bioRef = useRef({
-    epochBreaths: 0,
-    cohSamples: [] as number[],
-    prevMeanCoh: 0,
+    prevSwingBpm: 0,
     nudgeDir: 1 as 1 | -1
   });
 
@@ -529,8 +527,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     if (rrIntervals.length === 0) {
       tachFluidRef.current.reset();
       tachYBoundsRef.current = null;
-      bioRef.current.cohSamples = [];
-      bioRef.current.epochBreaths = 0;
+      bioRef.current.prevSwingBpm = 0;
       oscSessionRef.current.active = false;
       setIsSignalFresh(false);
       return;
@@ -951,12 +948,10 @@ export const BreathStudioModule: React.FC<Props> = ({
   }, [isPacerRunning, isPowered, rrIntervals, signalNoisy, isSignalFresh]);
 
   // --- LIVE HRV BIOFEEDBACK AUTO-PACING (SQI-gated Standard Pacer) ---
-  const autoPaceCoherence = coherence60s ?? coherenceScore;
   useEffect(() => {
     if (!isPacerRunning || !isPowered || studioMode !== 'STANDARD') {
       prevStdPhaseRef.current = pacerState.phase;
-      bioRef.current.epochBreaths = 0;
-      bioRef.current.cohSamples = [];
+      bioRef.current.prevSwingBpm = 0;
       return;
     }
 
@@ -972,38 +967,25 @@ export const BreathStudioModule: React.FC<Props> = ({
       return;
     }
 
-    if (biofeedbackOn && autoPaceCoherence > 0) {
-      bioRef.current.cohSamples.push(autoPaceCoherence);
-      if (bioRef.current.cohSamples.length > 40) bioRef.current.cohSamples.shift();
-    }
-
     if (prevStdPhaseRef.current !== 'Inhale' && pacerState.phase === 'Inhale') {
       setCompletedBreaths(n => n + 1);
 
-      if (biofeedbackOn && autoPaceCoherence > 0) {
-        bioRef.current.epochBreaths += 1;
-        // Evaluate every 2 full breath cycles (~20s) to give RSA baroreflex loop time to respond
-        if (bioRef.current.epochBreaths >= 2) {
-          const samples = bioRef.current.cohSamples;
-          const meanCoh =
-            samples.length > 0
-              ? samples.reduce((a, b) => a + b, 0) / samples.length
-              : autoPaceCoherence;
-          const stepRes = evaluateAutoPaceStep({
-            meanCoh,
-            prevMeanCoh: bioRef.current.prevMeanCoh,
+      const lock = getGuideLock();
+      if (biofeedbackOn) {
+        if (!lock?.ready || Date.now() - guideLog.paceSinceMs < AUTO_PACE_HOLD_MS) {
+          setBiofeedbackNote('Measuring this pace for a minute');
+        } else {
+          const step = evaluateAutoPaceStep({
+            follow: lock.follow,
+            swingBpm: lock.swingBpm,
+            prevSwingBpm: bioRef.current.prevSwingBpm,
             nudgeDir: bioRef.current.nudgeDir,
             config: breathConfigRef.current,
             signalNoisy: signalNoisyRef.current
           });
-          if (stepRes.nextConfig) {
-            setBreathConfigRef.current(stepRes.nextConfig);
-          }
-          bioRef.current.nudgeDir = stepRes.nextNudgeDir;
-          bioRef.current.prevMeanCoh = stepRes.nextPrevMeanCoh;
-          setBiofeedbackNote(stepRes.note);
-          bioRef.current.epochBreaths = 0;
-          bioRef.current.cohSamples = [];
+          if (step.nextConfig) setBreathConfigRef.current(step.nextConfig);
+          bioRef.current = { prevSwingBpm: step.nextPrevSwingBpm, nudgeDir: step.nextNudgeDir };
+          setBiofeedbackNote(step.note);
         }
       }
     }
@@ -1014,7 +996,6 @@ export const BreathStudioModule: React.FC<Props> = ({
     isPowered,
     studioMode,
     biofeedbackOn,
-    autoPaceCoherence,
     signalNoisy,
     hasLiveBio
   ]);

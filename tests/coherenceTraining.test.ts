@@ -1,6 +1,8 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { synthesizeHolisticState } from '../services/holisticDashboardDsp.ts';
+import { measureGuideLock } from '../services/guideLock.ts';
+import { timedBeats } from '../services/timedBeats.ts';
 import { loadH10Recording, replayThroughApp } from './helpers/h10Replay.ts';
 
 const mem = new Map<string, string>();
@@ -123,7 +125,7 @@ test('cues: once on entering high, once after ten seconds of low', () => {
 
 test('fixed limits rise with the level until ten sessions, then come from the person', () => {
   const highs = [1, 2, 3, 4, 7].map(l => T.thresholdsFor(l, []).high);
-  assert.deepEqual(highs, [55, 60, 65, 70, 70]);
+  assert.deepEqual(highs, [60, 70, 80, 85, 85]);
   const own = [40, 42, 44, 46, 48, 50, 52, 54, 56, 58];
   assert.equal(T.thresholdsFor(1, own.slice(1)).personal, false);
   // Median 49, 75th percentile 53.5.
@@ -131,6 +133,15 @@ test('fixed limits rise with the level until ten sessions, then come from the pe
   assert.equal(T.thresholdsFor(3, own).high, 58);
   const flat = T.thresholdsFor(1, Array(10).fill(50));
   assert.ok(flat.mid < flat.high);
+});
+
+test('sessions from before the new score never set personal limits', () => {
+  let r = T.emptyTrainingRecord();
+  for (let i = 0; i < 10; i++) r = T.applySession(r, finished(`old${i}`, 0.7));
+  assert.deepEqual(T.settledScoresOf(r), []);
+  r = T.applySession(r, finished('new', 0.7, { guideScored: true }));
+  assert.deepEqual(T.settledScoresOf(r), [50]);
+  assert.equal(r.sessions.length, 11, 'the old records stay');
 });
 
 test('three qualifying sessions in a row raise the level; a miss restarts the row and never lowers it', () => {
@@ -210,6 +221,7 @@ test('real H10 rest recording: every second is counted and the bar stays calm at
   let clock = 0;
   const scored = outputs.map(({ rr, result }) => {
     clock += rr.slice(-2).reduce((a, b) => a + b, 0);
+    const guideLock = measureGuideLock(timedBeats(rr, clock), t => t / (60_000 / 5.5), 0, clock);
     const d = result.diagnostics;
     const s = synthesizeHolisticState({
       bpm: 60000 / rr[rr.length - 1],
@@ -220,6 +232,7 @@ test('real H10 rest recording: every second is counted and the bar stays calm at
       syntropy: result.syntropy,
       targetBreathBpm: 5.5,
       pacerActive: true,
+      guideLock,
       epochRejected: d.sanitizerReport.epochRejected,
       artifactRate: 1 - d.sanitizerReport.validEpochPct / 100,
       hasLiveSignal: true
@@ -230,7 +243,7 @@ test('real H10 rest recording: every second is counted and the bar stays calm at
   const seconds = Math.floor(clock / 1000);
   const readings = Array.from({ length: seconds }, (_, i) => scoreAt(i * 1000));
   const real = readings.filter((v): v is number => v !== null);
-  // The score itself waits for the first minute of beats.
+  // The score itself waits for 45 s of beats.
   assert.ok(real.length > seconds - 70, `${real.length} of ${seconds} seconds had a score`);
 
   // Quiet rest without paced breathing must not pass level 1.

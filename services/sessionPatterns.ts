@@ -183,7 +183,8 @@ export function buildSamples(
       .map(r => ({ outcome: r.lnRmssd, timestamp: r.timestamp, context: r.context, tags: r.tags }));
   }
   return sessions
-    .filter(e => isReal(e.source) && e.afterBalance > 0 && (outcome === 'session_balance' || e.beforeBalance > 0))
+    // Before December 27, 2026 the balance after a session was on another scale than the one before it
+    .filter(e => isReal(e.source) && e.restBalance && e.afterBalance > 0 && (outcome === 'session_balance' || e.beforeBalance > 0))
     .map(e => ({
       outcome: outcome === 'session_balance' ? e.afterBalance : e.afterBalance - e.beforeBalance,
       timestamp: e.timestamp,
