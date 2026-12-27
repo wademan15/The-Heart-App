@@ -388,7 +388,8 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
       ctx.fillStyle = active ? col : muted;
       ctx.globalAlpha = active ? 1 : 0.78;
       ctx.textAlign = alignRight ? 'right' : 'left';
-      ctx.fillText(label, alignRight ? x + w - 9 : x + 9, top ? y + 16 : y + h - 9, Math.max(30, w - 18));
+      // Beside the middle line: a strong or a faint brake puts the dot at the outer edge
+      ctx.fillText(label, alignRight ? x + w - 9 : x + 9, top ? y + h - 9 : y + 16, Math.max(30, w - 18));
     }
     ctx.restore();
   };
@@ -541,12 +542,13 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
 
   // CLASSIC PLAIN VIEW (Heart Rate vs Calm Reserve)
   const midX = padL + normHrX(thresholds.hrSplit) * plotW;
-  const midY = padT + normRmssdY(thresholds.rmssdSplit) * plotH;
+  const fastY = padT + normRmssdY(thresholds.rmssdSplit) * plotH;
+  const slowY = padT + normRmssdY(thresholds.rmssdLow) * plotH;
 
-  drawQuadrant(padL, padT, midX - padL, midY - padT, 'Calm & Connected', teal, classicState === 'VENTRAL', false, true);
-  drawQuadrant(midX, padT, right - midX, midY - padT, 'Energized & Steady', sky, classicState === 'PLAY', true, true);
-  drawQuadrant(padL, midY, midX - padL, bottom - midY, 'Low Battery', rose, classicState === 'DORSAL', false, false);
-  drawQuadrant(midX, midY, right - midX, bottom - midY, 'Revved Up', amber, classicState === 'SYMPATHETIC', true, false);
+  drawQuadrant(padL, padT, midX - padL, slowY - padT, 'Calm & Connected', teal, classicState === 'VENTRAL', false, true);
+  drawQuadrant(midX, padT, right - midX, fastY - padT, 'Energized & Steady', sky, classicState === 'PLAY', true, true);
+  drawQuadrant(padL, slowY, midX - padL, bottom - slowY, 'Low Battery', rose, classicState === 'DORSAL', false, false);
+  drawQuadrant(midX, fastY, right - midX, bottom - fastY, 'Revved Up', amber, classicState === 'SYMPATHETIC', true, false);
 
   ctx.strokeStyle = borderCol;
   ctx.lineWidth = 1;
@@ -557,8 +559,10 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
   ctx.beginPath();
   ctx.moveTo(midX, padT);
   ctx.lineTo(midX, bottom);
-  ctx.moveTo(padL, midY);
-  ctx.lineTo(right, midY);
+  ctx.moveTo(padL, slowY);
+  ctx.lineTo(midX, slowY);
+  ctx.moveTo(midX, fastY);
+  ctx.lineTo(right, fastY);
   ctx.stroke();
   ctx.restore();
 

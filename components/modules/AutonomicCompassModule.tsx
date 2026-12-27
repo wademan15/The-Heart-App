@@ -1300,7 +1300,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         ctx.fillText(
           txt,
           alignRight ? x + w - 7 : x + 7,
-          top ? y + 14 : y + h - 7,
+          top ? y + h - 7 : y + 14,
           maxLabelW
         );
       };
@@ -1488,7 +1488,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     }
 
     const midX = px(normHrX(t.hrSplit));
-    const midY = py(normRmssdY(t.rmssdSplit));
+    const fastY = py(normRmssdY(t.rmssdSplit));
+    const slowY = py(normRmssdY(t.rmssdLow));
 
     const drawQuad = (
       x: number,
@@ -1512,15 +1513,15 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.fillText(
         txt,
         alignRight ? x + w - 7 : x + 7,
-        top ? y + 14 : y + h - 7,
+        top ? y + h - 7 : y + 14,
         maxLabelW
       );
     };
 
-    drawQuad(padL, padT, midX - padL, midY - padT, 'VENTRAL', false, true);
-    drawQuad(midX, padT, right - midX, midY - padT, 'PLAY', true, true);
-    drawQuad(padL, midY, midX - padL, bottom - midY, 'DORSAL', false, false);
-    drawQuad(midX, midY, right - midX, bottom - midY, 'SYMPATHETIC', true, false);
+    drawQuad(padL, padT, midX - padL, slowY - padT, 'VENTRAL', false, true);
+    drawQuad(midX, padT, right - midX, fastY - padT, 'PLAY', true, true);
+    drawQuad(padL, slowY, midX - padL, bottom - slowY, 'DORSAL', false, false);
+    drawQuad(midX, fastY, right - midX, bottom - fastY, 'SYMPATHETIC', true, false);
 
     // Frame + dividers
     ctx.strokeStyle = pal.frame;
@@ -1532,8 +1533,10 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     ctx.beginPath();
     ctx.moveTo(midX, padT);
     ctx.lineTo(midX, bottom);
-    ctx.moveTo(padL, midY);
-    ctx.lineTo(right, midY);
+    ctx.moveTo(padL, slowY);
+    ctx.lineTo(midX, slowY);
+    ctx.moveTo(midX, fastY);
+    ctx.lineTo(right, fastY);
     ctx.stroke();
     ctx.restore();
 

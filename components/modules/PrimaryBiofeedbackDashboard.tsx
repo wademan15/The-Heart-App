@@ -1037,6 +1037,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const hrc = diagnostics.hrCorrectedHrv;
   const shownRmssd = useHrCorrected && hrc?.ready ? hrc.correctedRmssd : vagal.rmssd;
+  // The header's variation covers up to the last 360 beats
+  const rmssdMinutes = Math.round(
+    (Math.min(360, diagnostics.sanitizerReport?.validNnBeats ?? 0) * diagnostics.meanRr) / 60_000
+  );
+  const rmssdUnit = isIntuitive || rmssdMinutes < 1 ? 'ms' : `ms, ${rmssdMinutes} min`;
   const bivar = diagnostics.bivariateAutonomic;
   const hdig = diagnostics.hdigPointProcess;
   const prsa = diagnostics.shortTermPrsa;
@@ -1772,7 +1777,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   </div>
                   <div className="text-lg sm:text-xl font-bold text-cyan-400 mt-0.5">
                     {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
-                    <span className="text-xs font-normal text-slate-500 ml-0.5">ms</span>
+                    <span className="text-xs font-normal text-slate-500 ml-0.5">{rmssdUnit}</span>
                   </div>
                 </div>
 
@@ -2175,7 +2180,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
                 <div className="text-base font-bold text-cyan-400">
                   {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
-                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">ms</span>
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">{rmssdUnit}</span>
                 </div>
               </div>
               <div>

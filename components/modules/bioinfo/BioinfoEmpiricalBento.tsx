@@ -425,7 +425,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
             <div className={`flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono ${mutedTextCls}`}>
               <span>
                 {beatsCount === 0
-                  ? 'Awaiting clean beats with QRS / PEP / PAT timing...'
+                  ? 'Awaiting clean beats with QRS / R-AO / PAT timing...'
                   : `Warming up beat ledger (${beatsCount}/${beatsNeeded} clean beats)...`}
               </span>
               <span className="tabular-nums">{warmupPct}%</span>
@@ -439,7 +439,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
           </div>
         ) : timelineMarks.length <= 1 ? (
           <div className={`text-[11px] font-mono py-2 ${subtleTextCls}`}>
-            Beats detected -- awaiting QRS/QT, SCG PEP, or optical PAT fiducials.
+            Beats detected -- awaiting QRS/QT, SCG R-AO, or optical PAT fiducials.
           </div>
         ) : (
           <div className="relative h-24 mx-1">
@@ -508,7 +508,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
           >
             <span className={subtleTextCls}>
               {isHardwareMode ? 'Hardware baseline' : 'Session baseline (unsaved)'}:
-              {activeBaseline.pepMs !== null ? ` PEP ${activeBaseline.pepMs} ms` : ''}
+              {activeBaseline.pepMs !== null ? ` R-AO ${activeBaseline.pepMs} ms` : ''}
               {activeBaseline.pttMs !== null ? ` · PTT ${activeBaseline.pttMs} ms` : ''}
               {activeBaseline.compositeQuality !== null
                 ? ` · Clarity ${activeBaseline.compositeQuality}%`
@@ -516,7 +516,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
             </span>
             {(deltaPepMs !== null || deltaPttMs !== null) && (
               <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
-                {deltaPepMs !== null ? `dPEP ${deltaPepMs >= 0 ? '+' : ''}${deltaPepMs} ms` : ''}
+                {deltaPepMs !== null ? `dR-AO ${deltaPepMs >= 0 ? '+' : ''}${deltaPepMs} ms` : ''}
                 {deltaPepMs !== null && deltaPttMs !== null ? ' · ' : ''}
                 {deltaPttMs !== null ? `dPTT ${deltaPttMs >= 0 ? '+' : ''}${deltaPttMs} ms` : ''}
               </span>
@@ -564,10 +564,10 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
               pttMeanMs !== null
                 ? pttSdMs !== null && pttPairedCount >= 2
                   ? `±${Math.round(pttSdMs)} ms across ${pttPairedCount} paired beats`
-                  : 'paired PAT - PEP'
+                  : 'paired PAT - R-AO'
                 : 'requires live SCG + optical PPG'
             }
-            tooltip="Per-beat arterial Pulse Transit Time (PAT - PEP) isolating vascular wave transit from pre-ejection delay."
+            tooltip="Per-beat arterial Pulse Transit Time (PAT - R-AO) isolating vascular wave transit from the delay before the valve opens."
             provenance={pttProvenance}
             isDarkMode={isDarkMode}
           />
@@ -690,7 +690,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
 
           <div className={`mt-2.5 text-[10px] font-mono leading-relaxed break-words ${subtleTextCls}`}>
             {`* torsion lag is ${
-              scgLiveForNote ? 'SCG-anchored (PEP + 0.78*LVET)' : 'QT-modeled (0.9*QT)'
+              scgLiveForNote ? 'SCG-anchored (R-AO + 0.78*LVET)' : 'QT-modeled (0.9*QT)'
             }. Lag = column event - row event. Requires >=${beatsNeeded} clean beats with both channels; SQI-rejected beats are excluded.`}
           </div>
         </div>
@@ -701,8 +701,8 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
         laymanBody="Every heartbeat fires an electrical spark, makes a physical thump in your chest, twists the heart muscle like wringing a towel, and sends a pulse wave to your fingertip. Stacking all four tracks side by side shows which sensors are truly measuring you right now, which one is a computer model, and how steadily they stay in step."
         laymanTakeaway="Intuitive cue: Keep still and breathe smoothly around 6 breaths per minute; watch real sensor clarity stay high and pairwise lag numbers settle steadily."
         classicalTitle="Multi-Modal Cardiac Electromechanical Coupling"
-        classicalBody="Each cardiac cycle generates phase-locked signatures in strict physiological order: electrical depolarization (ECG R-peak), aortic valve opening after the pre-ejection period (SCG PEP), and peripheral pulse foot arrival (optical PPG PAT). True per-beat PTT = PAT - PEP isolates arterial transit from electromechanical delay. Beat-to-beat lag SD quantifies coupling steadiness, while LV apical torsion is rendered explicitly as an HVMB forward model excluded from composite sensor quality."
-        classicalFormula="PTT = PAT - PEP · Stability = 100 * exp(-sigma_lag / 20 ms)"
+        classicalBody="Each cardiac cycle generates phase-locked signatures in strict physiological order: electrical depolarization (ECG R-peak), aortic valve opening on the chest motion (SCG R-AO), and peripheral pulse foot arrival (optical PPG PAT). True per-beat PTT = PAT - (R-AO) isolates arterial transit from electromechanical delay. Beat-to-beat lag SD quantifies coupling steadiness, while LV apical torsion is rendered explicitly as an HVMB forward model excluded from composite sensor quality."
+        classicalFormula="PTT = PAT - (R-AO) · Stability = 100 * exp(-sigma_lag / 20 ms)"
         frontierTitle="Cardiac Bioinformation Reference Carrier Hypothesis"
         frontierBody="Burleson & Schwartz (2005, Fig. 2) proposed that helical myocardial torsion, electromagnetic dipole radiation, acoustic valve recoil, and arterial pressure waves act together as a synchronized systemic reference carrier providing a coherent timing scaffold across peripheral tissues. The heuristic dB carrier index in this lens is an exploratory transform of composite sensor quality rather than a calibrated physical SNR."
         frontierCitation="Burleson & Schwartz (2005) Medical Hypotheses 64:1109-1116, Fig. 2"

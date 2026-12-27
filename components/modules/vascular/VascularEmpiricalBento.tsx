@@ -508,7 +508,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           label={pepMeasured ? 'Pulse Transit (PTT)' : 'Transit Proxy (PAT)'}
           value={gate.signalOk && primaryTransitMs > 0 ? Math.round(primaryTransitMs) : '--'}
           unit={gate.signalOk && primaryTransitMs > 0 ? 'ms' : undefined}
-          sublabel={pepMeasured ? `PAT ${Math.round(pat)} - PEP ${Math.round(pep)} ms` : 'PEP Unmeasured (PAT Proxy)'}
+          sublabel={pepMeasured ? `PAT ${Math.round(pat)} - R-AO ${Math.round(pep)} ms` : 'R-AO Unmeasured (PAT Proxy)'}
           provenance={gate.directProvenance}
           accentColor={pttColor}
           isDarkMode={isDarkMode}
@@ -662,8 +662,8 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
         laymanBody="Each heartbeat sends a pressure wave down your arteries. The camera sees it arrive at your fingertip as a tiny change in skin color. The quicker it arrives, the stiffer or more tense your vessels are in that moment. Relaxed, flexible vessels slow the wave down."
         laymanTakeaway="Slower travel time usually means calmer, more flexible vessels. Watch the relative shift, not single numbers."
         classicalTitle="Moens-Korteweg Pulse Wave Velocity & PTT"
-        classicalBody="PAT is measured from the ECG R-peak to the PPG intersecting-tangent foot, then SCG PEP is subtracted when available to isolate arterial PTT (otherwise reported explicitly as a PAT proxy). Outlier beats are rejected against a running median, and readouts pause below 50% SQI or above 20% artifact rate. Uncalibrated PTT never fabricates mmHg; cuff-anchored pressure values remain forward model trend proxies valid within a 4-hour same-session window."
-        classicalFormula="PTT = PAT - PEP   |   PWV = L / PTT = sqrt(E * h / (2 * rho * r))"
+        classicalBody="PAT is measured from the ECG R-peak to the PPG intersecting-tangent foot, then the SCG delay from R-peak to aortic opening (R-AO) is subtracted when available to isolate arterial PTT (otherwise reported explicitly as a PAT proxy). Outlier beats are rejected against a running median, and readouts pause below 50% SQI or above 20% artifact rate. Uncalibrated PTT never fabricates mmHg; cuff-anchored pressure values remain forward model trend proxies valid within a 4-hour same-session window."
+        classicalFormula="PTT = PAT - (R-AO)   |   PWV = L / PTT = sqrt(E * h / (2 * rho * r))"
         frontierTitle="Hydrodynamic Arterial Resonance"
         frontierBody="Arterial compliance sets the reflection timing of every systolic pressure wave. The dicrotic notch marks the returning reflected wave, so shifts in its position relative to the systolic foot track how vessel elasticity and 0.10 Hz vagal baroreflex feedback tune the arterial tree beat by beat."
         frontierCitation="Mukkamala et al. (2015) IEEE TBME - Cuffless BP Monitoring via PTT"

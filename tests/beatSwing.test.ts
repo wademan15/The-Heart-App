@@ -5,10 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSanitizerReport } from '../services/beatReconstruction.ts';
+import { earlyBeats } from '../services/beatSwing.ts';
+import { summarizeRecentRr } from '../services/cardiopulmonaryDsp.ts';
 import { cleanRrForEntropy } from '../services/complexity.ts';
 import { computeRrArtifactRate } from '../services/dyadic_syncDsp.ts';
 import { extractCleanRrWindow } from '../services/pacerDsp.ts';
-import { flagBeats } from '../services/poincareAnalysis.ts';
+import { analyzePoincare, flagBeats } from '../services/poincareAnalysis.ts';
 import { buildBeats } from '../services/pulseDsp.ts';
 import { rejectArtifacts } from '../services/resonanceAnalysis.ts';
 import { prepareExciterWaveModel } from '../services/tunerDsp.ts';
@@ -64,7 +66,8 @@ const thrownAway: Record<string, (rr: number[]) => number> = {
 
 for (const [name, count] of Object.entries(thrownAway)) {
   test(`${name}: deep breathing keeps all its beats`, () => {
-    for (const [slow, fast, breaths] of [[46, 78, 6], [45, 75, 5], [55, 75, 10]]) {
+    // The last three are fit hearts at rest, with four or five beats to a breath
+    for (const [slow, fast, breaths] of [[46, 78, 6], [45, 75, 5], [55, 75, 10], [41, 55, 13], [50, 70, 14], [52, 64, 18]]) {
       const lost = count(breathingHeart(slow, fast, breaths));
       assert.ok(lost <= 1, `${lost} of ${N} beats lost at ${slow} to ${fast} bpm, ${breaths} breaths a minute`);
     }
@@ -76,3 +79,36 @@ for (const [name, count] of Object.entries(thrownAway)) {
     assert.ok(caught >= stray * 0.8 && caught <= stray * 1.1, `${caught} beats taken out for ${stray} stray ones`);
   });
 }
+
+const rmssd = (rr: number[]) => Math.sqrt(rr.slice(1).reduce((a, v, i) => a + (v - rr[i]) ** 2, 0) / (rr.length - 1));
+
+const shownRmssd: Record<string, (rr: number[]) => number> = {
+  'the main pipeline': rr => rmssd(buildSanitizerReport(rr).nnIntervals),
+  'the return map': rr => analyzePoincare(rr, N).sd1 * Math.SQRT2,
+  'heart age': rr => analyzeCapturedBeats(rr)!.rmssd,
+  'heart and lungs': rr => summarizeRecentRr(rr).rmssd
+};
+
+for (const [name, shown] of Object.entries(shownRmssd)) {
+  test(`${name}: beats that come a little early leave the variation as it is`, () => {
+    const calm = breathingHeart(62, 68, 14);
+    const own = shown(calm);
+    for (const [share, pause] of [[0.12, 1], [0.16, 1], [0.2, 1], [0.16, 0.3]]) {
+      const rr = calm.slice();
+      for (let i = 12; i < rr.length - 5; i += 24) {
+        const missing = rr[i] * share;
+        rr[i] -= missing;
+        rr[i + 1] += missing * pause;
+      }
+      const got = shown(rr);
+      assert.ok(Math.abs(got - own) <= 0.15 * own, `${got.toFixed(1)} ms for ${own.toFixed(1)} with beats ${share * 100} % early`);
+      assert.ok(rmssd(rr) > 1.6 * own, 'the early beats do matter when left in');
+    }
+  });
+}
+
+test('a rhythm that alternates or jumps about all the time is not taken for early beats', () => {
+  const alternating = Array.from({ length: N }, (_, i) => 850 + (i % 2 ? 30 : -30) + 3 * Math.sin(i * 1.7));
+  assert.equal(earlyBeats(alternating).some(Boolean), false);
+  assert.equal(earlyBeats(breathingHeart(46, 78, 6)).some(Boolean), false);
+});

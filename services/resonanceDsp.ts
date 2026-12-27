@@ -14,12 +14,13 @@ import {
   pickResonance,
   QUALITY_THRESHOLD,
   type Beat,
+  type ResonanceOutcome,
   type StepAnalysis
 } from './resonanceAnalysis.ts';
 import { smoothGaussian1D } from './superfluidSpectrum.ts';
 
 export { QUALITY_THRESHOLD };
-export type { Beat, StepAnalysis };
+export type { Beat, ResonanceOutcome, StepAnalysis };
 
 export type ResonanceScanState = 'IDLE' | 'SCANNING' | 'COMPLETE' | 'NO_SIGNAL';
 export type ResonanceScanPass = 'sweep' | 'refine';
@@ -55,12 +56,6 @@ export interface ResonanceStepResult {
   sqiRejectedFrac: number;
   /** Composite resonance score 0..1 (recomputed across all valid steps). */
   score: number;
-}
-
-export interface ResonanceOutcome {
-  best: number;
-  refined: number;
-  confidence: number;
 }
 
 export interface QueuedResonanceStep {
@@ -429,12 +424,7 @@ export function rescoreResonanceSteps(
       byFreq.set(r.frequency, r);
     }
   }
-  const uniq = [...byFreq.values()];
-  const outcome = pickResonance(
-    uniq.map(r => ({ frequency: r.frequency, score: r.score })),
-    uniq.filter(r => r.valid).map(r => r.analysis.quality)
-  );
-  return { list: next, outcome };
+  return { list: next, outcome: pickResonance([...byFreq.values()]) };
 }
 
 /**

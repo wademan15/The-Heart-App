@@ -2825,6 +2825,7 @@ export class HemodynamicAnalyzer {
     return Math.min(100, Math.max(0, (periodicScore * 0.75 + piScore * 0.25) * 100));
   }
 
+  /** `pepMs` runs from the R peak, as the arrival time does. */
   compute(_currentHr: number, pepMs: number = 0): HemodynamicMetrics {
     const pat = this.patHistory.length > 0 ? MathCore.mean(this.patHistory) : 0;
     if (pepMs > 0) {
@@ -2856,7 +2857,7 @@ export class HemodynamicAnalyzer {
     return {
       patMs: pat,
       pttMs: ptt,
-      pepMs: this.lastPep,
+      valveDelayMs: this.lastPep,
       pepMeasured,
       estSys: sys,
       estDia: dia,
@@ -3064,7 +3065,8 @@ export class KinematicAnalyzer {
   private gravInit = false;
 
   /** R-peak to the chest's main outward push over the last 20 beats (ms); 0 until it clearly stands out. */
-  pepLatency: number = 0;
+  /** R peak to the aortic valve opening (ms). */
+  valveDelayMs: number = 0;
   /** Mechanical respiratory rate in BREATHS PER MINUTE (BPM), consistent with respRate. */
   mechRespRate: number = 0;
   swayFreq: number = 0;
@@ -3116,7 +3118,7 @@ export class KinematicAnalyzer {
       this.decSumZ = 0;
       this.decCount = 0;
       this.gravInit = false;
-      this.pepLatency = 0;
+      this.valveDelayMs = 0;
       this.mechRespRate = 0;
       this.swayFreq = 0;
       this.kineticEnergy = 0;
@@ -3226,7 +3228,7 @@ export class KinematicAnalyzer {
   private updateBeatMotion() {
     this.beatMotion.update(this.timestamps, this.accX, this.accY, this.accZ);
     const beat = this.beatMotion.latest;
-    this.pepLatency = beat ? Math.min(180, beat.pepMs) : 0;
+    this.valveDelayMs = beat ? Math.min(180, beat.valveDelayMs) : 0;
     this.thumpMg = beat ? beat.thumpMg : 0;
     this.scgShearThrustRatio = beat ? Math.min(2.5, beat.shearThrustRatio) : 0;
   }
@@ -4078,7 +4080,7 @@ export function analyzeHRV(
   }
 
   const sqi = SignalQualityAnalyzer.analyze(ecgRaw || [], artifacts, rrIntervals.length);
-  const hemoMetrics = hemoAnalyzer ? hemoAnalyzer.compute(bpm, accMetrics?.pepLatency || 0) : undefined;
+  const hemoMetrics = hemoAnalyzer ? hemoAnalyzer.compute(bpm, accMetrics?.valveDelayMs || 0) : undefined;
 
   // Hysteresis & Lissajous (strictly time-aligned 4 Hz respiration)
   const hysteresis = HysteresisAnalyzer.analyze(hysteresisHistory || []);
@@ -4309,7 +4311,7 @@ export function analyzeHRV(
     accY: safeNum(latestAcc.y),
     accZ: safeNum(latestAcc.z),
     contractility: safeNum(accMetrics?.thumpMg || 0),
-    pepLatency: safeNum(accMetrics?.pepLatency || 0),
+    pepLatency: 0, // runBeatPipeline adds it once the ECG has given the start of the QRS
     mechRespRate: safeNum(accMetrics?.mechRespRate || 0),
     mechRespAmp: safeNum(mechAmp),
     swayFreq: safeNum(accMetrics?.swayFreq || 0),
@@ -4403,7 +4405,7 @@ export function analyzeHRV(
       respirationIndependent: hasAcc && (accMetrics?.mechRespRate || 0) > 0,
       somaticReady: hasAcc,
       hemodynamicReady: Boolean(hemoMetrics && hemoMetrics.ppgSignalQuality > 0 && hemoMetrics.pttMs > 0),
-      mechanicalSource: hasAcc && (accMetrics?.pepLatency || 0) >= 35 ? 'SCG_LIVE' : 'RR_ONLY',
+      mechanicalSource: hasAcc && (accMetrics?.valveDelayMs || 0) >= 35 ? 'SCG_LIVE' : 'RR_ONLY',
       warmupProgress01: Math.min(1, correctedRr.length / 64)
     }
   };

@@ -1002,7 +1002,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         bpm: Math.round(meanHr),
         rmssd: Math.round(bestStep?.analysis.rmssd || 0),
         coherenceScore: smoothnessPct,
-        syntropyIndex: Math.round(outcome.confidence * 100),
+        syntropyIndex: 0,
         breathCadenceBpm: outcome.refined,
         sourceMetricType: 'RESONANCE_SCAN',
         tag: 'Breathwork',
@@ -1664,9 +1664,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
     // Confidence band around the refined peak when sweep completes
     if (st === 'COMPLETE' && out) {
-      const half = 0.15 + (1 - out.confidence) * 0.5;
-      const x0 = xOf(Math.min(fMax, out.refined + half));
-      const x1 = xOf(Math.max(fMin, out.refined - half));
+      const x0 = xOf(Math.min(fMax, out.high));
+      const x1 = xOf(Math.max(fMin, out.low));
       ctx.fillStyle = dark ? 'rgba(16,185,129,0.12)' : 'rgba(5,150,105,0.10)';
       ctx.fillRect(x0, padT, x1 - x0, plotH);
       ctx.strokeStyle = p.emerald;
@@ -2874,11 +2873,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             sublabel={
               outcome
                 ? intuitive
-                  ? `best step ${outcome.best.toFixed(2)}`
-                  : `coarse ${outcome.best.toFixed(2)} BPM`
+                  ? `${outcome.low.toFixed(1)} to ${outcome.high.toFixed(1)} a minute`
+                  : `90% range ${outcome.low.toFixed(2)}-${outcome.high.toFixed(2)}`
                 : intuitive
                   ? 'after sweep'
-                  : 'quality + margin'
+                  : 'share of redraws'
             }
             provenance={modelProvenance}
             accentColor={pal.emerald}

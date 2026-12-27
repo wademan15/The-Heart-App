@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { attachEcgOnBeat, createBeatPipelineState, runBeatPipeline } from '../services/beatPipeline.ts';
 import { EcgProcessor } from '../services/ecgDsp.ts';
 import { SeismicAnalyzer } from '../services/seismicDsp.ts';
 import { BioSimEngine, SIM_PRESET_PROFILES } from '../services/simulationEngine.ts';
@@ -70,4 +71,60 @@ test('a tremor on another axis does not turn the valve instrument away from the 
   }
   const { pepMs } = chest.updateEnsemble('ECG_GATED', beats.filter(r => r < 1_700_000_054_000 - 600));
   assert.ok(pepMs !== null && Math.abs(pepMs - 60) <= 10, `valve opening at ${pepMs} ms instead of 60`);
+});
+
+/** A minute and a half of the demo heart through the app's own beat pipeline. */
+function throughPipeline(preset: SimPreset) {
+  const heart = new BioSimEngine(130, preset);
+  heart.warmUp(60);
+  const state = createBeatPipelineState();
+  const rrBuffer: number[] = [];
+  let lastBeat = 0;
+  attachEcgOnBeat(state, t => {
+    if (lastBeat > 0) rrBuffer.push(t - lastBeat);
+    lastBeat = t;
+  });
+  const ring: { i: number; v: number }[] = [];
+  let bpm = 60;
+  for (let i = 0; i < 130 * 90; i++) {
+    const t = 1_700_000_000_000 + (i * 1000) / 130;
+    const s = heart.nextSample(1 / 130);
+    bpm = s.bpm;
+    ring.push({ i: t, v: s.voltage });
+    state.kinematic.pushSample(t, s.acc.x, s.acc.y, s.acc.z);
+    if (i % 65 !== 64) continue;
+    if (ring.length > 1300) ring.splice(0, ring.length - 1300);
+    state.ecgProc.ingest(ring);
+  }
+  state.lastEcgSampleWallMs = Date.now();
+  return runBeatPipeline(state, {
+    rrBuffer,
+    bpm,
+    userAge: 35,
+    tuningSystem: 'JUST_INTONATION',
+    rawEcgBuffer: ring.map(r => r.v),
+    voiceMetrics: { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 },
+    accSnapshot: [],
+    poweredModules: { master_vagal_hub: true },
+    telemetryMeta: {
+      source: 'SIMULATOR', deviceName: 'demo', ecgSource: 'demo', ecgProtocol: 'demo', ecgSampleRate: 130,
+      accSampleRate: 130, packetsPerSec: 50, batteryLevel: 100, hasBattery: false
+    },
+    cimvaBaseline: null,
+    contextTags: null
+  }).diagnostics;
+}
+
+test('a calm heart lands on the calm side of the compass and a racing one on the driven side', () => {
+  for (const [preset, quadrant] of [
+    ['RESONANCE_FLOW', 'RECIPROCAL_VAGAL'],
+    ['VAGAL_RECOVERY', 'RECIPROCAL_VAGAL'],
+    ['SYMPATHETIC_SURGE', 'RECIPROCAL_SYMPATHETIC']
+  ] as const) {
+    const d = throughPipeline(preset);
+    // Counted from the start of the QRS. From the R peak it is 40 ms less, and every heart looks driven.
+    const { pepMs } = SIM_PRESET_PROFILES[preset];
+    assert.ok(Math.abs(d.pepLatency - pepMs) <= 12, `${preset}: PEP ${d.pepLatency} for ${pepMs}`);
+    assert.equal(d.bivariateAutonomic?.quadrant, quadrant, `${preset}: drive ${d.bivariateAutonomic?.sympatheticAxis}`);
+  }
 });

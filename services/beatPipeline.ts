@@ -97,7 +97,7 @@ export interface BeatPipelineState {
   lastEcgSampleWallMs: number;
   lastPmdRPeakMs: number;
   /** Recent readings from the averaged beat. The median is shown, so one odd reading cannot jump on screen. */
-  ecgReadings: { t: number; qrsMs: number | null; qtcMs: number | null }[];
+  ecgReadings: { t: number; qrsMs: number | null; qrsLeadMs: number | null; qtcMs: number | null }[];
   breath: BreathTracker;
   oracle: MicroLSTM;
   tvAr: RecursiveTvArTracker;
@@ -240,6 +240,8 @@ export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): b
 }
 
 const ECG_READING_WINDOW_MS = 15_000;
+/** Start of the QRS to the R peak where the ECG has not shown it yet. */
+const TYPICAL_QRS_LEAD_MS = 40;
 
 /** Middle one of the readings that could be measured, or 0 when there are none. */
 function medianReading(values: (number | null)[]): number {
@@ -394,7 +396,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   let ecgBreathBpm: number | null = null;
   if (ecgA) {
     const now = state.lastPmdRPeakMs;
-    state.ecgReadings.push({ t: now, qrsMs: ecgA.qrsMs, qtcMs: ecgA.qtcBazett });
+    state.ecgReadings.push({ t: now, qrsMs: ecgA.qrsMs, qrsLeadMs: ecgA.qrsLeadMs, qtcMs: ecgA.qtcBazett });
     state.ecgReadings = state.ecgReadings.filter(r => now - r.t <= ECG_READING_WINDOW_MS);
     ecgBreathBpm = state.breath.update(now, ecgA.edr?.reading ?? null, bpm, cadence);
   } else {
@@ -403,6 +405,11 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const qtc = medianReading(state.ecgReadings.map(r => r.qtcMs));
   const qrsDuration = medianReading(state.ecgReadings.map(r => r.qrsMs));
   results.diagnostics.ecgBreathBpm = ecgBreathBpm;
+
+  // The chest push is timed from the R peak; the pre-ejection period begins with the QRS, some 40 ms sooner
+  const valveDelay = state.kinematic.valveDelayMs;
+  const qrsLead = medianReading(state.ecgReadings.map(r => r.qrsLeadMs)) || TYPICAL_QRS_LEAD_MS;
+  results.diagnostics.pepLatency = valveDelay > 0 ? valveDelay + qrsLead : 0;
 
   // Breathing rate, best sensor first: chest motion (unless the body is moving), then ECG, then
   // beat timing alone, where a 0.1 Hz blood-pressure wave can pass for slow breathing.
@@ -517,9 +524,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.contractility,
     results.diagnostics.carrierIntegrity,
     {
-      pepMs:
-        results.diagnostics.pepLatency ||
-        (results.diagnostics.hemo?.pepMeasured ? results.diagnostics.hemo.pepMs : 0),
+      pepMs: results.diagnostics.pepLatency,
       valveCrispness: results.diagnostics.seismic?.valveCrispness,
       accX: results.diagnostics.accX,
       accY: results.diagnostics.accY,
@@ -575,9 +580,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
       lfPeakHz: results.diagnostics.mayerPeak || results.spectral?.dominantFreq || 0.1,
       rmssdMs: results.diagnostics.rmssd,
       alpha1: results.diagnostics.alpha1Ready ? results.diagnostics.alpha1 : 0,
-      pepMs:
-        results.diagnostics.pepLatency ||
-        (results.diagnostics.hemo?.pepMeasured ? results.diagnostics.hemo.pepMs : 0),
+      pepMs: results.diagnostics.pepLatency,
       rpiMs: results.diagnostics.hemo?.patMs || 0,
       stressIndex: results.diagnostics.stressIndex
     });

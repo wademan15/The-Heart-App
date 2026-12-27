@@ -55,7 +55,7 @@ function pepsFromAnalyzer({ samples, beats }: Motion): number[] {
   for (const s of samples) {
     while (next < beats.length && beats[next] <= s.t) {
       kin.notifyRPeak(beats[next++]);
-      if (kin.pepLatency > 0) peps.push(kin.pepLatency);
+      if (kin.valveDelayMs > 0) peps.push(kin.valveDelayMs);
     }
     kin.pushSample(s.t, s.x, s.y, s.z);
   }

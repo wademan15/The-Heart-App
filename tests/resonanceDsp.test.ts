@@ -327,3 +327,44 @@ test('resolveSecondaryRespRate prioritizes live chest ACC over single-lead QRS E
     source: null
   });
 });
+
+test('the scan is sure of a clear peak and unsure of a flat curve', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  const windowMs = 120_000 - settleMsFor(120);
+
+  // Every breath swings the heart by its own amount, a quarter more or less than the last
+  const scan = (swingAt: (rate: number) => number) => {
+    const steps = RESONANCE_STEPS.map((frequency): ResonanceStepResult => {
+      const beats: Beat[] = [];
+      let breath = -1;
+      let swing = 0;
+      for (let t = 0; t < windowMs; ) {
+        const phase = (t * frequency) / 60_000;
+        if (Math.floor(phase) !== breath) {
+          breath = Math.floor(phase);
+          swing = Math.max(1, swingAt(frequency) * (1 + 0.25 * normal()));
+        }
+        const rr = 60_000 / (64 + (swing / 2) * Math.sin(2 * Math.PI * phase) + 0.6 * normal());
+        t += rr;
+        beats.push({ t, rr });
+      }
+      return { frequency, pass: 'sweep', retried: false, score: 0, ...evaluateResonanceStep(beats, frequency, windowMs) };
+    });
+    return rescoreResonanceSteps(steps).outcome!;
+  };
+  const middleOf = (swingAt: (rate: number) => number) => {
+    const runs = Array.from({ length: 15 }, () => scan(swingAt));
+    for (const o of runs) assert.ok(o.low <= o.refined && o.refined <= o.high);
+    return {
+      confidence: runs.map(o => o.confidence).sort((a, b) => a - b)[7],
+      width: runs.map(o => o.high - o.low).sort((a, b) => a - b)[7]
+    };
+  };
+
+  const clear = middleOf(rate => 18 * Math.exp(-((rate - 5.7) ** 2) / 1.28));
+  const flat = middleOf(() => 12);
+  assert.ok(clear.confidence > 0.85 && clear.width < 0.8, `clear peak: ${clear.confidence}, ${clear.width} wide`);
+  assert.ok(flat.confidence < 0.5 && flat.width > 1.5, `flat curve: ${flat.confidence}, ${flat.width} wide`);
+});

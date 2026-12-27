@@ -634,7 +634,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   spark: {
     summary:
-      'Measures Electromechanical Coupling / Pre-Ejection Period (PEP)—the millisecond delay between the electrical ECG R-peak ("spark") and mechanical aortic valve opening ("thud").',
+      'Measures Electromechanical Coupling / Pre-Ejection Period (PEP)—the millisecond delay between the electrical start of the beat on the ECG ("spark") and mechanical aortic valve opening ("thud").',
     target: 'Calm Resting PEP > 100 ms · Low Sympathetic Drive',
     sensorNote: 'Synchronized Polar H10 ECG + ACC',
     accentColor: '#f97316',

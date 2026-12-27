@@ -441,6 +441,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
     xs: new Float32Array(64),
     cohYs: new Float32Array(64),
     rmssdYs: new Float32Array(64),
+    synXs: new Float32Array(64),
     synYs: new Float32Array(64),
     envXs: new Float32Array(12),
     envYs: new Float32Array(12)
@@ -1142,21 +1143,26 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
           scratch.xs = new Float32Array(n);
           scratch.cohYs = new Float32Array(n);
           scratch.rmssdYs = new Float32Array(n);
+          scratch.synXs = new Float32Array(n);
           scratch.synYs = new Float32Array(n);
         }
-        const { xs, cohYs, rmssdYs, synYs } = scratch;
+        const { xs, cohYs, rmssdYs, synXs, synYs } = scratch;
+        let synCount = 0;
         for (let i = 0; i < n; i++) {
           xs[i] = padL + cache.xNorm[i] * chartW;
           cohYs[i] = padT + plotH * (1 - cache.cohPct[i] / 100);
           rmssdYs[i] = padT + plotH * (1 - Math.min(maxRmssd, cache.rmssdMs[i]) / maxRmssd);
-          synYs[i] = padT + plotH * (1 - cache.synPct[i] / 100);
+          if (cache.synPct[i] > 0) {
+            synXs[synCount] = xs[i];
+            synYs[synCount++] = padT + plotH * (1 - cache.synPct[i] / 100);
+          }
         }
 
-        // Syntropy dashed monotone cubic spline
+        // Syntropy dashed monotone cubic spline, through the sessions that measured it
         ctx.save();
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        traceMonotoneSpline(ctx, xs, synYs, n);
+        traceMonotoneSpline(ctx, synXs, synYs, synCount);
         ctx.strokeStyle = dark ? 'rgba(245, 158, 11, 0.72)' : 'rgba(217, 119, 6, 0.78)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
@@ -1757,7 +1763,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               : 'unpaced';
         return isIntuitive
           ? `${formatShortDateTime(rec.timestamp)} · calm ${Math.round(rec.coherenceScore)}% · heart flex ${rec.rmssd.toFixed(0)} · ${cadText}${tagPart}`
-          : `${formatShortDateTime(rec.timestamp)} · Coh ${Math.round(rec.coherenceScore)}% · RMSSD ${rec.rmssd.toFixed(1)}ms · Syn ${Math.round(rec.syntropyIndex)} · ${cadText}${tagPart}`;
+          : `${formatShortDateTime(rec.timestamp)} · Coh ${Math.round(rec.coherenceScore)}% · RMSSD ${rec.rmssd.toFixed(1)}ms · Syn ${rec.syntropyIndex > 0 ? Math.round(rec.syntropyIndex) : '--'} · ${cadText}${tagPart}`;
       }
       if (filteredRecordsChrono.length >= 2) {
         return isIntuitive

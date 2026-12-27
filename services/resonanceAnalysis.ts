@@ -6,7 +6,7 @@
  * with t = 0 meaning the start of the step's breath cycle (inhale onset).
  */
 
-import { inSmoothSwing } from './beatSwing.ts';
+import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
 
 export interface Beat {
   /** Beat time (ms, performance.now() clock). */
@@ -18,6 +18,8 @@ export interface Beat {
 export interface StepAnalysis {
   /** Mean per-breath peak-to-trough heart-rate swing (BPM). */
   rsaAmplitude: number;
+  /** Standard error of that mean, from how much the breaths differ (BPM). */
+  swingError: number;
   /** Low-frequency (0.04–0.15 Hz) RR power, Lomb–Scargle (ms²). */
   lfPower: number;
   /** Phase of HR relative to lung volume at the breathing frequency (degrees, −180..180). */
@@ -63,6 +65,7 @@ export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: numbe
   const clean: Beat[] = [];
   const n = physValid.length;
   const rrs = physValid.map(b => b.rr);
+  const early = earlyBeats(rrs);
   for (let i = 0; i < n; i++) {
     const winStart = Math.max(0, Math.min(Math.max(0, n - 5), i - 2));
     const winEnd = Math.min(n, winStart + 5);
@@ -72,7 +75,7 @@ export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: numbe
     }
     const locMed = medianOf(locRrs);
     const tol = Math.min(260, Math.max(120, 0.28 * locMed));
-    if (Math.abs(rrs[i] - locMed) > tol && !inSmoothSwing(rrs, i, locMed)) {
+    if (early[i] || (Math.abs(rrs[i] - locMed) > tol && !inSmoothSwing(rrs, i, locMed))) {
       rejected++;
       continue;
     }
@@ -270,11 +273,13 @@ export function analyzeStep(
     }
   }
   const rsaAmplitude = swings.length ? swings.reduce((a, b) => a + b, 0) / swings.length : 0;
+  const swingVariance = swings.reduce((a, v) => a + (v - rsaAmplitude) ** 2, 0) / Math.max(1, swings.length - 1);
   const meanHr = clean.length ? clean.reduce((a, b) => a + 60000 / b.rr, 0) / clean.length : 0;
   const { phaseDeg, smoothness } = breathPhaseAndSmoothness(clean, periodMs, breathSamples);
 
   return {
     rsaAmplitude,
+    swingError: Math.sqrt(swingVariance / Math.max(1, swings.length)),
     lfPower: lombBandPower(clean),
     phaseDeg,
     smoothness,
@@ -317,15 +322,9 @@ export function compositeScores<T extends { frequency: number; analysis: StepAna
   return out;
 }
 
-/**
- * Pick the winner and a parabolic-interpolated peak between neighbours.
- * Confidence (0–1) blends mean quality and the winner's margin over the runner-up.
- */
-export function pickResonance(
-  scored: ScoredStep[],
-  qualities: number[]
-): { best: number; refined: number; confidence: number } | null {
-  const sorted = [...scored].filter((s) => s.score > 0).sort((a, b) => a.frequency - b.frequency);
+/** The highest step, and the parabolic peak between its two neighbours (breaths per minute). */
+function highestRate(scored: ScoredStep[]): { best: number; refined: number } | null {
+  const sorted = scored.filter((s) => s.score > 0).sort((a, b) => a.frequency - b.frequency);
   if (!sorted.length) return null;
   let bi = 0;
   sorted.forEach((s, i) => {
@@ -352,9 +351,72 @@ export function pickResonance(
       }
     }
   }
-  const runnerUp = sorted.filter((_, i) => i !== bi).reduce((m, s) => Math.max(m, s.score), 0);
-  const margin = best.score > 0 ? Math.min(1, (best.score - runnerUp) / best.score / 0.25) : 0;
-  const meanQ = qualities.length ? qualities.reduce((a, b) => a + b, 0) / qualities.length : 0;
-  const confidence = Math.max(0, Math.min(1, 0.6 * meanQ + 0.4 * margin));
-  return { best: best.frequency, refined: Math.round(refined * 20) / 20, confidence };
+  return { best: best.frequency, refined };
+}
+
+const REDRAWS = 400;
+/** A redraw agrees with the answer when its own lies this close (breaths per minute). */
+const SAME_RATE = 0.3;
+
+export interface ResonanceOutcome {
+  /** The step with the highest score (breaths per minute). */
+  best: number;
+  /** The peak between the steps. */
+  refined: number;
+  /** Share of the redraws that name the same rate (0-1). */
+  confidence: number;
+  /** Nine redraws in ten fall between these two rates. */
+  low: number;
+  high: number;
+}
+
+/**
+ * Names the resonance rate and says how firmly it stands.
+ *
+ * Confidence is the share of redraws that agree. Breaths differ, so each step's score is known
+ * only to within the scatter of its breaths. The steps are first drawn together by the part of their
+ * differences that this scatter explains, then every redraw moves each step at random within it and
+ * looks for the peak anew. A clear peak comes back nearly every time; on a flat curve the winner is
+ * luck, and the redraws scatter over all the steps.
+ */
+export function pickResonance<T extends { frequency: number; analysis: StepAnalysis; valid: boolean }>(
+  steps: readonly T[]
+): ResonanceOutcome | null {
+  const valid = steps.filter((s) => s.valid);
+  const byRate = compositeScores(valid);
+  const scores = valid.map((s) => byRate.get(s.frequency) ?? 0);
+  const peakOf = (list: number[]) => highestRate(valid.map((s, i) => ({ frequency: s.frequency, score: list[i] })));
+  const answer = peakOf(scores);
+  if (!answer) return null;
+
+  const top = (of: (a: StepAnalysis) => number) => Math.max(1e-6, ...valid.map((s) => of(s.analysis)));
+  const topPower = top((a) => a.lfPower);
+  const topSwing = top((a) => a.rsaAmplitude);
+  // Power goes with the square of the swing, so a swing 1 % larger is 2 % more power
+  const scatter = valid.map(({ analysis: a }) =>
+    a.rsaAmplitude > 0 ? ((a.lfPower / topPower + (0.3 * a.rsaAmplitude) / topSwing) * a.swingError) / a.rsaAmplitude : 0
+  );
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const middle = mean(scores);
+  const spread = scores.reduce((a, v) => a + (v - middle) ** 2, 0) / Math.max(1, scores.length - 1);
+  const real = spread > 0 ? Math.max(0, 1 - mean(scatter.map((e) => e * e)) / spread) : 0;
+
+  // Always the same draws, so the same scan always gives the same confidence
+  let seed = 1;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const normal = () => Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  const rates: number[] = [];
+  for (let k = 0; k < REDRAWS; k++) {
+    const peak = peakOf(scores.map((v, i) => Math.max(1e-6, middle + real * (v - middle) + scatter[i] * normal())));
+    rates.push(peak?.refined ?? answer.refined);
+  }
+  rates.sort((a, b) => a - b);
+  const refined = Math.round(answer.refined * 20) / 20;
+  return {
+    best: answer.best,
+    refined,
+    confidence: rates.filter((r) => Math.abs(r - answer.refined) <= SAME_RATE).length / REDRAWS,
+    low: Math.min(refined, rates[Math.floor(0.05 * REDRAWS)]),
+    high: Math.max(refined, rates[Math.floor(0.95 * REDRAWS)])
+  };
 }
