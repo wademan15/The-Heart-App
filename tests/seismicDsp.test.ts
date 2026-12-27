@@ -557,6 +557,21 @@ test('tap sharpness is right from the first beats on, and nothing is shown befor
   }
 });
 
+test('an ECG that has just started is waited for, one that never finds a beat is not', () => {
+  const { samples } = synthScgStream({ fsHz: 200, durationSec: 12, bpm: 72 });
+  const after = (seconds: number, rPeaks: number[] | null) => {
+    const an = new SeismicAnalyzer();
+    an.ingest(samples.slice(0, seconds * 200));
+    an.updateSpectrogram(1);
+    return an.updateEnsemble('ECG_GATED', rPeaks);
+  };
+  const waiting = after(6, []);
+  assert.equal(waiting.ensemble, null);
+  assert.equal(waiting.beats, 0);
+  assert.notEqual(after(6, null).ensemble, null, 'without an ECG the chest is all there is');
+  assert.notEqual(after(12, []).ensemble, null, 'a dead ECG does not keep the chest waiting');
+});
+
 test('a valve that was clearly found needs less proof to stay, at the same spot only', () => {
   const ring = (centerMs: number, height: number) => (k: number) => {
     const d = k * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS - centerMs;

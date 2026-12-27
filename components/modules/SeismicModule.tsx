@@ -111,6 +111,10 @@ const ENS_GRID_MS = Float32Array.from(
 
 const niceFreqStep = (nyq: number): number => (nyq > 80 ? 25 : nyq > 40 ? 10 : nyq > 20 ? 5 : 2);
 
+/** Times of the ECG's beats: empty until it has found one, null when there is no ECG. */
+const ecgBeatTimes = (ecg: EcgProcessor): number[] | null =>
+  ecg.t.length > 0 ? ecg.peaks.map(p => p.trueT ?? p.t) : null;
+
 const fmtDuration = (sec: number): string => {
   const s = Math.max(0, Math.floor(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -544,11 +548,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       // Refresh ensemble & React state at 2 Hz (every 500 ms) or immediately on mount/unhide
       if (forceEnsemble || tick % 5 === 0) {
         const modeNow = cfg.scgMode;
-        const rPeaks =
-          modeNow === 'ECG_GATED' && ecgProc.peaks.length > 0
-            ? ecgProc.peaks.map(p => p.trueT ?? p.t)
-            : null;
-        const nextSnap = an.updateEnsemble(modeNow, rPeaks);
+        const nextSnap = an.updateEnsemble(modeNow, ecgBeatTimes(ecgProc));
         setSnap(nextSnap);
         setNowWallMs(nowWall);
 
@@ -655,13 +655,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // Immediate re-evaluation when user toggles gating mode while live
   useEffect(() => {
     if (!isPowered || isHidden || isFrozen) return;
-    const an = analyzerRef.current;
-    const ecgProc = ecgProcRef.current;
-    const rPeaks =
-      scgMode === 'ECG_GATED' && ecgProc.peaks.length > 0
-        ? ecgProc.peaks.map(p => p.trueT ?? p.t)
-        : null;
-    setSnap(an.updateEnsemble(scgMode, rPeaks));
+    setSnap(analyzerRef.current.updateEnsemble(scgMode, ecgBeatTimes(ecgProcRef.current)));
   }, [scgMode, isPowered, isHidden, isFrozen]);
 
   // --- Audio handlers (strictly opt-in, AudioArbiter-synced) ---

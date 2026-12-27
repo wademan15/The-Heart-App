@@ -67,8 +67,9 @@ export const SEISMIC_MAX_BINS = 64;
 /** Tap sharpness is averaged over this long: a dozen beats, and at least one whole breath. */
 const SHARPNESS_SPAN_SEC = 12;
 
-/** An R peak this recent means that the ECG is running. */
+/** An R peak this recent means that the ECG is running; its first ones may take this long to be found. */
 const ECG_RUNNING_MS = 3000;
+const ECG_FIRST_BEATS_SEC = 8;
 /** Stillness is the usual second of the last few, looked at twice a second. */
 const STILLNESS_SPAN_SEC = 4;
 /** A chest that moves by this much (G) or less is still. */
@@ -1389,7 +1390,8 @@ export class SeismicAnalyzer {
 
   /**
    * Recompute stillness, zero-phase ensemble, fiducials, and optional ECG R-peak
-   * gating in one unified pass (~1 Hz).
+   * gating in one unified pass (~1 Hz). `ecgRPeaksMs` is empty while the ECG runs but has
+   * not found a beat yet, and null when there is no ECG.
    */
   updateEnsemble(
     mode: ScgDetectionMode = 'TEMPLATE',
@@ -1670,7 +1672,10 @@ export class SeismicAnalyzer {
       }
     }
 
-    const ecgIsRunning = mode === 'ECG_GATED' && Boolean(ecgRPeaksMs?.some(r => r > tEnd - ECG_RUNNING_MS));
+    const ecgIsRunning =
+      mode === 'ECG_GATED' &&
+      ecgRPeaksMs !== null &&
+      (ecgRPeaksMs.length > 0 ? ecgRPeaksMs.some(r => r > tEnd - ECG_RUNNING_MS) : spanSec < ECG_FIRST_BEATS_SEC);
     if (!builtEcgGated && ecgIsRunning) {
       // Its first beats are worth the wait: what the chest repeats by itself until then may be a sway
       snap.beats = ecgBeats;
