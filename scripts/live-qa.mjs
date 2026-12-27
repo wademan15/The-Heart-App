@@ -361,13 +361,10 @@ async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
   const pill = await openLabSuiteList(page);
   // The pill shows the number of Lab suites (the Home console is the Home tab, not a Lab card)
   const expectedSuites = parseInt((await pill.textContent()) || '', 10) || 0;
-  const openButtons = page.locator('button:visible').filter({ hasText: /^Open$/ });
-  await openButtons.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-  const nSuites = await openButtons.count();
-  const labCounts = await page
-    .locator('span:visible')
-    .filter({ hasText: /^\d+ (instruments|labs)$/ })
-    .evaluateAll(els => els.map(el => parseInt(el.textContent || '', 10)));
+  const suiteCards = page.locator('button[data-lab-suite]:visible');
+  await suiteCards.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  const nSuites = await suiteCards.count();
+  const labCounts = await suiteCards.evaluateAll(els => els.map(el => Number(el.dataset.instruments)));
   const expectedModules = labCounts.filter((_, s) => ownsSuite(s)).reduce((a, b) => a + b, 0);
   let openedModules = 0;
 
@@ -378,7 +375,7 @@ async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
     try {
       if (!inHub) await openLabSuiteList(page);
       inHub = false;
-      await openButtons.nth(s).click({ timeout: 5000 });
+      await suiteCards.nth(s).click({ timeout: 5000 });
       const suiteHandle = await resolveSuiteSelector(page, suiteName);
       suiteName = suiteHandle.suiteName;
       if (suiteHandle.nTabs !== labCounts[s]) {

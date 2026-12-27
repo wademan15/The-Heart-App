@@ -225,6 +225,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                 key={suite.id}
                 type="button"
                 data-lab-suite={suite.id}
+                data-instruments={suite.instruments.length}
                 onClick={() => onSelectSuite(suite.id)}
                 className={`rounded-2xl border p-4 text-left space-y-1.5 min-w-0 transition-colors group ${surfaceCls} ${
                   isDarkMode ? 'hover:border-cyan-500/40' : 'hover:border-cyan-500/60'
