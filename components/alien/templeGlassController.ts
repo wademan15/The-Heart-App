@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from './alienTypes.ts';
 import { stepBack, createGlassTextures, createLivingAir, createLivingTracker, disposeScene, type GlassTextures } from './livingGlassKit.ts';
-import { buildSandPlate, buildTree } from './scenes/cymaticScenes.ts';
+import { buildSandPlate } from './scenes/cymaticScenes.ts';
+import { buildTree } from './scenes/tree.ts';
 import { buildFlock, buildGreatEye, buildSea } from './scenes/cymaticWorlds.ts';
 import { buildHarp } from './scenes/harp.ts';
 import { buildOrbits } from './scenes/orbits.ts';
