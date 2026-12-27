@@ -455,7 +455,7 @@ export const SculptedBalanceDial: React.FC<SculptedBalanceDialProps> = ({
           fill={valueTextColor}
           fontSize={score !== null ? 29 : 25}
           fontWeight={700}
-          fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+          fontFamily="var(--ht-font-mono)"
         >
           {score !== null ? score : '--'}
         </text>

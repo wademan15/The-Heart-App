@@ -119,6 +119,9 @@
   --ht-font-display: 'Fraunces', 'Cormorant Garamond', Georgia, serif;
   --ht-font-body: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
   --ht-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --ht-title-tracking: -0.012em;
+  --ht-title-weight: 600;
+  --ht-word-gap: 0.06em;
 }
 
 /* =========================================================================
@@ -154,7 +157,32 @@
 
 .heart-display-font {
   font-family: var(--ht-font-display);
-  letter-spacing: -0.015em;
+  font-weight: var(--ht-title-weight);
+  letter-spacing: var(--ht-title-tracking);
+}
+
+/* Page titles (Lab, Journey, You) wear the theme's title face without having to ask for it. Card and
+   instrument titles (14 to 17px) stay in the body face, which is cleaner at that size. */
+:where([data-heart-workspace="true"]) h1:not(.font-mono) {
+  font-family: var(--ht-font-display);
+  font-weight: var(--ht-title-weight);
+}
+
+/* Plus Jakarta Sans has a narrow space (0.17em), so small words run together without this */
+body {
+  word-spacing: var(--ht-word-gap);
+}
+:where(button, input, select, textarea) {
+  word-spacing: inherit;
+}
+
+/* Readouts: even-width digits, and "--" or "<=" stay as typed instead of joining into one glyph */
+.font-mono {
+  font-variant-ligatures: none;
+  word-spacing: 0;
+}
+.font-mono .font-sans {
+  word-spacing: var(--ht-word-gap);
 }
 
 .heart-card-elevated {
