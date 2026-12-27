@@ -1,6 +1,6 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
-import { INSTRUMENT_MAP } from '../../config/instrumentMap';
+import { instrumentName } from '../../config/instrumentMap';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
 import { formatSessionDurationWords } from '../../services/guidedSessionUi';
@@ -9,11 +9,8 @@ import { sessionEnding, type SessionEnding } from '../../services/sessionEnding'
 import { useLens } from '../shared/lens';
 import { SessionReplayView } from './SessionReplayView';
 
-const INSTRUMENTS = INSTRUMENT_MAP.flatMap(suite => suite.instruments);
-
 export function endingName(ending: Pick<SessionEnding, 'kind' | 'id' | 'label'>, isIntuitive: boolean): string {
-  const inst = ending.kind === 'visit' ? INSTRUMENTS.find(i => i.id === ending.id) : undefined;
-  return inst ? (isIntuitive ? inst.intuitiveTitle : inst.title) : ending.label;
+  return (ending.kind === 'visit' && instrumentName(ending.id, isIntuitive)) || ending.label;
 }
 
 export const useSessionEnding = () => useSyncExternalStore(sessionEnding.subscribe, sessionEnding.getState);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Headphones, Search, X } from 'lucide-react';
 import {
+  doorOf,
   INSTRUMENT_MAP,
   LAB_INSTRUMENT_COUNT,
   LAB_SUITE_COUNT,
@@ -71,11 +72,12 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
   const q = query.trim();
   const visible = useMemo(() => {
-    if (!q) return INSTRUMENT_MAP.map(suite => ({ suite, instruments: suite.instruments }));
+    if (!q) return INSTRUMENT_MAP.map(suite => ({ suite, instruments: suite.doors }));
+    // A search names each view, so "loop" lands on the loop itself.
     return INSTRUMENT_MAP.map(suite => {
       const hits = suite.instruments.filter(inst => matches(q, inst));
       // A suite that matches by its own name shows all of its instruments.
-      return { suite, instruments: hits.length > 0 ? hits : matches(q, suite) ? suite.instruments : [] };
+      return { suite, instruments: hits.length > 0 ? hits : matches(q, suite) ? suite.doors : [] };
     }).filter(group => group.instruments.length > 0);
   }, [q]);
   const matchCount = visible.reduce((n, group) => n + group.instruments.length, 0);
@@ -93,6 +95,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
     : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100';
   const rowHereCls = isDarkMode ? 'text-slate-50 bg-white/[0.07]' : 'text-slate-950 bg-black/[0.05]';
 
+  const hereDoorId = currentInstrumentId ? doorOf(currentInstrumentId)?.id : undefined;
   const go = (id: string) => {
     onJumpToModule(id);
     onCloseMobile();
@@ -168,7 +171,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                       type="button"
                       onClick={() => setExpanded(prev => ({ ...prev, [suite.id]: !isOpenGroup }))}
                       aria-expanded={isOpenGroup}
-                      aria-label={`${isOpenGroup ? 'Hide' : 'Show'} the ${suite.instruments.length} instruments in ${suiteTitle}`}
+                      aria-label={`${isOpenGroup ? 'Hide' : 'Show'} the ${suite.doors.length} instruments in ${suiteTitle}`}
                       disabled={Boolean(q)}
                       className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-0.5 rounded-lg text-[10.5px] font-mono tabular-nums transition-colors disabled:opacity-60 ${rowIdleCls} ${mutedCls}`}
                     >
@@ -180,8 +183,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                   {isOpenGroup && (
                     <ul className={`mt-0.5 ml-2.5 pl-2 border-l space-y-0.5 ${borderCls}`}>
                       {instruments.map(inst => {
-                        const isHere = isHereSuite && currentInstrumentId === inst.id;
-                        const hasAudio = audioState.activeModuleId === inst.id;
+                        const isHere = isHereSuite && (q ? currentInstrumentId === inst.id : hereDoorId === inst.id);
+                        const audioId = audioState.activeModuleId;
+                        const hasAudio = Boolean(audioId) && (q ? audioId === inst.id : doorOf(audioId as string)?.id === inst.id);
                         return (
                           <li key={inst.id}>
                             <button
@@ -213,7 +217,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       {/* Footer: how big the instrument is, or what the filter found */}
       <div className={`px-3.5 py-2.5 border-t text-[11px] text-slate-500 shrink-0 ${borderCls}`}>
         {q
-          ? `${matchCount} of ${LAB_INSTRUMENT_COUNT} instruments match`
+          ? `${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`
           : `${LAB_INSTRUMENT_COUNT} instruments in ${LAB_SUITE_COUNT} suites`}
       </div>
     </div>

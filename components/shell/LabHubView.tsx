@@ -191,9 +191,9 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
           <div
             role="navigation"
             aria-label="Jump to lab chapter"
-            className={`px-2.5 py-2 rounded-xl border flex flex-wrap items-center gap-1.5 sticky top-[var(--shell-header-h,58px)] z-20 backdrop-blur-md ${surfaceCls}`}
+            className={`px-2.5 py-2 rounded-xl border flex sm:flex-wrap max-sm:overflow-x-auto items-center gap-1.5 sticky top-[var(--shell-header-h,58px)] z-20 backdrop-blur-md ${surfaceCls}`}
           >
-            <span className={`text-[10.5px] font-semibold uppercase tracking-wider px-1 ${mutedCls}`}>
+            <span className={`text-[10.5px] font-semibold uppercase tracking-wider px-1 shrink-0 ${mutedCls}`}>
               Jump to:
             </span>
             {CHAPTER_META.map(ch => {
@@ -204,7 +204,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => onJumpToChapterModule(firstId)}
-                  className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap ${btnCls}`}
+                  className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${btnCls}`}
                 >
                   {isIntuitive ? ch.intuitiveLabel : ch.label}
                 </button>
@@ -218,7 +218,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
           {INSTRUMENT_MAP.map(suite => {
             const title = isIntuitive ? suite.intuitiveTitle : suite.title;
             const metric = suiteMetrics[suite.id];
-            const names = suite.instruments.map(i => (isIntuitive ? i.intuitiveTitle : i.title)).join(', ');
+            const names = suite.doors.map(i => (isIntuitive ? i.intuitiveTitle : i.title)).join(', ');
 
             return (
               <button
