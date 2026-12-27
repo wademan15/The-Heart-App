@@ -1,29 +1,13 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bookmark,
-  Download,
-  Grid,
-  Image as ImageIcon,
-  Pause,
-  Play,
-  RotateCcw,
-  SlidersHorizontal,
-  Square,
-  Trash2,
-  Wind
-} from 'lucide-react';
+import { Grid } from 'lucide-react';
 import type { BreathPhase, RQAMetrics } from '../../types';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
-import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionSegmentedControl,
-  ActionRangeControl,
-  ActionToggleButton
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   CELL,
   RQA_KUBIOS_DEFAULTS,
@@ -114,24 +98,27 @@ const EMPTY_SERIES: number[] = [];
 const RESONANCE_PACE_BPM = 6.0;
 const RESONANCE_INHALE_FRAC = 0.42;
 
-const BITMAP_PALETTE = {
-  dark: {
-    diag: [34, 211, 238] as const,
-    vert: [251, 191, 36] as const,
-    both: [74, 222, 128] as const,
-    iso: [100, 116, 139] as const,
-    excl: [26, 36, 54] as const,
-    bg: [5, 8, 15] as const
-  },
-  light: {
-    diag: [8, 145, 178] as const,
-    vert: [217, 119, 6] as const,
-    both: [5, 150, 105] as const,
-    iso: [148, 163, 184] as const,
-    excl: [226, 232, 240] as const,
-    bg: [248, 250, 252] as const
+function parseColorRgba(color: string): [number, number, number, number] {
+  if (color.startsWith('#') && color.length === 7) {
+    const n = parseInt(color.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
   }
-};
+  const m = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
+  return [128, 128, 128, 1];
+}
+
+function mixRgbTuple(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number
+): [number, number, number] {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t)
+  ];
+}
 
 const loadSettings = (): RqaSettings => {
   try {
@@ -173,7 +160,7 @@ const fmtDeltaPp = (d: number) => `${d >= 0 ? '+' : ''}${d.toFixed(1)} pp vs res
 function buildMatrixBitmap(
   r: RqaResult,
   filter: RqaFilter,
-  dark: boolean
+  _dark: boolean
 ): HTMLCanvasElement | null {
   if (!r.ok || !r.cells || typeof document === 'undefined') return null;
   const n = r.n;
@@ -183,18 +170,29 @@ function buildMatrixBitmap(
   const ctx = c.getContext('2d');
   if (!ctx) return null;
   const img = ctx.createImageData(n, n);
-  const pal = dark ? BITMAP_PALETTE.dark : BITMAP_PALETTE.light;
+  const themeColors = getChartColors();
+  const [br, bgG, bb] = parseColorRgba(themeColors.surface);
+  const bg: [number, number, number] = [br, bgG, bb];
+  const [dr, dg, db] = parseColorRgba(themeColors.heart);
+  const diag: [number, number, number] = [dr, dg, db];
+  const [vr, vg, vb] = parseColorRgba(themeColors.heartSoft);
+  const vert: [number, number, number] = [vr, vg, vb];
+  const both: [number, number, number] = diag;
+  const [nr, ng, nb] = parseColorRgba(themeColors.neutral);
+  const iso = mixRgbTuple(bg, [nr, ng, nb], 0.45);
+  const [tr, tg, tb, ta] = parseColorRgba(themeColors.track);
+  const excl = mixRgbTuple(bg, [tr, tg, tb], ta);
 
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       const cls = r.cells[i * n + j];
-      let col: readonly number[] = pal.bg;
-      if (cls === CELL.EXCLUDED) col = pal.excl;
-      else if (cls === CELL.DIAGONAL) col = filter === 'LAM' ? pal.bg : pal.diag;
-      else if (cls === CELL.VERTICAL) col = filter === 'DET' ? pal.bg : pal.vert;
+      let col: readonly [number, number, number] = bg;
+      if (cls === CELL.EXCLUDED) col = excl;
+      else if (cls === CELL.DIAGONAL) col = filter === 'LAM' ? bg : diag;
+      else if (cls === CELL.VERTICAL) col = filter === 'DET' ? bg : vert;
       else if (cls === CELL.BOTH) {
-        col = filter === 'DET' ? pal.diag : filter === 'LAM' ? pal.vert : pal.both;
-      } else if (cls === CELL.ISOLATED) col = filter === 'ALL' ? pal.iso : pal.bg;
+        col = filter === 'DET' ? diag : filter === 'LAM' ? vert : both;
+      } else if (cls === CELL.ISOLATED) col = filter === 'ALL' ? iso : bg;
 
       const px = i;
       const py = n - 1 - j;
@@ -244,6 +242,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
@@ -516,7 +515,14 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
 
   const effectiveState = resolveEffectiveRqaState(rawState, quality.sqiGated, result.ok);
   const stateVisual = formatRqaState(effectiveState, lens, isDarkMode);
-  const accent = stateVisual.accent;
+  const accent =
+    effectiveState === 'PERIODIC'
+      ? chart.heart
+      : effectiveState === 'LAMINAR'
+        ? chart.heartSoft
+        : effectiveState === 'SQI_GATED' || effectiveState === 'CHAOS'
+          ? chart.attention
+          : chart.muted;
   const stateLabel = stateVisual.label;
 
   // Feed live RQA telemetry into opt-in native audio engine when active
@@ -565,10 +571,10 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     });
   }, [result, quality.canRecordTrend, isPowered, isHidden]);
 
-  // Precompute n x n matrix bitmap outside the 60 fps draw loop
+  // Precompute n x n matrix bitmap outside the 60 fps draw loop (rebuilds on theme change)
   const bitmap = useMemo(
     () => buildMatrixBitmap(result, filterMode, isDarkMode),
-    [result, filterMode, isDarkMode]
+    [result, filterMode, isDarkMode, chart]
   );
 
   // Smooth crossfade bookkeeping whenever a new offscreen bitmap arrives
@@ -633,31 +639,21 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
   const handleMatrixDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const {
       result: r,
-      isDarkMode: dark,
       minBeats: need,
       lens: activeLens,
       sqiGated,
       warmupMatrixPct,
       hasSignal,
-      linkedPhaseLabel: phaseTag,
-      accent: stateHex
+      linkedPhaseLabel: phaseTag
     } = matrixDrawRef.current;
     const plain = activeLens === 'INTUITIVE';
+    const c = getChartColors();
 
-    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = c.surface;
+    ctx.fillRect(0, 0, width, height);
     const vp = computeMatrixViewport(width, height);
     const { ox, oy, size } = vp;
     layoutRef.current = { ox, oy, size, n: r.ok ? r.n : 0 };
-
-    const bgHex = dark ? '#05080f' : '#f8fafc';
-    const frameStroke = dark ? 'rgba(148, 163, 184, 0.24)' : 'rgba(15, 23, 42, 0.18)';
-    const textMuted = dark ? '#94a3b8' : '#475569';
-    const textStrong = dark ? '#f8fafc' : '#0f172a';
-    const probeBg = dark ? 'rgba(7, 10, 17, 0.92)' : 'rgba(255, 255, 255, 0.94)';
-    const probeBorder = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.2)';
-
-    ctx.fillStyle = bgHex;
-    ctx.fillRect(ox, oy, size, size);
 
     const curBmp = curBitmapRef.current;
     const prevBmp = prevBitmapRef.current;
@@ -666,7 +662,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       // Calm static calibration guide: no invented motion or synthetic dots
       const cx = ox + size / 2;
       const cy = oy + size / 2;
-      ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(2, 132, 199, 0.18)';
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       [0.14, 0.28, 0.42].forEach(f => {
         ctx.beginPath();
@@ -674,8 +670,8 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         ctx.stroke();
       });
 
-      ctx.fillStyle = textMuted;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       const msg = !hasSignal
         ? plain
@@ -689,9 +685,9 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         const barH = 4;
         const bx = cx - barW / 2;
         const by = cy + 10;
-        ctx.fillStyle = dark ? 'rgba(30, 41, 59, 0.9)' : 'rgba(203, 213, 225, 0.9)';
+        ctx.fillStyle = c.track;
         ctx.fillRect(bx, by, barW, barH);
-        ctx.fillStyle = dark ? '#22d3ee' : '#0891b2';
+        ctx.fillStyle = c.heart;
         ctx.fillRect(bx, by, barW * Math.max(0.04, warmupMatrixPct / 100), barH);
       }
       ctx.textAlign = 'left';
@@ -704,15 +700,15 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         }
       }
 
-      const fade = bitmapFadeRef.current;
+      const fadeAlpha = bitmapFadeRef.current;
       const sqiAlpha = sqiGated ? 0.52 : 1;
 
       ctx.save();
       ctx.imageSmoothingEnabled = false;
-      if (prevBmp && fade < 1) {
+      if (prevBmp && fadeAlpha < 1) {
         ctx.globalAlpha = sqiAlpha;
         ctx.drawImage(prevBmp, ox, oy, size, size);
-        ctx.globalAlpha = fade * sqiAlpha;
+        ctx.globalAlpha = fadeAlpha * sqiAlpha;
         ctx.drawImage(curBmp, ox, oy, size, size);
       } else {
         ctx.globalAlpha = sqiAlpha;
@@ -722,7 +718,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
 
       // Subtle identity diagonal guide (bottom-left to top-right)
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+      ctx.strokeStyle = c.neutral;
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -737,7 +733,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         const cell = size / r.n;
         const px = ox + hv.i * cell;
         const py = oy + (r.n - 1 - hv.j) * cell;
-        ctx.strokeStyle = dark ? 'rgba(248, 250, 252, 0.28)' : 'rgba(15, 23, 42, 0.26)';
+        ctx.strokeStyle = c.cursor;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(px + cell / 2, oy);
@@ -746,7 +742,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         ctx.lineTo(ox + size, py + cell / 2);
         ctx.stroke();
 
-        ctx.strokeStyle = textStrong;
+        ctx.strokeStyle = c.ink;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(px - 1, py - 1, Math.max(3, cell) + 2, Math.max(3, cell) + 2);
       }
@@ -754,44 +750,44 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       // Clamped SQI badge on matrix when gated
       if (sqiGated) {
         const badge = plain ? 'Noise gate active' : 'SQI GATED';
-        ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'body', 600);
         const tw = ctx.measureText(badge).width + 12;
-        const box = clampCanvasBox(ox + 6, oy + 6, tw, 17, width, height);
-        ctx.fillStyle = probeBg;
-        ctx.strokeStyle = dark ? 'rgba(245, 158, 11, 0.65)' : 'rgba(180, 83, 9, 0.55)';
+        const box = clampCanvasBox(ox + 6, oy + 6, tw, 18, width, height);
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = fade(c.attention, 0.65);
         ctx.lineWidth = 1;
-        ctx.fillRect(box.x, box.y, tw, 17);
-        ctx.strokeRect(box.x, box.y, tw, 17);
-        ctx.fillStyle = dark ? '#fbbf24' : '#b45309';
+        ctx.fillRect(box.x, box.y, tw, 18);
+        ctx.strokeRect(box.x, box.y, tw, 18);
+        ctx.fillStyle = c.attentionText;
         ctx.textAlign = 'left';
-        ctx.fillText(badge, box.x + 6, box.y + 11.5);
+        ctx.fillText(badge, box.x + 6, box.y + 12);
       }
     }
 
     // Linked central Breath Pacer status tag (clamped top-right inside frame)
     if (phaseTag) {
       const pacerText = plain ? `Breath: ${phaseTag}` : `Pacer: ${phaseTag}`;
-      ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 600);
       const tw = ctx.measureText(pacerText).width + 12;
-      const box = clampCanvasBox(ox + size - tw - 6, oy + 6, tw, 17, width, height);
-      ctx.fillStyle = probeBg;
-      ctx.strokeStyle = probeBorder;
+      const box = clampCanvasBox(ox + size - tw - 6, oy + 6, tw, 18, width, height);
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
-      ctx.fillRect(box.x, box.y, tw, 17);
-      ctx.strokeRect(box.x, box.y, tw, 17);
-      ctx.fillStyle = stateHex;
+      ctx.fillRect(box.x, box.y, tw, 18);
+      ctx.strokeRect(box.x, box.y, tw, 18);
+      ctx.fillStyle = c.breathText;
       ctx.textAlign = 'left';
-      ctx.fillText(pacerText, box.x + 6, box.y + 11.5);
+      ctx.fillText(pacerText, box.x + 6, box.y + 12);
     }
 
     // Matrix border
-    ctx.strokeStyle = frameStroke;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     ctx.strokeRect(ox, oy, size, size);
 
     // Non-overlapping axis ticks & labels
-    ctx.fillStyle = textMuted;
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     const nLabel = r.ok ? r.n : 0;
     if (nLabel > 0) {
       const mid = Math.round(nLabel / 2);
@@ -807,6 +803,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.fillText(`${mid}`, ox - 5, oy + size / 2 + 3);
       ctx.fillText(`${nLabel}`, ox - 5, oy + 8);
     }
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       plain ? 'Time (beats)' : 'Vector index i',
@@ -862,15 +859,16 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
   const handleTrendDraw = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const {
       trend: pts,
-      isDarkMode: dark,
       lens: activeLens,
       sqiGated,
       isStale,
       baselineDet
     } = trendDrawRef.current;
     const plain = activeLens === 'INTUITIVE';
+    const c = getChartColors();
 
-    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = c.surface;
+    ctx.fillRect(0, 0, width, height);
     const padL = 30;
     const padR = 10;
     const padT = 10;
@@ -878,16 +876,16 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     const w = Math.max(20, width - padL - padR);
     const h = Math.max(20, height - padT - padB);
 
-    const gridColor = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)';
-    const labelColor = dark ? '#94a3b8' : '#64748b';
-    const detColor = dark ? '#22d3ee' : '#0891b2';
-    const lamColor = dark ? '#fbbf24' : '#d97706';
-    const recColor = dark ? '#94a3b8' : '#64748b';
-    const textStrong = dark ? '#f8fafc' : '#0f172a';
-    const probeBg = dark ? 'rgba(7, 10, 17, 0.94)' : 'rgba(255, 255, 255, 0.96)';
-    const probeBorder = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.22)';
+    const gridColor = c.grid;
+    const labelColor = c.muted;
+    const detColor = c.heart;
+    const lamColor = c.heartSoft;
+    const recColor = c.neutral;
+    const textStrong = c.ink;
+    const probeBg = c.tipBg;
+    const probeBorder = c.tipBorder;
 
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.fillStyle = labelColor;
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
@@ -901,6 +899,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.fillText(`${v}`, padL - 5, y + 3);
     });
 
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.fillText(plain ? '5 min ago' : '-5 min', padL, height - 4);
     ctx.textAlign = 'right';
@@ -913,7 +912,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     if (baselineDet !== null) {
       const by = yOf(baselineDet);
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(34, 211, 238, 0.35)' : 'rgba(8, 145, 178, 0.35)';
+      ctx.strokeStyle = c.neutral;
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -921,7 +920,8 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.lineTo(padL + w, by);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = detColor;
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText('rest', padL + 4, Math.max(padT + 8, by - 3));
       ctx.restore();
     }
@@ -929,7 +929,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     if (pts.length < 2) {
       ctx.fillStyle = labelColor;
       ctx.textAlign = 'center';
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 500);
       const emptyMsg = sqiGated
         ? plain
           ? 'Timeline paused while signal is noisy'
@@ -967,8 +967,8 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
 
     // Soft translucent fill under DET monotone spline
     const detGrad = ctx.createLinearGradient(0, padT, 0, padT + h);
-    detGrad.addColorStop(0, dark ? 'rgba(34, 211, 238, 0.16)' : 'rgba(8, 145, 178, 0.14)');
-    detGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    detGrad.addColorStop(0, fade(detColor, 0.16));
+    detGrad.addColorStop(1, fade(detColor, 0));
     ctx.fillStyle = detGrad;
     ctx.beginPath();
     ctx.moveTo(bufs.xs[0], padT + h);
@@ -987,7 +987,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     ctx.stroke();
     ctx.restore();
 
-    // LAM solid amber monotone spline
+    // LAM solid monotone spline
     ctx.strokeStyle = lamColor;
     ctx.lineWidth = 1.65;
     ctx.lineJoin = 'round';
@@ -995,7 +995,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     traceMonotoneSpline(ctx, bufs.xs, bufs.yLam, n);
     ctx.stroke();
 
-    // DET solid cyan monotone spline
+    // DET solid monotone spline
     ctx.strokeStyle = detColor;
     ctx.lineWidth = 1.85;
     ctx.lineJoin = 'round';
@@ -1021,7 +1021,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       const px = bufs.xs[bestK];
 
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(248, 250, 252, 0.3)' : 'rgba(15, 23, 42, 0.25)';
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1051,17 +1051,17 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         ? `${ageStr} · Order ${p.det.toFixed(0)}% · Stuck ${p.lam.toFixed(0)}% · Repeat ${p.rec.toFixed(0)}%`
         : `${ageStr} · DET ${p.det.toFixed(1)}% · LAM ${p.lam.toFixed(1)}% · REC ${p.rec.toFixed(1)}%`;
 
-      ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(probeText).width + 12;
-      const box = clampCanvasBox(px - tw / 2, padT + 2, tw, 17, width, height);
+      const box = clampCanvasBox(px - tw / 2, padT + 2, tw, 18, width, height);
       ctx.fillStyle = probeBg;
       ctx.strokeStyle = probeBorder;
       ctx.lineWidth = 1;
-      ctx.fillRect(box.x, box.y, tw, 17);
-      ctx.strokeRect(box.x, box.y, tw, 17);
+      ctx.fillRect(box.x, box.y, tw, 18);
+      ctx.strokeRect(box.x, box.y, tw, 18);
       ctx.fillStyle = textStrong;
       ctx.textAlign = 'left';
-      ctx.fillText(probeText, box.x + 6, box.y + 11.5);
+      ctx.fillText(probeText, box.x + 6, box.y + 12);
     }
   }, []);
 
@@ -1302,21 +1302,6 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         legend: [`Diagonal ≥${settings.lmin}`, `Vertical ≥${settings.vmin}`, 'Both', 'Isolated']
       };
 
-  const fmt = (v: number, d = 1) => (result.ok ? v.toFixed(d) : '—');
-
-  const panelCls = isDarkMode
-    ? 'bg-[#070a11] border-slate-800/80'
-    : 'bg-slate-50 border-slate-200';
-  const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const detAccent = isDarkMode ? '#22d3ee' : '#0e7490';
-  const lamAccent = isDarkMode ? '#fbbf24' : '#b45309';
-  const detTextCls = isDarkMode ? 'text-cyan-400' : 'text-cyan-700';
-  const lamTextCls = isDarkMode ? 'text-amber-400' : 'text-amber-700';
-  const bothTextCls = isDarkMode ? 'text-emerald-300' : 'text-emerald-700';
-  const diagDotCls = isDarkMode ? 'bg-cyan-400' : 'bg-cyan-600';
-  const vertDotCls = isDarkMode ? 'bg-amber-400' : 'bg-amber-600';
-  const bothDotCls = isDarkMode ? 'bg-emerald-400' : 'bg-emerald-600';
-
   const showWarmupStrip =
     quality.hasSignal && !quality.sqiGated && (!quality.matrixReady || !quality.stateReady);
   const warmupStripPct = !quality.matrixReady ? quality.warmupMatrixPct : quality.warmupStatePct;
@@ -1327,7 +1312,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ? `${Math.round(quality.warmupMatrixPct)}`
       : result.det.toFixed(0);
   const headerUnit = !quality.hasSignal ? undefined : !result.ok ? '% cal' : '%';
-  const headerAccent = !result.ok ? (isDarkMode ? '#94a3b8' : '#64748b') : accent;
+  const headerAccent = !result.ok ? chart.muted : accent;
 
   const audioProfileLabel = isIntuitive
     ? 'Rhythm Pattern Tone (162 Hz)'
@@ -1359,7 +1344,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         intuitive: `Smooth repeating breath stripes woven from your heartbeat${frozenSeries ? ' · Paused' : ''}`,
         empirical: `Embedded RR Recurrence Plot · ${stateLabel}${frozenSeries ? ' · Frozen' : ''}${hasChestResp ? ` · Chest ${chestRespBpm!.toFixed(1)}/m` : ''}`
       }}
-      icon={<Grid className={`w-4 h-4 ${detTextCls}`} />}
+      icon={<Grid className="w-4 h-4" style={{ color: chart.heartText }} />}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

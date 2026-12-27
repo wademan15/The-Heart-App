@@ -16,6 +16,8 @@ import {
 import type { PoincareBaseline, PoincareStats } from '../../../services/poincareAnalysis';
 import type { PoincareExtendedMetrics } from '../../../types';
 import { CalmText } from '../../shared/CalmText';
+import { useChartColors } from '../../../hooks/useChartColors';
+import { fade } from '../../../services/chartColors';
 
 type TrailWindow = 30 | 60 | 120;
 type CompareMode = 'off' | 'rest' | 'last';
@@ -134,6 +136,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
   onTrendPointerMove,
   onTrendPointerLeave
 }) => {
+  const chart = useChartColors();
   const panelBg = isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-slate-50 border-slate-200';
   const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
@@ -167,7 +170,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           <span className="leading-snug break-words min-w-0">
             Beat stream paused (&gt;8 s since last RR interval) — trend & baseline saving suspended.
           </span>
-          <span className="font-mono text-[10px] shrink-0">Stale</span>
+          <span className="text-[10px] shrink-0">Stale</span>
         </div>
       )}
 
@@ -181,7 +184,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           }`}
         >
           <span className="leading-snug break-words min-w-0">{statusNotice.text}</span>
-          <button type="button" onClick={onDismissNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -223,7 +226,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
                 onClick={onToggleArtifacts}
                 icon={showArtifacts ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                 label="Artifacts"
-                accent="rose"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Show rejected (ectopic / out-of-range) beat pairs as faint rings"
               />
@@ -273,7 +276,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
                     ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''} · Stop`
                     : 'Pace 6.0/m'
                 }
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title={
                   linkedPacerRunning
@@ -328,7 +331,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
 
       <div
         className={`w-full h-80 sm:h-72 rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
         onPointerMove={onPointerMove}
         onPointerLeave={onPointerLeave}
@@ -339,6 +342,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           onDraw={onDrawMain}
           isMinimized={isHidden}
           isPowered={isPowered}
+          themed
           ariaLabel={
             viewMode === 'MULTILAG_HRVF'
               ? '16x16 HRVF density heatmap and multi-lag m=1..8 SD1 and SD2 curves'
@@ -347,45 +351,45 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
         />
       </div>
 
-      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono ${subtleText} -mt-1.5`}>
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] ${subtleText} -mt-1.5`}>
         {viewMode === 'MULTILAG_HRVF' ? (
           <>
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${isDarkMode ? 'bg-cyan-400' : 'bg-cyan-700'}`} />
+              <span className="w-2 h-2 rounded-full" style={{ background: fade(chart.ink, 0.35) }} />
               low-density bin
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${isDarkMode ? 'bg-amber-400' : 'bg-amber-700'}`} />
+              <span className="w-2 h-2 rounded-full" style={{ background: chart.ink }} />
               modal 3x3 peak
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-3 h-0.5 ${isDarkMode ? 'bg-teal-400' : 'bg-teal-700'}`} />
+              <span className="w-3 h-0.5" style={{ background: chart.heart }} />
               SD1 (m=1..8)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-3 h-0.5 border-t border-dashed ${isDarkMode ? 'border-amber-400' : 'border-amber-700'}`} />
+              <span className="w-3 h-0.5 border-t border-dashed" style={{ borderColor: chart.heartSoft }} />
               SD2 (m=1..8)
             </span>
           </>
         ) : (
           <>
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${isDarkMode ? 'bg-cyan-400' : 'bg-cyan-700'}`} />
+              <span className="w-2 h-2 rounded-full" style={{ background: chart.heart }} />
               clean beats
             </span>
             {showArtifacts && (
               <span className="inline-flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full border ${isDarkMode ? 'border-pink-400' : 'border-rose-700'}`} />
+                <span className="w-2 h-2 rounded-full border" style={{ borderColor: chart.attention }} />
                 artifacts ({artifactPct.toFixed(0)}%)
               </span>
             )}
             <span className="inline-flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${isDarkMode ? 'bg-amber-400' : 'bg-amber-700'}`} />
+              <span className="w-2 h-2 rounded-full" style={{ background: chart.heart }} />
               latest
             </span>
             {reference && (
               <span className="inline-flex items-center gap-1.5">
-                <span className={`w-3 h-0.5 border-t border-dashed ${isDarkMode ? 'border-amber-400' : 'border-amber-700'}`} />
+                <span className="w-3 h-0.5 border-t border-dashed" style={{ borderColor: chart.neutral }} />
                 {refName}
               </span>
             )}
@@ -395,7 +399,9 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
       </div>
 
       <div
-        className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${panelBg}`}
+        className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${
+          isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
+        }`}
         onPointerMove={onTrendPointerMove}
         onPointerLeave={onTrendPointerLeave}
       >
@@ -405,6 +411,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           onDraw={onDrawTrend}
           isMinimized={isHidden}
           isPowered={isPowered}
+          themed
           ariaLabel="Session trend of SD1 and SD1/SD2 ratio over time"
         />
       </div>
@@ -416,7 +423,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           unit={hasLocal ? 'ms' : undefined}
           provenance={geoProvenance}
           sublabel={!hasLocal ? `Collecting ${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS} pairs` : dSd1 !== null ? `${fmtPct(dSd1)} vs ${refName}` : 'Transverse · Vagal'}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -425,7 +432,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           unit={hasLocal ? 'ms' : undefined}
           provenance={geoProvenance}
           sublabel={!hasLocal ? `Collecting ${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS} pairs` : dSd2 !== null ? `${fmtPct(dSd2)} vs ${refName}` : 'Longitudinal · Overall'}
-          accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -433,7 +440,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           value={hasLocal ? ratio.toFixed(2) : '--'}
           provenance={geoProvenance}
           sublabel="Autonomic balance"
-          accentColor={isDarkMode ? '#22d3ee' : '#0284c7'}
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -452,7 +459,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           value={quality.hasExtended ? morphInfo.label : '--'}
           provenance={modelProvenance}
           sublabel={quality.hasExtended ? morphInfo.description : `Collecting ${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS} pairs`}
-          accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -461,7 +468,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           unit={quality.hasExtended ? '%' : undefined}
           provenance={geoProvenance}
           sublabel={quality.hasExtended ? '16x16 (0.1s) 3D density' : `Warming up (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS})`}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -469,7 +476,7 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           value={quality.hasExtended ? ext.curvilinearitySlope.toFixed(2) : '--'}
           provenance={modelProvenance}
           sublabel={!quality.hasExtended ? `Warming up (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS})` : ext.curvilinearitySlope < 0.08 ? 'flattened (uncoupled)' : 'healthy curved memory'}
-          accentColor={!quality.hasExtended ? undefined : ext.curvilinearitySlope < 0.08 ? (isDarkMode ? '#fbbf24' : '#b45309') : (isDarkMode ? '#22d3ee' : '#0284c7')}
+          accentColor={!quality.hasExtended ? undefined : ext.curvilinearitySlope < 0.08 ? chart.attention : chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -528,9 +535,9 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
         </div>
 
         <div className="flex flex-col gap-1 min-w-0">
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${subtleText}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleText}`}>
             <span>Acceleration (below line)</span>
-            <span>
+            <span className="font-mono tabular-nums">
               <CalmText>
                 {enrichment.guzikGi !== null
                   ? `Guzik GI ${enrichment.guzikGi.toFixed(1)}% · ${enrichment.offIdentityCount} off-diagonal pairs`

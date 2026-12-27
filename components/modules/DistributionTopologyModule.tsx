@@ -51,6 +51,8 @@ import {
 } from '../../services/distributionDsp';
 import { distributionHarmonicAudio } from '../../services/distributionAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { DistributionIntuitiveBento } from './distribution/DistributionIntuitiveBento';
 import { DistributionEmpiricalBento } from './distribution/DistributionEmpiricalBento';
 import { computeDistributionIntuitiveSummary } from './distribution/distributionIntuitiveCanvas';
@@ -111,38 +113,35 @@ const FRESHNESS_CHECK_MS = 1000;
 const RESONANCE_PACE_BPM = 6.0;
 const RESONANCE_INHALE_FRAC = 0.42;
 
+type ZoneTone = 'heart' | 'heartSoft' | 'attention';
+
 const ZONE_META: Record<
   BaevskyMetrics['zone'],
   {
     intuitive: string;
     empirical: string;
-    darkColor: string;
-    lightColor: string;
+    tone: ZoneTone;
   }
 > = {
   ATHLETE: {
     intuitive: 'Relaxed & Flexible',
     empirical: 'Low SI (<50)',
-    darkColor: '#38bdf8',
-    lightColor: '#0284c7'
+    tone: 'heart'
   },
   READY: {
     intuitive: 'Balanced',
     empirical: 'Normal SI (50-100)',
-    darkColor: '#34d399',
-    lightColor: '#059669'
+    tone: 'heart'
   },
   LOAD: {
     intuitive: 'Working Hard',
     empirical: 'Elevated SI (100-150)',
-    darkColor: '#fbbf24',
-    lightColor: '#b45309'
+    tone: 'heartSoft'
   },
   STRESS: {
     intuitive: 'Stressed & Tight',
     empirical: 'High SI (>150)',
-    darkColor: '#f43f5e',
-    lightColor: '#be123c'
+    tone: 'attention'
   }
 };
 
@@ -246,6 +245,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
   const isIntuitive = lens === 'INTUITIVE';
@@ -370,13 +370,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   const zoneKey = classifyBaevskyZone(displaySi, hasData);
   const zone = ZONE_META[zoneKey];
   const zoneLabel = isIntuitive ? zone.intuitive : zone.empirical;
-  const zoneColor = hasData
-    ? isDarkMode
-      ? zone.darkColor
-      : zone.lightColor
-    : isDarkMode
-      ? '#64748b'
-      : '#64748b';
+  const zoneColor = hasData ? chart[zone.tone] : chart.muted;
   const moMs = stats.baevsky.mo * 1000;
 
   // Honest provenance badges (simulated / disconnected never labeled MEASURED)
@@ -518,63 +512,6 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   }, [trendVersion, siMode]);
   const trendSummary = trendCache.summary;
 
-  // ---------- High-contrast Dark + Light canvas palette ----------
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.12)',
-            text: '#94a3b8',
-            textMuted: '#64748b',
-            textStrong: '#e2e8f0',
-            barFill: 'rgba(56,189,248,0.16)',
-            barHover: 'rgba(56,189,248,0.40)',
-            barStroke: 'rgba(56,189,248,0.36)',
-            robustBand: 'rgba(148,163,184,0.05)',
-            outlier: 'rgba(244,63,94,0.52)',
-            baselineStroke: 'rgba(226,232,240,0.44)',
-            baselineMo: 'rgba(226,232,240,0.34)',
-            tinnValid: 'rgba(251,191,36,0.84)',
-            tinnProvisional: 'rgba(251,191,36,0.44)',
-            tinnApex: '#fbbf24',
-            moLine: 'rgba(255,255,255,0.45)',
-            dotStroke: '#070a11',
-            hoverLine: 'rgba(226,232,240,0.28)',
-            trendLine: '#e2e8f0',
-            trendFillTop: 'rgba(226,232,240,0.14)',
-            trendFillBot: 'rgba(226,232,240,0.01)',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.35)',
-            bandAlpha: 0.08
-          }
-        : {
-            grid: 'rgba(15,23,42,0.09)',
-            text: '#475569',
-            textMuted: '#64748b',
-            textStrong: '#0f172a',
-            barFill: 'rgba(2,132,199,0.14)',
-            barHover: 'rgba(2,132,199,0.32)',
-            barStroke: 'rgba(2,132,199,0.40)',
-            robustBand: 'rgba(15,23,42,0.04)',
-            outlier: 'rgba(190,18,60,0.55)',
-            baselineStroke: 'rgba(30,41,59,0.42)',
-            baselineMo: 'rgba(30,41,59,0.32)',
-            tinnValid: 'rgba(180,83,9,0.84)',
-            tinnProvisional: 'rgba(180,83,9,0.44)',
-            tinnApex: '#b45309',
-            moLine: 'rgba(15,23,42,0.42)',
-            dotStroke: '#f8fafc',
-            hoverLine: 'rgba(15,23,42,0.22)',
-            trendLine: '#1e293b',
-            trendFillTop: 'rgba(30,41,59,0.12)',
-            trendFillBot: 'rgba(30,41,59,0.01)',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)',
-            bandAlpha: 0.09
-          },
-    [isDarkMode]
-  );
-
   // ---------- 60 fps Primary Histogram + KDE + TINN + Baseline Draw ----------
   const layoutRef = useRef({ minX: 600, spanX: 500, plotW: 1 });
   const drawRef = useRef({
@@ -585,12 +522,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     showTinn,
     activeBaseline,
     isDarkMode,
-    zoneColor,
+    zoneKey,
     hoverIdx,
     isIntuitive,
     isFrozen: Boolean(frozenRr),
     siMode,
-    pal,
     hasSignal: quality.hasSignal
   });
   drawRef.current = {
@@ -601,12 +537,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     showTinn,
     activeBaseline,
     isDarkMode,
-    zoneColor,
+    zoneKey,
     hoverIdx,
     isIntuitive,
     isFrozen: Boolean(frozenRr),
     siMode,
-    pal,
     hasSignal: quality.hasSignal
   };
 
@@ -617,23 +552,24 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       binSize: bw,
       showTinn: drawTinn,
       activeBaseline: base,
-      isDarkMode: dark,
-      zoneColor: zc,
+      isDarkMode: _dark,
+      zoneKey: zk,
       hoverIdx: hi,
       isIntuitive: intu,
       isFrozen,
-      pal: p,
       hasSignal
     } = drawRef.current;
     const fl = fluidRef.current;
 
     ctx.clearRect(0, 0, width, height);
+    const c = getChartColors();
+    const zc = rc.hasData ? c[ZONE_META[zk].tone] : c.muted;
     const plotW = Math.max(1, width - PAD.l - PAD.r);
     const plotH = Math.max(1, height - PAD.t - PAD.b);
     const baseY = PAD.t + plotH;
 
     // Horizontal reference grid
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 3; i++) {
       const y = PAD.t + (plotH * i) / 3;
@@ -649,8 +585,8 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       fl.minX = NaN;
       fl.maxX = NaN;
       fl.moMs = NaN;
-      ctx.fillStyle = p.textMuted;
-      ctx.font = '11px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       const emptyMsg = !hasSignal
         ? intu
@@ -700,11 +636,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     const xP025 = Math.max(PAD.l, Math.min(width - PAD.r, mapX(s.p025)));
     const xP975 = Math.max(PAD.l, Math.min(width - PAD.r, mapX(s.p975)));
     if (xP975 > xP025) {
-      ctx.fillStyle = p.robustBand;
+      ctx.fillStyle = fade(c.neutral, c.isDark ? 0.08 : 0.06);
       ctx.fillRect(xP025, PAD.t, xP975 - xP025, plotH);
     }
     if (rc.outliers.length > 0) {
-      ctx.strokeStyle = p.outlier;
+      ctx.strokeStyle = c.attention;
       ctx.lineWidth = 1;
       for (let i = 0; i < rc.outliers.length; i++) {
         const x = mapX(rc.outliers[i]);
@@ -719,13 +655,16 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     // 2. Smoothed histogram bars
     const barW = Math.max(2, (bw / spanX) * plotW - 2);
     const useFluidBins = fl.bins.values.length === nBins;
+    const barFill = fade(c.heart, c.isDark ? 0.16 : 0.14);
+    const barHover = fade(c.heart, c.isDark ? 0.4 : 0.34);
+    const barStroke = fade(c.heart, c.isDark ? 0.36 : 0.4);
     for (let i = 0; i < nBins; i++) {
       const cx = mapX(rc.binCenters[i]);
       const pct = useFluidBins ? fl.bins.values[i] : rc.binPcts[i];
       const topY = mapY(pct);
       const isHover = hi === i;
-      ctx.fillStyle = isHover ? p.barHover : p.barFill;
-      ctx.strokeStyle = p.barStroke;
+      ctx.fillStyle = isHover ? barHover : barFill;
+      ctx.strokeStyle = barStroke;
       ctx.lineWidth = 1;
       ctx.fillRect(cx - barW / 2, topY, barW, baseY - topY);
       ctx.strokeRect(cx - barW / 2, topY, barW, baseY - topY);
@@ -744,7 +683,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       }
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = p.baselineStroke;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       traceMonotoneSpline(ctx, fl.baseXs, fl.baseYs, nb);
@@ -762,7 +701,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       const yPk = mapY(modalPct);
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = s.geometricValid ? p.tinnValid : p.tinnProvisional;
+      ctx.strokeStyle = s.geometricValid ? c.neutral : fade(c.neutral, 0.55);
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(xN, baseY);
@@ -770,7 +709,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.lineTo(xM, baseY);
       ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = p.tinnApex;
+      ctx.fillStyle = c.neutral;
       ctx.beginPath();
       ctx.arc(xPk, yPk, 3, 0, Math.PI * 2);
       ctx.fill();
@@ -789,9 +728,9 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       }
 
       const grad = ctx.createLinearGradient(0, PAD.t, 0, baseY);
-      grad.addColorStop(0, `${zc}${dark ? '38' : '28'}`);
-      grad.addColorStop(0.75, `${zc}${dark ? '12' : '0c'}`);
-      grad.addColorStop(1, `${zc}02`);
+      grad.addColorStop(0, fade(zc, c.isDark ? 0.22 : 0.16));
+      grad.addColorStop(0.75, fade(zc, c.isDark ? 0.07 : 0.05));
+      grad.addColorStop(1, fade(zc, 0));
       ctx.beginPath();
       ctx.moveTo(fl.xs[0], baseY);
       traceMonotoneSpline(ctx, fl.xs, fl.ys, drawnN, true);
@@ -804,7 +743,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.beginPath();
       traceMonotoneSpline(ctx, fl.xs, fl.ys, drawnN);
       ctx.strokeStyle = zc;
-      ctx.globalAlpha = dark ? 0.18 : 0.12;
+      ctx.globalAlpha = c.isDark ? 0.18 : 0.12;
       ctx.lineWidth = 6;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -821,7 +760,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       const hx = mapX(rc.binCenters[hi]);
       ctx.save();
       ctx.setLineDash([2, 3]);
-      ctx.strokeStyle = p.hoverLine;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx, PAD.t);
@@ -833,7 +772,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     // 7. Gliding Mo marker (Baevsky 50 ms modal bin centre)
     const moDraw = Number.isFinite(fl.moMs) ? fl.moMs : rc.targetMoMs;
     const moX = mapX(moDraw);
-    ctx.strokeStyle = p.moLine;
+    ctx.strokeStyle = fade(c.ink, 0.45);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(moX, PAD.t);
@@ -845,7 +784,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.arc(moX, moY, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = zc;
       ctx.fill();
-      ctx.strokeStyle = p.dotStroke;
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 1.25;
       ctx.stroke();
     }
@@ -853,7 +792,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       const bx = mapX(base.moMs);
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = p.baselineMo;
+      ctx.strokeStyle = fade(c.neutral, 0.65);
       ctx.beginPath();
       ctx.moveTo(bx, PAD.t);
       ctx.lineTo(bx, baseY);
@@ -862,8 +801,8 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     }
 
     // Axis labels (clamped Mo header so it never clips at edges; accurate Y ceiling labels)
-    ctx.fillStyle = p.text;
-    ctx.font = '10px monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     ctx.fillText(`${Math.round(minX)} ms`, PAD.l, height - 7);
     ctx.textAlign = 'center';
@@ -874,10 +813,10 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     const moText = `${intu ? 'Typical' : 'Mo'} ${Math.round(moDraw)} ms`;
     const moLabelX = Math.max(PAD.l + 48, Math.min(width - PAD.r - 48, moX));
     ctx.textAlign = 'center';
-    ctx.fillStyle = p.textStrong;
+    ctx.fillStyle = c.ink;
     ctx.fillText(moText, moLabelX, PAD.t - 7);
 
-    ctx.fillStyle = p.text;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(yMax)}%`, PAD.l - 5, PAD.t + 8);
     ctx.fillText(`${Math.round(yMax / 2)}%`, PAD.l - 5, PAD.t + plotH / 2 + 3);
@@ -890,15 +829,15 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     const pts = trendRef.current;
     const {
       trendCache: tc,
-      isDarkMode: dark,
+      isDarkMode: _dark,
       isIntuitive: intu,
       siMode: modeKey,
-      pal: p,
       isFrozen
     } = drawRef.current;
     const td = trendDrawRef.current;
 
     ctx.clearRect(0, 0, width, height);
+    const c = getChartColors();
     const pl = TREND_PAD.l;
     const pr = TREND_PAD.r;
     const pt = TREND_PAD.t;
@@ -912,12 +851,12 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     const yMax = Math.max(200, td.ceiling);
     const mapY = (v: number) => pt + h - (Math.min(Math.max(0, v), yMax) / yMax) * h;
 
-    const a = p.bandAlpha;
+    const a = c.isDark ? 0.07 : 0.08;
     const bands: [number, number, string][] = [
-      [0, 50, `rgba(56,189,248,${a})`],
-      [50, 100, `rgba(52,211,153,${a})`],
-      [100, 150, `rgba(251,191,36,${a})`],
-      [150, yMax, `rgba(244,63,94,${a})`]
+      [0, 50, c.zoneFill],
+      [50, 100, c.zoneFill],
+      [100, 150, fade(c.attention, a)],
+      [150, yMax, fade(c.attention, a * 1.6)]
     ];
     for (let i = 0; i < bands.length; i++) {
       const [lo, hiV, col] = bands[i];
@@ -926,7 +865,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     }
 
     // Subtle zone threshold dividers
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (const threshold of [50, 100, 150]) {
       const ty = mapY(threshold);
@@ -936,14 +875,15 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.stroke();
     }
 
-    ctx.fillStyle = p.textMuted;
-    ctx.font = '9px monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'right';
     for (const v of [50, 100, 150]) {
       ctx.fillText(String(v), pl - 4, mapY(v) + 3);
     }
 
     if (n < 2) {
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         intu ? 'Your stress score over time builds here...' : 'SI session trend builds at 1 Hz (paused on SQI gate)...',
@@ -966,8 +906,8 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
     // Under-curve subtle gradient fill
     const grad = ctx.createLinearGradient(0, pt, 0, pt + h);
-    grad.addColorStop(0, p.trendFillTop);
-    grad.addColorStop(1, p.trendFillBot);
+    grad.addColorStop(0, fade(c.heart, c.isDark ? 0.16 : 0.13));
+    grad.addColorStop(1, fade(c.heart, 0));
     ctx.beginPath();
     ctx.moveTo(td.xs[0], pt + h);
     traceMonotoneSpline(ctx, td.xs, td.ys, n, true);
@@ -979,7 +919,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     // Smooth monotone spline stroke
     ctx.beginPath();
     traceMonotoneSpline(ctx, td.xs, td.ys, n);
-    ctx.strokeStyle = p.trendLine;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -988,12 +928,12 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     // Live endpoint dot colored by current zone
     const lastRaw = modeKey === 'robust' ? pts[n - 1].robustSi : pts[n - 1].si;
     const endZone = ZONE_META[classifyBaevskyZone(lastRaw, true)];
-    const endColor = dark ? endZone.darkColor : endZone.lightColor;
+    const endColor = c[endZone.tone];
     ctx.beginPath();
     ctx.arc(td.xs[n - 1], td.ys[n - 1], 3, 0, Math.PI * 2);
     ctx.fillStyle = endColor;
     ctx.fill();
-    ctx.strokeStyle = p.dotStroke;
+    ctx.strokeStyle = c.surface;
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
@@ -1020,7 +960,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
       ctx.save();
       ctx.setLineDash([2, 2]);
-      ctx.strokeStyle = p.hoverLine;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(px, pt);
@@ -1030,27 +970,27 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
       ctx.beginPath();
       ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = dark ? ptZone.darkColor : ptZone.lightColor;
+      ctx.fillStyle = c[ptZone.tone];
       ctx.fill();
 
       const label = `${ptTime} · ${intu ? 'Stress' : modeKey === 'robust' ? 'rSI' : 'SI'} ${formatSiDisplay(ptSi)}`;
-      ctx.font = '10px monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(label).width + 12;
       const bx = Math.max(pl + 2, Math.min(pl + w - tw - 2, px - tw / 2));
       const by = pt + 2;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.fillRect(bx, by, tw, 17);
       ctx.strokeRect(bx, by, tw, 17);
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(label, bx + 6, by + 12);
     }
 
     // Time axis footer labels
-    ctx.fillStyle = p.textMuted;
-    ctx.font = '9px monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     const spanMin = tSpan / 60000;
     ctx.fillText(spanMin >= 1 ? `${spanMin.toFixed(1)} min` : `${Math.round(tSpan / 1000)} s`, pl, height - 3);
@@ -1227,19 +1167,19 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   const confMeta = {
     NONE: {
       label: isIntuitive ? 'Warming up' : 'Warming up',
-      color: '#64748b'
+      color: chart.muted
     },
     LOW: {
       label: isIntuitive ? 'Early read' : 'Early window',
-      color: isDarkMode ? '#fb7185' : '#be123c'
+      color: chart.attention
     },
     FAIR: {
       label: isIntuitive ? 'Fair read' : 'Short-term',
-      color: isDarkMode ? '#fbbf24' : '#b45309'
+      color: chart.heartSoft
     },
     GOOD: {
       label: isIntuitive ? 'Solid read' : 'Task Force valid',
-      color: isDarkMode ? '#34d399' : '#059669'
+      color: chart.heart
     }
   }[stats.confidence];
 
@@ -1335,11 +1275,9 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           : 's^-2';
 
   const headerAccent = quality.sqiGated
-    ? isDarkMode
-      ? '#fbbf24'
-      : '#b45309'
+    ? chart.attention
     : !hasData
-      ? '#64748b'
+      ? chart.muted
       : zoneColor;
 
   const hoverBin = hoverIdx !== null ? stats.bins[hoverIdx] : null;

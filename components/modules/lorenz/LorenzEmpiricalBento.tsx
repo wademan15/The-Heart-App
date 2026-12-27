@@ -18,6 +18,7 @@ import type {
   LorenzViewMode
 } from '../../../services/lorenzDsp';
 import type { TakensInfoFlowMetrics } from '../../../types';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 const VERDICT_TOOLTIP =
   'One-sided rank test comparing nonlinear prediction error against 19 IAAFT linear surrogates (p = 1/20 = 0.05 when rank #1). Confirmed only after two consecutive passes.';
@@ -160,6 +161,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
   accent,
   localInfoFlow
 }) => {
+  const chart = useChartColors();
   const legendMuted = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const swatch = (hex: string) => (
     <span
@@ -168,11 +170,6 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
       aria-hidden="true"
     />
   );
-
-  const infoAccentViolet = isDarkMode ? '#a78bfa' : '#7c3aed';
-  const infoAccentCyan = isDarkMode ? '#22d3ee' : '#0891b2';
-  const infoAccentRose = isDarkMode ? '#fb7185' : '#e11d48';
-  const infoAccentTeal = isDarkMode ? '#2dd4bf' : '#0d9488';
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
@@ -206,7 +203,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
           <span className="leading-snug break-words">
             Heartbeat feed stalled (&gt;8 s without new RR interval) — state transitions and baseline saves paused.
           </span>
-          <span className="font-mono text-[10px] shrink-0">Stale stream</span>
+          <span className="text-[10px] font-medium shrink-0">Stale stream</span>
         </div>
       )}
 
@@ -251,14 +248,14 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
         <div
           className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
             isDarkMode
-              ? 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200'
-              : 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
+              ? 'border-teal-500/35 bg-teal-950/20 text-teal-200'
+              : 'border-teal-400/70 bg-teal-50 text-teal-900'
           }`}
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
             <Wind size={12} className="shrink-0" />
             <span className="font-semibold">Linked Breath Pacer</span>
-            {linkedPhaseLabel && <span className="font-mono">{linkedPhaseLabel}</span>}
+            {linkedPhaseLabel && <span className="font-medium">{linkedPhaseLabel}</span>}
             {linkedRateBpm !== null && <span className="font-mono tabular-nums">{linkedRateBpm.toFixed(1)} /min</span>}
           </div>
           <span className="text-[10px] opacity-80">Driving respiratory entrainment toward a 1D limit cycle</span>
@@ -279,10 +276,10 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
             specLabel={specLabel}
           />
         ) : (
-          <div className={`rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80 bg-[#07090e]' : 'border-slate-200 bg-slate-50'}`}>
+          <div className={`heart-bento-card rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
             <div
-              className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
-                isDarkMode ? 'border-slate-800/80 bg-[#0b0e17] text-slate-300' : 'border-slate-200 bg-white text-slate-700'
+              className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                isDarkMode ? 'border-slate-800/80 text-slate-300' : 'border-slate-200 text-slate-700'
               }`}
             >
               <span>{view === 'xz' ? '2D Delay Slice · RRn vs RRn+2tau' : '2D Delay Slice · RRn vs RRn+tau'}</span>
@@ -294,6 +291,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
               onPointerLeave={on2DPointerLeave}
             >
               <CanvasStage
+                themed
                 onDraw={onDraw2D}
                 mode="continuous"
                 maxFps={60}
@@ -364,7 +362,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
               onClick={onToggleLinkedPacer}
               icon={linkedPacerRunning ? <Square size={10} fill="currentColor" /> : <Wind size={12} />}
               label={linkedPacerRunning ? 'Stop Pacer' : '6/m Pacer'}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
             <ActionToggleButton active={showRibbon} onClick={onToggleRibbon} icon={<Spline size={12} />} label="Path" isDarkMode={isDarkMode} />
@@ -378,7 +376,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
               onClick={onFreeze}
               icon={<Snowflake size={12} />}
               label={ghost ? 'Clear baseline' : 'Freeze baseline'}
-              accent="violet"
+              accent="cyan"
               disabled={!ghost && !quality.canFreezeBaseline}
               isDarkMode={isDarkMode}
             />
@@ -429,7 +427,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
       </div>
 
       {showCurves && (
-        <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${isDarkMode ? 'border-slate-800/80 bg-[#070a10]' : 'border-slate-200 bg-slate-50/90'}`}>
+        <div className={`heart-bento-card rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
             <span className={`text-[11px] font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
               Takens Embedding Diagnostic Curves
@@ -447,7 +445,7 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
             />
           </div>
           <div className="h-28 w-full rounded-lg overflow-hidden">
-            <CanvasStage onDraw={onDrawCurves} mode="continuous" maxFps={60} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Live phase-space diagnostic curve" />
+            <CanvasStage themed onDraw={onDrawCurves} mode="continuous" maxFps={60} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Live phase-space diagnostic curve" />
           </div>
         </div>
       )}
@@ -490,9 +488,9 @@ export const LorenzEmpiricalBento: React.FC<LorenzEmpiricalBentoProps> = ({
 
       {localInfoFlow.ready && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 min-w-0">
-          <MetricReadout label="Scaling Index alpha" value={localInfoFlow.meanAlpha.toFixed(2)} provenance={modelProv} sublabel={`spread ${localInfoFlow.deltaAlpha.toFixed(2)} · ${localInfoFlow.ectopicClusterCount} sparse`} accentColor={infoAccentViolet} isDarkMode={isDarkMode} />
-          <MetricReadout label="Net Info Flow" value={`${localInfoFlow.netInfoFlow >= 0 ? '+' : ''}${localInfoFlow.netInfoFlow.toFixed(2)}`} unit="bits" provenance={exploratoryProv} sublabel={localInfoFlow.netInfoFlow > 0.05 ? 'net perturbation' : localInfoFlow.netInfoFlow < -0.05 ? 'net attractor relaxation' : 'in balance (within 0.05)'} accentColor={localInfoFlow.netInfoFlow > 0.05 ? infoAccentRose : infoAccentTeal} isDarkMode={isDarkMode} />
-          <MetricReadout label="Creation / Dissipation" value={`+${localInfoFlow.creationFlow.toFixed(1)} / -${localInfoFlow.dissipationFlow.toFixed(1)}`} unit="bits" provenance={exploratoryProv} sublabel="3D Markov transitions" accentColor={infoAccentCyan} isDarkMode={isDarkMode} />
+          <MetricReadout label="Scaling Index alpha" value={localInfoFlow.meanAlpha.toFixed(2)} provenance={modelProv} sublabel={`spread ${localInfoFlow.deltaAlpha.toFixed(2)} · ${localInfoFlow.ectopicClusterCount} sparse`} accentColor={chart.heartSoft} isDarkMode={isDarkMode} />
+          <MetricReadout label="Net Info Flow" value={`${localInfoFlow.netInfoFlow >= 0 ? '+' : ''}${localInfoFlow.netInfoFlow.toFixed(2)}`} unit="bits" provenance={exploratoryProv} sublabel={localInfoFlow.netInfoFlow > 0.05 ? 'net perturbation' : localInfoFlow.netInfoFlow < -0.05 ? 'net attractor relaxation' : 'in balance (within 0.05)'} accentColor={localInfoFlow.netInfoFlow > 0.05 ? chart.heartSoft : chart.heart} isDarkMode={isDarkMode} />
+          <MetricReadout label="Creation / Dissipation" value={`+${localInfoFlow.creationFlow.toFixed(1)} / -${localInfoFlow.dissipationFlow.toFixed(1)}`} unit="bits" provenance={exploratoryProv} sublabel="3D Markov transitions" accentColor={chart.heart} isDarkMode={isDarkMode} />
           <MetricReadout label="40 ms State Cells" value={localInfoFlow.occupiedCells} provenance={empiricalProv} sublabel={`${localInfoFlow.cellSizeMs} ms coarse-grained cube`} isDarkMode={isDarkMode} />
         </div>
       )}

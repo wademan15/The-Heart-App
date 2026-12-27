@@ -307,6 +307,7 @@ export const RecurrenceIntuitiveBento: React.FC<RecurrenceIntuitiveBentoProps> =
         >
           <div className="w-full h-[184px] sm:h-[196px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -368,6 +369,7 @@ export const RecurrenceIntuitiveBento: React.FC<RecurrenceIntuitiveBentoProps> =
                 onPointerLeave={intuitiveView === 'WEAVE' ? () => setHoverCell(null) : undefined}
               >
                 <CanvasStage
+                  themed
                   onDraw={intuitiveView === 'WEAVE' ? handleDrawWeave : handleDrawTrend}
                   mode="continuous"
                   maxFps={60}

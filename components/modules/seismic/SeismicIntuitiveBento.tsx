@@ -305,6 +305,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
           </div>
 
           <SegmentedReserveBar
+            showsJourney
             pct={summary.valveClarityPct}
             isDarkMode={isDarkMode}
             ariaLabel="Valve tap clarity reserve gauge"

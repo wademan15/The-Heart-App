@@ -291,7 +291,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
               </span>
             </div>
 
-            <SegmentedReserveBar pct={summary.syncPct} isDarkMode={isDarkMode} ariaLabel="Breath-heart sync strength gauge" />
+            <SegmentedReserveBar showsJourney pct={summary.syncPct} isDarkMode={isDarkMode} ariaLabel="Breath-heart sync strength gauge" />
 
             {isWarmingUp && rrFresh && !signalNoisy && (
               <div className="space-y-1 pt-1">

@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildSyntropyWaveIntuitiveCoaching,
   computeSyntropyWaveIntuitiveSummary,
@@ -141,11 +142,13 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
 
   const handleDrawDial = useCallback(
     (frame: CanvasDrawContext) => {
+      const atGoal = instrumentJourney.isAtGoal('syntropy_wave');
       drawSyntropyFlowDialCanvas(frame, {
         pct: summary.organizedFlowPct,
         warmupPct: signalState.coreWarmupPct,
         tierTone: summary.tierTone,
-        isDarkMode
+        isDarkMode,
+        atGoal
       });
     },
     [summary.organizedFlowPct, summary.tierTone, signalState.coreWarmupPct, isDarkMode]
@@ -255,8 +258,8 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
 
       {saveDrawerOpen && (
         <div
-          className={`rounded-xl border px-3 py-2 flex flex-wrap items-center gap-2 min-w-0 ${
-            isDarkMode ? 'bg-[#0b1220] border-slate-800/85' : 'bg-white border-slate-200'
+          className={`heart-bento-card rounded-xl border px-3 py-2 flex flex-wrap items-center gap-2 min-w-0 ${
+            isDarkMode ? 'border-slate-800/85' : 'border-slate-200'
           }`}
         >
           <input
@@ -332,6 +335,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
         >
           <div className="w-full h-[188px] sm:h-[204px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -357,6 +361,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
           </div>
 
           <SegmentedReserveBar
+            showsJourney
             pct={summary.organizedFlowPct}
             isDarkMode={isDarkMode}
             ariaLabel="Organized flow reserve gauge"
@@ -378,6 +383,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
               {intuitiveView === 'FIELD' ? (
                 <div className="relative w-full h-[216px] sm:h-[232px] shrink-0 rounded-xl overflow-hidden">
                   <CanvasStage
+                    themed
                     onDraw={onDrawInterference}
                     mode={isStill ? 'ondemand' : 'continuous'}
                     redrawKey={isStill ? trendRedrawKey : undefined}
@@ -394,6 +400,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
                   onMouseLeave={onTrendPointerLeave}
                 >
                   <CanvasStage
+                    themed
                     onDraw={onDrawTrend}
                     mode={isStill ? 'ondemand' : 'continuous'}
                     redrawKey={trendRedrawKey}
@@ -448,7 +455,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
                 <button
                   type="button"
                   onClick={() => onDeleteSnapshot(s.id)}
-                  className={`p-1 rounded ${subtleText} hover:text-rose-400`}
+                  className={`p-1 rounded ${subtleText} hover:text-amber-400`}
                   aria-label="Delete saved moment"
                 >
                   <X size={13} />

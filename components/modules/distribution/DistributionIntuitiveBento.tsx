@@ -216,6 +216,7 @@ export const DistributionIntuitiveBento: React.FC<DistributionIntuitiveBentoProp
               maxFps={60}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel="Calm comfort percentage dial"
             />
           </div>
@@ -276,6 +277,7 @@ export const DistributionIntuitiveBento: React.FC<DistributionIntuitiveBentoProp
                   onDraw={onDrawHill}
                   isMinimized={isHidden}
                   isPowered={isPowered}
+                  themed
                   ariaLabel="Smooth heartbeat spread hill compared against saved calm outline"
                 />
                 {hoverBin && (

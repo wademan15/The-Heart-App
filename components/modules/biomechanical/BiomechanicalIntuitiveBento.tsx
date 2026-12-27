@@ -322,6 +322,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
           </div>
 
           <SegmentedReserveBar
+            showsJourney
             pct={summary.postureCalmPct}
             isDarkMode={isDarkMode}
             ariaLabel="Upright stillness reserve gauge"
