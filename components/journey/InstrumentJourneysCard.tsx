@@ -115,6 +115,7 @@ export const InstrumentJourneysCard: React.FC<InstrumentJourneysCardProps> = ({
                             {`${measure}${view.level > 1 ? `, level ${view.level}` : ''}`}
                           </div>
                           <InstrumentJourneyDetail
+                            id={inst.id}
                             spec={spec}
                             view={view}
                             visits={visits}

@@ -10,6 +10,7 @@ import { INSTRUMENT_JOURNEYS, type InstrumentJourneySpec } from '../config/instr
 import type { DiagnosticsMetrics } from '../types.ts';
 import { toDateKey } from './calmSessionJournal.ts';
 import { getLiveHeart } from './liveHeart.ts';
+import { isSessionReplay, type SessionReplay } from './sessionReplay.ts';
 
 export interface JourneyVisit {
   at: number;
@@ -19,6 +20,16 @@ export interface JourneyVisit {
   value: number;
   /** Longest unbroken time at the goal of that day. */
   holdSec: number;
+  /** What the heart did during the visit. Kept for the newest few visits. */
+  replay?: SessionReplay;
+  /** A breath session finished during the visit; its journal entry holds the replay, so it is saved once. */
+  sessionId?: string;
+}
+
+/** A visit that was just left and saved. */
+export interface EndedVisit {
+  id: string;
+  visit: JourneyVisit & { replay: SessionReplay };
 }
 
 export interface JourneyStep {
@@ -62,6 +73,9 @@ const ARRIVE_SEC = 5;
 const CUE_GAP_MS = 60_000;
 const RESUME_MS = 20_000;
 const MAX_VISITS = 150;
+const MAX_REPLAYS = 5;
+/** Moving between an instrument and its full screen closes and reopens it; that is not an ending. */
+const LEFT_MS = 1500;
 
 const median = (values: number[]): number => {
   const s = [...values].sort((a, b) => a - b);
@@ -212,13 +226,19 @@ function isVisit(v: unknown): v is JourneyVisit {
   return Boolean(o) && [o.at, o.sec, o.value, o.holdSec].every(n => typeof n === 'number' && Number.isFinite(n));
 }
 
+function readVisit(v: JourneyVisit): JourneyVisit {
+  if (v.replay === undefined || isSessionReplay(v.replay)) return v;
+  const { replay: _broken, ...rest } = v;
+  return rest;
+}
+
 export function parseJourneyStore(raw: string | null): Store {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as { visits?: Record<string, unknown> };
     const out: Store = {};
     for (const [id, list] of Object.entries(parsed.visits ?? {})) {
-      if (INSTRUMENT_JOURNEYS[id] && Array.isArray(list)) out[id] = list.filter(isVisit).slice(-MAX_VISITS);
+      if (INSTRUMENT_JOURNEYS[id] && Array.isArray(list)) out[id] = list.filter(isVisit).map(readVisit).slice(-MAX_VISITS);
     }
     return out;
   } catch {
@@ -238,6 +258,8 @@ interface OpenVisit {
   saved: boolean;
   /** What a result instrument showed when it was opened: old news, not a new result. */
   firstResult: number | null | undefined;
+  sessionId?: string;
+  announced: boolean;
 }
 
 interface JourneyDeps {
@@ -252,6 +274,8 @@ export class InstrumentJourneyService {
   private readSignal: (() => { diagnostics: DiagnosticsMetrics; noisy: boolean }) | null = null;
   private listeners = new Set<() => void>();
   private goalListeners = new Set<(id: string) => void>();
+  private endListeners = new Set<(ended: EndedVisit | null) => void>();
+  private readReplay: ((startedAt: number, endedAt: number) => SessionReplay | null) | null = null;
   private lastCueAt = 0;
   private version = 0;
   private live: JourneyLive = { id: null, value: null, progress: null, atGoal: false, cleanSec: 0, willSave: false };
@@ -319,6 +343,23 @@ export class InstrumentJourneyService {
     this.readSignal = read;
   }
 
+  setReplayReader(read: ((startedAt: number, endedAt: number) => SessionReplay | null) | null): void {
+    this.readReplay = read;
+  }
+
+  /** Fires with a saved visit once it was left, and with null when the person comes straight back to it. */
+  onVisitEnd(fn: (ended: EndedVisit | null) => void): () => void {
+    this.endListeners.add(fn);
+    return () => {
+      this.endListeners.delete(fn);
+    };
+  }
+
+  /** A measured breath session finished while an instrument was open: the visit points to it. */
+  noteSession(entryId: string): void {
+    if (this.visit && this.visit.closedAt === null) this.visit.sessionId = entryId;
+  }
+
   visitsOf(id: string): JourneyVisit[] {
     return this.load()[id] ?? [];
   }
@@ -342,6 +383,10 @@ export class InstrumentJourneyService {
     const v = this.visit;
     if (v && v.id === id && (v.closedAt === null || now - v.closedAt < RESUME_MS)) {
       v.closedAt = null;
+      if (v.announced) {
+        v.announced = false;
+        this.endListeners.forEach(fn => fn(null));
+      }
       return;
     }
     this.finishVisit();
@@ -355,7 +400,8 @@ export class InstrumentJourneyService {
       armed: true,
       closedAt: null,
       saved: false,
-      firstResult: undefined
+      firstResult: undefined,
+      announced: false
     };
     this.live = { id, value: null, progress: null, atGoal: false, cleanSec: 0, willSave: false };
     this.emit();
@@ -378,6 +424,7 @@ export class InstrumentJourneyService {
     if (!v) return;
     const now = this.now();
     if (v.closedAt !== null) {
+      if (now - v.closedAt >= LEFT_MS) this.announceEnd(v);
       if (now - v.closedAt >= RESUME_MS) this.finishVisit();
       return;
     }
@@ -479,19 +526,39 @@ export class InstrumentJourneyService {
       value: Number(median(v.values).toFixed(spec.decimals + 1)),
       holdSec: v.holdBest
     };
+    if (v.sessionId !== undefined) entry.sessionId = v.sessionId;
+    else if (v.closedAt !== null && spec.mode === 'live') {
+      const replay = this.readReplay?.(v.startedAt, v.closedAt);
+      if (replay) entry.replay = replay;
+    }
     const store = this.load();
     const list = store[v.id] ?? [];
     // The running visit is one entry that grows, so a closed tab loses half a minute at most
     const kept = v.saved ? list.slice(0, -1) : list;
-    store[v.id] = [...kept, entry].slice(-MAX_VISITS);
+    const next = [...kept, entry].slice(-MAX_VISITS);
+    store[v.id] = next.map((old, i) => {
+      if (old.replay === undefined || i >= next.length - MAX_REPLAYS) return old;
+      const { replay: _past, ...rest } = old;
+      return rest;
+    });
     v.saved = true;
     this.persist();
     this.emit();
   }
 
+  private announceEnd(v: OpenVisit): void {
+    if (v.announced || !v.saved) return;
+    v.announced = true;
+    const { replay, ...visit } = this.visitsOf(v.id).slice(-1)[0];
+    if (replay) this.endListeners.forEach(fn => fn({ id: v.id, visit: { ...visit, replay } }));
+  }
+
   private finishVisit(): void {
     if (!this.visit) return;
+    // Going straight to another instrument also ends this one
+    this.visit.closedAt ??= this.now();
     this.saveVisit();
+    this.announceEnd(this.visit);
     this.visit = null;
     this.live = { id: null, value: null, progress: null, atGoal: false, cleanSec: 0, willSave: false };
     this.emit();
