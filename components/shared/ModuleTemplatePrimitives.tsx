@@ -86,13 +86,13 @@ export const ModuleActionStrip: React.FC<ModuleActionStripProps> = ({
 }) => {
   if (children) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+      <div data-module-action-strip="true" className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         {children}
       </div>
     );
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+    <div data-module-action-strip="true" className="flex flex-wrap items-center justify-between gap-2 min-w-0">
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">{left}</div>
       {right && <div className="flex flex-wrap items-center gap-1.5 min-w-0">{right}</div>}
     </div>

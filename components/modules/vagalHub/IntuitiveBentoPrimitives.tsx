@@ -112,12 +112,25 @@ export const IntuitiveBentoCard: React.FC<{
   rightHeader?: React.ReactNode;
   isDarkMode: boolean;
   className?: string;
+  mobilePrimaryPicture?: boolean;
   children: React.ReactNode;
-}> = ({ title: liveTitle, caption: liveCaption, rightHeader, isDarkMode, className = '', children }) => {
+}> = ({
+  title: liveTitle,
+  caption: liveCaption,
+  rightHeader,
+  isDarkMode,
+  className = '',
+  mobilePrimaryPicture = false,
+  children
+}) => {
   const { cardSurface, subtleText } = getIntuitiveBentoSurface(isDarkMode);
   const { title, caption } = useCalmReadout({ title: liveTitle, caption: liveCaption });
   return (
-    <div className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-2 min-w-0 ${cardSurface} ${className}`}>
+    <div
+      data-intuitive-bento-card="true"
+      data-mobile-primary-picture={mobilePrimaryPicture ? 'true' : undefined}
+      className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-2 min-w-0 ${cardSurface} ${className}`}
+    >
       {(title || caption || rightHeader) && (
         <div className="flex flex-col gap-0.5 min-w-0">
           {(title || rightHeader) && (

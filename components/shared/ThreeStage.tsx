@@ -368,6 +368,7 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
   return (
     <div
       ref={outerRef}
+      data-live-picture="three"
       className={`relative w-full ${heightClass} rounded-xl overflow-hidden border select-none transition-colors ${
         isDark ? 'border-slate-800/80 bg-[#07090e]' : 'border-slate-200 bg-[#e8eef5]'
       }`}

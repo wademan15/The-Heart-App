@@ -407,6 +407,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
         <IntuitiveBentoCard
           title="Live beat-to-beat cloud"
           caption="Wider oval away from the diagonal means freer beat-to-beat flexibility"
+          mobilePrimaryPicture
           rightHeader={
             <div className="flex items-center gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1">

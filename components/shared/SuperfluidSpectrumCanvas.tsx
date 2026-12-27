@@ -398,6 +398,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
     const isOled = getActiveHeartTheme().oledCharts;
     return (
       <div
+        data-live-picture="spectrum"
         className={`relative w-full ${heightClass} select-none ${isOled ? 'heart-oled-well rounded-xl overflow-hidden' : ''}`}
         onMouseMove={handlePointerMove}
         onMouseLeave={handlePointerLeave}

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
     Maximize2,
     Minimize2,
@@ -45,6 +46,12 @@ export const ModuleIdContext = createContext<string | null>(null);
 
 /** When true, ModuleWrapper strips outer card borders, drag grip, minimize & power buttons for clean suite-tab embedding. */
 export const EmbeddedInSuiteContext = createContext<boolean>(false);
+
+/**
+ * Portal slot in the mobile (<sm) suite title row where the open embedded instrument
+ * mounts its own Audio, Full Screen, Guide, and Info controls.
+ */
+export const SuiteHeaderActionsSlotContext = createContext<HTMLDivElement | null>(null);
 
 /**
  * True while a consolidated suite is shown as its own Lab page. The suite's outer card
@@ -141,6 +148,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const isDarkMode = isDarkModeProp ?? ctxDarkMode;
     const isEmbedded = useContext(EmbeddedInSuiteContext);
     const isSuitePage = useContext(SuitePageContext);
+    const mobileSuiteActionsSlot = useContext(SuiteHeaderActionsSlotContext);
 
     // ── Lens-aware frame copy ──────────────────────────────────────────────
     const { globalLens } = useContext(GlobalLensContext);
@@ -358,6 +366,15 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:border-slate-300'
     }`;
 
+    const mobileSuiteActionBtnClass = `h-10 w-10 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+        isDarkMode
+            ? 'border-slate-800/90 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
+            : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
+    }`;
+
+    const hasMobileSuiteHeaderActions = Boolean(isEmbedded && !isFocused && mobileSuiteActionsSlot);
+    const isGuideOpen = showHowTo && (!isMinimized || isFocused);
+
     if (isSuitePage && !isEmbedded && !isFocused) {
         return (
             <div id={`module-${id}`} className="relative w-full max-w-full min-w-0">
@@ -381,9 +398,72 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 <div className="absolute inset-0 pointer-events-none z-0" style={textureStyle} />
             )}
 
+            {/* PHONE SUITE TITLE ROW: keep an accessible instrument heading and portal instrument actions into the suite header */}
+            {hasMobileSuiteHeaderActions && <h2 className="sr-only sm:hidden">{title}</h2>}
+            {hasMobileSuiteHeaderActions &&
+                mobileSuiteActionsSlot &&
+                createPortal(
+                    <>
+                        {isPowered && !hideAudioButton && (
+                            <ModuleAudioPopover
+                                mode="module"
+                                iconOnlyButton
+                                moduleId={id}
+                                moduleTitle={title}
+                                isAudioPlaying={isAudioPlaying}
+                                onToggleAudio={handleAudioToggle}
+                                onStopAudio={handleAudioStop}
+                                buttonLabel={audioOverride?.buttonLabel}
+                                profileLabel={audioOverride?.profileLabel || audioProfileLabel || 'Live Biophysical Audio Mode'}
+                                tuningSummary={audioTuningSummary}
+                                isDarkMode={isDarkMode}
+                                globalLens={globalLens}
+                            />
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setFocusedModuleId(isFocused ? null : id)}
+                            className={mobileSuiteActionBtnClass}
+                            title={`Full screen for ${title}`}
+                            aria-label={`Full screen for ${title}`}
+                        >
+                            <Expand size={15} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleToggleHowTo}
+                            className={`h-10 w-10 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                                isGuideOpen
+                                    ? isDarkMode
+                                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                                        : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                                    : isDarkMode
+                                        ? 'border-slate-800/90 bg-slate-900/75 text-slate-300 hover:text-white hover:border-slate-700'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
+                            }`}
+                            title={isGuideOpen ? `Hide guide for ${title}` : `Show guide for ${title}`}
+                            aria-label={isGuideOpen ? `Hide guide for ${title}` : `Show guide for ${title}`}
+                            aria-expanded={isGuideOpen}
+                            aria-controls={`howto-${id}`}
+                        >
+                            <BookOpen size={15} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onOpenInfo}
+                            className={mobileSuiteActionBtnClass}
+                            title={`About ${title}`}
+                            aria-label={`About ${title}`}
+                        >
+                            <Info size={15} />
+                        </button>
+                    </>,
+                    mobileSuiteActionsSlot
+                )}
+
             {/* INSTRUMENT HEADER */}
             <div
-                className={`flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start sm:justify-between gap-x-3 gap-y-2 ${
+                className={`${hasMobileSuiteHeaderActions ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start sm:justify-between gap-x-3 gap-y-2 ${
                     isEmbedded ? 'px-3 py-2' : 'px-3 sm:px-4 py-2.5'
                 } select-none border-b transition-colors relative z-10 min-w-0`}
                 style={headerStyle}
@@ -535,7 +615,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {/* ACTIVE AUDIO MODE CONTROL STRIP (Clean, appears only when this module's Audio Mode is active) */}
             {isAudioPlaying && (!isMinimized || isFocused) && (
                 <div
-                    className={`relative z-10 px-3 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    className={`${hasMobileSuiteHeaderActions ? 'order-2 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
                         isDarkMode
                             ? 'bg-amber-950/20 border-amber-500/25 text-slate-200'
                             : 'bg-amber-50/80 border-amber-200 text-slate-800'
@@ -642,7 +722,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {/* INLINE VOICE CUSTOMIZER DRAWER (Opened from Active Audio Mode Strip) */}
             {isAudioPlaying && showVoiceStudio && (!isMinimized || isFocused) && (
                 <div
-                    className={`relative z-10 px-3 sm:px-4 py-3 border-b ${
+                    className={`${hasMobileSuiteHeaderActions ? 'order-3 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-3 border-b ${
                         isDarkMode
                             ? 'bg-[#090d15] border-slate-800/80 text-slate-200'
                             : 'bg-slate-50 border-slate-200 text-slate-800'
@@ -668,9 +748,16 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {/* CONTENT BODY */}
             {(!isMinimized || isFocused) && (
                 <ModuleIdContext.Provider value={id}>
-                    <div className="relative min-h-[160px] z-10 flex-1 p-3 sm:p-5 min-w-0 overflow-x-clip">
+                    <div
+                        className={`${hasMobileSuiteHeaderActions ? 'order-1 sm:order-none ' : ''}relative min-h-[160px] z-10 flex-1 ${
+                            isEmbedded && !isFocused ? 'p-2.5 sm:p-5' : 'p-3 sm:p-5'
+                        } min-w-0 overflow-x-clip`}
+                    >
                         {isPowered ? (
-                            <div className="min-w-0 w-full space-y-3">
+                            <div
+                                data-suite-instrument-body={isEmbedded && !isFocused ? 'true' : undefined}
+                                className="min-w-0 w-full space-y-3"
+                            >
                                 {children}
                                 {coachingCue && (
                                     <CoachingCueBar

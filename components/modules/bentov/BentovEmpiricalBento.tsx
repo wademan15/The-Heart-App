@@ -661,11 +661,12 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
         accentHex={stage === 'EXHALE_PAUSE' ? '#f59e0b' : isLocked ? '#10b981' : '#06b6d4'}
         active={hasActiveSignal && !sqiGate.gated && (protocolRunning || isLocked || analysis.inStandingWaveZone)}
         isDarkMode={isDarkMode}
+        className="max-sm:order-[-20]"
       >
         {viewTab === 'STANDING_WAVE' ? (
-          <div className={`p-3.5 sm:p-4 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
+          <div className={`p-3.5 sm:p-4 max-sm:flex max-sm:flex-col max-sm:gap-2.5 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
             {hasActiveSignal && !isWarmedUp && (
-              <div className="mb-3 flex flex-col gap-1">
+              <div className="mb-3 max-sm:mb-0 flex flex-col gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className={`font-medium ${heading}`}>
                     Calibrating 4.0 s narrowband ACC window -- {Math.ceil(warmupLeftSec)} s until lock metrics settle
@@ -680,7 +681,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 max-sm:mb-0">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${liveState.pillCls}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${liveState.dotCls}`} />
@@ -701,7 +702,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               </span>
             </div>
 
-            <div className="w-full h-56">
+            <div className="w-full h-56 max-sm:order-[-20]">
               {hasActiveSignal ? (
                 <SuperfluidSpectrumCanvas
                   spectrum={analysis.spectrum}

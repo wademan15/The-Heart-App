@@ -4,7 +4,7 @@ import { CHAPTER_META, MODULE_MAP } from '../../config/moduleCatalog';
 import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../../config/instrumentMap';
 import { type ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import { moduleAudioEngine, type ModuleAudioState } from '../../services/moduleAudioEngine';
-import { SuitePageContext } from '../ModuleWrapper';
+import { SuiteHeaderActionsSlotContext, SuitePageContext } from '../ModuleWrapper';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { useCalmReadout } from '../../hooks/useCalmReadout';
 
@@ -56,6 +56,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   const isIntuitive = globalLens === 'INTUITIVE';
   const suiteMetrics = useCalmReadout(liveSuiteMetrics);
   const [audioState, setAudioState] = React.useState<ModuleAudioState>(() => moduleAudioEngine.getState());
+  const [mobileActionsSlot, setMobileActionsSlot] = React.useState<HTMLDivElement | null>(null);
 
   React.useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
 
@@ -75,12 +76,12 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
 
     return (
       <div className="max-w-[1320px] w-full mx-auto space-y-2.5 min-w-0">
-        {/* The one suite header: Back, name, guide */}
-        <div className="flex items-center gap-2 min-w-0">
+        {/* The one suite header: Back, name, open-instrument actions (mobile) or suite info (sm+) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => onSelectSuite(null)}
-            className={`h-10 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors ${btnCls}`}
+            className={`h-10 px-2.5 sm:px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors ${btnCls}`}
           >
             <ArrowLeft size={14} />
             <span>Lab</span>
@@ -93,19 +94,27 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
             )}
           </div>
 
+          <div
+            ref={setMobileActionsSlot}
+            data-suite-mobile-actions="true"
+            className="flex sm:hidden items-center gap-1 shrink-0"
+          />
+
           <button
             type="button"
             onClick={() => onOpenSuiteInfo(selectedSuiteId)}
             aria-label={`About ${displayTitle}`}
             title={`About ${displayTitle}`}
-            className={`h-10 w-10 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors ${btnCls}`}
+            className={`hidden sm:inline-flex h-10 w-10 rounded-lg border items-center justify-center shrink-0 transition-colors ${btnCls}`}
           >
             <Info size={15} />
           </button>
         </div>
 
         <SuitePageContext.Provider value={true}>
-          <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
+          <SuiteHeaderActionsSlotContext.Provider value={mobileActionsSlot}>
+            <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
+          </SuiteHeaderActionsSlotContext.Provider>
         </SuitePageContext.Provider>
       </div>
     );

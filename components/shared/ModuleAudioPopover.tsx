@@ -17,6 +17,7 @@ import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { sensoryCueEngine, type SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { heartbeatAudioEngine, type HeartbeatSoundConfig } from '../../services/heartbeatAudioEngine';
 import { useMasterMute } from '../../hooks/useSettled';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { SoundStudioPopover, useSoundStudioState } from './SoundStudioPopover';
 import { VoiceCustomizerPanel } from './VoiceCustomizerPanel';
 import type { ScienceLens } from './DualLensCard';
@@ -42,6 +43,8 @@ interface ModuleModeProps extends BaseProps {
   buttonLabel?: string;
   profileLabel: string;
   tuningSummary?: string;
+  /** Compact 40x40 icon-only trigger button (used in the mobile suite title row). */
+  iconOnlyButton?: boolean;
 }
 
 export type ModuleAudioPopoverProps = SoundStudioModeProps | ModuleModeProps;
@@ -79,6 +82,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const moduleDialogFocusRef = useDialogFocus<HTMLDivElement>();
 
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
@@ -188,64 +192,83 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
       : desktopStudioLabel;
 
   const isRenderingFullStudio = isStudioMode || showFullStudio;
+  const isIconOnlyTrigger = props.mode === 'module' && Boolean(props.iconOnlyButton);
 
   return (
     <div ref={anchorRef} className="inline-flex items-center shrink-0">
-      <div className={`inline-flex items-center rounded-lg border overflow-hidden transition-colors ${activeBorderCls}`}>
-        <button
-          type="button"
-          onClick={handleLeftClick}
-          aria-pressed={isPlaying}
-          title={
-            isStudioMode
-              ? masterMuted
-                ? 'Unmute and start Sound Studio'
-                : soundState.active
-                  ? 'Pause Sound Studio'
-                  : 'Start Sound Studio'
-              : props.isAudioPlaying
-                ? `Stop ${props.profileLabel || 'Instrument Audio'}`
-                : `Start ${props.profileLabel || 'Instrument Audio'}`
-          }
-          className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            isDarkMode ? 'hover:bg-white/5' : 'hover:bg-black/5'
-          }`}
-        >
-          {masterMuted || (!isPlaying && isStudioMode) ? (
-            <VolumeX size={12} className="shrink-0" />
-          ) : (
-            <Headphones size={12} className="shrink-0" />
-          )}
-          {isStudioMode ? (
-            <>
-              <span className="sm:hidden">{masterMuted ? 'Muted' : 'Audio'}</span>
-              <span className="hidden sm:inline">{desktopStudioLabel}</span>
-            </>
-          ) : (
-            <span className={compactOnMobile ? 'hidden sm:inline' : ''}>{moduleLeftLabel}</span>
-          )}
-        </button>
-
+      {isIconOnlyTrigger ? (
         <button
           type="button"
           onClick={handleToggleOpen}
           aria-expanded={open}
-          aria-label={
-            isStudioMode
-              ? 'Open Sound Studio Mixer'
-              : `Open audio controls for ${props.moduleTitle}`
-          }
-          title={isStudioMode ? 'Open Sound Studio Mixer' : `Audio controls for ${props.moduleTitle}`}
-          className={`h-8 sm:h-7 w-6 inline-flex items-center justify-center border-l transition-colors ${dividerBorderCls} ${
-            isDarkMode ? 'hover:bg-white/10' : 'hover:bg-black/5'
-          }`}
+          aria-haspopup="dialog"
+          aria-label={`Audio controls for ${props.moduleTitle}`}
+          title={`Audio controls for ${props.moduleTitle}`}
+          className={`h-10 w-10 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors ${activeBorderCls}`}
         >
-          <ChevronDown
-            size={11}
-            className={`transition-transform ${open ? 'rotate-180' : ''}`}
-          />
+          {masterMuted ? (
+            <VolumeX size={15} className="shrink-0" />
+          ) : (
+            <Headphones size={15} className="shrink-0" />
+          )}
         </button>
-      </div>
+      ) : (
+        <div className={`inline-flex items-center rounded-lg border overflow-hidden transition-colors ${activeBorderCls}`}>
+          <button
+            type="button"
+            onClick={handleLeftClick}
+            aria-pressed={isPlaying}
+            title={
+              isStudioMode
+                ? masterMuted
+                  ? 'Unmute and start Sound Studio'
+                  : soundState.active
+                    ? 'Pause Sound Studio'
+                    : 'Start Sound Studio'
+                : props.isAudioPlaying
+                  ? `Stop ${props.profileLabel || 'Instrument Audio'}`
+                  : `Start ${props.profileLabel || 'Instrument Audio'}`
+            }
+            className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              isDarkMode ? 'hover:bg-white/5' : 'hover:bg-black/5'
+            }`}
+          >
+            {masterMuted || (!isPlaying && isStudioMode) ? (
+              <VolumeX size={12} className="shrink-0" />
+            ) : (
+              <Headphones size={12} className="shrink-0" />
+            )}
+            {isStudioMode ? (
+              <>
+                <span className="sm:hidden">{masterMuted ? 'Muted' : 'Audio'}</span>
+                <span className="hidden sm:inline">{desktopStudioLabel}</span>
+              </>
+            ) : (
+              <span className={compactOnMobile ? 'hidden sm:inline' : ''}>{moduleLeftLabel}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleOpen}
+            aria-expanded={open}
+            aria-label={
+              isStudioMode
+                ? 'Open Sound Studio Mixer'
+                : `Open audio controls for ${props.moduleTitle}`
+            }
+            title={isStudioMode ? 'Open Sound Studio Mixer' : `Audio controls for ${props.moduleTitle}`}
+            className={`h-8 sm:h-7 w-6 inline-flex items-center justify-center border-l transition-colors ${dividerBorderCls} ${
+              isDarkMode ? 'hover:bg-white/10' : 'hover:bg-black/5'
+            }`}
+          >
+            <ChevronDown
+              size={11}
+              className={`transition-transform ${open ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </div>
+      )}
 
       {open &&
         pos &&
@@ -266,6 +289,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
             ) : (
               props.mode === 'module' && (
                 <div
+                  ref={moduleDialogFocusRef}
                   role="dialog"
                   aria-label={`Audio controls for ${props.moduleTitle}`}
                   className={`w-[min(340px,calc(100vw-20px))] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl space-y-3 backdrop-blur-xl ${

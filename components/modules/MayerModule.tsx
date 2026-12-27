@@ -3184,7 +3184,7 @@ export const MayerModule: React.FC<Props> = ({
 
         {/* UNIFIED HERO STAGE — Breathing Orb + Wave Surfing Side-by-Side (Zero Eye-Darting) */}
         <div
-          className={`rounded-xl border p-3.5 flex flex-col gap-3 transition-colors duration-500 ${
+          className={`rounded-xl border p-3.5 flex flex-col gap-3 transition-colors duration-500 max-sm:order-[-20] ${
             ui.locked
               ? isDarkMode
                 ? 'border-emerald-500/45 bg-slate-950/75'
@@ -3215,7 +3215,7 @@ export const MayerModule: React.FC<Props> = ({
           )}
 
           {/* Side-by-side Breathing Anchor + 90 s Wave Surfing Canvas */}
-          <div className="grid grid-cols-1 md:grid-cols-[204px_1fr] gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-[204px_1fr] gap-3.5 items-stretch max-sm:order-[-20]">
             {/* Left Anchor: Breathing Orb & Clear Session Controls */}
             <div
               className={`rounded-lg border p-2.5 flex flex-col items-center justify-between gap-2 ${

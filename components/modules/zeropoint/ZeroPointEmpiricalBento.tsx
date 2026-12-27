@@ -322,7 +322,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
       </div>
     )}
 
-    <div className={`w-full h-56 sm:h-60 rounded-xl border overflow-hidden ${pal.bgCanvas}`}>
+    <div className={`w-full h-56 sm:h-60 rounded-xl border overflow-hidden max-sm:order-[-20] ${pal.bgCanvas}`}>
       <CanvasStage mode="continuous" maxFps={60} onDraw={onDrawHero} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Superfluid 60 fps diastolic zero-point stillness well and Bentov mechanical rest-point visualizer" />
     </div>
 
