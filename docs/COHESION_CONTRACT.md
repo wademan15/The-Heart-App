@@ -20,6 +20,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 | Needs attention | `warmthHex` | Not used |
 
 - **Gold in a picture is earned.** Buttons may be gold when the theme's accent is gold. Data may not, until the goal is reached: a dial is gold only while `instrumentJourney.isAtGoal(id)` is true, and a dial that measures something other than its instrument's journey never is. The one exception is the theme's own wave gradient (`waveStops`), which Home's wave uses as approved.
+- **A state is not a warning.** The attention color is for poor contact, muscle noise or a beat out of place. A low score, or a body that is revved up, is information: draw it in the heart's softer shade or in ink, and name it in words.
 - **Keep it real.** No flat concentric rings as decoration, in any scene, goal moment, replay or heart form. Show depth, material and light, shaped by the person's own beats and breath. A ring stays only when it is the instrument itself, such as a score dial or a real 3D object.
 - **Red never means "heart".** A normal pulse is not drawn as an alarm.
 - **Clean top.** One line: name, where you are and where the goal is, audio, guide, info, full screen. The living picture is next and the score dial comes after it, never in its place. On a phone the sentence and the main action stay in view and other controls sit behind More. Settings and extra numbers sit below it.

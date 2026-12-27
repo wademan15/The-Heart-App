@@ -116,8 +116,8 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
     : 'inline-flex flex-wrap max-w-full items-center gap-0.5 rounded-xl border border-slate-300 bg-slate-100 p-0.5';
 
   const activePillClass = isDarkMode
-    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-    : 'bg-white text-cyan-800 border border-cyan-400/70 shadow-2xs';
+    ? 'bg-teal-500/20 text-teal-200 border border-teal-500/40'
+    : 'bg-white text-teal-800 border border-teal-400/70 shadow-2xs';
 
   const idlePillClass = isDarkMode
     ? 'text-slate-400 hover:text-slate-200 border border-transparent'
