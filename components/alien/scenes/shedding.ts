@@ -37,7 +37,7 @@ export function createShedding(growSec: number, keep = 0): Shedding {
         }
         s.y = Math.min(LANDED, s.y + dt);
         // New growth waits until the old has reached the ground and gone into it
-        if (life > need + 0.03 && s.y > 9) {
+        if (life > Math.min(0.99, need + 0.03) && s.y > 9) {
           s.z = clamp(s.z + dt / 2.2, 0, 1);
           if (s.z >= 1) s.set(0, -1, 0, 0);
         }
