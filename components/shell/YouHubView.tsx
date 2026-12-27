@@ -235,7 +235,7 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
                   <Vibrate size={13} />
                   <span>Palm Haptics</span>
                 </span>
-                <span className="font-mono text-[10px]">{palmHapticsEnabled ? 'ON' : 'OFF'}</span>
+                <span className="text-[10px]">{palmHapticsEnabled ? 'ON' : 'OFF'}</span>
               </button>
 
               <button
@@ -258,7 +258,7 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
                   <HeartPulse size={13} />
                   <span>Heartbeat Audio</span>
                 </span>
-                <span className="font-mono text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
+                <span className="text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
               </button>
 
               <TrainingCueToggle isDarkMode={isDarkMode} />

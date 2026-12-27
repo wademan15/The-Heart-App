@@ -880,7 +880,7 @@ export function resolveLinkedBreathPacer(opts: {
 }): LinkedBreathPacerInfo | null {
   const snap = opts.bridgeSnap;
   if (snap && snap.isRunning && Number.isFinite(snap.orbScale)) {
-    const vol = clamp(((snap.orbScale as number) - 0.3) / 0.7, 0, 1);
+    const vol = clamp(((snap.orbScale as number) - 0.28) / 0.72, 0, 1);
     let rate: number | null = null;
     if (typeof snap.rateBpm === 'number' && Number.isFinite(snap.rateBpm) && snap.rateBpm > 0) {
       rate = Math.round(snap.rateBpm * 10) / 10;

@@ -1828,6 +1828,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
         !isIntuitive && gate.hwClockLocked ? ' · H10 Crystal' : ''
       }${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
       icon={<Zap className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
+      journeyValue={gate.pepAvailable ? gate.pepMs : null}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

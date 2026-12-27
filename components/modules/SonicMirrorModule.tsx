@@ -1897,6 +1897,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         profileLabel: 'Vocal Hum Reference',
         tuningSummary: `${targetHz} Hz`
       }}
+      journeyValue={voiced && d.pertReady ? d.hnr : null}
       headerContent={
         <HeaderStatusReadout
           label={

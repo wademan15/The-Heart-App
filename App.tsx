@@ -52,12 +52,15 @@ import { moduleAudioEngine } from './services/moduleAudioEngine';
 import { moduleAudioFocus } from './services/moduleAudioFocus';
 import { alienAudioEngine, computePacerBreathPhaseRad, type AlienNoiseModel } from './services/alienAudioEngine';
 import { breathAudioEngine } from './services/breathAudioEngine';
+import { instrumentJourney } from './services/instrumentJourney';
+import { breathVolumeAtPhase, createLivePacerState, orbScaleFromBreathVolume, pacerStateAt } from './services/pacerClock';
 import { breathSessionBridge } from './services/breathSessionBridge';
 import { createAudioContext } from './services/audioArbiter';
 import { useMasterMute } from './hooks/useSettled';
 import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   appendCalmEntry,
+  makeCalmEntry,
   loadCalmJournal,
   subscribeCalmJournal,
   undoCalmEntry,
@@ -68,6 +71,9 @@ import {
   type SessionDurationSec
 } from './services/calmSessionJournal';
 import { publishLiveHeart } from './services/liveHeart';
+import { MIN_REPLAY_SEC, sessionBeats } from './services/sessionReplay';
+import { sessionEnding } from './services/sessionEnding';
+import { SessionEndingSheet, endingName, useSessionEnding } from './components/journey/SessionEndingSheet';
 import {
   HEART_RATE_STALE_MS,
   isHeartRateStale,
@@ -101,6 +107,7 @@ import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
 import { SessionStrip, type SessionStripProps } from './components/shell/SessionStrip';
 import {
   formatCompletedSessionMessage,
+  formatSessionDurationWords,
   nextCompletedBannerIdOnFinish,
   scrollElementBelowHeader,
   shouldShowCompletedSessionStrip
@@ -573,31 +580,43 @@ export const App: React.FC = () => {
     const fallbackRate = cyc > 1 ? Number((60 / cyc).toFixed(1)) : 6.0;
     const curBal = getRestingBalance(curBpm, snap?.cadenceBpm || fallbackRate);
     const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
-    const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
+    const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current && !isReplayingRef.current
       ? getPhoneHeartKind() ?? 'hardware'
       : isPulseTapMode
         ? 'pulse_tap'
         : 'demo';
 
-    const { entry } = appendCalmEntry({
+    const endedAt = Date.now();
+    const replay = sessionBeats.replay(startedAt ?? endedAt - elapsedSec * 1000, endedAt) ?? undefined;
+    const result: Parameters<typeof makeCalmEntry>[0] = {
       durationSec: elapsedSec,
       protocolId: snap?.protocolId || activeProtocol,
       protocolLabel: snap?.protocolLabel || 'Guided Breath',
       cadenceBpm: snap?.cadenceBpm || fallbackRate,
       source,
-      beforeBpm: snap?.bpm || curBpm,
-      afterBpm: curBpm,
+      beforeBpm: replay?.before.bpm ?? (snap?.bpm || curBpm),
+      afterBpm: replay?.after.bpm ?? curBpm,
       beforeBalance: snap?.balance ?? 0,
       afterBalance: curBal,
       restBalance: true,
       beforeHrvMs: snap?.rmssd || curRmssd,
       afterHrvMs: curRmssd,
       context: source === 'demo' ? undefined : captureCosmicContext(), // sky and Earth stamp, real sessions only
-      ...trainingEngine.finish(source) // training zone times, real sessions only
-    });
+      ...trainingEngine.finish(source), // training zone times, real sessions only
+      replay
+    };
+    // A demo gets the same ending, and is never saved
+    const entry = source === 'demo' ? makeCalmEntry(result) : appendCalmEntry(result).entry;
     trainingEngine.commit(entry);
+    if (source === 'hardware' || source === 'camera') instrumentJourney.noteSession(entry.id);
     setCompletedEntry(entry);
-    setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
+    const isOnHome = footerTabRef.current === 'home' && (focusedModuleIdRef.current ?? 'holistic_dashboard') === 'holistic_dashboard';
+    if (replay && !isOnHome) {
+      sessionEnding.open({ kind: 'breath', id: entry.id, label: entry.protocolLabel, durationSec: elapsedSec, replay, source });
+      setCompletedBannerId(null);
+    } else {
+      setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
+    }
     beforeSnapshotRef.current = null;
     sessionStartMsRef.current = null;
     setSessionElapsedSec(0);
@@ -609,6 +628,15 @@ export const App: React.FC = () => {
     }
     sensoryCueEngine.playChime('crystal', { freqHz: 528 });
   }, [activeProtocol, isPulseTapMode, pulseTapBpm, sessionElapsedSec]);
+  const finishCurrentSessionRef = useRef(finishCurrentSession);
+  finishCurrentSessionRef.current = finishCurrentSession;
+
+  /** The person's own Stop. After a minute of breathing it is a finished session, not a cancelled one. */
+  const stopOrFinishSession = useCallback(() => {
+    const startedAt = sessionStartMsRef.current;
+    if (startedAt !== null && Date.now() - startedAt >= MIN_REPLAY_SEC * 1000 && !isReplayingRef.current) finishCurrentSessionRef.current();
+    else setIsPacerRunning(false);
+  }, []);
 
   // Trigger optional palm haptics on discrete breath phase transitions
   const lastHapticPhaseRef = useRef<BreathPhase | null>(null);
@@ -717,6 +745,8 @@ export const App: React.FC = () => {
     const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === protocolId);
     if (!spec) return;
     setActiveProtocol(spec.id);
+    const openSnap = breathSessionBridge.getSnapshot();
+    if (openSnap && openSnap.mode !== 'STANDARD') openSnap.onSetRateBpm?.(spec.rateBpm, false);
     setBreathConfig({ ...spec.config });
     const cycleSec = spec.config.inhale + spec.config.holdIn + spec.config.exhale + spec.config.holdOut;
     const rateBpm = cycleSec > 0 ? Number((60 / cycleSec).toFixed(1)) : spec.rateBpm;
@@ -949,6 +979,22 @@ export const App: React.FC = () => {
   const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
   useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBeats: () => (isReplaying && replaySpeed !== 1 ? null : timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences)) }));
 
+  // Beats for the replay at the end of a session. A replayed recording is not this session's heart.
+  const replayBeatOrigin = trainingSource === null || isReplaying || !hrmData.rrFlagPresent ? null : trainingSource;
+  useEffect(
+    () => sessionBeats.note(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences, replayBeatOrigin),
+    [hrmData, replayBeatOrigin]
+  );
+  // On Home the summary card is the ending, so it comes into view by itself
+  useEffect(() => {
+    if (!completedEntry || footerTabRef.current !== 'home') return;
+    const frame = window.requestAnimationFrame(() =>
+      scrollElementBelowHeader('session-complete-card', document.querySelector<HTMLElement>('[data-shell-header="true"]'), isMotionCalm())
+    );
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completedEntry?.id]);
+
   // Stale heart-rate dimming after strap dropout or prolonged beat silence (never during demo, replay, or cleared values)
   const [hrDropoutBeatAtMs, setHrDropoutBeatAtMs] = useState<number | null>(null);
   const [hrTimedOut, setHrTimedOut] = useState(false);
@@ -1070,9 +1116,11 @@ export const App: React.FC = () => {
 
           const breathVal = Math.max(0, Math.min(1, 0.5 - 0.5 * Math.cos(breathPhaseRad)));
           const vec = moduleAudioFocus.resolveCurrentVector(diag, curBpm);
+          // An instrument's sound follows that instrument first; Home keeps the even blend
+          const focusWeight = moduleAudioFocus.getFocusId() ? 0.8 : 0.5;
           const coh01 = Math.max(
               0,
-              Math.min(1, (spec.coherenceScore / 100) * 0.5 + vec.coherence * 0.5),
+              Math.min(1, (spec.coherenceScore / 100) * (1 - focusWeight) + vec.coherence * focusWeight),
           );
           const neuroCap = Number.isFinite(vagal.rmssd) ? Math.min(1, vagal.rmssd / 80) : 0.45;
 
@@ -1102,6 +1150,28 @@ export const App: React.FC = () => {
           });
       }, 50);
       return () => window.clearInterval(id);
+  }, []);
+
+  // The open instrument's journey follows its own number once a second
+  useEffect(() => {
+      instrumentJourney.setSignalReader(() => ({
+          diagnostics: diagnosticsMetricsRef.current,
+          noisy: Boolean(diagnosticsMetricsRef.current.sanitizerReport?.epochRejected)
+      }));
+      moduleAudioFocus.setGoalProgressSource(id => instrumentJourney.goalProgress(id));
+      instrumentJourney.setReplayReader((from, to) => sessionBeats.replay(from, to));
+      const stopEndings = instrumentJourney.onVisitEnd(ended => {
+          if (!ended) sessionEnding.dropOffer();
+          else if (!isPacerRunningRef.current) {
+              const { sec, replay } = ended.visit;
+              sessionEnding.offer({ kind: 'visit', id: ended.id, label: '', durationSec: sec, replay, source: 'hardware' });
+          }
+      });
+      const id = window.setInterval(() => instrumentJourney.tick(), 1000);
+      return () => {
+          window.clearInterval(id);
+          stopEndings();
+      };
   }, []);
 
   const lastAudioRPeakSeqRef = useRef<number>(0);
@@ -2298,6 +2368,18 @@ export const App: React.FC = () => {
       };
   }, []);
 
+  const readPacerNow = useCallback(
+      () => pacerStateAt(Date.now() - cycleStartRef.current, breathConfigRef.current),
+      []
+  );
+
+  // Breath Studio's own modes (Composer, Caduceus, Retention) hand over before the central pacer
+  // starts, so there are never two pacers breathing at different times.
+  const handOverToCentralPacer = useCallback((rateBpm: number, inhaleFrac: number) => {
+      const snap = breathSessionBridge.getSnapshot();
+      if (snap && snap.mode !== 'STANDARD') snap.onSetRateBpm?.(rateBpm, false, inhaleFrac);
+  }, []);
+
   // Preserve normalized cycle phase whenever breathConfig changes so HRV Auto-Pace never snaps back to Exhale
   useEffect(() => {
       const newDur = (breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut) * 1000;
@@ -2342,38 +2424,9 @@ export const App: React.FC = () => {
           if (cycleDur <= 0) return;
 
           const elapsed = (((now - cycleStartRef.current) % cycleDur) + cycleDur) % cycleDur;
-          let phase: BreathPhase = 'Inhale';
-          let phaseDur = inhale * 1000;
-          let phaseProgress = 0;
-          let timeLeft = 0;
-          let orbScale = 0.28;
-
+          const { phase, progress: phaseProgress, timeLeft } = pacerStateAt(elapsed, breathConfig);
+          const orbScale = orbScaleFromBreathVolume(breathVolumeAtPhase(phase, phaseProgress));
           guideLog.note(now, elapsed / cycleDur, cycleDur);
-          if (elapsed < inhale * 1000) {
-              phase = 'Inhale';
-              phaseDur = inhale * 1000;
-              phaseProgress = phaseDur > 0 ? elapsed / phaseDur : 0;
-              timeLeft = (phaseDur - elapsed) / 1000;
-              orbScale = 0.28 + 0.72 * (0.5 - 0.5 * Math.cos(Math.PI * phaseProgress));
-          } else if (elapsed < (inhale + holdIn) * 1000) {
-              phase = 'Hold (Full)';
-              phaseDur = holdIn * 1000;
-              phaseProgress = phaseDur > 0 ? (elapsed - inhale * 1000) / phaseDur : 0;
-              timeLeft = (phaseDur - (elapsed - inhale * 1000)) / 1000;
-              orbScale = 1.0;
-          } else if (elapsed < (inhale + holdIn + exhale) * 1000) {
-              phase = 'Exhale';
-              phaseDur = exhale * 1000;
-              phaseProgress = phaseDur > 0 ? (elapsed - (inhale + holdIn) * 1000) / phaseDur : 0;
-              timeLeft = (phaseDur - (elapsed - (inhale + holdIn) * 1000)) / 1000;
-              orbScale = 1.0 - 0.72 * (0.5 - 0.5 * Math.cos(Math.PI * phaseProgress));
-          } else {
-              phase = 'Hold (Empty)';
-              phaseDur = holdOut * 1000;
-              phaseProgress = phaseDur > 0 ? (elapsed - (inhale + holdIn + exhale) * 1000) / phaseDur : 0;
-              timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
-              orbScale = 0.28;
-          }
 
           if (audioEnabledRef.current) {
               breathAudioEngine.update(phase, phaseProgress, audioConfigRef.current);
@@ -2397,7 +2450,7 @@ export const App: React.FC = () => {
                       accentHex: phase === 'Inhale' ? '#06b6d4' : phase === 'Exhale' ? '#10b981' : '#f59e0b',
                       sessionRemainingSec: null,
                       fadeFactor: 1,
-                      onToggleRun: () => setIsPacerRunning(false),
+                      onToggleRun: stopOrFinishSession,
                       onSetRateBpm: null,
                       secondaryAction: null
                   });
@@ -2405,10 +2458,11 @@ export const App: React.FC = () => {
           }
 
           // Only update root React state at 20 Hz if BreathStudioModule is mounted;
-          // otherwise only update on discrete phase transitions (~0.2 Hz)!
+          // otherwise only update on discrete phase transitions (~0.2 Hz). The state reads the breath
+          // clock itself, so an instrument's drawing loop never sees a progress stuck at the turn.
           if (studioOpen || phase !== lastPacerPhaseRef.current) {
               lastPacerPhaseRef.current = phase;
-              setPacerState({ phase, progress: phaseProgress, timeLeft, totalProgress: elapsed / cycleDur });
+              setPacerState(createLivePacerState(readPacerNow));
           }
       };
       frameId = requestAnimationFrame(loop);
@@ -2420,7 +2474,7 @@ export const App: React.FC = () => {
       const cfg = breathConfigRef.current;
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
       if (isPacerRunningRef.current) {
-          setIsPacerRunning(false);
+          stopOrFinishSession();
           protocolEndsAtRef.current = null;
           setProtocolRemainingSec(null);
           recordingKeeper.recordPacer({
@@ -2476,9 +2530,10 @@ export const App: React.FC = () => {
           next: { inhale: number; holdIn: number; exhale: number; holdOut: number },
           startIfStopped = false
       ) => {
-          setBreathConfig({ ...next });
           const cyc = next.inhale + next.holdIn + next.exhale + next.holdOut;
           const rateBpm = cyc > 0 ? Number((60 / cyc).toFixed(1)) : 6.0;
+          handOverToCentralPacer(rateBpm, cyc > 0 ? next.inhale / cyc : 0.42);
+          setBreathConfig({ ...next });
           if (cyc > 0) setResonantFreq(rateBpm);
           const nowMs = Date.now();
           cycleStartRef.current = nowMs;
@@ -2517,7 +2572,7 @@ export const App: React.FC = () => {
               holdOut: next.holdOut
           });
       },
-      []
+      [handOverToCentralPacer]
   );
 
   const handleSelectSessionDuration = useCallback((sec: SessionDurationSec) => {
@@ -2594,7 +2649,8 @@ export const App: React.FC = () => {
       const cfg = breathConfigRef.current;
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
       const snap = breathSessionBridge.getSnapshot();
-      if (snap && snap.isRunning && snap.onToggleRun) {
+      // Instruments also stop the guide themselves, at the end of a sweep. That is not the end of a session.
+      if (snap && snap.mode !== 'STANDARD' && snap.isRunning && snap.onToggleRun) {
           snap.onToggleRun();
       } else if (isPacerRunningRef.current) {
           setIsPacerRunning(false);
@@ -2609,6 +2665,12 @@ export const App: React.FC = () => {
           holdOut: cfg.holdOut
       });
   }, []);
+
+  // Instruments without pacer props (the reflex check) steer the same central pacer
+  useEffect(
+      () => breathSessionBridge.setController({ setRate: setGlobalPacerRate, stop: stopGlobalPacer }),
+      [setGlobalPacerRate, stopGlobalPacer]
+  );
 
   const stopOceanWaves = useCallback(() => {
       activeOceanNodesRef.current.forEach(src => {
@@ -2922,6 +2984,12 @@ export const App: React.FC = () => {
                 isIntuitive: globalLens === 'INTUITIVE'
             })
           : null;
+  // An instrument that was just left offers its replay in the same line
+  const { offered: offeredEnding } = useSessionEnding();
+  const visitEndingMessage =
+      offeredEnding && !completedSessionMessage
+          ? `${endingName(offeredEnding, globalLens === 'INTUITIVE')}: ${formatSessionDurationWords(offeredEnding.durationSec)} saved.`
+          : null;
 
   // One strip for everything live and global: recording, replay, finished sessions and short notices.
   const sessionStripProps: SessionStripProps = {
@@ -2938,9 +3006,10 @@ export const App: React.FC = () => {
       onStopReplay: exitReplay,
       onSeekReplay: handleSeekReplay,
       onToggleReplaySpeed: handleToggleReplaySpeed,
-      completedSessionMessage,
-      onSeeCompletedSummary: handleSeeCompletedSummary,
-      onDismissCompletedSession: handleDismissCompletedBanner,
+      completedSessionMessage: completedSessionMessage ?? visitEndingMessage,
+      onSeeCompletedSummary: visitEndingMessage ? sessionEnding.openOffer : handleSeeCompletedSummary,
+      seeCompletedLabel: visitEndingMessage ? 'See replay' : 'See summary',
+      onDismissCompletedSession: visitEndingMessage ? sessionEnding.dropOffer : handleDismissCompletedBanner,
       notice: sessionNotice,
       onDismissNotice: dismissSessionNotice
   };
@@ -3412,7 +3481,7 @@ export const App: React.FC = () => {
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} tvArPoles={safeDiagnostics.tvArPoles} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} chestRespBpm={chestRespBpm} isAccActive={isAccActive} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} sdnn={safeDiagnostics.sdnn} alpha1={safeDiagnostics.alpha1} alpha1Ready={safeDiagnostics.alpha1Ready} sampEn={safeDiagnostics.sampEn} rrIntervals={hrmData.rrIntervals} respRate={safeDiagnostics.respRate || safeDiagnostics.mechRespRate} hrCorrectedHrv={safeDiagnostics.hrCorrectedHrv} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} chestRespBpm={chestRespBpm} isPacerRunning={isPacerRunning} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'vagal_dynamics': return <VagalDynamicsModule key={id} bpm={hrmData.bpm} rrHistory={hrmData.rrIntervals} lastBeatTime={effectiveBeatTime} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} rmssd30s={safeDiagnostics.rmssd30s} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} chestRespBpm={chestRespBpm} isAccActive={isAccActive} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
-      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} diagnostics={safeDiagnostics} onLockFrequency={(freq, exhaleRatio = 0.5) => { setResonantFreq(freq); const cycle = 60 / Math.max(4, Math.min(8, freq)); const exhale = Math.round(cycle * exhaleRatio * 10) / 10; setBreathConfig({ inhale: Math.round((cycle - exhale) * 10) / 10, holdIn: 0, exhale, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} stopOceanWaves={stopOceanWaves} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} isAccActive={isAccActive} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
+      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} diagnostics={safeDiagnostics} onLockFrequency={(freq, exhaleRatio = 0.5) => { setGlobalPacerRate(freq, false, 1 - exhaleRatio); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} stopOceanWaves={stopOceanWaves} isSimulating={isSimulating || isReplaying} isConnected={isConnected} epochRejected={epochRejected} artifactRate={artifactRate} chestRespBpm={chestRespBpm} isAccActive={isAccActive} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} poincareExtended={safeDiagnostics.poincareExtended} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} isSimulating={isSimulating || isReplaying} pacerState={pacerState} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} rmssd30s={safeDiagnostics.rmssd30s} userAge={userAge} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} highOrderInfo={safeDiagnostics.highOrderInfo} guardrails={safeDiagnostics.dynamicHrvGuardrails} isSimulating={isSimulating || isReplaying} onJumpToModule={handleJumpToModule} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} rrIntervals={hrmData.rrIntervals} lastBeatTime={effectiveBeatTime} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
       case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} advancedComplexity={safeDiagnostics.advancedComplexity} cimvaCsd={safeDiagnostics.cimvaCsd} ddfa={safeDiagnostics.ddfa} distEntropy={safeDiagnostics.distEntropy} sampEn={safeDiagnostics.sampEn} cimvaBaseline={cimvaBaseline} onCaptureCimvaBaseline={captureCimvaBaseline} onClearCimvaBaseline={clearCimvaBaseline} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} isSimulating={isSimulating || isReplaying} epochRejected={epochRejected} artifactRate={artifactRate} isConnected={isConnected} hasNativeRr={!hrmData.heartRateOnly} lastBeatTime={effectiveBeatTime} rrIntervals={hrmData.rrIntervals} chestRespBpm={chestRespBpm} pacerState={pacerState} breathConfig={breathConfig} isPacerRunning={isPacerRunning} onSetPacerRate={setGlobalPacerRate} onStopPacer={stopGlobalPacer} onOpenBreathPacer={handleOpenBreathPacer} {...commonProps} />;
@@ -3829,7 +3898,6 @@ export const App: React.FC = () => {
                       isDarkMode={isDarkMode}
                       primaryColor={uiConfig.primaryColor}
                       onOpenSearch={() => setSearchOpen(true)}
-                      onOpenSuiteInfo={openModuleInfo}
                       gridMode={gridMode}
                       onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
                       activeModuleIds={moduleOrder}
@@ -3886,6 +3954,7 @@ export const App: React.FC = () => {
                       onUndoEntry={handleUndoEntry}
                       onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
                       onOpenCoherenceMemory={() => handleOpenSuite('dyadic_memory_suite', 'coherence_memory')}
+                      onOpenInstrument={handleJumpToModule}
                       onExportSessionPng={handleExportSessionPng}
                       isConnected={isConnected}
                       isSimulating={isSimulating}
@@ -3945,6 +4014,7 @@ export const App: React.FC = () => {
                 isDarkMode={isDarkMode}
               />
             )}
+            <SessionEndingSheet isDarkMode={isDarkMode} isAlien={footerTab === 'alien'} onOpenSummary={handleSeeCompletedSummary} onUndoEntry={handleUndoEntry} />
             {/* Heart circle: shares this device's beats once a circle is joined, and answers invite links */}
             <CircleBridge hrmData={hrmData} coherenceScore={spectralMetrics.coherenceScore} isDemo={isSimulating || isReplaying} isConnected={isConnected} isDarkMode={isDarkMode} onOpenTwoHeartSync={() => handleOpenSuite('dyadic_memory_suite', 'dyadic_sync')} />
           </div>

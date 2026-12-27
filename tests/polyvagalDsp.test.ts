@@ -507,7 +507,7 @@ test('Unified Breath Pacer linkage & state-adaptive protocol recommendation neve
     modeLabel: 'Standard',
     isRunning: true,
     phaseLabel: 'Inhale',
-    orbScale: 0.65,
+    orbScale: 0.64,
     progress: 0.5,
     timeText: '2.0s',
     metaText: '5.5/m',

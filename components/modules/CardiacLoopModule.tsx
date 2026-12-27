@@ -1589,6 +1589,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
+      journeyValue={status.isWarmingUp || isFrozen ? null : cons}
       headerContent={
         <div className="flex items-center gap-2">
           {effectiveSim && (

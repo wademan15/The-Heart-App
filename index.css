@@ -119,6 +119,9 @@
   --ht-font-display: 'Fraunces', 'Cormorant Garamond', Georgia, serif;
   --ht-font-body: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
   --ht-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --ht-title-tracking: -0.012em;
+  --ht-title-weight: 600;
+  --ht-word-gap: 0.06em;
 }
 
 /* =========================================================================
@@ -154,7 +157,32 @@
 
 .heart-display-font {
   font-family: var(--ht-font-display);
-  letter-spacing: -0.015em;
+  font-weight: var(--ht-title-weight);
+  letter-spacing: var(--ht-title-tracking);
+}
+
+/* Page titles (Lab, Journey, You) wear the theme's title face without having to ask for it. Card and
+   instrument titles (14 to 17px) stay in the body face, which is cleaner at that size. */
+:where([data-heart-workspace="true"]) h1:not(.font-mono) {
+  font-family: var(--ht-font-display);
+  font-weight: var(--ht-title-weight);
+}
+
+/* Plus Jakarta Sans has a narrow space (0.17em), so small words run together without this */
+body {
+  word-spacing: var(--ht-word-gap);
+}
+:where(button, input, select, textarea) {
+  word-spacing: inherit;
+}
+
+/* Readouts: even-width digits, and "--" or "<=" stay as typed instead of joining into one glyph */
+.font-mono {
+  font-variant-ligatures: none;
+  word-spacing: 0;
+}
+.font-mono .font-sans {
+  word-spacing: var(--ht-word-gap);
 }
 
 .heart-card-elevated {
@@ -604,12 +632,60 @@ html[data-motion='calm'] *::after {
 }
 
 /* =========================================================================
-   Phone (<640px) Picture-First Layout for Lab Suite Instruments
+   Picture-First Layout for Lab Suite Instruments
    - Scoped strictly to embedded suite instruments ([data-suite-instrument-body="true"])
    - Pure CSS ordering: never remounts canvases on rotation or duplicates charts
-   - Desktop and tablet (>=640px) layouts are untouched
+   - Every width: the live picture comes right after the title row, controls and cards under it
+   - Phones (<640px) also unfold the Intuitive card grid and cap tall pictures
    - Keep :has() selectors shallow so rapid live text updates avoid broad invalidation
    ========================================================================= */
+/* Empirical Lens, every width (top-level container only; multi-block Empirical panels use
+   explicit order-[-20] classes in JSX instead of deep :has() selectors). */
+[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > * {
+  margin-top: 0;
+}
+
+[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])):not(:is([data-live-picture], :has([data-live-picture])) ~ *) {
+  order: -20;
+}
+
+[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])) ~ * {
+  order: 10;
+}
+
+/* Intuitive Bento, tablet and desktop: the card grid keeps its columns and moves above the
+   command bar as one block. */
+@media (min-width: 640px) {
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]),
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > *,
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > * {
+    margin-top: 0;
+    order: 10;
+  }
+
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]),
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > .grid:has(> [data-intuitive-bento-card="true"]) {
+    order: -20;
+  }
+
+  [data-suite-instrument-body="true"] > div:has(> [data-intuitive-command-bar="true"]) > [data-intuitive-command-bar="true"],
+  [data-suite-instrument-body="true"] > div > div:has(> [data-intuitive-command-bar="true"]) > [data-intuitive-command-bar="true"] {
+    order: -10;
+  }
+}
+
 @media (max-width: 639px) {
   /* 1. Intuitive Bento (1 or 2 levels under embedded body): main picture card first,
         IntuitiveCommandBar directly beneath it, notices / secondary cards underneath. */
@@ -655,27 +731,7 @@ html[data-motion='calm'] *::after {
     order: 25;
   }
 
-  /* 2. Empirical Lens (top-level container only; multi-block Empirical panels use
-        explicit max-sm:order-[-20] classes in JSX instead of deep :has() selectors). */
-  [data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  [data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > * {
-    margin-top: 0;
-  }
-
-  [data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])):not(:is([data-live-picture], :has([data-live-picture])) ~ *) {
-    order: -20;
-  }
-
-  [data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])) ~ * {
-    order: 10;
-  }
-
-  /* 3. Cap overly tall pictures on phones so pictureBottom stays at or above footerTop
+  /* 2. Cap overly tall pictures on phones so pictureBottom stays at or above footerTop
         while keeping chart labels >= 9px and non-overlapping. */
   [data-suite-instrument-body="true"] [data-live-picture],
   [data-suite-instrument-body="true"] div:has(> [data-live-picture="canvas"]:only-child),

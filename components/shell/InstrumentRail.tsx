@@ -211,7 +211,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       </div>
 
       {/* Footer: how big the instrument is, or what the filter found */}
-      <div className={`px-3.5 py-2.5 border-t text-[11px] font-mono text-slate-500 shrink-0 ${borderCls}`}>
+      <div className={`px-3.5 py-2.5 border-t text-[11px] text-slate-500 shrink-0 ${borderCls}`}>
         {q
           ? `${matchCount} of ${LAB_INSTRUMENT_COUNT} instruments match`
           : `${LAB_INSTRUMENT_COUNT} instruments in ${LAB_SUITE_COUNT} suites`}

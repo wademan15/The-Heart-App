@@ -607,7 +607,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <Icon size={14} className={selected ? 'text-cyan-700 dark:text-cyan-400 shrink-0' : 'text-slate-500 shrink-0'} />
                     <div className="min-w-0">
                       <div className="text-xs font-medium leading-snug break-words">{item.label}</div>
-                      <div className="text-[11px] font-mono text-slate-500 leading-snug break-words">
+                      <div className="text-[11px] text-slate-500 leading-snug break-words">
                         {item.sublabel}
                         {item.desktopHint && (
                           <span className="hidden sm:inline">{` (${item.desktopHint})`}</span>
@@ -615,7 +615,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-500">
+                  <div className="flex items-center gap-2 shrink-0 text-[10px] text-slate-500">
                     <span>{item.category}</span>
                     {selected && <ArrowRight size={12} className="text-cyan-700 dark:text-cyan-400" />}
                   </div>

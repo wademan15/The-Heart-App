@@ -2359,6 +2359,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
           ? `${peakF !== null ? `${peakF.toFixed(2)} Hz` : '0.10 Hz'} · ${isIntuitive ? cohState.intuitiveWord : `Ratio ${cohRatio.toFixed(2)}`}`
           : 'Warming up'
       }}
+      journeyValue={sum && !sqi.signalNoisy ? cohRatio : null}
       headerContent={
         <HeaderStatusReadout
           label={

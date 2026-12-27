@@ -8,7 +8,7 @@ import { formatLength } from '../../utils/formatLength';
  * It only exists while it has something to say:
  *  - a raw recording is running (timer + Stop & Save),
  *  - a saved recording is replaying (pause, speed, scrub, exit),
- *  - a guided breath session finished away from Home (summary link + dismiss),
+ *  - a guided breath session finished away from Home, or an instrument was just left (link + dismiss),
  *  - the app has a short notice to show (saved a file, could not find a camera).
  *
  * It lives inside the sticky header shell so the measured --shell-header-h
@@ -33,6 +33,7 @@ export interface SessionStripProps {
   onToggleReplaySpeed?: () => void;
   completedSessionMessage?: string | null;
   onSeeCompletedSummary?: () => void;
+  seeCompletedLabel?: string;
   onDismissCompletedSession?: () => void;
   notice?: string | null;
   onDismissNotice?: () => void;
@@ -55,6 +56,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
   onToggleReplaySpeed,
   completedSessionMessage = null,
   onSeeCompletedSummary,
+  seeCompletedLabel = 'See summary',
   onDismissCompletedSession,
   notice = null,
   onDismissNotice
@@ -182,7 +184,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
                     : 'border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                 }`}
               >
-                See summary
+                {seeCompletedLabel}
               </button>
             )}
             {onDismissCompletedSession && (

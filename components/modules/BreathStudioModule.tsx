@@ -1961,16 +1961,16 @@ export const BreathStudioModule: React.FC<Props> = ({
           let scale = 0.45;
           let hex = '#06b6d4';
           if (ps.phase === 'Inhale') {
-            scale = 0.30 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.70;
+            scale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
             hex = '#06b6d4';
           } else if (ps.phase === 'Hold (Full)') {
             scale = 1.0;
             hex = '#f59e0b';
           } else if (ps.phase === 'Exhale') {
-            scale = 0.30 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.70;
+            scale = 0.28 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.72;
             hex = '#10b981';
           } else {
-            scale = 0.30;
+            scale = 0.28;
             hex = '#a855f7';
           }
           lv.phaseLabel = ps.phase;
@@ -2036,17 +2036,17 @@ export const BreathStudioModule: React.FC<Props> = ({
             lv.subCaption = `Loop ${t.toFixed(1)} / ${total.toFixed(1)} s`;
             lv.cycleFrac = t / total;
             lv.progress = p;
-            if (blk.type === 'INHALE') lv.targetScale = 0.30 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.70;
+            if (blk.type === 'INHALE') lv.targetScale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
             else if (blk.type === 'HOLD_FULL') lv.targetScale = 1.0;
-            else if (blk.type === 'EXHALE') lv.targetScale = 0.30 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.70;
-            else lv.targetScale = 0.30;
+            else if (blk.type === 'EXHALE') lv.targetScale = 0.28 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.72;
+            else lv.targetScale = 0.28;
 
             if (canEmitAudio) {
               breathAudioEngine.update(blk.type, p, audioConfigRef.current);
             }
           } else {
             lv.phaseLabel = 'Rest Gap';
-            lv.targetScale = 0.30;
+            lv.targetScale = 0.28;
             lv.accentHex = '#64748b';
             lv.countdownText = `${t.toFixed(1)} s`;
             lv.subCaption = `Loop ${total.toFixed(1)} s`;
@@ -2091,7 +2091,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
         if (gPhase === 'USER_INHALE') {
           const p = Math.min(1, elSec / 12);
-          lv.targetScale = 0.30 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.70;
+          lv.targetScale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
           lv.phaseLabel = 'Measuring Inhale';
           lv.accentHex = '#06b6d4';
           lv.countdownText = `${elSec.toFixed(1)} s`;
@@ -2111,15 +2111,15 @@ export const BreathStudioModule: React.FC<Props> = ({
           lv.progress = p;
 
           if (gPhase === 'INHALE') {
-            lv.targetScale = 0.30 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.70;
+            lv.targetScale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
             lv.phaseLabel = 'Inhale';
             lv.accentHex = '#06b6d4';
           } else if (gPhase === 'EXHALE') {
-            lv.targetScale = 0.30 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.70;
+            lv.targetScale = 0.28 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.72;
             lv.phaseLabel = 'Exhale';
             lv.accentHex = '#10b981';
           } else {
-            lv.targetScale = 0.30;
+            lv.targetScale = 0.28;
             lv.phaseLabel = 'Still Point';
             lv.accentHex = '#f59e0b';
           }

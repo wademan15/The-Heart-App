@@ -919,7 +919,7 @@ export function resolvePolyvagalPacerState(params: {
     const phaseLabel = bridgeSnap.phaseLabel || 'Breathing';
     const progress = clamp(bridgeSnap.progress, 0, 1);
     const orbScale = Number.isFinite(bridgeSnap.orbScale) ? bridgeSnap.orbScale : 0.65;
-    const volume01 = clamp((orbScale - 0.3) / 0.7, 0, 1);
+    const volume01 = clamp((orbScale - 0.28) / 0.72, 0, 1);
     const isHoldEmpty = /hold.*empty|empty|retention/i.test(phaseLabel);
     const isHoldFull = /hold.*full|full|top/i.test(phaseLabel);
     const isExhale = isHoldEmpty || /exhale|out|recover/i.test(phaseLabel);

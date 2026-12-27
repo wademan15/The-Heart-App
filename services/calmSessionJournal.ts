@@ -2,6 +2,7 @@ import { appendCoherenceSession } from './coherenceMemory.ts';
 import type { AlienChamberId, AlienLookIndex } from '../components/alien/alienTypes.ts';
 import type { CosmicContext } from './cosmicContext.ts';
 import type { QuickBreathProtocolId } from './workspacePrefs.ts';
+import type { SessionReplay } from './sessionReplay.ts';
 
 export type HowIFeelTag = 'Lighter' | 'Steady' | 'Focused' | 'Rested';
 export type PracticeContextTag = 'Work Reset' | 'Morning' | 'Caffeine' | 'Pre-Sleep';
@@ -40,6 +41,8 @@ export interface CalmPracticeEntry {
   swingBpm?: number;
   /** `beforeBalance` and `afterBalance` both come from the resting formula. Older entries mix two scales. */
   restBalance?: true;
+  /** What the heart did, drawn from the session's own beats. */
+  replay?: SessionReplay;
 }
 
 export interface RhythmPathSummary {
@@ -185,11 +188,12 @@ export function subscribeCalmJournal(listener: JournalListener): () => void {
   };
 }
 
-export function appendCalmEntry(
-  input: Omit<CalmPracticeEntry, 'id' | 'timestamp' | 'dateKey'> & { timestamp?: number }
-): { entry: CalmPracticeEntry; entries: CalmPracticeEntry[] } {
+type CalmEntryInput = Omit<CalmPracticeEntry, 'id' | 'timestamp' | 'dateKey'> & { timestamp?: number };
+
+/** A finished session as an entry, without saving it. A demo ends here. */
+export function makeCalmEntry(input: CalmEntryInput): CalmPracticeEntry {
   const ts = typeof input.timestamp === 'number' && Number.isFinite(input.timestamp) ? input.timestamp : Date.now();
-  const entry: CalmPracticeEntry = {
+  return {
     ...input,
     id: `calm-${ts}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: ts,
@@ -201,6 +205,10 @@ export function appendCalmEntry(
     beforeHrvMs: Math.round(Number.isFinite(input.beforeHrvMs) ? input.beforeHrvMs : 0),
     afterHrvMs: Math.round(Number.isFinite(input.afterHrvMs) ? input.afterHrvMs : 0)
   };
+}
+
+export function appendCalmEntry(input: CalmEntryInput): { entry: CalmPracticeEntry; entries: CalmPracticeEntry[] } {
+  const entry = makeCalmEntry(input);
 
   // STRICT HARDWARE ISOLATION: only mirror sessions from a real sensor (strap or camera) into Coherence Memory
   if (isMeasuredSource(entry.source) && entry.kind !== 'retention') {
@@ -247,7 +255,9 @@ function dayNumberFromKey(dateKey: string): number {
 
 export function computeRhythmPath(
   entries: CalmPracticeEntry[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  /** Days with a saved instrument visit. A day counts once, whatever was done on it. */
+  instrumentDayKeys: readonly string[] = []
 ): RhythmPathSummary {
   const realEntries = entries.filter(e => e.source !== 'demo');
   const todayNum = dayNumberFromKey(toDateKey(nowMs));
@@ -255,6 +265,8 @@ export function computeRhythmPath(
   for (const e of realEntries) {
     activeDayNums.add(dayNumberFromKey(e.dateKey || toDateKey(e.timestamp)));
   }
+
+  for (const key of instrumentDayKeys) activeDayNums.add(dayNumberFromKey(key));
 
   let activeDays7d = 0;
   let activeDays14d = 0;
@@ -304,7 +316,7 @@ export function computeRhythmPath(
   const statusLabel: RhythmPathSummary['statusLabel'] =
     chainDays >= 3 || activeDays7d >= 4
       ? 'Steady Momentum'
-      : activeDays7d >= 1 || realEntries.length > 0
+      : activeDays7d >= 1 || activeDayNums.size > 0
         ? 'Building Rhythm'
         : 'Ready Whenever You Are';
 

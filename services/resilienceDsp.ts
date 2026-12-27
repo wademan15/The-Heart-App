@@ -757,7 +757,7 @@ export function resolveResilienceBreathContext(
     }
     const swell =
       typeof input.bridgeOrbScale === 'number' && Number.isFinite(input.bridgeOrbScale)
-        ? clamp((input.bridgeOrbScale - 0.3) / 0.7, 0, 1)
+        ? clamp((input.bridgeOrbScale - 0.28) / 0.72, 0, 1)
         : null;
     return {
       source: 'PACER',

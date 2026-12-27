@@ -1376,7 +1376,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     // Subtle linked Breath Pacer phase bar on far right when global Breath Pacer is running
     const bSnap = breathSessionBridge.getSnapshot();
     if (bSnap && bSnap.isRunning && Number.isFinite(bSnap.orbScale)) {
-      const vol = Math.max(0, Math.min(1, (bSnap.orbScale - 0.3) / 0.7));
+      const vol = Math.max(0, Math.min(1, (bSnap.orbScale - 0.28) / 0.72));
       const bx = padL + w + 5;
       const barH = Math.max(4, vol * h);
       ctx.save();

@@ -86,7 +86,7 @@ test('resolveLinkedPacerState mirrors breathSessionBridge snapshots including Co
     modeLabel: 'Composer',
     isRunning: true,
     phaseLabel: 'Exhale',
-    orbScale: 0.65,
+    orbScale: 0.64,
     progress: 0.5,
     timeText: '2.8s',
     metaText: '5.5/m',

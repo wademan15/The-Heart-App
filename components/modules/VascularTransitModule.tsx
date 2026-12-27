@@ -1689,6 +1689,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       coachingAccentColor={gate.thermalCooling ? '#f59e0b' : '#f43f5e'}
       haloAccentHex={gate.signalOk ? '#2dd4bf' : '#f43f5e'}
       haloIntensity={haloIntensity}
+      journeyValue={gate.signalOk && ptt > 0 ? ptt : null}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout
