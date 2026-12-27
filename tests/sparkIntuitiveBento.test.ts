@@ -56,7 +56,17 @@ test('computeSparkIntuitiveSummary maps calm delay and flags RR-only straps', ()
   });
   assert.equal(ready.ready, true);
   assert.ok(ready.relaxedPacingPct !== null && ready.relaxedPacingPct >= 68);
-  assert.equal(ready.tierLabel, 'Calm & Unhurried');
+  assert.equal(ready.tierLabel, 'Long Gap', 'without a saved rest it only says what the gap is');
+  const quick = computeSparkIntuitiveSummary({
+    gate: { ...baseGate, pepMs: 84 },
+    zScore: null,
+    slope: 0,
+    activeBaseline: null,
+    calibActive: false,
+    calibRemainingSec: 0
+  });
+  assert.equal(quick.tierLabel, 'Short Gap');
+  assert.notEqual(quick.tierTone, 'amber', 'no alarm before the person has a rest to compare with');
   assert.equal(ready.directionValue, 'Settling Down');
   assert.equal(ready.gapValue, '112 ms');
 

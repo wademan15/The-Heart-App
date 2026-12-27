@@ -264,6 +264,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
             {canStartBreathGuide && (
               <button
                 type="button"
+                data-breath-twin="true"
                 onClick={onToggleBreathGuide}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                   linkedPacer

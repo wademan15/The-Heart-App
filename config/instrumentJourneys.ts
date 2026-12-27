@@ -148,7 +148,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => (d.oddBeats && d.oddBeats.beats >= 20 ? (1 - d.oddBeats.odd / d.oddBeats.beats) * 100 : null)
   }),
   // Nonlinear
-  resilience: pct('Rich patterns', 'Distribution entropy', 70, {
+  resilience: pct('Variety in your beats', 'Distribution entropy', 70, {
     read: d => (d.distEntropy?.ready ? positive(d.distEntropy.distEn * 100) : null)
   }),
   lorenz: {

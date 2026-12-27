@@ -4,7 +4,8 @@ import { McgIntuitiveBento } from './mcg/McgIntuitiveBento';
 import { McgEmpiricalBento } from './mcg/McgEmpiricalBento';
 import {
   buildMcgIntuitiveCoaching,
-  computeMcgIntuitiveSummary
+  computeMcgIntuitiveSummary,
+  fieldShareText
 } from './mcg/mcgIntuitiveCanvas';
 import { Magnet } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
@@ -1596,8 +1597,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       headerContent={
         <HeaderStatusReadout
           label={copy.headerLabel}
-          value={plain ? `${intuitiveSummary.nearFieldSharePct ?? '--'}` : fmt.value}
-          unit={plain ? (intuitiveSummary.nearFieldSharePct !== null ? '%' : undefined) : fmt.unit}
+          value={plain ? (intuitiveSummary.nearFieldSharePct === null ? '--' : fieldShareText(intuitiveSummary.nearFieldSharePct)) : fmt.value}
+          unit={plain ? 'of the field' : fmt.unit}
           accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
         />
       }

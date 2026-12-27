@@ -77,13 +77,16 @@ export interface McgCoachingInput {
 const clamp = (v: number, lo: number, hi: number): number =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
 
+/** A share of the field at the chest skin, as text that never rounds a faint field to nothing. */
+export const fieldShareText = (pct: number): string =>
+  pct >= 10 ? `${Math.round(pct)}%` : pct >= 0.1 ? `${pct.toFixed(1)}%` : '<0.1%';
+
 export function computeMcgIntuitiveSummary(
   input: McgIntuitiveSummaryInput
 ): McgIntuitiveSummary {
   const clampedCm = clamp(input.probeCm, PROBE_MIN_CM, PROBE_MAX_CM);
   const probeIn = clampedCm / 2.54;
   const ratioToChest = Math.pow(R0_CM / clampedCm, 3);
-  const logShare = clamp((Math.log10(Math.max(1e-5, ratioToChest)) + 4.43) / 4.43, 0, 1);
   const closeZonePct = clamp(Math.round(bentovBoundaryPct(clampedCm)), 1, 100);
 
   const pulseDrivePct =
@@ -94,21 +97,17 @@ export function computeMcgIntuitiveSummary(
         : input.signalMode === 'WARMING_UP'
           ? clamp(Math.round(input.warmupPct), 0, 99)
           : clamp(
-              Math.round(
-                50 +
-                  (input.effectiveCarrierAmpMv / REF_CARRIER_AMP_MV - 1) * 35 +
-                  input.coherenceScore * 0.25
-              ),
-              15,
-              100
+              Math.round((input.effectiveCarrierAmpMv / REF_CARRIER_AMP_MV) * 100),
+              0,
+              200
             );
 
   const nearFieldSharePct =
     input.signalMode === 'WARMING_UP' && input.warmupPct === 0
       ? null
-      : clamp(Math.round(0.65 * (logShare * 100) + 0.35 * closeZonePct), 1, 100);
+      : clamp(ratioToChest * 100, 0, 100);
 
-  let tierLabel = 'Close Aura';
+  let tierLabel = 'Close In';
   let tierTone: McgCoachingTone = 'teal';
   if (nearFieldSharePct === null) {
     tierLabel = 'Warming Up';
@@ -120,7 +119,7 @@ export function computeMcgIntuitiveSummary(
     tierLabel = 'Right at Chest';
     tierTone = 'teal';
   } else if (clampedCm <= 15) {
-    tierLabel = 'Close Aura';
+    tierLabel = 'Close In';
     tierTone = 'teal';
   } else if (clampedCm <= 50) {
     tierLabel = 'Fading Softly';
@@ -299,12 +298,12 @@ export function drawMcgFieldDialCanvas(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
   ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
+  ctx.fillText(opts.pct !== null ? fieldShareText(opts.pct) : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
   ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
   ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.12))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.fillText(
-    opts.pct !== null ? 'CHEST STRENGTH' : 'MAGNETIC FIELD',
+    opts.pct !== null ? 'FIELD LEFT' : 'MAGNETIC FIELD',
     cx,
     cy + radius * 0.28,
     Math.round(innerR * 1.62)

@@ -209,7 +209,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
         coaching={coaching}
         primary={
           canControlPacer ? (
-            <button type="button" onClick={onToggleUnifiedPacer} className={linkedPacerRunning ? btnCls : primaryBtnCls}>
+            <button data-breath-twin="true" type="button" onClick={onToggleUnifiedPacer} className={linkedPacerRunning ? btnCls : primaryBtnCls}>
               {linkedPacerRunning ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
               {linkedPacerRunning
                 ? linkedRateBpm

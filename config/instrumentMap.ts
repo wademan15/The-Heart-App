@@ -22,12 +22,29 @@ export interface InstrumentMapSuite extends InstrumentMapEntry {
   id: ConsolidatedSuiteId;
   subtitle: string;
   intuitiveSubtitle: string;
+  /** What a person opens this suite to find out. */
+  question: string;
   instruments: InstrumentMapEntry[];
 }
 
 /** Tabs that live inside a suite without a catalog entry of their own. */
 const EXTRA_TAB_TITLES: Record<string, string> = {
   reflex_battery: 'Provocative Reflex Battery'
+};
+
+type LabSuiteId = Exclude<ConsolidatedSuiteId, 'holistic_dashboard'>;
+
+const SUITE_QUESTIONS: Record<LabSuiteId, string> = {
+  master_vagal_hub: 'How easily do I calm down and bounce back?',
+  resonance_suite: 'What does my breath do to my heart?',
+  clinical_ecg_suite: 'What does each beat look like?',
+  nonlinear_suite: 'What patterns live between my beats?',
+  mechanics_somatic_suite: 'How does my heart move my body?',
+  acoustic_harmonic_suite: 'What does my heart sound like?',
+  contemplative_lab_suite: 'How well can I feel my own heart?',
+  frontier_3d_suite: 'What shape does my heart make?',
+  dyadic_memory_suite: 'Who and what does my heart move with?',
+  diagnostics_telemetry_suite: 'Can I trust the signal?'
 };
 
 function toEntry(id: string): InstrumentMapEntry {
@@ -52,6 +69,7 @@ export const INSTRUMENT_MAP: InstrumentMapSuite[] = SUITE_CATALOG.filter(s => s.
     keywords: suite.keywords,
     subtitle,
     intuitiveSubtitle: copy?.howTo.summary ?? subtitle,
+    question: SUITE_QUESTIONS[suite.id as LabSuiteId],
     instruments: [...(spec?.memberModuleIds ?? []), ...(spec?.extraTabIds ?? [])].map(toEntry)
   };
 });
