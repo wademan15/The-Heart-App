@@ -521,7 +521,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       flashAudioNotice(
         plain
           ? 'Master audio is muted — unmute app audio in the top bar to hear heartbeat clicks.'
-          : 'Master audio muted — unmute global app audio to enable QRS Beat Click.'
+          : 'Master audio muted — unmute global app audio to enable QRS Beat Tone.'
       );
     }
   }, [flashAudioNotice, plain]);
@@ -1244,15 +1244,15 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         reportInRail: clickOn,
         buttonLabel: clickOn
           ? plain
-            ? 'Mute Click'
+            ? 'Mute Tone'
             : 'Mute QRS'
           : plain
-            ? 'Beat Click'
-            : 'QRS Click',
-        profileLabel: plain ? 'Heartbeat Click' : 'QRS Beat Click',
+            ? 'Beat Tone'
+            : 'QRS Tone',
+        profileLabel: plain ? 'Heartbeat Tone' : 'QRS Beat Tone',
         tuningSummary: plain
-          ? 'Soft tick on each heartbeat'
-          : 'Soft 660 Hz pulse on each detected R peak'
+          ? 'Soft tone on each heartbeat'
+          : 'Soft tone in your key on each detected R peak'
       }}
       coachingPrefix={plain ? undefined : isFrozen ? L.frozenPrefix : L.livePrefix}
       coachingAccentColor={chart.heart}
@@ -1426,15 +1426,15 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 active={clickOn}
                 onClick={toggleClick}
                 icon={clickOn ? <Volume2 size={11} /> : <VolumeX size={11} />}
-                label={clickOn ? (plain ? 'Click On' : 'QRS On') : 'Muted'}
+                label={clickOn ? (plain ? 'Tone On' : 'QRS On') : 'Muted'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 title={
                   clickOn
                     ? plain
-                      ? 'Mute beat click'
-                      : 'Mute QRS beat click'
-                    : 'Play a soft 660 Hz tick on each detected heartbeat'
+                      ? 'Mute beat tone'
+                      : 'Mute QRS beat tone'
+                    : 'Play a soft tone in your key on each detected heartbeat'
                 }
               />
               <ActionToggleButton

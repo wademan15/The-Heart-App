@@ -43,3 +43,12 @@ test('Text smaller than 10 px does not grow', () => {
 test('Agents are pointed at the cohesion contract', () => {
   assert.match(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'), /docs\/COHESION_CONTRACT\.md/);
 });
+
+test('Beat sounds fade in instead of starting sharply', () => {
+  // The Alien engine is checked by ear and by its own tests while its soundscapes are being built.
+  const files = sourceFiles('services').filter(f => !f.endsWith('alienAudioEngine.ts'));
+  for (const f of files) {
+    const sharp = fs.readFileSync(f, 'utf8').match(/RampToValueAtTime\([^;]*\+ 0\.00\d+\)/g) ?? [];
+    assert.deepEqual(sharp, [], `${path.basename(f)}: a sound reaches full volume in under 10 ms`);
+  }
+});
