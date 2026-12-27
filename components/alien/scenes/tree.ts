@@ -2,12 +2,14 @@
  * II-B: an old tree standing in open country at night. It is grown the way a real one grows, each twig
  * reaching for its own patch of light, with bark, roots and leaves. What is not ordinary is what lives in it:
  * every beat starts in the hollow of the trunk, climbs under the bark and runs out through the roots.
- * As the rhythm comes alive at every scale, more of the crown wakes, and leaves of light let go and rise.
+ * The crown is the person's coherence. Lose it and the leaves let go, one after another, and lie in the grass;
+ * find it and they grow back, blossoms open among them, and fruit swells for as long as it is held.
  */
 
 import * as THREE from 'three';
 import { NOISE_GLSL, TAU, grains, hash, lightGrains, mix, smoothstep, type GlassTextures } from '../livingGlassKit.ts';
 import { createLandscape, horizonOf, viewY } from './landscape.ts';
+import { SHED_GLSL, TURNS, createShedding } from './shedding.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 /** Where the soil is, in the tree's own space. */
@@ -186,7 +188,7 @@ export function buildTree(_tex: GlassTextures): GlassScene {
   group.add(land.mesh);
   const { chains, twigs } = growTree();
   const uniforms: Record<string, THREE.IUniform> = {
-    uT: { value: 0 }, uBreath: { value: 0.5 }, uGold: { value: 0 }, uLit: { value: 0 }, uPulse: { value: 0 }, uHollow: { value: new THREE.Vector2(trunkAt(0.50).x + 0.03, trunkAt(0.50).y) },
+    uT: { value: 0 }, uBreath: { value: 0.5 }, uGold: { value: 0 }, uLit: { value: 0 }, uPulse: { value: 0 }, uFull: { value: 0 }, uHollow: { value: new THREE.Vector2(trunkAt(0.50).x + 0.03, trunkAt(0.50).y) },
     uAges: { value: [99, 99, 99, 99, 99] }
   };
 
@@ -253,7 +255,7 @@ export function buildTree(_tex: GlassTextures): GlassScene {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uT, uBreath, uGold, uLit, uPulse; uniform float uAges[5]; uniform vec2 uHollow;
+      uniform float uT, uBreath, uGold, uLit, uPulse, uFull; uniform float uAges[5]; uniform vec2 uHollow;
       varying vec3 vN, vP, vBark, vInfo; varying vec3 vAlong; ${NOISE_GLSL} ${LIGHT}
       // Long plates with wandering cracks between them: distance to the nearest crack, and which plate this is
       vec3 bark(vec2 w, float many) {
@@ -283,7 +285,7 @@ export function buildTree(_tex: GlassTextures): GlassScene {
         n = normalize(n + (side * hx + up * hy * 0.5) * 1.5 * big + (rough - 0.5) * 0.35 * side);
         vec3 eye = normalize(cameraPosition - vec3(vP.x, vP.y + ${LIFT.toFixed(2)}, vP.z));
         // Shade gathers low in the crown and under the limbs
-        float under = mix(0.45, 1.0, smoothstep(0.9, -0.5, vP.y));
+        float under = mix(mix(0.95, 0.45, uFull), 1.0, smoothstep(0.9, -0.5, vP.y));
         vec3 skin = mix(vec3(0.34, 0.30, 0.27), vec3(0.62, 0.56, 0.50), rough) * (0.25 + 0.75 * high);
         float moss = smoothstep(0.45, 0.75, n.y * 0.5 + 0.35 + (rough - 0.5) * 0.7) * smoothstep(0.03, 0.10, r);
         skin = mix(skin, vec3(0.16, 0.34, 0.30), moss * 0.55 * (1.0 - g * 0.5));
@@ -336,30 +338,39 @@ export function buildTree(_tex: GlassTextures): GlassScene {
   leaf.setAttribute('aRnd', new THREE.InstancedBufferAttribute(rnd, 4));
   leaf.setAttribute('aOut', new THREE.InstancedBufferAttribute(out, 3));
   leaf.instanceCount = LEAVES;
+  const leafLife = createShedding(3.4, 0.03);
   const leaves = new THREE.Mesh(leaf, new THREE.ShaderMaterial({
-    uniforms,
+    uniforms: { ...uniforms, uShed: leafLife.uniform },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       uniform float uT, uBreath, uLit, uGold, uPulse; uniform float uAges[5];
       attribute vec4 aAt, aRnd; attribute vec3 aOut;
-      varying vec2 vUv; varying vec3 vN, vOut; varying float vG, vLight, vTone, vIn; ${NOISE_GLSL} ${SWAY}
+      varying vec2 vUv; varying vec3 vN, vOut; varying float vG, vLight, vTone, vIn; ${NOISE_GLSL} ${SWAY} ${SHED_GLSL}
       void main() {
         vUv = position.xy;
-        // A scattered crown is thin and its leaves hang half closed. It fills as the rhythm comes alive
-        float open = smoothstep(aRnd.x * 0.75, aRnd.x * 0.75 + 0.35, uLit), size = (0.036 + 0.032 * aRnd.y) * (0.66 + 0.40 * open);
-        float turn = aRnd.z * 6.28318, nod = mix(1.9, 0.9, open) + (aRnd.w - 0.5) * 1.3 + 0.16 * sin(uT * (0.9 + aRnd.x * 0.8) + aRnd.y * 40.0);
+        vec3 s = shed(floor(fract(aRnd.x * 7.31 + aRnd.w * 3.7) * ${TURNS}.0), aRnd.y);
+        float left = smoothstep(0.0, 1.0, s.z * 1.6 - aRnd.x * 0.6);
+        // Leaves hang half closed until the rhythm wakes them
+        float open = smoothstep(aRnd.x * 0.75, aRnd.x * 0.75 + 0.35, uLit), size = (0.036 + 0.032 * aRnd.y) * (0.78 + 0.28 * open) * s.x * left;
+        if (size < 0.001) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+        vec4 fall = falling(sway(aAt.xyz, aAt.w), ${SOIL.toFixed(2)} + 0.012 + 0.03 * aRnd.w, s.y, 0.50 + 0.26 * aRnd.z, 1.0, aRnd);
+        float loose = smoothstep(0.0, 0.8, s.y) * (1.0 - fall.w), rest = fall.w;
+        float turn = aRnd.z * 6.28318 + min(s.y, 9.0) * (aRnd.x - 0.5) * 2.2 * smoothstep(0.0, 1.0, s.y);
+        float nod = mix(1.9, 0.9, open) + (aRnd.w - 0.5) * 1.3 + 0.16 * sin(uT * (0.9 + aRnd.x * 0.8) + aRnd.y * 40.0) * (1.0 - rest) + loose * 0.9 * sin(s.y * 2.1 + aRnd.y * 9.0);
+        nod = mix(nod, 1.42 + aRnd.w * 0.3, rest);
         vec3 along = vec3(sin(nod) * cos(turn), cos(nod), sin(nod) * sin(turn));
-        vec3 across = normalize(cross(along, vec3(sin(turn + 1.0), 0.35, cos(turn + 1.0)))), face = cross(across, along);
-        vec3 q = sway(aAt.xyz, aAt.w) + (across * position.x * 0.34 * mix(0.6, 1.0, open) + along * position.y + face * position.z) * size * 1.35;
-        vN = face; vOut = aOut;
+        vec3 beside = mix(vec3(sin(turn + 1.0), 0.35, cos(turn + 1.0)), vec3(0.0, 1.0, 0.0), rest);
+        vec3 across = normalize(cross(along, beside)), face = cross(across, along);
+        vec3 q = fall.xyz + (across * position.x * 0.34 * mix(0.6, 1.0, max(open, rest)) + along * position.y + face * position.z) * size * 1.35;
+        vN = face; vOut = mix(aOut, vec3(0.0, 1.0, 0.25), max(rest, loose * 0.7));
         vG = smoothstep(aRnd.z * 0.62, aRnd.z * 0.62 + 0.38, uGold);
         float surge = 0.0;
         for (int k = 0; k < 5; k++) { float d = aAt.w + 0.08 * aRnd.w - uAges[k] * 0.55; surge += exp(-d * d * 60.0) * exp(-uAges[k] * 0.42); }
         // Some leaves carry light of their own, more of them the closer to the goal
-        vLight = smoothstep(0.86 - uLit * 0.30, 1.0, aRnd.w) * (0.30 + open * 0.90) + surge * (0.10 + 0.55 * aRnd.y);
+        vLight = smoothstep(0.86 - uLit * 0.30, 1.0, aRnd.w) * (0.30 + open * 0.90) + surge * (0.10 + 0.55 * aRnd.y) * (1.0 - max(rest, loose)) + loose * 0.10;
         vTone = clamp(aRnd.y * 0.55 + noise(aAt.xyz * 3.2) * 0.75 - 0.15, 0.0, 1.0);
         // Something is lit in the middle of the crown, and it shows through the gaps
-        vIn = smoothstep(1.0, 0.25, length(aOut)) * smoothstep(3.2, 0.4, length(aAt.xyz - vec3(0.05, 0.75, 0.0))) * (0.10 + uLit * 0.42 + uPulse * 0.22 + uBreath * 0.08);
+        vIn = smoothstep(1.0, 0.25, length(aOut)) * smoothstep(3.2, 0.4, length(aAt.xyz - vec3(0.05, 0.75, 0.0))) * (0.10 + uLit * 0.42 + uPulse * 0.22 + uBreath * 0.08) * (1.0 - max(rest, loose));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
       }
     `,
@@ -385,6 +396,125 @@ export function buildTree(_tex: GlassTextures): GlassScene {
   }));
   leaves.frustumCulled = false;
   group.add(leaves);
+
+  // What the crown bears. Blossoms open first, near the goal; fruit follows only where coherence is held
+  const outer: { p: THREE.Vector3; path: number; o: THREE.Vector3 }[] = [];
+  for (let i = 0; i < LEAVES; i += 3) {
+    const o = new THREE.Vector3(out[i * 3], out[i * 3 + 1], out[i * 3 + 2]);
+    if (o.length() > 0.80) outer.push({ p: new THREE.Vector3(at[i * 4], at[i * 4 + 1], at[i * 4 + 2]), path: at[i * 4 + 3], o: o.normalize() });
+  }
+  const bear = (shape: THREE.BufferGeometry, count: number, salt: number, wants: (o: THREE.Vector3, p: THREE.Vector3) => boolean, push: number, extra: Record<string, THREE.IUniform>, vertex: string, fragment: string) => {
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = shape.index;
+    g.setAttribute('position', shape.getAttribute('position'));
+    g.setAttribute('normal', shape.getAttribute('normal'));
+    if (shape.getAttribute('uv')) g.setAttribute('uv', shape.getAttribute('uv'));
+    const places = outer.filter((e) => wants(e.o, e.p));
+    const where = new Float32Array(count * 4), own = new Float32Array(count * 4), face = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const e = places[Math.floor(hash(i + salt) * places.length)];
+      where.set([e.p.x + e.o.x * push, e.p.y + e.o.y * push, e.p.z + e.o.z * push, e.path], i * 4);
+      own.set([hash(i + salt + 11.3), hash(i + salt + 23.9), hash(i + salt + 37.1), hash(i + salt + 53.7)], i * 4);
+      face.set([e.o.x, e.o.y, e.o.z], i * 3);
+    }
+    g.setAttribute('aAt', new THREE.InstancedBufferAttribute(where, 4));
+    g.setAttribute('aRnd', new THREE.InstancedBufferAttribute(own, 4));
+    g.setAttribute('aOut', new THREE.InstancedBufferAttribute(face, 3));
+    g.instanceCount = count;
+    const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, ...extra }, side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        uniform float uT, uBreath, uGold, uPulse; uniform float uAges[5];
+        attribute vec4 aAt, aRnd; attribute vec3 aOut;
+        varying vec3 vN, vEye; varying vec2 vUv; varying float vG, vLight, vTone; ${SWAY} ${SHED_GLSL}
+        void main() {
+          vec3 s = shed(floor(aRnd.x * ${TURNS - 0.01}), aRnd.y);
+          float left = smoothstep(0.0, 1.0, s.z * 1.6 - aRnd.w * 0.6), rest = 0.0;
+          if (s.x * left < 0.01) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+          vUv = uv; vTone = aRnd.z;
+          vG = smoothstep(aRnd.z * 0.6, aRnd.z * 0.6 + 0.4, uGold);
+          float surge = 0.0;
+          for (int k = 0; k < 5; k++) { float d = aAt.w - uAges[k] * 0.55; surge += exp(-d * d * 60.0) * exp(-uAges[k] * 0.42); }
+          vec3 q, n;
+          ${vertex}
+          vN = n;
+          vec4 world = modelMatrix * vec4(q, 1.0);
+          vEye = normalize(cameraPosition - world.xyz);
+          vLight = (0.55 + 0.25 * uBreath + surge * 0.9) * mix(1.0, 0.22, rest);
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vN, vEye; varying vec2 vUv; varying float vG, vLight, vTone; ${NOISE_GLSL} ${LIGHT}
+        void main() {
+          vec3 n = normalize(vN); if (dot(n, vEye) < 0.0) n = -n;
+          float key = max(0.0, dot(n, normalize(MOON))), rim = pow(1.0 - max(0.0, dot(n, vEye)), 2.5);
+          vec3 col;
+          ${fragment}
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    }));
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  };
+
+  // A blossom: five cupped petals round a small lamp
+  const petals = new THREE.BufferGeometry();
+  {
+    const p: number[] = [], u: number[] = [], n: number[] = [], x: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * TAU, c = Math.cos(a), d = Math.sin(a), first = p.length / 3;
+      for (const [v, up] of [[0.02, 0], [0.55, 0.13], [1, 0.36]]) for (const w of [-1, 1]) {
+        const side = w * 0.46;
+        p.push(c * v - d * side, d * v + c * side, up + 0.05); u.push(w, v); n.push(-c * up, -d * up, 1);
+      }
+      x.push(first, first + 1, first + 2, first + 1, first + 3, first + 2, first + 2, first + 3, first + 4, first + 3, first + 5, first + 4);
+    }
+    petals.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    petals.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    petals.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
+    petals.setIndex(x);
+  }
+  const blossomLife = createShedding(4.2), fruitLife = createShedding(7);
+  bear(petals, 1250, 101.7, () => true, 0.045, { uShed: blossomLife.uniform }, /* glsl */ `
+    vec4 fall = falling(sway(aAt.xyz, aAt.w), ${SOIL.toFixed(2)} + 0.03, s.y, 0.40 + 0.16 * aRnd.z, 1.25, aRnd);
+    rest = fall.w; left *= 1.0 - 0.75 * smoothstep(10.0 + aRnd.w * 10.0, 26.0 + aRnd.w * 10.0, s.y);
+    float size = (0.040 + 0.024 * aRnd.w) * mix(0.35, 1.0, s.x) * left, spin = aRnd.y * 6.28318 + min(s.y, 9.0) * (aRnd.x - 0.5) * 2.0, shut = 1.0 - s.x;
+    vec3 way = normalize(mix(aOut + vec3(0.0, 0.25, 0.35) + (aRnd.xyz - 0.5) * 0.7, vec3(0.55 * sin(s.y * 1.6 + aRnd.x * 9.0) * (1.0 - rest), 1.0, 0.35 + 0.5 * cos(s.y * 1.3 + aRnd.w * 9.0) * (1.0 - rest)), smoothstep(0.0, 1.5, s.y)));
+    vec3 one = normalize(cross(way, vec3(0.31, 0.2, 0.93))), two = cross(way, one);
+    // A bud first, its petals folded up; then it opens
+    vec3 b = position; b.xy *= mix(1.0, 0.30, shut); b.z += shut * length(position.xy) * 0.9;
+    b.xy = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * b.xy;
+    vec3 m = normal; m.xy = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * m.xy;
+    q = fall.xyz + (one * b.x + two * b.y + way * b.z) * size; n = normalize(one * m.x + two * m.y + way * m.z);
+  `, /* glsl */ `
+    float y = vUv.y, wide = sqrt(max(0.0, sin(3.14159 * pow(y, 1.35) * 0.93 + 0.12))) * (0.96 - 0.16 * smoothstep(0.88, 1.0, y) * smoothstep(0.35, 0.0, abs(vUv.x)));
+    if (abs(vUv.x) > wide || y > 0.985 - 0.09 * smoothstep(0.30, 0.0, abs(vUv.x))) discard;
+    vec3 skin = mix(mix(vec3(0.16, 0.34, 0.72), vec3(0.30, 0.50, 0.88), vTone), mix(vec3(1.12, 0.74, 0.62), vec3(1.18, 0.98, 0.86), vTone), vG);
+    float heart = smoothstep(0.42, 0.02, y), lines = 0.86 + 0.14 * cos(vUv.x * 22.0) * smoothstep(0.1, 0.6, y);
+    col = skin * lines * (0.16 + key * 0.42 + rim * 0.20 + vLight * 0.34);
+    col = mix(col, sapCol(vG) * (0.35 + vLight), heart * 0.85);
+  `);
+  // Fruit: ripe, heavy, and lit from inside like a lantern
+  const orb = new THREE.SphereGeometry(1, 14, 10);
+  bear(orb, 260, 307.3, (o) => o.y < 0.15, 0.03, { uShed: fruitLife.uniform }, /* glsl */ `
+    float size = (0.046 + 0.022 * aRnd.w) * mix(0.12, 1.0, s.x) * left, soil = ${SOIL.toFixed(2)} + size * 0.85;
+    vec3 hang = sway(aAt.xyz, aAt.w); hang.y -= size * 1.2; hang.x += 0.012 * sin(uT * 0.8 + aRnd.y * 30.0);
+    // Heavier than a leaf, but the air is kind to it: it comes down slowly and settles without a sound
+    vec4 fall = falling(hang, soil, s.y, 1.05, 0.12, aRnd);
+    rest = fall.w;
+    vec3 b = position; float top = smoothstep(0.55, 1.0, b.y);
+    b.xz *= 1.0 + 0.05 * sin(atan(b.z, b.x) * 5.0 + aRnd.z * 6.0); b.y = b.y * 0.92 - top * 0.16 * (1.0 - length(b.xz));
+    q = fall.xyz + b * size; n = normalize(normal * vec3(1.0, 1.08, 1.0)); vUv = b.xy;
+  `, /* glsl */ `
+    float g = vG, face = max(0.0, dot(n, vEye));
+    vec3 skin = mix(vec3(0.10, 0.34, 0.80), mix(vec3(1.05, 0.30, 0.05), vec3(1.20, 0.52, 0.08), vTone), g);
+    float spot = pow(max(0.0, dot(n, normalize(normalize(MOON) + vEye))), 60.0);
+    col = skin * (0.06 + key * 0.34) + skin * sapCol(g) * pow(face, 1.6) * vLight * 0.95 + sapCol(g) * pow(face, 7.0) * vLight * 0.35;
+    col += moonCol(g) * spot * 1.6 + dawnCol(g) * rim * 0.25;
+    col *= mix(0.35, 1.0, smoothstep(0.95, 0.62, vUv.y)) * mix(0.42, 1.0, smoothstep(0.12, 0.5, vLight));
+  `);
 
   // The roots go on far past where they can be seen: threads of light in the soil, and each beat runs out along them
   const threads: THREE.Vector4[] = [];
@@ -489,6 +619,7 @@ export function buildTree(_tex: GlassTextures): GlassScene {
   );
   group.add(spirits.points);
 
+  let life = 0, ripe = 0;
   return {
     group, camera: { z: 8.4, y: -1.35, lookY: 0.32 }, center: [0, 0.2], dust: 0,
     update: (_f, L, _w, aspect) => {
@@ -499,6 +630,15 @@ export function buildTree(_tex: GlassTextures): GlassScene {
       uniforms.uGold.value = L.gold;
       uniforms.uLit.value = mix(0.24, 1.15, smoothstep(0.05, 0.85, L.goal));
       for (let i = 0; i < 5; i++) uniforms.uAges.value[i] = L.beatAges[i];
+      // The tree answers slowly: a wobble costs a few leaves, only real scatter strips it, and fruit needs holding
+      const ease = (sec: number) => (L.reset ? 1 : 1 - Math.exp(-L.dt / sec));
+      life += (smoothstep(0.10, 0.80, L.goal) - life) * ease(3.2);
+      const held = smoothstep(0.90, 0.985, life);
+      ripe += (held - ripe) * ease(held > ripe ? 7 : 2.5);
+      leafLife.update(Math.min(1, life * 1.18), L.dt, L.reset);
+      blossomLife.update(smoothstep(0.62, 0.97, life), L.dt, L.reset);
+      fruitLife.update(ripe * 1.05, L.dt, L.reset);
+      uniforms.uFull.value = life;
       lightGrains(soil.uniforms, L);
       lightGrains(spirits.uniforms, L);
     }
