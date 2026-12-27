@@ -8,6 +8,15 @@ import { BioSimEngine } from '../services/simulationEngine.ts';
 import { loadH10Recording } from './helpers/h10Replay.ts';
 
 const NOW = 1_700_000_000_000;
+const seededRandom = (seed: number) => {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+};
 const wrap = (rad: number) => Math.atan2(Math.sin(rad), Math.cos(rad));
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const spreadDeg = (errors: number[]) => {
@@ -68,36 +77,41 @@ describe('the ribbon in Alien', () => {
 });
 
 describe('where the breath is', () => {
-  test('the demo heart: found at every beat, within a second of the breath that moved it', () => {
+  // The demo's noise is random and moves the average by up to 25 degrees between runs, so the runs are fixed
+  test('the demo heart: found at every beat, within a second of the breath that moved it', t => {
     for (const [preset, hz] of [['RESONANCE_FLOW', 0.1], ['VAGAL_RECOVERY', 0.14]] as const) {
-      const heart = new BioSimEngine(200, preset);
-      heart.warmUp(60);
-      const breath = () => (heart as unknown as { breathPhase: number }).breathPhase;
-      const ecg = new EcgProcessor(130);
-      const ring: { i: number; v: number }[] = [];
-      const truth: number[] = [];
       const errors: number[] = [];
-      let sent = 0;
-      let seen = 0;
       let asked = 0;
-      for (let i = 0; i < 200 * 120; i++) {
-        const t = NOW + i * 5;
-        const s = heart.nextSample(1 / 200);
-        // Lungs rise and fall as the sine of the demo's breath: empty a quarter turn before zero
-        truth.push(breath() + Math.PI / 2);
-        if (i * 5 >= sent * (1000 / 130)) {
-          ring.push({ i: t, v: s.voltage });
-          sent++;
+      for (const seed of [1, 2, 3]) {
+        const random = t.mock.method(Math, 'random', seededRandom(seed));
+        const heart = new BioSimEngine(200, preset);
+        heart.warmUp(60);
+        const breath = () => (heart as unknown as { breathPhase: number }).breathPhase;
+        const ecg = new EcgProcessor(130);
+        const ring: { i: number; v: number }[] = [];
+        const truth: number[] = [];
+        let sent = 0;
+        let seen = 0;
+        for (let i = 0; i < 200 * 120; i++) {
+          const at = NOW + i * 5;
+          const s = heart.nextSample(1 / 200);
+          // Lungs rise and fall as the sine of the demo's breath: empty a quarter turn before zero
+          truth.push(breath() + Math.PI / 2);
+          if (i * 5 >= sent * (1000 / 130)) {
+            ring.push({ i: at, v: s.voltage });
+            sent++;
+          }
+          if (i % 100 !== 99) continue;
+          if (ring.length > 1300) ring.splice(0, 300);
+          ecg.ingest(ring);
+          const newest = ecg.peaks[ecg.peaks.length - 1]?.t ?? 0;
+          if (i < 200 * 60 || newest === seen) continue;
+          seen = newest;
+          asked++;
+          const p = ecg.getBreathPhase(hz * 60);
+          if (p) errors.push(wrap(p.rad - truth[Math.round((p.atMs - NOW) / 5)]));
         }
-        if (i % 100 !== 99) continue;
-        if (ring.length > 1300) ring.splice(0, 300);
-        ecg.ingest(ring);
-        const newest = ecg.peaks[ecg.peaks.length - 1]?.t ?? 0;
-        if (i < 200 * 60 || newest === seen) continue;
-        seen = newest;
-        asked++;
-        const p = ecg.getBreathPhase(hz * 60);
-        if (p) errors.push(wrap(p.rad - truth[Math.round((p.atMs - NOW) / 5)]));
+        random.mock.restore();
       }
       assert.ok(errors.length > 0.9 * asked, `${preset}: ${errors.length} of ${asked}`);
       const { mean, sd } = spreadDeg(errors);
