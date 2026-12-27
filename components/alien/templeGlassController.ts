@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from './alienTypes.ts';
-import { createGlassTextures, createLivingAir, createLivingTracker, disposeScene, type GlassTextures } from './livingGlassKit.ts';
+import { stepBack, createGlassTextures, createLivingAir, createLivingTracker, disposeScene, type GlassTextures } from './livingGlassKit.ts';
 import { buildSandPlate, buildTree } from './scenes/cymaticScenes.ts';
 import { buildFlock, buildGreatEye, buildSea } from './scenes/cymaticWorlds.ts';
 import { buildHarp } from './scenes/harp.ts';
@@ -71,7 +71,7 @@ export class TempleGlassController {
     const L = this.track(frame);
     const safe = Math.max(0.35, aspect);
     const fov = s.camera.fov ?? 36;
-    const z = safe < 1.15 ? s.camera.z / Math.max(0.5, safe / 1.15) : s.camera.z;
+    const z = s.camera.hold ? s.camera.z : s.camera.z * stepBack(safe);
     if (this.camera.fov !== fov || Math.abs(this.camera.aspect - safe) > 1e-5) {
       this.camera.fov = fov;
       this.camera.aspect = safe;

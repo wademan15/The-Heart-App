@@ -246,11 +246,13 @@ export function buildTree(tex: GlassTextures): GlassScene {
         vec3 hot = mix(vec3(0.70, 0.96, 1.45), vec3(1.75, 1.12, 0.36), g);
         vec3 col = vec3(0.002, 0.004, 0.008) + vec3(0.30, 0.44, 0.66) * (rim * 0.40 + strip * 0.42);
         col += deep * nv * (0.35 + awake * 0.6) + body * spine * awake * 0.60 + hot * spine * surge * (0.25 + awake * 0.65) + body * rim * surge * 0.6;
-        // The light sinks into the ground instead of stopping at it
-        gl_FragColor = vec4(col * uFade * mix(0.12, 1.0, smoothstep(-2.36, -1.75, vY)), 1.0);
+        // The roots go down into the ground instead of stopping at it
+        float buried = smoothstep(-2.14, -1.90, vY);
+        if (buried < 0.02) discard;
+        gl_FragColor = vec4(col * uFade * mix(0.30, 1.0, smoothstep(-2.36, -1.75, vY)), buried);
       }
     `,
-    transparent: false
+    transparent: true
   });
   const tree = new THREE.Mesh(geo, barkMat);
   const crown = new THREE.Group();
@@ -278,13 +280,13 @@ export function buildTree(tex: GlassTextures): GlassScene {
   const land = createLandscape({ water: false, horizon: horizonOf(-1.35, 0.32, 8.4), hills: 0.8, sun: true, lamp: { y: viewY(-2.05, -1.35, 0.32, 8.4), power: 0.8, wide: 0.5 } });
   group.add(land.mesh);
   const root = glassPearl(0.06, tex, 16);
-  root.group.position.set(0, -2.2, 0.1);
+  root.group.position.set(0, -1.82, -0.02);
   group.add(root.group);
 
   return {
     group, camera: { z: 8.4, y: -1.35, lookY: 0.32 }, center: [0, 0.2], dust: 0,
     update: (_f, L, _w, aspect) => {
-      land.light(L, aspect);
+      land.light(L, aspect, true);
       uniforms.uT.value = L.t;
       uniforms.uBreath.value = L.breath;
       uniforms.uGold.value = L.gold;

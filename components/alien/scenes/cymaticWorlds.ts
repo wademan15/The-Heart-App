@@ -128,13 +128,16 @@ export function buildGreatEye(): GlassScene {
   };
 }
 
+/** How far out the water is drawn. */
+const SEA_REACH = 46;
+
 /** II-E: the sea. Frozen when the rhythm is rigid, storm when it is scattered, one long swell when it is alive. */
 export function buildSea(): GlassScene {
   const group = new THREE.Group();
   const sky = fullView(
-    { uStorm: { value: 0 } }, 'uniform float uStorm;',
+    { uStorm: { value: 0 }, uEdge: { value: 0.17 } }, 'uniform float uStorm, uEdge;',
     /* glsl */ `
-      float y = q.y - 0.17;
+      float y = q.y - uEdge;
       float gone = smoothstep(0.0, 1.0, uGold * 2.2 - length(vec2(q.x * 0.62, y * 1.4)));
       vec3 night = vec3(0.004, 0.010, 0.026), dusk = kindle(vec3(0.015, 0.085, 0.230), vec3(0.420, 0.130, 0.018), gone);
       col = mix(dusk, night, smoothstep(0.0, 0.62, y));
@@ -149,6 +152,11 @@ export function buildSea(): GlassScene {
     `
   );
   group.add(sky.mesh);
+  // The sky starts exactly where the water ends
+  const rim = new THREE.Vector3();
+  sky.mesh.onBeforeRender = (_r, _s, camera) => {
+    sky.uniforms.uEdge.value = rim.set(0, 0, camera.position.z - SEA_REACH).project(camera).y;
+  };
   const strip = createWaveStrip();
   const uniforms: Record<string, THREE.IUniform> = {
     uT: { value: 0 }, uGold: { value: 0 }, uBreath: { value: 0.5 }, uStorm: { value: 0 }, uIce: { value: 0 }, uAlive: { value: 0 },
@@ -186,9 +194,11 @@ export function buildSea(): GlassScene {
       vertexShader: /* glsl */ `
         varying vec3 vW; ${FIELD}
         void main() {
-          float z = 4.6 - pow(uv.y, 2.3) * 44.0;
-          vec3 w = vec3((uv.x - 0.5) * (9.0 + (4.6 - z) * 2.6), 0.0, z);
-          w.y = sea(w.xz) * smoothstep(30.0, 9.0, 4.6 - z);
+          // The sheet starts right under the viewer, wherever they stand, so its near edge is never in view
+          float near = cameraPosition.z - 0.7, z = near - pow(uv.y, 2.3) * ${SEA_REACH.toFixed(1)};
+          vec3 w = vec3((uv.x - 0.5) * (9.0 + (near - z) * 2.6), 0.0, z);
+          w.y = sea(w.xz) * smoothstep(30.0, 9.0, near - z);
+          w.y = min(w.y, cameraPosition.y - 0.45); // no wave ever rises over the eye
           vW = w;
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
         }
@@ -237,7 +247,7 @@ export function buildSea(): GlassScene {
   water.renderOrder = -5;
   group.add(water);
   return {
-    group, camera: { z: 6.4, y: 1.5, lookY: 0.62, fov: 46 }, center: [0, 0.8], dust: 0,
+    group, camera: { z: 6.4, y: 1.5, lookY: 0.83, fov: 46, hold: true }, center: [0, 0.8], dust: 0,
     update: (f, L, _w, aspect) => {
       const alive = smoothstep(0.15, 0.85, L.goal);
       const rigid = smoothstep(1.12, 1.4, f.alphaT) * (1 - alive);

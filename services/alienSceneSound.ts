@@ -83,8 +83,8 @@ export const ALIEN_SCENE_SOUNDS: Record<string, AlienSceneSound> = {
   // Astrolabe: bells turning in open space, dust ringing around them
   '01': scene(null, null, ['bowed_vibe_pad', 'bowed_contrabass', 'concert_vibraphone', 'deep_sanctuary', 'shimmer_wash', 1], 'concert_vibraphone', 0, [3, 'hand_chimes', 1],
     ['brown', 200, 620, 2.2, 0.16, 0.3, 'bowed_vibraphone', [1, 2, 3]]),
-  // Spectral Harp: strings between trees; the birds wake when it is in tune
-  '02': scene(['forest_wind', 0.42], ['songbirds', 0.24], ['tape_strings', 'warm_pedal', 'concert_harp', 'dreamy_arpeggio', 'tape_echo', 2], 'concert_harp', 0, [2, 'concert_harp', 1],
+  // Spectral Harp: an empty opera house, one harp on the stage; the strings join as the lamps come on
+  '02': scene(null, null, ['tape_strings', 'warm_pedal', 'concert_harp', 'dreamy_arpeggio', 'warm_air', 2], 'concert_harp', 0, [2, 'concert_harp', 1],
     ['pink', 480, 2300, 0.5, 2.6, 0.3, 'warm_clarinet', [1, 1.25, 1.5]]),
   // Wave Canyon: a river between walls of stone
   '03': scene(['mountain_brook', 0.42], ['meadow_stream', 0.34], ['velvet_pad', 'fifth_drift', 'dan_tranh', 'velvet_drift', 'tape_echo', 0], 'dan_tranh', 0, null,

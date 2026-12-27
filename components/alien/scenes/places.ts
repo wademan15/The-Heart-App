@@ -17,44 +17,6 @@ export const createMist = () => fullView(
   `
 );
 
-/** For the harp: a tall wood in fog, its trunks lit from between the strings. */
-export const createWood = () => fullView(
-  {}, '', /* glsl */ `
-    vec3 cool = vec3(0.035, 0.150, 0.400), warm = vec3(0.620, 0.260, 0.055);
-    float middle = exp(-q.x * q.x * 1.4);
-    vec3 light = kindle(cool, warm, smoothstep(0.0, 0.8, uGold * 2.6 - abs(q.x) * 0.8));
-    float drift = fbm(vec3(q.x * 0.9 + uT * 0.015, q.y * 1.3, uT * 0.02));
-    col = light * (0.10 + 0.34 * middle) * (0.45 + 0.9 * drift) * (0.85 + uBreath * 0.25 + uPulse * 0.10);
-    // Five ranks of trunks, far to near. Fog lies between the ranks and thickens with distance
-    for (int k = 0; k < 5; k++) {
-      float fk = float(k), many = 5.6 - fk * 1.02, floor_ = -0.30 - fk * 0.15 + 0.05 * noise(vec3(q.x * (1.6 - fk * 0.15), fk * 4.0, 1.0));
-      float x = q.x * many + fk * 3.71 + sin(uT * 0.03) * 0.03 * fk, cell = floor(x);
-      float at = 0.5 + (h21(vec2(cell, fk + 2.0)) - 0.5) * (0.40 - fk * 0.08), wide = (0.060 + 0.085 * h21(vec2(cell, fk + 9.0))) * (1.0 + fk * 0.16);
-      wide = min(wide, 0.19); wide *= 1.0 + 0.7 * exp(-max(0.0, q.y - floor_) * 9.0) - 0.22 * q.y;
-      float lean = (h21(vec2(cell, fk + 5.0)) - 0.5) * (0.32 - fk * 0.05);
-      float d = (fract(x) - at - lean * q.y - 0.035 * sin(q.y * 2.6 + cell * 2.0)) / wide;
-      float trunk = smoothstep(1.0, 0.90 - fk * 0.02, abs(d)) * step(0.28, h21(vec2(cell, fk + 15.0)));
-      // A few bare limbs leave each trunk and climb
-      float off = fract(x) - at - lean * q.y;
-      for (int b = 0; b < 3; b++) {
-        float fb = float(b), side = h21(vec2(cell + fb * 7.0, fk)) > 0.5 ? 1.0 : -1.0, from = 0.05 + fb * 0.28 + 0.22 * h21(vec2(cell, fb + fk * 3.0)), run = off * side;
-        float climb = from + run * (0.55 + 0.5 * h21(vec2(cell, fb + 31.0))) + 0.05 * sin(run * 14.0 + cell);
-        trunk = max(trunk, smoothstep(0.020, 0.009, abs(q.y - climb) + run * 0.018) * step(0.0, run) * smoothstep(0.52, 0.30, run) * step(0.28, h21(vec2(cell, fk + 15.0))));
-      }
-      trunk *= smoothstep(floor_ - 0.03, floor_ + 0.01, q.y);
-      // The ground each rank stands on, lit from between the trees
-      float soil = smoothstep(floor_ + 0.02, floor_ - 0.05, q.y);
-      col = mix(col, light * (0.030 + 0.16 * middle * exp(-abs(q.y - floor_) * 6.0)) * (0.5 + 0.9 * fbm(vec3(q.x * 7.0, q.y * 26.0, fk))), soil * 0.75);
-      float toward = sign(-q.x) * d;
-      float bark = 0.6 + 0.7 * noise(vec3(x * 26.0, q.y * 5.0, fk));
-      vec3 wood = light * (0.055 - fk * 0.009) + light * pow(clamp(toward, 0.0, 1.0), 3.0) * bark * middle * (0.10 + fk * 0.06);
-      col = mix(col, wood, trunk);
-      float low = fbm(vec3(q.x * 1.5 - uT * 0.02 * (fk + 1.0), q.y * 3.0, fk * 5.0 + uT * 0.02));
-      col += light * smoothstep(0.35, 0.8, low) * (0.10 - fk * 0.016) * smoothstep(0.7, -0.9, q.y);
-    }
-  `
-);
-
 /** For the knot: above the weather, over a floor of cloud that its light falls on. */
 export const createCloudSea = () => fullView(
   {}, /* glsl */ `
@@ -107,7 +69,7 @@ export const createDunes = () => fullView(
         // Wind has combed the near sand into ripples that follow each dune
         float comb = sin((down * 46.0 + q.x * 7.0 + 2.4 * noise(vec3(q * 3.0, fk))) * scale + fk);
         float grit = 0.75 + 0.5 * noise(vec3(q * 190.0, fk));
-        float lee = clamp(0.5 + slope * sign(-q.x) * 1.6, 0.05, 1.0);
+        float lee = clamp(0.5 + slope * clamp(-q.x * 1.6, -1.0, 1.0) * 1.6, 0.05, 1.0);
         float near = exp(-length((q - vec2(0.0, -0.05)) * vec2(0.75, 1.0)) * 1.1);
         col = vec3(0.0018, 0.0045, 0.0125) * (0.7 + lee) + light * near * (0.10 + 0.26 * lee) * (0.72 + 0.28 * comb * smoothstep(0.0, 0.12, down)) * grit * (0.85 + uBreath * 0.15 + uPulse * 0.18);
         col += light * exp(-down * 60.0) * near * 0.16;

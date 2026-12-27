@@ -376,6 +376,9 @@ export const NOISE_GLSL = /* glsl */ `
   }
 `;
 
+/** How many times further back the camera stands on a narrow screen, so a sculpture still fits across it. */
+export const stepBack = (aspect: number) => (aspect < 1.15 ? 1 / Math.max(0.5, aspect / 1.15) : 1);
+
 /**
  * A picture that fills the whole view, for scenes that are places rather than objects. The shader
  * body sees `q` (0,0 at the centre, 1 at the top edge) and sets `col`.
@@ -384,16 +387,16 @@ export function fullView(uniforms: Record<string, THREE.IUniform>, head: string,
   const strip = createWaveStrip();
   const all: Record<string, THREE.IUniform> = {
     uT: { value: 0 }, uBreath: { value: 0.5 }, uPulse: { value: 0 }, uGold: { value: 0 }, uGoal: { value: 0 }, uArrive: { value: 0 },
-    uAspect: { value: 1.78 }, uAges: { value: new Array<number>(BEAT_SLOTS).fill(NO_BEAT) }, uWave: { value: strip.tex },
+    uAspect: { value: 1.78 }, uBack: { value: 1 }, uAges: { value: new Array<number>(BEAT_SLOTS).fill(NO_BEAT) }, uWave: { value: strip.tex },
     ...uniforms
   };
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
       uniforms: all,
-      vertexShader: 'varying vec2 vQ; uniform float uAspect; void main() { vQ = position.xy * vec2(uAspect, 1.0); gl_Position = vec4(position.xy, 1.0, 1.0); }',
+      vertexShader: 'varying vec2 vQ; uniform float uAspect, uBack; void main() { vQ = position.xy * vec2(uAspect, 1.0) * uBack; gl_Position = vec4(position.xy, 1.0, 1.0); }',
       fragmentShader: /* glsl */ `
-        uniform float uT, uBreath, uPulse, uGold, uGoal, uArrive, uAspect;
+        uniform float uT, uBreath, uPulse, uGold, uGoal, uArrive, uAspect, uBack;
         uniform float uAges[${BEAT_SLOTS}];
         varying vec2 vQ;
         ${NOISE_GLSL}
@@ -415,7 +418,8 @@ export function fullView(uniforms: Record<string, THREE.IUniform>, head: string,
   return {
     mesh,
     uniforms: all,
-    light: (L: Living, aspect: number) => {
+    // `ground`: something stands on this picture, so it steps back with the camera and feet stay on the floor
+    light: (L: Living, aspect: number, ground = false) => {
       strip.update(L);
       all.uT.value = L.t;
       all.uBreath.value = L.breath;
@@ -424,6 +428,7 @@ export function fullView(uniforms: Record<string, THREE.IUniform>, head: string,
       all.uGoal.value = L.goal;
       all.uArrive.value = L.arrival;
       all.uAspect.value = aspect;
+      all.uBack.value = ground ? stepBack(aspect) : 1;
       for (let i = 0; i < BEAT_SLOTS; i++) all.uAges.value[i] = L.beatAges[i];
     }
   };

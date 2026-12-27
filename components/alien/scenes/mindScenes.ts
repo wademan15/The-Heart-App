@@ -143,7 +143,7 @@ export function buildLotus(tex: GlassTextures): GlassScene {
   return {
     group, camera: { z: 9.2 }, center: [0, 0.1], dust: 0.4,
     update: (f, L, _w, aspect) => {
-      pond.light(L, aspect);
+      pond.light(L, aspect, true);
       const reserve = clamp(f.neuroCap, 0, 1);
       flower.rotation.z = L.t * 0.03;
       tiers.forEach((t, k) => {

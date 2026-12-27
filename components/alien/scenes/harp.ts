@@ -1,12 +1,12 @@
 /**
- * I-C: a glass harp standing in the wood. Each string is one speed of the heart's own rhythm, the slow
+ * I-C: a glass harp on the stage of an old opera house. Each string is one speed of the heart's own rhythm, the slow
  * ones long and the quick ones short, and it swings as wide as that speed is strong. When breath and heart
- * agree, a few neighbouring strings carry everything, and light leaves them and drifts between the trees.
+ * agree, a few neighbouring strings carry everything, and light leaves them and drifts out toward the empty seats, where the lamps come on one by one.
  */
 
 import * as THREE from 'three';
-import { goldTint, grains, hash, lightGrains, type GlassTextures } from '../livingGlassKit.ts';
-import { createWood } from './places.ts';
+import { grains, hash, lightGrains, reflectGrains, type GlassTextures } from '../livingGlassKit.ts';
+import { createHall, STAGE_Y } from './hall.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 const STRINGS = 42;
@@ -17,23 +17,25 @@ const WIDE = 0.17;
 const NECK = new THREE.CatmullRomCurve3([
   [-1.42, 1.72], [-1.18, 2.02], [-0.78, 1.90], [-0.25, 1.36], [0.35, 1.02], [0.92, 1.10], [1.32, 1.02], [1.44, 0.72]
 ].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+/** The lowest point of the harp: where it meets the boards. */
+const FOOT_Y = -2.2;
 const FOOT = new THREE.Vector3(-1.22, -1.98, 0), SHOULDER = new THREE.Vector3(1.44, 0.72, 0);
 
-export function buildHarp(tex: GlassTextures): GlassScene {
+export function buildHarp(_tex: GlassTextures): GlassScene {
   const group = new THREE.Group();
-  const wood = createWood();
-  group.add(wood.mesh);
+  const hall = createHall();
+  group.add(hall.mesh);
   const harp = new THREE.Group();
   group.add(harp);
 
   // The frame is spun from fine threads of light wound along three glass limbs: neck, pillar and sound box
-  type Limb = { at: (u: number, v: THREE.Vector3) => void; radius: (u: number) => number; threads: number; count: number; wind: number };
+  type Limb = { at: (u: number, v: THREE.Vector3) => void; radius: (u: number) => number; threads: number; count: number; wind: number; deep?: number };
   const knob = (u: number, c: number, w: number) => Math.exp(-(((u - c) / w) ** 2));
   const limbs: Limb[] = [
     { at: (u, v) => NECK.getPoint(u, v), radius: (u) => 0.085 + 0.075 * knob(u, 0.12, 0.10) + 0.02 * u, threads: 22, count: 20000, wind: 0.9 },
     { at: (u, v) => v.set(-1.42 + 0.07 * Math.sin(u * Math.PI), 1.72 - u * 3.72, 0), radius: (u) => 0.066 + 0.055 * knob(u, 0, 0.05) + 0.03 * knob(u, 0.12, 0.012) + 0.03 * knob(u, 0.86, 0.012) + 0.10 * knob(u, 1, 0.06), threads: 14, count: 17000, wind: 2.6 },
     { at: (u, v) => { v.lerpVectors(SHOULDER, FOOT, u); v.x += Math.sin(u * Math.PI) * 0.12; v.y -= Math.sin(u * Math.PI) * 0.12; }, radius: (u) => 0.10 + 0.21 * Math.pow(u, 0.9), threads: 44, count: 40000, wind: 0.35 },
-    { at: (u, v) => v.set(-1.62 + u * 0.80, -2.06, 0), radius: (u) => 0.15 * Math.sqrt(Math.max(0.02, 1 - (2 * u - 1) ** 4)), threads: 12, count: 6000, wind: 0 }
+    { at: (u, v) => v.set(-1.78 + u * 1.14, FOOT_Y + 0.12, 0), radius: (u) => 0.12 * Math.sqrt(Math.max(0.02, 1 - (2 * u - 1) ** 6)), threads: 90, count: 16000, wind: 0, deep: 3.4 }
   ];
   const GRAINS = limbs.reduce((n, l) => n + l.count, 0);
   const place3 = new Float32Array(GRAINS * 3), normal = new Float32Array(GRAINS * 4);
@@ -48,7 +50,7 @@ export function buildHarp(tex: GlassTextures): GlassScene {
         side.crossVectors(q.normalize(), Z).normalize();
         const a = (thread / l.threads + u * l.wind) * Math.PI * 2 + (hash(n + 9.1) - 0.5) * 0.14;
         const c = Math.cos(a), d = Math.sin(a), rad = l.radius(u);
-        place3.set([p.x + side.x * c * rad, p.y + side.y * c * rad, d * rad], n * 3);
+        place3.set([p.x + side.x * c * rad, p.y + side.y * c * rad, d * rad * (l.deep ?? 1)], n * 3);
         normal.set([side.x * c, side.y * c, d, (k === 0 ? u : k === 1 ? 1 - u : 1 - u * 0.9) + k * 10], n * 4);
       }
     });
@@ -71,13 +73,6 @@ export function buildHarp(tex: GlassTextures): GlassScene {
   frame.points.geometry.setAttribute('aNormal', new THREE.BufferAttribute(normal, 4));
   harp.add(frame.points);
 
-  // Its light on the forest floor
-  const floorMat = new THREE.SpriteMaterial({ map: tex.glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  const floor = new THREE.Sprite(floorMat);
-  floor.position.set(-0.2, -2.42, 0);
-  floor.renderOrder = -10;
-  group.add(floor);
-
   // Where each string meets the sound box and the neck
   const neck = NECK.getSpacedPoints(400);
   const foot: number[] = [], head: number[] = [], across: number[] = [];
@@ -90,7 +85,7 @@ export function buildHarp(tex: GlassTextures): GlassScene {
 
   const swing = new Float32Array(STRINGS);
   const uniforms: Record<string, THREE.IUniform> = {
-    uT: { value: 0 }, uSwing: { value: swing }, uGold: { value: 0 }, uPulse: { value: 0 }, uAges: { value: [99, 99, 99, 99, 99] }
+    uT: { value: 0 }, uSwing: { value: swing }, uGold: { value: 0 }, uPulse: { value: 0 }, uAges: { value: [99, 99, 99, 99, 99] }, uDim: { value: 1 }
   };
   const place: number[] = [], along: number[] = [], index: number[] = [];
   for (let i = 0; i < STRINGS; i++) {
@@ -114,7 +109,7 @@ export function buildHarp(tex: GlassTextures): GlassScene {
       void main() { vS = aString; vSwing = uSwing[int(aString.z + 0.5)]; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uT, uGold, uPulse; uniform float uAges[5];
+      uniform float uT, uGold, uPulse, uDim; uniform float uAges[5];
       varying vec3 vS; varying float vSwing;
       void main() {
         float s = vS.y, i = floor(vS.z + 0.5), x = vS.x * ${WIDE.toFixed(3)};
@@ -133,7 +128,7 @@ export function buildHarp(tex: GlassTextures): GlassScene {
         vec3 warm = mix(vec3(0.95, 0.40, 0.05), vec3(1.30, 0.86, 0.36), vSwing);
         vec3 col = g < 0.5 ? mix(cool, vec3(1.0, 0.86, 0.66) * 0.8, g * 2.0) : mix(vec3(1.0, 0.86, 0.66) * 0.8, warm, g * 2.0 - 1.0);
         float ends = smoothstep(0.0, 0.03, s) * smoothstep(1.0, 0.97, s);
-        gl_FragColor = vec4(col * (core * (0.36 + vSwing * 0.58 + run * 0.8) + veil * (0.09 + run * 0.10) * (0.4 + vSwing)) * ends, 1.0);
+        gl_FragColor = vec4(col * (core * (0.36 + vSwing * 0.58 + run * 0.8) + veil * (0.09 + run * 0.10) * (0.4 + vSwing)) * ends * uDim, 1.0);
       }
     `,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
@@ -167,10 +162,20 @@ export function buildHarp(tex: GlassTextures): GlassScene {
   sound.points.geometry.setAttribute('aFrom', new THREE.BufferAttribute(from, 1));
   harp.add(sound.points);
 
+  // The boards are waxed, so the harp stands on its own reflection
+  const mirror = new THREE.Group();
+  const under = new THREE.Mesh(geo, (strings.material as THREE.ShaderMaterial).clone());
+  (under.material as THREE.ShaderMaterial).uniforms = { ...uniforms, uDim: { value: 0.22 } };
+  under.renderOrder = -6;
+  const shade = reflectGrains(frame.points, frame.uniforms, 0.20);
+  shade.renderOrder = -6;
+  mirror.add(shade, under);
+  group.add(mirror);
+
   return {
-    group, camera: { z: 7.7, y: 0.2 }, center: [0, 0], dust: 0.6,
+    group, camera: { z: 7.7, y: 0.2 }, center: [0, 0], dust: 0.3,
     update: (f, L, _w, aspect) => {
-      wood.light(L, aspect);
+      hall.light(L, aspect);
       // Each string takes the strength of its own speed from the person's rhythm
       const spec = f.spectrum ?? [];
       let top = 1e-9;
@@ -190,12 +195,14 @@ export function buildHarp(tex: GlassTextures): GlassScene {
       for (let i = 0; i < 5; i++) uniforms.uAges.value[i] = L.beatAges[i];
       lightGrains(sound.uniforms, L);
       lightGrains(frame.uniforms, L);
-      goldTint(floorMat.color, L.gold);
-      floorMat.opacity = 0.22 + L.pulse * 0.05 + L.reward * 0.08;
-      floor.scale.set(6.4, 0.75, 1);
-      harp.rotation.y = -0.42 + Math.sin(L.t * 0.09) * 0.10;
-      harp.scale.setScalar(1.08 + (L.breath - 0.5) * 0.02);
-      harp.position.set(0.12, -0.14, 0);
+      // It stands: the foot stays on the boards and nothing sways but the strings
+      const size = 0.98;
+      for (const [h, up] of [[harp, 1], [mirror, -1]] as const) {
+        h.rotation.y = -0.42;
+        h.scale.set(size, size * up, size);
+        h.position.set(0.12, STAGE_Y - FOOT_Y * size * up, 0);
+      }
+      hall.uniforms.uFoot.value.set(0.12 - 1.21 * size * Math.cos(0.42), STAGE_Y, -1.21 * size * Math.sin(0.42));
     }
   };
 }

@@ -48,7 +48,7 @@ export function createLandscape(o: LandscapeOptions) {
         // Three lines of hills. The middle one is the heart rate, oldest on the left, now on the right
         for (int k = 0; k < 3; k++) {
           float fk = float(k);
-          float rate = k == 1 ? wave(clamp(x / (2.0 * uAspect) + 0.5, 0.0, 1.0)) * 0.040 : 0.0;
+          float rate = k == 1 ? wave(clamp(x / (2.0 * uAspect * uBack) + 0.5, 0.0, 1.0)) * 0.040 : 0.0;
           float h = (0.150 - fk * 0.046 + rate + (0.110 - fk * 0.028) * (fbm(vec3(x * (1.3 + fk * 0.9) + fk * 11.0, fk * 3.0, 0.0)) - 0.42)) * HILLS;
           vec3 hill = band * bright * (0.30 - fk * 0.11) + vec3(0.0010, 0.0022, 0.0050);
           hill += band * bright * exp(-max(0.0, y) * 30.0) * (0.34 - fk * 0.08) * (0.7 + uBreath * 0.5);

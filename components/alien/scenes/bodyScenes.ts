@@ -212,7 +212,7 @@ export function buildBodyOfLight(tex: GlassTextures): GlassScene {
   return {
     group, camera: { z: 9.9, y: 0.1, lookY: -0.12 }, center: [0, 1.2], dust: 0.4,
     update: (f, L, _w, aspect) => {
-      land.light(L, aspect);
+      land.light(L, aspect, true);
       figure.rotation.y = mirror.rotation.y = Math.sin(L.t * 0.10) * 0.55;
       lightGrains(outline.uniforms, L);
       lightGrains(blood.uniforms, L);
@@ -283,7 +283,7 @@ export function buildDustFigure(tex: GlassTextures): GlassScene {
   return {
     group, camera: { z: 8.4, y: 0.5, lookY: 0.02 }, center: [0, 0], dust: 0.3,
     update: (f, L, _w, aspect) => {
-      room.light(L, aspect);
+      room.light(L, aspect, true);
       const lean = clamp((f.postureAngleDeg * Math.PI) / 180, -0.4, 0.4);
       tilt += (lean - tilt) * (L.reset ? 1 : 1 - Math.exp(-L.dt * 1.2));
       figure.rotation.set(0, Math.sin(L.t * 0.09) * 0.4, tilt * 0.6);
