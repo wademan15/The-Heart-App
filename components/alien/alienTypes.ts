@@ -453,6 +453,33 @@ export function computeHorizonChaseLagX(
   return (1 - lockEase) * maxLag;
 }
 
+/** Coherence at which the heart takes hold of the Star, and the lower one at which it lets go again. */
+export const STAR_LOCK_ON = 0.76;
+export const STAR_LOCK_OFF = 0.64;
+
+/**
+ * Reaching the goal locks the heart onto the Star. Even a heart in step with the breath answers it a moment
+ * late, so without this the tip trails the Star up and down forever. Returns 0 (free) to 1 (one with it);
+ * it closes and opens slowly, and a wobble at the threshold does not shake it loose.
+ */
+export function createStarLock(): (coherence: number, dt: number, reset: boolean) => number {
+  let held = false;
+  let grip = 0;
+  return (coherence, dt, reset) => {
+    if (reset) held = false;
+    held = coherence >= (held ? STAR_LOCK_OFF : STAR_LOCK_ON);
+    if (reset) grip = held ? 1 : 0;
+    else if (dt > 0) grip = Math.max(0, Math.min(1, grip + (held ? dt / 1.6 : -dt / 2.4)));
+    return grip * grip * (3 - 2 * grip);
+  };
+}
+
+/** How much of the way to the Star each part of the trail is carried: all at the tip, none in the past. */
+export function starLockReach(u: number): number {
+  const t = Math.max(0, Math.min(1, (u - 0.70) / 0.30));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Pure mathematical heart-rate trajectory for Demo & Tutorial previews (when no physical sensor
  * is connected):

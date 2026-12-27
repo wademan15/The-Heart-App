@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import {
   computeDemoHeartRateBpm,
   computeHorizonChaseLagX,
+  createStarLock,
+  starLockReach,
   softNormalizeHrOffset
 } from '../components/alien/alienTypes.ts';
 
@@ -367,6 +369,19 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
   assert.ok(lagLow > 0.8, `Decoherent heartbeat should lag visibly behind Star, got ${lagLow}`);
   assert.ok(lagLow > lagMid && lagMid > lagHigh && lagHigh > 0, 'Chase lag must shrink monotonically as coherence locks');
 
+  // At the goal the tip locks onto the Star, holds through a wobble, and lets go only when coherence is really lost
+  const lock = createStarLock();
+  assert.equal(lock(0.3, 0, true), 0, 'A scattered heart is never carried to the Star');
+  for (let i = 0; i < 60; i++) lock(0.70, 0.05, false);
+  assert.equal(lock(0.70, 0.05, false), 0, 'Close is not reached');
+  for (let i = 0; i < 60; i++) lock(0.80, 0.05, false);
+  assert.equal(lock(0.80, 0.05, false), 1, 'At the goal the tip is exactly on the Star');
+  assert.equal(lock(0.70, 0.05, false), 1, 'A wobble does not shake it loose');
+  for (let i = 0; i < 80; i++) lock(0.5, 0.05, false);
+  assert.equal(lock(0.5, 0.05, false), 0);
+  assert.equal(starLockReach(1), 1);
+  assert.equal(starLockReach(0.6), 0, 'The past of the trail stays exactly as it was beaten');
+
   // C-infinity smooth tanh normalization calibrated to +-1.00 at +-1 range without square-wave clipping
   assert.ok(Math.abs(softNormalizeHrOffset(67, 62, 5) - 1.0) < 1e-9);
   assert.ok(Math.abs(softNormalizeHrOffset(57, 62, 5) + 1.0) < 1e-9);
@@ -398,7 +413,7 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
   const scenes3d = readRepoFile('components/alien/horizonGlassScenes.ts');
   assert.equal(scenes3d.includes('scatterWobble'), false, '3D Horizon trail must not inject artificial sine scatter wobble');
   assert.equal(scenes3d.includes('organicBlend'), false, '3D Horizon trail must not override real HR trail with breath curve');
-  assert.equal(scenes3d.includes('tipSnap'), false, '3D Horizon trail must not pin lead tip rigidly onto Star Y');
+  assert.equal(scenes3d.includes('tipSnap'), false, '3D Horizon trail must not pin the tip onto the Star without earning it');
   assert.match(scenes3d, /computeHorizonChaseLagX\(/);
   assert.match(scenes3d, /softNormalizeHrOffset\(/);
   assert.match(scenes3d, /hrHeadX - \(1 - uc\) \* trailSpanX/);

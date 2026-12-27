@@ -10,6 +10,9 @@
 
 import {
   computeHorizonChaseLagX,
+  STAR_LOCK_OFF,
+  STAR_LOCK_ON,
+  starLockReach,
   createTravel,
   softNormalizeHrOffset,
   type AlienLookIndex,
@@ -248,6 +251,16 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
 
   const tip = hrPts[hrPts.length - 1];
   const sparkY = breathYAt(nowX);
+  // Goal reached: the tip closes onto the Star, as in the 3D scene
+  const near = clamp((lock - STAR_LOCK_OFF) / (STAR_LOCK_ON - STAR_LOCK_OFF), 0, 1);
+  const grip = near * near * (3 - 2 * near);
+  const gapX = (nowX - tip.x) * grip;
+  const gapY = (sparkY - tip.y) * grip;
+  hrPts.forEach((p, i) => {
+    const reach = starLockReach(i / hrControlCount);
+    p.x += gapX * reach;
+    p.y += gapY * reach;
+  });
 
   // Cyan -> Liquid Gold plasma gradient along the HR ribbon
   const hrGrad = ctx.createLinearGradient(0, cy, hrHeadX, cy);

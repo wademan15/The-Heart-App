@@ -12,8 +12,10 @@ import * as THREE from 'three';
 import {
   DEFAULT_HORIZON_1A_TUNING,
   computeHorizonChaseLagX,
+  createStarLock,
   createTravel,
   softNormalizeHrOffset,
+  starLockReach,
   type AlienLookIndex,
   type AlienRenderFrame,
   type HorizonLook1ATuning,
@@ -637,8 +639,11 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const _anchorTmp = new THREE.Vector3();
   const _tipTmp = new THREE.Vector3();
 
+  const starLock = createStarLock();
+
   const update = (f: AlienRenderFrame, visHalfW = 5.5) => {
-    const { dt, reset, goldBlend, reward } = trackResonance(f);
+    const { dt, reset, lock, goldBlend, reward } = trackResonance(f);
+    const grip = starLock(lock, dt, reset);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
     const windowSec = periodSec * clamp(tuning.waveCycles, 1.2, 3.6);
@@ -707,7 +712,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     } else if (dt > 0) {
       smoothLagX += (targetLagX - smoothLagX) * (1 - Math.exp(-dt * 2.4));
     }
-    const hrHeadX = nowX - smoothLagX;
+    const hrHeadX = nowX - smoothLagX * (1 - grip);
 
     // 1:1 chronological waveform time mapping locked to the breath wave time scale (zero wall or squishing)
     const wfSpanSec = Math.max(4, f.waveformSpanSec || periodSec * 2.6);
@@ -736,6 +741,11 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
       }
     } else {
       smoothCurveY.set(smoothCurveTmp);
+    }
+    // Goal reached: the newest stretch of the trail closes onto the Star. The past stays exactly as it was beaten
+    if (grip > 0) {
+      const gap = (sparkY - smoothCurveY[SEGS]) * grip;
+      for (let i = 0; i <= SEGS; i++) smoothCurveY[i] += gap * starLockReach(i / SEGS);
     }
     curveInited = true;
 
