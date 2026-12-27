@@ -28,15 +28,21 @@ The app is one instrument with many rooms. Read this before changing anything a 
 - **Alive, never busy.** Pictures move with the person's real beat and breath. No flashing and no fast-changing text. Numbers settle through `useCalmReadout`. Respect the Calm Motion switch.
 - **One breath.** Every pacer reads `breathSessionBridge`, the same guide as the header. No screen runs its own breath clock.
 - **One sound world.** Every instrument steers the existing engine through `services/moduleAudioFocus.ts`. It follows the key and scale the person chose. Nothing plays until asked, and mute is one tap.
+- **Every sound says "safe".** Jesus's rule: "Don't violate polyvagal theory. No sound should trigger sympathetic activation." It covers music, beats, cues, voices and the arrival:
+  - Sounds fade in and out. Nothing starts sharply, cuts off abruptly or jumps in loudness.
+  - Tones are warm and mid-range, with the gentle rise and fall of a kind voice. No shrill highs, no deep rumble, and no buzzy sawtooth or square waves unless filtered soft.
+  - Harmony may open or thin out, but it never turns harsh to show that someone is off target.
+  - Nothing speeds up to push a person. Pace follows the breath or the real heart.
+  - No alarms, buzzers or countdown beeps. Losing the goal or the strap is quiet.
 - **Real beats only.** A beat that is seen, heard or felt is a measured beat, never a timer.
 
 ## 3. The arrival
 
 Reaching a goal feels the same everywhere:
 
-1. The music hushes.
+1. The music hushes with a slow fade, never a sudden silence.
 2. Gold spreads slowly from the heart outward. It moves through the form itself, not as flat rings drawn around it.
-3. One full chord rises. It plays once per arrival.
+3. One full chord swells in softly. It stands out because the music has made room, not because it is loud. It plays once per arrival.
 4. While the goal is held, the picture stays gold and quietly alive.
 5. When it is lost, the gold fades. There is no failure sound and no warning.
 
