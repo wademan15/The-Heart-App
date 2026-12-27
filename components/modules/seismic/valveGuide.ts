@@ -13,6 +13,8 @@ export interface ValveGuideInput {
   sinceGoalSec: number | null;
   /** No beat has been kept yet: say what is on the screen. */
   firstVisit: boolean;
+  /** Distilled: speak only when something changes, then leave them with the heart. */
+  simple?: boolean;
 }
 
 /** The one sentence. It answers the body, never a clock, and never scolds. */
@@ -34,11 +36,12 @@ export function valveGuide(o: ValveGuideInput): string {
   if (o.sinceGoalSec !== null && o.sinceGoalSec < 9) return 'That’s it. You reached your goal.';
   if (o.stillness < 45) return o.quietSec > 3 ? 'Static again. Soften, and it comes back.' : 'That static is you moving. Let it settle.';
   if (o.open < QUIET_FROM) return 'It’s clearing. Stay still.';
+  if (o.simple && o.quietSec >= 9) return '';
   if (o.atGoal) return 'Stay as long as you like.';
   if (o.quietSec < 7) return 'There it is. Your heart.';
   if (o.firstVisit) {
-    if (o.quietSec < 15) return 'Lub: the doors in close.';
-    if (o.quietSec < 23) return 'Dub: the doors out close.';
+    if (o.quietSec < 15) return 'Lub: the way in shuts.';
+    if (o.quietSec < 23) return 'Dub: the way out shuts.';
     if (o.quietSec >= 36 && o.quietSec < 46) return 'That rush between them is your blood.';
   }
   return 'Nothing to do. Just listen.';
@@ -47,9 +50,9 @@ export function valveGuide(o: ValveGuideInput): string {
 /** What is happening inside at a moment of the beat, for the strip under the heart. */
 export function insideNow(ms: number): string {
   if (ms < -10) return 'The upper chambers give one last squeeze.';
-  if (ms < 62) return 'Lub. The doors in close.';
+  if (ms < 62) return 'Lub. The way in shuts.';
   if (ms < 335) return 'Blood is leaving for your body.';
-  if (ms < 430) return 'Dub. The doors out close.';
+  if (ms < 430) return 'Dub. The way out shuts.';
   return 'Your heart is filling again.';
 }
 

@@ -234,6 +234,9 @@ test('The guide speaks plainly in every state and never scolds', () => {
         assert.ok(line.length > 8 && line.length < 72, line);
         assert.doesNotMatch(line, /\b(LVET|IVCT|SCG|AO|AC|PEP|SQI|fail|bad|wrong|warning)\b|!/i);
       }
+  const still = { opState: 'TRACKING', open: 1, stillness: 100, atGoal: false, sinceGoalSec: null, firstVisit: true, simple: true } as const;
+  assert.equal(valveGuide({ ...still, quietSec: 5 }), 'There it is. Your heart.');
+  assert.equal(valveGuide({ ...still, quietSec: 20 }), '', 'Distilled goes silent once the heart is clear');
   assert.match(insideNow(200), /Blood is leaving/);
   assert.equal(spokenTime(60), 'one still minute');
   assert.equal(spokenTime(192), '3:12 still minutes');

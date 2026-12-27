@@ -1635,7 +1635,7 @@ export const App: React.FC = () => {
           // Catch up every 130 Hz sample since the last tick, so a slow screen never thins the signal.
           // After a longer pause the clocks jump instead (10 samples on tab wake).
           const behindMs = Math.max(0, wallNow - simClockMs);
-          const paused = behindMs > 500;
+          const paused = behindMs > 2000;
           const steps = paused ? 10 : Math.max(1, Math.round(behindMs / DT_MS));
           if (paused) {
               // Long browser background pause: shift clocks and lastBeatMs together so no fake RR spike occurs

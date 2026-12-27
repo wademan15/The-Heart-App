@@ -978,6 +978,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       stillness: effectiveSnap.stillness,
       quietSec: visit.quietSec,
       atGoal,
+      simple: distilled,
       sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
       firstVisit: kept.every(b => b.at === valveSession.startedAt)
     }),
@@ -1002,6 +1003,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       subtitle={isIntuitive ? 'Grow still, and your heart opens' : 'Valve timing from chest-wall motion'}
       icon={<Activity className="w-4 h-4" style={{ color: chart.heartText }} />}
       journeyValue={journeyValue}
+      bare={distilled}
       headerContent={
         <HeaderStatusReadout
           label="Still"

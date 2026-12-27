@@ -125,6 +125,8 @@ interface ModuleWrapperProps extends ThemeProps {
     howToUse?: Partial<ModuleHowToGuide>;
     /** The instrument's own number for its journey (config/instrumentJourneys.ts); null while it has none. */
     journeyValue?: number | null;
+    /** Distilled: only the picture. The readout, sound strip and journey strip wait in the other modes. */
+    bare?: boolean;
     /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
     hideAudioButton?: boolean;
     /** On mobile (<sm), omit Minimize/Power chrome and label Audio/Guide for primary single-card consoles. */
@@ -145,6 +147,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     haloIntensity: haloIntensityProp,
     howToUse,
     journeyValue,
+    bare = false,
     hideAudioButton = false,
     hideMobileWindowControls = false,
     isDarkMode: isDarkModeProp
@@ -431,6 +434,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {hasSuiteHeaderRow &&
                 suiteReadoutSlot &&
                 isPowered &&
+                !bare &&
                 createPortal(
                     isJourneyOpen ? <JourneyGoalChip id={id} isDarkMode={isDarkMode} readout={headerContent} /> : headerContent,
                     suiteReadoutSlot
@@ -612,7 +616,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             </div>
 
             {/* ACTIVE AUDIO MODE CONTROL STRIP (Clean, appears only when this module's Audio Mode is active) */}
-            {isAudioPlaying && (!isMinimized || isFocused) && (
+            {isAudioPlaying && !bare && (!isMinimized || isFocused) && (
                 <div
                     className={`${hasSuiteHeaderRow ? 'order-2 ' : ''}relative z-10 px-3 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs ${
                         isDarkMode
@@ -719,7 +723,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             )}
 
             {/* INLINE VOICE CUSTOMIZER DRAWER (Opened from Active Audio Mode Strip) */}
-            {isAudioPlaying && showVoiceStudio && (!isMinimized || isFocused) && (
+            {isAudioPlaying && !bare && showVoiceStudio && (!isMinimized || isFocused) && (
                 <div
                     className={`${hasSuiteHeaderRow ? 'order-3 sm:order-none ' : ''}relative z-10 px-3 sm:px-4 py-3 border-b ${
                         isDarkMode
@@ -758,7 +762,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 className="min-w-0 w-full space-y-3"
                             >
                                 {children}
-                                {isJourneyOpen && (
+                                {isJourneyOpen && !bare && (
                                     <InstrumentJourneyStrip id={id} isDarkMode={isDarkMode} color={uiConfig.primaryColor} />
                                 )}
                                 {coachingCue && (

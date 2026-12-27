@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useId, useReducer, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useReducer, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Info, X } from 'lucide-react';
 import {
@@ -10,6 +10,7 @@ import {
 import { GlobalLensContext, LensText, pickLens } from '../shared/lens';
 import { doorOf, INSTRUMENT_MAP } from '../../config/instrumentMap';
 import { DoorViewSwitch } from '../shell/DoorViewSwitch';
+import { distilledView } from '../../services/distilledView';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import {
   INITIAL_SUITE_PICKER_STATE,
@@ -86,6 +87,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId, setFocusedModuleId } = useContext(ModuleFocusContext);
   const titleSlot = useContext(SuiteHeaderTitleSlotContext);
+  const distilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOn);
   const resolvedTab = tabs.find(t => t.id === activeTabId) || tabs[0];
   const doors = INSTRUMENT_MAP.find(s => s.id === id)?.doors ?? [];
   const activeDoor = doorOf(resolvedTab.id);
@@ -214,7 +216,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
         {/* Active Sub-Instrument Viewport */}
         {resolvedTab && (
           <div role="tabpanel" className="min-w-0 flex flex-col gap-2.5 sm:gap-3 order-2">
-            {activeDoor && (
+            {activeDoor && !distilled && (
               <DoorViewSwitch
                 door={activeDoor}
                 activeId={resolvedTab.id}

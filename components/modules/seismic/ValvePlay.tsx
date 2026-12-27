@@ -17,7 +17,7 @@ const small =
   'min-h-11 px-5 inline-flex items-center justify-center gap-2 rounded-full border border-white/30 bg-black/40 text-sm font-medium text-white hover:bg-black/60';
 
 /** The whole game: be still, and the heart comes through. One line, one button, one bar. */
-export const ValvePlay: React.FC<{ v: ValveModel; className: string }> = ({ v, className }) => {
+export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: boolean }> = ({ v, className, simple = false }) => {
   const [playing, setPlaying] = useState(valveSession.begun);
   const [ended, setEnded] = useState<number | null>(null);
   const sentence = useCalmReadout(v.sentence);
@@ -37,7 +37,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string }> = ({ v, c
   };
 
   return (
-    <ValveHeartStage view={v.view} names={playing} low={0.1} isHidden={v.isHidden} isPowered={v.isPowered} className={className}>
+    <ValveHeartStage view={v.view} names={playing && !simple} low={0.1} isHidden={v.isHidden} isPowered={v.isPowered} className={className}>
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-24 text-center text-white">
         {playing ? (
           <>
@@ -52,7 +52,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string }> = ({ v, c
                   style={{ width: `${Math.min(100, (100 * v.quietSec) / Math.max(1, v.goalSec))}%` }}
                 />
               </div>
-              <span className="text-sm tabular-nums text-white/85">{mmss(v.quietSec)} of {goal} still</span>
+              {!simple && <span className="text-sm tabular-nums text-white/85">{mmss(v.quietSec)} of {goal} still</span>}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button type="button" onClick={stop} className={small}>
@@ -61,7 +61,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string }> = ({ v, c
               </button>
               {DemoMove && (
                 <Suspense fallback={null}>
-                  <DemoMove className={small} />
+                  <DemoMove className={simple ? 'hidden' : small} />
                 </Suspense>
               )}
             </div>
@@ -79,9 +79,11 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string }> = ({ v, c
         ) : (
           <>
             <h3 className="text-2xl sm:text-3xl font-semibold tracking-tight">Be still. Hear your heart.</h3>
-            <p className="max-w-[34ch] text-base leading-snug text-white/85">
-              Moving makes static. Being still clears it. Your goal is {spokenGoal(v.goalSec)}.
-            </p>
+            {!simple && (
+              <p className="max-w-[34ch] text-base leading-snug text-white/85">
+                Moving makes static. Being still clears it. Your goal is {spokenGoal(v.goalSec)}.
+              </p>
+            )}
             <button type="button" onClick={start} className={big}>
               <Play size={18} fill="currentColor" aria-hidden="true" />
               Start
