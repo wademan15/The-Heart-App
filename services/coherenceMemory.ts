@@ -34,12 +34,20 @@ export interface CoherenceSessionRecord {
   bpm: number;
   rmssd: number;
   coherenceScore: number;
+  /** 0 where the screen that saved the session does not measure it. */
   syntropyIndex: number;
   breathCadenceBpm: number | null;
   sourceMetricType?: CoherenceSourceMetricType;
   tag?: SessionContextTag;
   captureMode?: CaptureMode;
   note?: string;
+}
+
+/** What a session says for its breathing pace: its coherence, and its order score where that was measured. */
+function paceReward(r: CoherenceSessionRecord): number {
+  const num = (v: number) => (Number.isFinite(v) ? v : 0);
+  const coherence = num(r.coherenceScore);
+  return num(r.syntropyIndex) > 0 ? coherence * 0.65 + r.syntropyIndex * 0.35 : coherence;
 }
 
 export interface CircadianStats {
@@ -307,7 +315,7 @@ export function computeCircadianBaselines(
       const cad = sanitizePacedCadence(r.breathCadenceBpm);
       if (cad === null) return;
       const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
-      const reward = numOr(r.coherenceScore) * 0.65 + numOr(r.syntropyIndex) * 0.35;
+      const reward = paceReward(r);
       const prev = binMap.get(bin) || { scoreSum: 0, count: 0 };
       binMap.set(bin, { scoreSum: prev.scoreSum + reward, count: prev.count + 1 });
     });
@@ -422,11 +430,10 @@ export function computeOptimalResonance(
     if (cad === null) return;
     const ts = typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) ? r.timestamp : nowMs;
     const cohVal = typeof r.coherenceScore === 'number' && Number.isFinite(r.coherenceScore) ? r.coherenceScore : 0;
-    const synVal = typeof r.syntropyIndex === 'number' && Number.isFinite(r.syntropyIndex) ? r.syntropyIndex : 0;
     const rmssdVal = typeof r.rmssd === 'number' && Number.isFinite(r.rmssd) ? r.rmssd : 0;
     const ageDays = Math.max(0, (nowMs - ts) / 86_400_000);
     const recencyWeight = Math.exp(-ageDays / 14);
-    const reward = cohVal * 0.65 + synVal * 0.35;
+    const reward = paceReward(r);
     globalWeightedSum += reward * recencyWeight;
     globalWeightTotal += recencyWeight;
     const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
@@ -606,7 +613,7 @@ export function buildCoherenceCsv(records: CoherenceSessionRecord[]): string {
       Number.isFinite(r.coherenceScore) ? Math.round(r.coherenceScore) : 0,
       Number.isFinite(r.rmssd) ? r.rmssd.toFixed(1) : '0.0',
       Number.isFinite(r.bpm) ? Math.round(r.bpm) : 0,
-      Number.isFinite(r.syntropyIndex) ? Math.round(r.syntropyIndex) : 0,
+      r.syntropyIndex > 0 ? Math.round(r.syntropyIndex) : '',
       r.breathCadenceBpm !== null && Number.isFinite(r.breathCadenceBpm)
         ? r.breathCadenceBpm.toFixed(1)
         : '',

@@ -243,7 +243,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensCopy> = {
     matrixHeading: 'Pairwise timing stability (%) · mean lag (ms)',
     matrixFormula: '100 * exp(-sigma_lag / 20 ms)',
     compositeLabel: 'Composite Quality',
-    pttLabel: 'PTT (PAT - PEP)',
+    pttLabel: 'PTT (PAT - R-AO)',
     couplingLabel: 'Pairwise Coupling',
     weakestPrefix: 'Weakest link',
     audioProfileLabel: 'Bioinfo Carrier Stereo Bed (128 Hz)'
@@ -727,7 +727,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     if (signalNoisy || beatArtifact) return;
 
     const rawRr = prevSrc > 0 ? lastBeatTime - prevSrc : null;
-    const pep = hm.pepMeasured && hm.pepMs > 0 ? hm.pepMs : null;
+    const pep = hm.pepMeasured && hm.valveDelayMs > 0 ? hm.valveDelayMs : null;
     const lvet = hm.pepMeasured && h.lvetMs && h.lvetMs > 0 ? h.lvetMs : null;
     const ppgLiveForBeat =
       hm.cameraState === 'MEASURING' &&
@@ -1597,7 +1597,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
           }
           if (nearest.pep !== null) {
             parts.push(
-              intuitive ? `Valve ${Math.round(nearest.pep)} ms` : `PEP ${Math.round(nearest.pep)} ms`
+              intuitive ? `Valve ${Math.round(nearest.pep)} ms` : `R-AO ${Math.round(nearest.pep)} ms`
             );
           }
           if (nearest.pat !== null) {
@@ -1663,9 +1663,9 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     if (timing.pep && enabled.scg) {
       raw.push({
         key: 'pep',
-        label: 'Valve (PEP)',
+        label: 'Valve (R-AO)',
         intuitive: 'Valve opens',
-        frontier: 'AO Recoil (PEP)',
+        frontier: 'AO Recoil (R-AO)',
         ms: timing.pep.m,
         spread: timing.pep.s,
         color: channelColor(CHANNELS[1])
@@ -1792,7 +1792,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     }
     const transitStr =
       timing.pep && timing.pat
-        ? ` PEP ${Math.round(timing.pep.m)} ms, PAT ${Math.round(timing.pat.m)} ms, PTT ${Math.round(
+        ? ` R-AO ${Math.round(timing.pep.m)} ms, PAT ${Math.round(timing.pat.m)} ms, PTT ${Math.round(
             timing.ptt ? timing.ptt.m : timing.pat.m - timing.pep.m
           )} ms.`
         : '';

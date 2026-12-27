@@ -10,7 +10,7 @@
  *   so the 60 fps canvas draw loop performs zero heavy per-frame recomputation.
  */
 
-import { inSmoothSwing } from './beatSwing.ts';
+import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
 import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 
 export interface TimestampedBeat {
@@ -231,7 +231,9 @@ export function analyzeCapturedBeats(rawRrs: readonly number[]): CaptureBeatMetr
   // Local 5-beat rolling median ectopic rejection (> 20% deviation from local median)
   const cleanIdx: number[] = [];
   const clean: number[] = [];
+  const early = earlyBeats(phys);
   for (let i = 0; i < phys.length; i++) {
+    if (early[i]) continue;
     const w0 = Math.max(0, Math.min(Math.max(0, phys.length - 5), i - 2));
     const w1 = Math.min(phys.length, w0 + 5);
     const locMed = median(phys.slice(w0, w1));

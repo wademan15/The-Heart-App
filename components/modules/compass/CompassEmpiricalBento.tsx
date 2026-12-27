@@ -450,7 +450,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             ]}
           />
           <span className={`font-mono tabular-nums leading-snug break-words ${muted}`}>
-            HR &gt;= {Math.round(thresholds.hrSplit)} BPM · RMSSD &gt;= {Math.round(thresholds.rmssdSplit)} ms
+            HR {Math.round(thresholds.hrSplit)} BPM · RMSSD {Math.round(thresholds.rmssdLow)} ms below it, {Math.round(thresholds.rmssdSplit)} ms above
           </span>
         </div>
       )}

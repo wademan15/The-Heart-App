@@ -5,7 +5,7 @@
  * and a lag-m SD1 profile. Baselines persist in localStorage.
  */
 
-import { inSmoothSwing } from './beatSwing.ts';
+import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
 import type { EspererMorphologyClass, PoincareExtendedMetrics, PoincareLagEntry } from '../types';
 
 export const RR_MIN_MS = 320;
@@ -48,14 +48,16 @@ const std = (v: number[]): number => {
 };
 
 /**
- * Flags each beat as clean (true) or suspect (false) using local-median outlier detection
- * so a single ectopic beat never cascades to reject the subsequent valid sinus beat.
+ * Flags each beat as clean (true) or suspect (false) using the shared early-beat rule and local-median
+ * outlier detection, so a single ectopic beat never cascades to reject the subsequent valid sinus beat.
  */
 export function flagBeats(rr: number[]): boolean[] {
   const n = rr.length;
   const ok = rr.map(r => Number.isFinite(r) && r >= RR_MIN_MS && r <= RR_MAX_MS);
   if (n < 5) return ok;
+  const early = earlyBeats(rr);
   for (let i = 0; i < n; i++) {
+    if (early[i]) ok[i] = false;
     if (!ok[i]) continue;
     const neigh: number[] = [];
     for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) {

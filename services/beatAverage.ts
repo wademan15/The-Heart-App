@@ -90,7 +90,7 @@ export interface BeatMotion {
   /** Beats in the average. */
   beats: number;
   /** R-peak to the main outward push of the chest (aortic valve opening), ms. */
-  pepMs: number;
+  valveDelayMs: number;
   /** Height of that push in the averaged beat, mG. */
   thumpMg: number;
   /** Sideways vibration during ejection against the outward vibration, noise taken out. */
@@ -254,7 +254,7 @@ export class BeatLockedMotion {
       power(yBeats, yMean, averagedBeatStandardError(yBeats, yMean));
     return {
       beats: this.beats.length,
-      pepMs: (push + parabolicOffset(z, push)) * STEP_MS - PRE_MS,
+      valveDelayMs: (push + parabolicOffset(z, push)) * STEP_MS - PRE_MS,
       thumpMg: Math.abs(z[push]) * 1000,
       shearThrustRatio: thrust > 0 ? Math.sqrt(shear / thrust) : 0
     };

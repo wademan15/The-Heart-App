@@ -16,7 +16,7 @@
  *     a detector for two heart-rate levels in one window
  */
 
-import { inSmoothSwing } from './beatSwing.ts';
+import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
 import type { SanitizerReport } from '../types';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -295,10 +295,11 @@ export function reconstructBeatsKamath(
   // Unsmoothed physiological intervals (preserves AFib/ectopic beat-to-beat alternation for HRF/DDFA)
   const nnUnsmoothedIntervals = stage1.filter(v => v >= 250 && v <= 2200);
 
-  // Pass 2: Mark isolated ectopic / non-physiological beats using local median + adaptive tolerance
-  // (preserves brisk legitimate vagal jumps up to ~28% while catching ectopics)
+  // Pass 2: Mark isolated ectopic / non-physiological beats: mild early ones by their jump there and
+  // back, the rest using local median + adaptive tolerance (preserves brisk legitimate vagal jumps up
+  // to ~28% while catching ectopics)
   const n1 = stage1.length;
-  const isBad = new Uint8Array(n1);
+  const isBad = earlyBeats(stage1);
   for (let k = 0; k < n1; k++) {
     const v = stage1[k];
     if (v < 250 || v > 2200) {

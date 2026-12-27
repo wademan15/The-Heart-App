@@ -246,6 +246,8 @@ export interface EcgAnalysis {
   hrBpm: number | null;
   rrMs: number | null;
   qrsMs: number | null;
+  /** Start of the QRS to the R peak. */
+  qrsLeadMs: number | null;
   prMs: number | null;
   qtMs: number | null;
   qtcBazett: number | null;
@@ -871,6 +873,7 @@ export class EcgProcessor {
     const template = clean.length > 0 ? buildTemplate(this.t, clean, beats) : null;
 
     let qrsMs: number | null = null;
+    const qrsLeadMs = template && template.fid.qrsOnset !== null ? -template.fid.qrsOnset : null;
     let prMs: number | null = null;
     let qtMs: number | null = null;
     let qtcB: number | null = null;
@@ -897,6 +900,7 @@ export class EcgProcessor {
       hrBpm: rrMs && !stale ? 60000 / rrMs : null,
       rrMs: stale ? null : rrMs,
       qrsMs,
+      qrsLeadMs,
       prMs,
       qtMs,
       qtcBazett: qtcB,

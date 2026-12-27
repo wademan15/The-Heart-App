@@ -961,7 +961,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       bpm: Math.round(summary.meanHr),
       rmssd: Math.round(summary.meanRmssd),
       coherenceScore: Math.round(summary.meanCoherence),
-      syntropyIndex: Math.round(syntropyIndex ?? summary.meanCoherence),
+      syntropyIndex: Math.round(syntropyIndex ?? 0),
       breathCadenceBpm: pacedCadence,
       sourceMetricType: 'SPECTRAL',
       captureMode: 'settled',

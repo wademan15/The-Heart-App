@@ -371,7 +371,9 @@ test('parseAndMergeCoherenceImport validates, sanitizes, deduplicates, and caps 
         breathCadenceBpm: 14.2, // spontaneous -> null
         tag: 'Rest',
         note: '  calm evening  '
-      }
+      },
+      // No coherence was measured: nothing to import, and nothing to fill in
+      { id: 'no-score', timestamp: 1700000300000, bpm: 60, rmssd: 40 }
     ]
   });
 
@@ -410,4 +412,16 @@ test('buildTrendPlotCache and computeArchiveHighlights precompute clean geometry
   assert.equal(hi.coveredWindows, 3);
   assert.equal(hi.bestCoherence, 84);
   assert.equal(hi.bestRmssd, 92);
+});
+
+test('a session that does not measure the order score is judged by its coherence alone', () => {
+  const at = (id: string, breathCadenceBpm: number, coherenceScore: number, syntropyIndex: number) =>
+    makeRecord({ id, timestamp: Date.now() - 1000, breathCadenceBpm, coherenceScore, syntropyIndex });
+  const best = computeOptimalResonance([
+    at('a', 5.0, 90, 0),
+    at('b', 5.0, 90, 0),
+    at('c', 6.5, 70, 70),
+    at('d', 6.5, 70, 70)
+  ]).recommendedCadenceBpm;
+  assert.equal(best, 5.0);
 });

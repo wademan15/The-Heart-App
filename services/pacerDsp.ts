@@ -4,7 +4,7 @@
  * Caduceus envelope, and persistence guard is deterministic and unit-testable in Node.
  */
 
-import { inSmoothSwing } from './beatSwing.ts';
+import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
 
 export const PHI = 1.61803398875;
 export const ARTIFACT_GATE_RATE = 0.20;
@@ -178,6 +178,7 @@ export function extractCleanRrWindow(
   const cleanHrs: number[] = [];
   let ectopicCount = 0;
   let cleanSec = 0;
+  const early = earlyBeats(validRr);
 
   for (let i = 0; i < validCount; i++) {
     const start = Math.max(0, i - 2);
@@ -185,6 +186,7 @@ export function extractCleanRrWindow(
     const locMed = medianOfArray(validRr.slice(start, end));
     const isEctopic =
       !(locMed > 0) ||
+      early[i] === 1 ||
       (Math.abs(validRr[i] - locMed) / locMed > ECTOPIC_REL_TOL && !inSmoothSwing(validRr, i, locMed));
     ectopicFlags[i] = isEctopic;
     if (isEctopic) {

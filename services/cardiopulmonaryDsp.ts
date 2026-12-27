@@ -2,11 +2,12 @@
  * Pure DSP, respiratory source provenance, SQI gating, buffer-reset detection,
  * and hardware persistence gating for the Cardio-Pulmonary Phase Lock module.
  *
- * Dependency-free (type-only imports) so it runs identically in Vite,
- * TypeScript typecheck, and Node `--experimental-strip-types` unit tests.
+ * Imports only pure DSP, so it runs identically in Vite, TypeScript typecheck,
+ * and Node `--experimental-strip-types` unit tests.
  */
 
 import type { DiagnosticsMetrics, SensorSource } from '../types';
+import { reconstructBeatsKamath } from './beatReconstruction.ts';
 
 // ---------------------------------------------------------------------------
 // Core DSP constants
@@ -1036,9 +1037,10 @@ export function stepLockHysteresis(
   };
 }
 
-/** Compute recent 60 s HR (bpm) and RMSSD (ms) from beat-to-beat RR array. */
-export function summarizeRecentRr(rr: readonly number[]): { bpm: number; rmssd: number; meanRrMs: number } {
-  if (!rr || rr.length < 3) return { bpm: 0, rmssd: 0, meanRrMs: 0 };
+/** Compute recent 60 s HR (bpm) and RMSSD (ms) from beat-to-beat RR array, early and missed beats repaired. */
+export function summarizeRecentRr(rawRr: readonly number[]): { bpm: number; rmssd: number; meanRrMs: number } {
+  const rr = rawRr ? reconstructBeatsKamath(rawRr.slice(-240)).nnIntervals : [];
+  if (rr.length < 3) return { bpm: 0, rmssd: 0, meanRrMs: 0 };
   let acc = 0;
   let k = rr.length - 1;
   while (k > 0 && acc < 60000) {

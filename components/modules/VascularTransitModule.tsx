@@ -369,7 +369,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   // --- Metrics Normalization -----------------------------------------------
   const rawPat = finiteNum(metrics.patMs);
   const rawPtt = finiteNum(metrics.pttMs);
-  const rawPep = finiteNum(metrics.pepMs);
+  const rawPep = finiteNum(metrics.valveDelayMs);
   const pepMeasured = metrics.pepMeasured === true;
   const rawSys = finiteNum(metrics.estSys);
   const rawDia = finiteNum(metrics.estDia);
@@ -1487,7 +1487,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (gate.stage === 'WARMUP') {
       return isIntuitive
         ? `Building your starting baseline (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS} clean beats)`
-        : `Warming up baseline (${gate.warmupBeats}/${BASELINE_WARMUP_BEATS} beats) · SQI ${Math.round(sqi)}% · ${pepMeasured ? `PEP ${Math.round(pep)} ms (SCG)` : 'PAT Proxy'}`;
+        : `Warming up baseline (${gate.warmupBeats}/${BASELINE_WARMUP_BEATS} beats) · SQI ${Math.round(sqi)}% · ${pepMeasured ? `R-AO ${Math.round(pep)} ms (SCG)` : 'PAT Proxy'}`;
     }
     if (isIntuitive) {
       return gate.signalOk
@@ -1495,7 +1495,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         : 'Waiting for a clear fingertip pulse';
     }
     return `SQI ${Math.round(sqi)}% · PI ${perfusion.toFixed(1)}% · ${
-      pepMeasured ? `PEP ${Math.round(pep)} ms (SCG)` : 'PEP Unmeasured (PAT Proxy)'
+      pepMeasured ? `R-AO ${Math.round(pep)} ms (SCG)` : 'R-AO Unmeasured (PAT Proxy)'
     } · ${effectiveSimulating ? 'SIMULATED MODEL' : effectiveConnected ? 'LIVE HARDWARE' : 'NO STRAP'}${
       conf > 0 ? ` · Model ${Math.round(conf)}%` : ''
     }${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;

@@ -489,6 +489,8 @@ export function parseAndMergeCoherenceImport(
     if (!item || typeof item !== 'object') continue;
     const ts = Number(item.timestamp);
     if (!Number.isFinite(ts) || ts <= 0) continue;
+    // A session is its coherence and its RMSSD; a number that is missing is never made up
+    if (typeof item.coherenceScore !== 'number' || typeof item.rmssd !== 'number') continue;
 
     const bucketCandidate = String(item.circadianBucket || '') as CircadianBucket;
     const bucket: CircadianBucket = VALID_BUCKETS.has(bucketCandidate)
@@ -526,10 +528,10 @@ export function parseAndMergeCoherenceImport(
           : `imp-${Math.round(ts)}-${i}`,
       timestamp: Math.round(ts),
       circadianBucket: bucket,
-      bpm: Math.round(clampNum(item.bpm, 30, 220, 65)),
-      rmssd: +clampNum(item.rmssd, 0, 350, 40).toFixed(1),
-      coherenceScore: Math.round(clampNum(item.coherenceScore, 0, 100, 50)),
-      syntropyIndex: Math.round(clampNum(item.syntropyIndex, 0, 100, 50)),
+      bpm: Math.round(clampNum(item.bpm ?? NaN, 30, 220, 0)),
+      rmssd: +clampNum(item.rmssd, 0, 350, 0).toFixed(1),
+      coherenceScore: Math.round(clampNum(item.coherenceScore, 0, 100, 0)),
+      syntropyIndex: Math.round(clampNum(item.syntropyIndex, 0, 100, 0)),
       breathCadenceBpm: cleanCad,
       sourceMetricType: srcCandidate,
       tag: tagCandidate,

@@ -60,7 +60,7 @@ export const INITIAL_DIAGNOSTICS: DiagnosticsMetrics = {
     prsaCurve: [], turbulenceOnset: 0, turbulenceSlope: 0, cpcCoherence: 0, cpcSpectrum: [],
     pulseTransitTime: 0,
     lmsNoiseReductionDb: 0,
-    hemo: { patMs: 0, pttMs: 0, pepMs: 0, estSys: 0, estDia: 0, stiffnessIndex: 0, ppgSignalQuality: 0, calibrationStatus: 'UNCALIBRATED', ppgBuffer: [], thermalState: 'NORMAL', cameraState: 'OFF', deltaPatMs: 0, deltaPttMs: 0, pepMeasured: false },
+    hemo: { patMs: 0, pttMs: 0, valveDelayMs: 0, estSys: 0, estDia: 0, stiffnessIndex: 0, ppgSignalQuality: 0, calibrationStatus: 'UNCALIBRATED', ppgBuffer: [], thermalState: 'NORMAL', cameraState: 'OFF', deltaPatMs: 0, deltaPttMs: 0, pepMeasured: false },
     voice: { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 },
     causality: { transferEntropy: 0, phaseSlopeIndex: 0, direction: 'CALIBRATING' },
     hysteresisArea: 0, recoveryElasticity: 0, lissajousLock: 0,

@@ -16,6 +16,7 @@ import {
   invertBerntsonPlot,
   invertClassicPlot,
   loadPersonalBaseline,
+  classifyClassicAutonomic,
   normBerntsonX,
   normBerntsonY,
   normHrX,
@@ -27,7 +28,8 @@ import {
   stepPolyvagalEngine,
   type StorageLike
 } from '../services/polyvagalDsp.ts';
-import type { AutonomicThresholds, PersonalBaseline } from '../hooks/usePolyvagalLogic.ts';
+import { populationThresholds, type AutonomicThresholds, type PersonalBaseline } from '../hooks/usePolyvagalLogic.ts';
+import { lnRmssdAtPercentile } from '../services/vagalAgeNorms.ts';
 import type { BerntsonAutonomicMetrics } from '../types.ts';
 import type { DockedBreathSnapshot } from '../services/breathSessionBridge.ts';
 
@@ -48,6 +50,7 @@ function createMemoryStorage(): StorageLike & { store: Map<string, string> } {
 const DEFAULT_THRESHOLDS: AutonomicThresholds = {
   hrSplit: 80,
   rmssdSplit: 30,
+  rmssdLow: 18,
   source: 'POPULATION'
 };
 
@@ -532,4 +535,16 @@ test('Unified Breath Pacer linkage & state-adaptive protocol recommendation neve
 
   const ventralProto = recommendPolyvagalBreathProtocol('BERNTSON', 'VENTRAL', 'RECIPROCAL_VAGAL');
   assert.equal(ventralProto.shouldNudge, false);
+});
+
+test('a healthy resting heart is not called shut down for a variability that is common at its age', () => {
+  for (const age of [20, 35, 50, 70]) {
+    const zones = populationThresholds(age);
+    const atRest = (percentile: number) =>
+      classifyClassicAutonomic(64, Math.exp(lnRmssdAtPercentile(age, percentile)), zones);
+    for (const percentile of [6, 15, 28, 50, 95]) assert.equal(atRest(percentile), 'VENTRAL', `${percentile}th at ${age}`);
+    assert.equal(atRest(3), 'DORSAL', `3rd percentile at ${age}`);
+    // A fast heart with the same low variability is still a mobilized one
+    assert.equal(classifyClassicAutonomic(95, Math.exp(lnRmssdAtPercentile(age, 15)), zones), 'SYMPATHETIC');
+  }
 });

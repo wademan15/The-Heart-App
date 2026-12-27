@@ -1995,7 +1995,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       bpm: ui.bpm || 0,
       rmssd: ui.rmssd || 0,
       coherenceScore: Math.round(settled),
-      syntropyIndex: ui.stability ?? 0,
+      syntropyIndex: 0,
       breathCadenceBpm: pacedCadence,
       sourceMetricType: 'CPC',
       captureMode: 'settled',

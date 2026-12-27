@@ -375,8 +375,8 @@ export interface CausalityMetrics {
 // === NEW: HEMODYNAMIC METRICS (Vascular Transit) ===
 export interface HemodynamicMetrics {
     patMs: number;          // Pulse Arrival Time (R-Peak to PPG Foot)
-    pttMs: number;          // True Transit Time (PAT - PEP)
-    pepMs: number;          // Pre-Ejection Period (0 when SCG PEP unavailable)
+    pttMs: number;          // True Transit Time (PAT - valve delay)
+    valveDelayMs: number;   // R-Peak to the aortic valve opening (0 when the chest push is not measured)
     estSys: number;         // Estimated Systolic (0 when uncalibrated)
     estDia: number;         // Estimated Diastolic (0 when uncalibrated)
     stiffnessIndex: number; // Derived from PTT
@@ -391,7 +391,7 @@ export interface HemodynamicMetrics {
     rejectedBeatPct?: number;     // Share of recent beats rejected as outliers (0-100)
     deltaPatMs?: number;          // Relative PAT shift vs session baseline (ms)
     deltaPttMs?: number;          // Relative PTT shift vs session baseline (ms)
-    pepMeasured?: boolean;        // True only when PEP came from live SCG AO peak
+    pepMeasured?: boolean;        // True only when the valve delay came from live SCG AO peak
 }
 
 // NEW: ORACLE METRICS
@@ -600,7 +600,7 @@ export interface DiagnosticsMetrics {
   contractility: number;    
   
   // Kinetic Metrics
-  pepLatency: number;       
+  pepLatency: number;       // Start of the QRS to the aortic valve opening (ms)
   mechRespRate: number;     
   mechRespAmp: number;      
   swayFreq: number;         

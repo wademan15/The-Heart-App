@@ -286,10 +286,8 @@ export function classifyClassicAutonomic(
   t: AutonomicThresholds
 ): AutonomicState {
   if (!(bpm > 0) || !(rmssd > 0)) return 'CALIBRATING';
-  const mobilized = bpm >= t.hrSplit;
-  const preserved = rmssd >= t.rmssdSplit;
-  if (preserved) return mobilized ? 'PLAY' : 'VENTRAL';
-  return mobilized ? 'SYMPATHETIC' : 'DORSAL';
+  if (bpm >= t.hrSplit) return rmssd >= t.rmssdSplit ? 'PLAY' : 'SYMPATHETIC';
+  return rmssd >= t.rmssdLow ? 'VENTRAL' : 'DORSAL';
 }
 
 // ---------- Hardware Persistence & Provenance ----------
