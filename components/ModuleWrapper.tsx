@@ -28,7 +28,7 @@ import { getModuleIntuitiveCopy } from '../data/moduleIntuitiveCopy';
 import { MODULE_MAP } from '../config/moduleCatalog';
 import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 import { ModuleAudioPopover } from './shared/ModuleAudioPopover';
-import { InstrumentJourneyStrip, JourneyStepChip } from './journey/InstrumentJourneyStrip';
+import { InstrumentJourneyStrip, JourneyGoalChip } from './journey/InstrumentJourneyStrip';
 import { INSTRUMENT_JOURNEYS } from '../config/instrumentJourneys';
 import { instrumentJourney } from '../services/instrumentJourney';
 import { alienAudioEngine } from '../services/alienAudioEngine';
@@ -432,10 +432,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 suiteReadoutSlot &&
                 isPowered &&
                 createPortal(
-                    <>
-                        {headerContent}
-                        {isJourneyOpen && <JourneyStepChip id={id} isDarkMode={isDarkMode} />}
-                    </>,
+                    isJourneyOpen ? <JourneyGoalChip id={id} isDarkMode={isDarkMode} readout={headerContent} /> : headerContent,
                     suiteReadoutSlot
                 )}
             {hasSuiteHeaderRow &&

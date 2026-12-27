@@ -440,7 +440,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
           </div>
         ) : timelineMarks.length <= 1 ? (
           <div className={`text-[11px] font-mono py-2 ${subtleTextCls}`}>
-            Beats detected -- awaiting QRS/QT, SCG R-AO, or optical PAT fiducials.
+            Beats detected — awaiting QRS/QT, SCG R-AO, or optical PAT fiducials.
           </div>
         ) : (
           <div className="relative h-24 mx-1">

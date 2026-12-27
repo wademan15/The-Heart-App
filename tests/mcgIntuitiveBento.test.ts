@@ -74,6 +74,7 @@ test('MCG intuitive summary obeys monotonic distance drop-off and handles warmup
 
   assert.ok(close.nearFieldSharePct !== null && mid.nearFieldSharePct !== null && far.nearFieldSharePct !== null);
   assert.ok(close.nearFieldSharePct > mid.nearFieldSharePct);
+  assert.ok(Math.abs(mid.nearFieldSharePct - mid.ratioToChest * 100) < 1e-9, 'the dial and the distance card give one number');
   assert.ok(mid.nearFieldSharePct > far.nearFieldSharePct);
   assert.equal(close.tierLabel, 'Right at Chest');
   assert.equal(far.tierLabel, 'Whisper Faint');

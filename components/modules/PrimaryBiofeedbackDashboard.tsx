@@ -42,7 +42,7 @@ import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/bre
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
 import { getPersonalResonanceProfile, subscribePersonalResonanceProfile } from '../../services/resonanceProfileStore';
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
-import { loadVagalProfile, vagalAgeFromLn } from '../../services/vagalAgeNorms';
+import { loadVagalLog, savedVagalAge } from '../../services/vagalAgeNorms';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { wrapCanvasText } from '../../services/canvasText';
@@ -358,9 +358,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const hasLiveSignal = bpm > 0 && waveform.length > 0;
   const shownBpm = useShownHeartRate(bpm);
-  // Same curve and profile as the Vagal Age module, so both show one number
-  const [profileSex] = useState(() => loadVagalProfile()?.sex ?? 'pooled');
-  const heartAge = vagal.physioAge > 0 ? vagalAgeFromLn(vagal.lnRmssd, profileSex).age || 0 : 0;
+  // Slow breathing makes a heart read younger, so Home shows only the last saved natural reading
+  const [heartAge] = useState(() => savedVagalAge(loadVagalLog()));
 
   const guideLock = useGuideLock();
   const holisticNow = useMemo(
@@ -1232,16 +1231,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const waveHeaderSubtitle = (
     <>
-      <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
-        {isIntuitive ? (
-          <>
-            <span className="sm:hidden">{`${Math.round(holistic.mayerLockPct)}%`}</span>
-            <span className="hidden sm:inline">{`${Math.round(holistic.mayerLockPct)}% harmony`}</span>
-          </>
-        ) : (
-          `Mayer ${holistic.mayerLockPct.toFixed(0)}%`
-        )}
-      </span>
+      {!isIntuitive && (
+        <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
+          {`Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
+        </span>
+      )}
       {!isIntuitive && holistic.mayerPeakHz > 0 && (
         <span className="hidden md:inline text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
           · {(holistic.mayerPeakHz * 60).toFixed(1)}/m ({holistic.detuningMHz >= 0 ? '+' : ''}
@@ -1265,11 +1259,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
           </span>
           <span className="text-[11px] font-mono tabular-nums text-teal-700 dark:text-teal-400">
-            {spectral.coherenceScore > 0
-              ? isIntuitive
-                ? `Flow ${Math.round(spectral.coherenceScore)}%`
-                : `Coh ${Math.round(spectral.coherenceScore)}%`
-              : '--'}
+            {isIntuitive
+                ? holistic.mayerPeakHz > 0
+                  ? `${(holistic.mayerPeakHz * 60).toFixed(1)} waves/min`
+                  : ''
+                : spectral.coherenceScore > 0
+                  ? `Coh ${Math.round(spectral.coherenceScore)}%`
+                  : '--'}
           </span>
         </div>
         <div className={`h-32 w-full ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
@@ -1289,9 +1285,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 ? 'Tall peak in the Calm Zone = deep heart-breath sync'
                 : `LF/HF ${isLfHfReadable ? spectral.lfHfRatio.toFixed(2) : '--'}`}
           </span>
-          {heartAge > 0 && (
+          {heartAge && (
             <span className="shrink-0 ml-2">
-              {isIntuitive ? `Heart age ${Math.round(heartAge)}y` : `Age ${Math.round(heartAge)}y`}
+              {isIntuitive ? `Heart age ${heartAge}` : `Age ${heartAge}`}
             </span>
           )}
         </div>
@@ -2027,11 +2023,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <span className="text-xs font-semibold">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
-                <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums">
-                  {isIntuitive
-                    ? `${Math.round(holistic.mayerLockPct)}% harmony`
-                    : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
-                </span>
+                {!isIntuitive && (
+                  <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 tabular-nums">
+                    {`Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
+                  </span>
+                )}
                 {!isIntuitive && holistic.mayerPeakHz > 0 && (
                   <span className="text-[11px] font-mono text-slate-500 tabular-nums">
                     · {(holistic.mayerPeakHz * 60).toFixed(1)}/m ({holistic.detuningMHz >= 0 ? '+' : ''}
@@ -2281,10 +2277,12 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
               </span>
               <span className="text-[11px] font-mono tabular-nums text-teal-700 dark:text-teal-400">
-                {spectral.coherenceScore > 0
-                  ? isIntuitive
-                    ? `Flow ${Math.round(spectral.coherenceScore)}%`
-                    : `Coh ${Math.round(spectral.coherenceScore)}%`
+                {isIntuitive
+                ? holistic.mayerPeakHz > 0
+                  ? `${(holistic.mayerPeakHz * 60).toFixed(1)} waves/min`
+                  : ''
+                : spectral.coherenceScore > 0
+                  ? `Coh ${Math.round(spectral.coherenceScore)}%`
                   : '--'}
               </span>
             </div>
@@ -2305,9 +2303,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     ? 'Tall peak in the Calm Zone = deep heart-breath sync'
                     : `LF/HF ${isLfHfReadable ? spectral.lfHfRatio.toFixed(2) : '--'}`}
               </span>
-              {heartAge > 0 && (
+              {heartAge && (
                 <span className="shrink-0 ml-2">
-                  {isIntuitive ? `Heart age ${Math.round(heartAge)}y` : `Age ${Math.round(heartAge)}y`}
+                  {isIntuitive ? `Heart age ${heartAge}` : `Age ${heartAge}`}
                 </span>
               )}
             </div>

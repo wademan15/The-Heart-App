@@ -233,7 +233,7 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
             </button>
 
             {canControlPacer && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onTogglePacer}
                 className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${

@@ -184,13 +184,13 @@ export function buildPlanetaryIntuitiveCoaching(
   }
   if (input.opEval.state === 'STALE') {
     return {
-      text: 'Heartbeat feed paused briefly -- checking sensor contact.',
+      text: 'Heartbeat feed paused briefly — checking sensor contact.',
       tone: 'amber'
     };
   }
   if (input.opEval.state === 'LOCKED' || input.activeFamily) {
     return {
-      text: `Holding ${moodLabel} harmony at ${input.exciterBpm.toFixed(1)} beats/min -- keep breathing slowly with stereo headphones.`,
+      text: `Holding ${moodLabel} harmony at ${input.exciterBpm.toFixed(1)} beats/min — keep breathing slowly with stereo headphones.`,
       tone: 'teal'
     };
   }
@@ -207,7 +207,7 @@ export function buildPlanetaryIntuitiveCoaching(
     };
   }
   return {
-    text: `Gentle ${moodLabel} soundscape ready -- start slow breathing to drift into tune.`,
+    text: `Gentle ${moodLabel} soundscape ready — start slow breathing to drift into tune.`,
     tone: 'slate'
   };
 }

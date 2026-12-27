@@ -1789,6 +1789,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
+      journeyValue={isFrozen ? null : intuitiveSummary.adaptabilityScorePct}
       title={{
         intuitive: 'Adaptability',
         empirical: 'Multi-Scale Entropy & Resilience'

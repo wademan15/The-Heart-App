@@ -326,7 +326,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
             primary={
               <>
                 {(hasPacerControl || linkedPacerRunning) && (
-                  <button
+                  <button data-breath-twin="true"
                     type="button"
                     onClick={linkedPacerRunning ? onStopLinkedPacer : onStartCalmPacer}
                     className={linkedPacerRunning ? btnCls : primaryBtnCls}

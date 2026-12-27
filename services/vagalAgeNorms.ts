@@ -225,6 +225,15 @@ function saveVagalLog(entries: VagalAgeEntry[]): void {
   }
 }
 
+/** The newest saved age measured with natural breathing, as text ("34", "under 18"), or null. */
+export function savedVagalAge(entries: VagalAgeEntry[]): string | null {
+  const e = entries.find(x => !x.pacedBreathing);
+  if (!e) return null;
+  if (e.ageBound === 'below') return `under ${NORM_MIN_AGE}`;
+  if (e.ageBound === 'above') return `over ${NORM_MAX_AGE}`;
+  return String(Math.round(e.vagalAge));
+}
+
 export function appendVagalEntry(e: Omit<VagalAgeEntry, 'id'>): VagalAgeEntry[] {
   const next = [{ ...e, id: `${e.timestamp}-${Math.random().toString(36).slice(2, 7)}` }, ...loadVagalLog()];
   saveVagalLog(next);

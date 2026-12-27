@@ -198,7 +198,7 @@ export function buildTelemetryIntuitiveCoaching(
   if (input.checkState === 'running') {
     const remaining = Math.max(0, input.checkTotalSec - input.checkElapsedSec);
     return {
-      text: `Checking your live chest strap -- sit still and breathe easily (${remaining}s left).`,
+      text: `Checking your live chest strap — sit still and breathe easily (${remaining}s left).`,
       tone: 'sky'
     };
   }
