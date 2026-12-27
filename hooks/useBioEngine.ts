@@ -7,6 +7,8 @@ import {
   EMPTY_BENTOV_ANALYSIS,
   resetBentovCache
 } from '../services/bentovDsp';
+import { guideLog } from '../services/guideLock';
+import { timedBeats } from '../services/timedBeats';
 import { NO_FORECAST } from '../services/oracle';
 import { PolarPmdStats } from '../services/polarPmd';
 import {
@@ -501,9 +503,8 @@ export const useBioEngine = ({
     };
   }, [applyResults, emitRPeak]);
 
-  const clearBuffers = useCallback(() => {
+  const clearSensorBuffers = useCallback(() => {
     clearPpgBus();
-    rrBufferRef.current = [];
     rawEcgBufferRef.current = [];
     ecgBufferRef.current = [];
     accBufferRef.current = [];
@@ -511,10 +512,15 @@ export const useBioEngine = ({
     lastBentovAccTimestampRef.current = 0;
     isBentovBusyRef.current = false;
     setBentovMetrics(EMPTY_BENTOV_ANALYSIS);
+  }, []);
+
+  const clearBuffers = useCallback(() => {
+    clearSensorBuffers();
+    rrBufferRef.current = [];
     setSignalHistory([]);
     setWaveform([]);
     setHysteresisHistory([]);
-  }, []);
+  }, [clearSensorBuffers]);
 
   // --- 4B. SHARED OFF-MAIN-THREAD BENTOV ACC DSP LOOP (180 ms) ---
   const bentovConsumersActive = resolveEngineCapabilities(poweredModules).bentovAcc;
@@ -572,6 +578,10 @@ export const useBioEngine = ({
 
     const payload = {
       rrBuffer: hrmData.rrIntervals,
+      // Beats from before a guide started or stopped belong to other breathing
+      breathBeats: timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences, 300_000).filter(
+        b => b.t > guideLog.toggledAtMs
+      ).length,
       bpm: hrmData.bpm,
       userAge: userAgeRef.current,
       tuningSystem: tuningSystemRef.current,
@@ -619,12 +629,22 @@ export const useBioEngine = ({
     }
   }, [hrmData.timestamp, hrmData.bpm, hrmData.rrIntervals, mode, applyResults, buildTelemetryMeta]);
 
-  const resetEngine = useCallback(() => {
+  /** Starts the sensors' analyzers afresh. After a short dropout the readings on screen stay: their beats are kept. */
+  const resetEngine = useCallback(({ keepReadings = false }: { keepReadings?: boolean } = {}) => {
     engineEpochRef.current += 1;
     pendingPayloadRef.current = null;
     isWorkerBusyRef.current = false;
     isBentovBusyRef.current = false;
     lastEmittedRPeakMsRef.current = 0;
+    if (keepReadings) {
+      lastPmdRPeakMsRef.current = 0;
+      setLatestRPeak(null);
+      clearSensorBuffers();
+      resetBentovCache();
+      resetBeatPipelineState(fallbackStateRef.current, handleFallbackRPeak);
+      if (mode === 'WORKER') workerRef.current?.postMessage({ type: 'RESET_ENGINES', epoch: engineEpochRef.current });
+      return;
+    }
     setMetrics(INITIAL_DIAGNOSTICS);
     setChakras([]);
     setSpectrum([]);
@@ -744,7 +764,7 @@ export const useBioEngine = ({
     } else {
       setStatus('IDLE');
     }
-  }, [clearBuffers, handleFallbackRPeak, mode]);
+  }, [clearBuffers, clearSensorBuffers, handleFallbackRPeak, mode]);
 
   const captureCimvaBaseline = useCallback(() => {
     if (isSimulatingRef.current || isReplayingRef.current) return;

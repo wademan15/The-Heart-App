@@ -5,6 +5,7 @@
  */
 
 import { earlyBeats, inSmoothSwing } from './beatSwing.ts';
+import { FOLLOWING, GUIDE_WINDOW_SEC } from './guideLock.ts';
 
 export const PHI = 1.61803398875;
 export const ARTIFACT_GATE_RATE = 0.20;
@@ -94,8 +95,11 @@ export interface LehrerSpectrumSummary {
 }
 
 export interface AutoPaceStepInput {
-  meanCoh: number;
-  prevMeanCoh: number;
+  /** How much of the heart's movement follows the guide, 0 to 1, over a full minute at this pace. */
+  follow: number;
+  /** Beats a minute the heart swings with each breath at this pace, and at the pace before it (0 = none yet). */
+  swingBpm: number;
+  prevSwingBpm: number;
   nudgeDir: 1 | -1;
   config: PacerBreathConfig;
   signalNoisy: boolean;
@@ -104,9 +108,12 @@ export interface AutoPaceStepInput {
 export interface AutoPaceStepResult {
   nextConfig: PacerBreathConfig | null;
   nextNudgeDir: 1 | -1;
-  nextPrevMeanCoh: number;
+  nextPrevSwingBpm: number;
   note: string;
 }
+
+/** The swing is measured over a minute, so every pace is held for one. */
+export const AUTO_PACE_HOLD_MS = GUIDE_WINDOW_SEC * 1000;
 
 export function roundHalf(v: number): number {
   return Math.round(v * 2) / 2;
@@ -571,78 +578,36 @@ export function computeExternalRateConfig(
 }
 
 /**
- * Pure SQI-gated HRV Auto-Pace hill-climbing step.
- * Pauses safely during noisy/rejected epochs without corrupting the baseline coherence anchor.
+ * One step of Auto-Tune: keep going the same way while the heart swings wider with each breath, turn when
+ * the swing falls. It waits while the signal is noisy or the heart is not following the guide.
  */
 export function evaluateAutoPaceStep(input: AutoPaceStepInput): AutoPaceStepResult {
-  const { meanCoh, prevMeanCoh, nudgeDir, config, signalNoisy } = input;
-  if (signalNoisy) {
-    return {
-      nextConfig: null,
-      nextNudgeDir: nudgeDir,
-      nextPrevMeanCoh: prevMeanCoh,
-      note: 'Paused · Noisy signal'
-    };
-  }
-  if (!(meanCoh > 0)) {
-    return {
-      nextConfig: null,
-      nextNudgeDir: nudgeDir,
-      nextPrevMeanCoh: prevMeanCoh,
-      note: 'Awaiting HRV coherence'
-    };
-  }
-  if (!(prevMeanCoh > 0)) {
-    return {
-      nextConfig: null,
-      nextNudgeDir: nudgeDir,
-      nextPrevMeanCoh: meanCoh,
-      note: `Baseline ${Math.round(meanCoh)}% Coh`
-    };
-  }
+  const { follow, swingBpm, prevSwingBpm, nudgeDir, config, signalNoisy } = input;
+  const stay = { nextConfig: null, nextNudgeDir: nudgeDir, nextPrevSwingBpm: prevSwingBpm };
+  if (signalNoisy) return { ...stay, note: 'Paused, noisy signal' };
+  if (follow < FOLLOWING || !(swingBpm > 0)) return { ...stay, note: 'Waiting for your heart to join the wave' };
 
-  const delta = meanCoh - prevMeanCoh;
-  if (Math.abs(delta) < 1.5 && meanCoh >= 72) {
-    return {
-      nextConfig: null,
-      nextNudgeDir: nudgeDir,
-      nextPrevMeanCoh: meanCoh,
-      note: `Locked · ${Math.round(meanCoh)}% Coh`
-    };
-  }
-
-  let nextDir: 1 | -1 = nudgeDir;
-  if (delta < -1.0) {
-    nextDir = nudgeDir === 1 ? -1 : 1;
-  }
-
-  const curCycle = config.inhale + config.holdIn + config.exhale + config.holdOut;
-  const step = 0.25 * nextDir;
-  const nextCycle = curCycle + step * 2;
-
-  // Keep safely within physiological baroreflex sweet spot (9.2s - 13.4s => 4.5-6.5 BPM)
-  if (nextCycle >= 9.2 && nextCycle <= 13.4) {
-    const nextConfig: PacerBreathConfig = {
-      ...config,
-      inhale: Math.max(3.5, Math.min(7.0, roundQuarter(config.inhale + step))),
-      exhale: Math.max(4.0, Math.min(8.0, roundQuarter(config.exhale + step)))
-    };
-    return {
-      nextConfig,
-      nextNudgeDir: nextDir,
-      nextPrevMeanCoh: meanCoh,
-      note:
-        delta >= 0
-          ? `Climbing (+${delta.toFixed(1)}% Coh)`
-          : `Exploring ${nextDir > 0 ? 'slower' : 'faster'}`
-    };
-  }
-
+  const stepped = (dir: 1 | -1): PacerBreathConfig => ({
+    ...config,
+    inhale: Math.max(3.5, Math.min(7.0, roundQuarter(config.inhale + 0.25 * dir))),
+    exhale: Math.max(4.0, Math.min(8.0, roundQuarter(config.exhale + 0.25 * dir)))
+  });
+  const cycleOf = (c: PacerBreathConfig) => c.inhale + c.holdIn + c.exhale + c.holdOut;
+  // Keep between 9.2 and 13.4 s a breath (6.5 to 4.5 a minute), or move back toward it
+  const now = cycleOf(config);
+  const allowed = (dir: 1 | -1) => {
+    const next = cycleOf(stepped(dir));
+    return next !== now && (dir === 1 ? next <= 13.4 : next >= 9.2);
+  };
+  const turned: 1 | -1 = nudgeDir === 1 ? -1 : 1;
+  const wanted = prevSwingBpm > 0 && swingBpm < prevSwingBpm ? turned : nudgeDir;
+  const other: 1 | -1 = wanted === 1 ? -1 : 1;
+  const dir = allowed(wanted) ? wanted : other;
   return {
-    nextConfig: null,
-    nextNudgeDir: nextDir === 1 ? -1 : 1,
-    nextPrevMeanCoh: meanCoh,
-    note: `Sweet-spot bound (${Math.round(meanCoh)}%)`
+    nextConfig: allowed(dir) ? stepped(dir) : null,
+    nextNudgeDir: dir,
+    nextPrevSwingBpm: swingBpm,
+    note: `Swing ${Math.round(swingBpm)} beats, trying ${dir > 0 ? 'slower' : 'faster'}`
   };
 }
 

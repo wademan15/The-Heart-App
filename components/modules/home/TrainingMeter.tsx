@@ -36,8 +36,12 @@ export const TrainingMeter: React.FC<TrainingMeterProps> = ({ isDarkMode, isIntu
       : `${SESSIONS_PER_LEVEL} sessions in a row, 3 min or longer, 60% in the high zone.`
     : waiting
       ? isIntuitive
-        ? 'Paused until your heartbeat is clear.'
-        : 'Count paused: no valid signal.'
+        ? s.settling
+          ? 'Finding your rhythm. The count starts in under a minute.'
+          : 'Paused until your heartbeat is clear.'
+        : s.settling
+          ? 'Guide lock needs 45 s of guided beats.'
+          : 'Count paused: no valid signal.'
       : s.isDemo
         ? isIntuitive
           ? 'Demo run. Your own heart moves the level.'

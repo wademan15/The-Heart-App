@@ -6,6 +6,7 @@
  * `DiagnosticsMetrics` stream without any side effects or synthetic data.
  */
 
+import { FOLLOWING, GUIDE_MIN_SEC, type GuideLock } from './guideLock.ts';
 import { TASK_FORCE_LF_HF_BOUNDARY_BPM, turnsAreBreaths } from './rhythmSmoothness.ts';
 import { vagalReservePct } from './vagalAgeNorms.ts';
 import type {
@@ -32,7 +33,12 @@ export interface HolisticCompositeSummary {
   sqiValidPct: number;
   sqiGated: boolean;
   irregularRhythmFlag?: boolean;
+  /** Beats a minute the heart swings with each guided breath; only while it follows the guide. */
+  guideSwingBpm?: number;
 }
+
+/** About one guided minute in ten swings less than this while on the wave (tests/fixtures/guided-breathing.json). */
+const SMALL_SWING_BPM = 10;
 
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
@@ -46,6 +52,8 @@ export function synthesizeHolisticState(args: {
   syntropy: SyntropyMetrics;
   targetBreathBpm: number;
   pacerActive?: boolean;
+  /** How the heart moves with the running guide (services/guideLock.ts). */
+  guideLock?: GuideLock | null;
   epochRejected: boolean;
   artifactRate: number;
   hasLiveSignal: boolean;
@@ -60,6 +68,7 @@ export function synthesizeHolisticState(args: {
     syntropy,
     targetBreathBpm,
     pacerActive = false,
+    guideLock = null,
     epochRejected,
     artifactRate,
     hasLiveSignal,
@@ -111,12 +120,35 @@ export function synthesizeHolisticState(args: {
     };
   }
 
+  // With a guide running the score is how much of the heart's movement follows it, which takes 45 s to see
+  const guided = pacerActive && guideLock?.ready ? guideLock : null;
+  if (pacerActive && !guided && !irregularRhythmFlag && !sqiGated) {
+    const seconds = Math.round(guideLock?.seconds ?? 0);
+    return {
+      ready: false,
+      holisticScore: 0,
+      scoringMode,
+      mayerLockPct: 0,
+      mayerPeakHz: 0,
+      detuningMHz: 0,
+      stateLabel: 'FINDING RHYTHM',
+      plainStateLabel: 'Finding Your Rhythm',
+      plainGuidance: 'Finding your rhythm. Breathe with the circle, and your score appears in under a minute.',
+      empiricalGuidance: `Guide lock: ${seconds} of ${GUIDE_MIN_SEC} s of guided beats.`,
+      frontierGuidance: 'Listening for the guide in the beat stream.',
+      accentHex: '#38bdf8',
+      sqiValidPct,
+      sqiGated: false,
+      irregularRhythmFlag: false
+    };
+  }
+
   // The score reads a rhythm, not a few beats: it waits for the first minute
   const cleanBeatCount = diagnostics.sanitizerReport?.validNnBeats ?? 0;
   const isWarmingUp = diagnostics.readinessContract
     ? !diagnostics.readinessContract.spectralReady
     : diagnostics.vagalState === 'CALIBRATING';
-  if (isWarmingUp && !irregularRhythmFlag) {
+  if (isWarmingUp && !guided && !irregularRhythmFlag) {
     const secondsIn = Math.min(59, Math.round((cleanBeatCount * (diagnostics.meanRr || 0)) / 1000));
     return {
       ready: false,
@@ -165,15 +197,16 @@ export function synthesizeHolisticState(args: {
   const ddfaAlpha = diagnostics.ddfa?.ready ? diagnostics.ddfa.alphaT : 0.95;
   const distEnVal = diagnostics.distEntropy?.ready ? diagnostics.distEntropy.distEn : 0.76;
 
-  // Paced: how well heart and breath move together. Resting: reserve, held back when the rhythm is choppy.
+  // Guided: the share of the heart's movement that follows the guide. Resting: reserve, held back when the rhythm is choppy.
   // Signal quality is a gate, never points.
   const rawHolistic =
-    scoringMode === 'RESONANCE_PACING'
-      ? 0.55 * coh + 0.2 * mayerLockPct + 0.25 * vagalReserve
+    pacerActive
+      ? 100 * (guided?.follow ?? 0)
       : vagalReserve * (0.75 + 0.0025 * smoothnessScore);
 
   // Hard Clinical Safety Caps (<= 35 whenever SQI fails, HRF paradox fires, or rhythm irregularity is detected)
-  const hasSafetyCap = sqiGated || irregularRhythmFlag || Boolean(diagnostics.costaHrf?.paradoxFlag);
+  const choppy = Boolean(diagnostics.costaHrf?.paradoxFlag) && !pacerActive;
+  const hasSafetyCap = sqiGated || irregularRhythmFlag || choppy;
   const holisticScore = Math.round(
     hasSafetyCap ? clamp(Math.min(35, rawHolistic * 0.45), 5, 35) : clamp(rawHolistic, 0, 100)
   );
@@ -228,7 +261,7 @@ export function synthesizeHolisticState(args: {
   }
 
   // 3. Costa HRF Paradox (Elevated RMSSD driven by fragmented alternation rather than smooth RSA)
-  if (diagnostics.costaHrf?.paradoxFlag) {
+  if (choppy && diagnostics.costaHrf) {
     return {
       ready: true,
       holisticScore,
@@ -248,36 +281,15 @@ export function synthesizeHolisticState(args: {
     };
   }
 
-  // 4. Resonance Pacing Mode States
-  if (scoringMode === 'RESONANCE_PACING') {
-    const isOffPace = Math.abs(detuningMHz) > 8; // about half a breath per minute
-    if (coh >= 60 && !isOffPace) {
-      return {
-        ready: true,
-        holisticScore,
-        scoringMode,
-        mayerLockPct,
-        mayerPeakHz,
-        detuningMHz,
-        stateLabel: 'RESONANT LOCK',
-        plainStateLabel: 'Deep Resonance',
-        plainGuidance: 'Your heart and breath are moving together in smooth harmony. Keep breathing effortlessly.',
-        empiricalGuidance: `Coherence ${coh.toFixed(0)}% over the last minute · Mayer lock ${mayerLockPct.toFixed(0)}% (peak ${(mayerPeakHz * 60).toFixed(1)}/min, SQI ${sqiValidPct.toFixed(0)}%).`,
-        frontierGuidance: `Cardiorespiratory phase-lock engaged (Syntropy ${syn.toFixed(0)}%).`,
-        accentHex: '#2dd4bf',
-        sqiValidPct,
-        sqiGated: false,
-        irregularRhythmFlag: false
-      };
-    }
-
-    const nudge =
-      isOffPace
-        ? detuningMHz > 0
-          ? `Try breathing a touch brisker, around ${Math.min(7.0, targetBreathBpm + 0.3).toFixed(1)} breaths/min.`
-          : `Try breathing a touch slower, around ${Math.max(4.5, targetBreathBpm - 0.3).toFixed(1)} breaths/min.`
-        : `Follow the ${targetBreathBpm.toFixed(1)} breaths/min wave with a soft, relaxed exhale.`;
-
+  // 4. Guided breathing: the words come from the same two numbers as the score
+  if (guided) {
+    const following = guided.follow >= FOLLOWING;
+    const small = following && guided.swingBpm < SMALL_SWING_BPM;
+    const nudge = !following
+      ? 'Your heart is not on the wave yet. Let your belly move with the circle.'
+      : small
+        ? 'On the wave. Breathe a little deeper.'
+        : 'Your heart moves with every breath. Stay here.';
     return {
       ready: true,
       holisticScore,
@@ -285,15 +297,16 @@ export function synthesizeHolisticState(args: {
       mayerLockPct,
       mayerPeakHz,
       detuningMHz,
-      stateLabel: 'TUNING RESONANCE',
-      plainStateLabel: 'Finding Your Rhythm',
+      stateLabel: following ? 'GUIDE LOCK' : 'BELOW GUIDE LOCK',
+      plainStateLabel: following ? 'On the Wave' : 'Joining the Wave',
       plainGuidance: nudge,
-      empiricalGuidance: `Pacing ${targetBreathBpm.toFixed(1)} bpm · Mayer lock ${mayerLockPct.toFixed(0)}% · RMSSD ${rawRmssd.toFixed(0)} ms. ${nudge}`,
-      frontierGuidance: `Entraining 0.1 Hz baroreflex loop. ${nudge}`,
-      accentHex: '#38bdf8',
+      empiricalGuidance: `Guide lock ${(100 * guided.follow).toFixed(0)}% of heart-rate variance at ${targetBreathBpm.toFixed(1)}/min over ${Math.round(guided.seconds)} s · RSA ${guided.swingBpm.toFixed(1)} BPM peak to trough · RMSSD ${rawRmssd.toFixed(0)} ms.`,
+      frontierGuidance: `Heart and guide share ${(100 * guided.follow).toFixed(0)}% of their motion (Syntropy ${syn.toFixed(0)}%).`,
+      accentHex: following ? '#2dd4bf' : '#38bdf8',
       sqiValidPct,
       sqiGated: false,
-      irregularRhythmFlag: false
+      irregularRhythmFlag: false,
+      ...(following ? { guideSwingBpm: guided.swingBpm } : {})
     };
   }
 

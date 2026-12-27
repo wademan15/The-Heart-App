@@ -25,6 +25,12 @@ export interface PersonalResonanceProfile {
   steps: ResonanceStepSummary[];
 }
 
+/** The best pace moves from day to day, so a new check is offered after this long. */
+export const PACE_RECHECK_MS = 14 * 24 * 60 * 60 * 1000;
+
+export const isPaceCheckDue = (profile: PersonalResonanceProfile | null, nowMs = Date.now()): boolean =>
+  profile !== null && nowMs - profile.timestamp >= PACE_RECHECK_MS;
+
 const CANONICAL_KEY = 'heart.personalResonanceProfile.v1';
 const LEGACY_MAYER_KEY = 'heart.mayer.resonanceProfile.v1';
 

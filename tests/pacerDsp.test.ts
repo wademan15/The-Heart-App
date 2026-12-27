@@ -182,42 +182,25 @@ test('computeExternalRateConfig matches Mayer Wave 42/58 bridge cadence clamping
   assert.ok(fast.inhale >= 1.5 && fast.exhale >= 1.5);
 });
 
-test('evaluateAutoPaceStep pauses cleanly when SQI is noisy and nudges within sweet spot when clean', () => {
-  const cfg = { inhale: 5.0, holdIn: 0, exhale: 5.0, holdOut: 0 };
+test('evaluateAutoPaceStep waits for a clean signal and a following heart, then climbs on the swing', () => {
+  const base = { prevSwingBpm: 14, nudgeDir: 1 as const, config: { inhale: 5, holdIn: 0, exhale: 5, holdOut: 0 } };
 
-  // Noisy epoch must pause and preserve prevMeanCoh
-  const noisy = evaluateAutoPaceStep({
-    meanCoh: 42,
-    prevMeanCoh: 78,
-    nudgeDir: 1,
-    config: cfg,
-    signalNoisy: true
-  });
+  const noisy = evaluateAutoPaceStep({ ...base, follow: 0.9, swingBpm: 20, signalNoisy: true });
   assert.equal(noisy.nextConfig, null);
-  assert.equal(noisy.nextPrevMeanCoh, 78);
+  assert.equal(noisy.nextPrevSwingBpm, 14);
   assert.match(noisy.note, /Paused/i);
 
-  // Clean climbing coherence nudges in current direction
-  const climb = evaluateAutoPaceStep({
-    meanCoh: 68,
-    prevMeanCoh: 62,
-    nudgeDir: 1,
-    config: cfg,
-    signalNoisy: false
-  });
-  assert.notEqual(climb.nextConfig, null);
+  const free = evaluateAutoPaceStep({ ...base, follow: 0.4, swingBpm: 20, signalNoisy: false });
+  assert.equal(free.nextConfig, null);
+  assert.equal(free.nextPrevSwingBpm, 14);
+
+  const climb = evaluateAutoPaceStep({ ...base, follow: 0.8, swingBpm: 18, signalNoisy: false });
   assert.equal(climb.nextConfig?.inhale, 5.25);
   assert.equal(climb.nextConfig?.exhale, 5.25);
   assert.equal(climb.nextNudgeDir, 1);
+  assert.equal(climb.nextPrevSwingBpm, 18);
 
-  // Coherence drop reverses direction
-  const drop = evaluateAutoPaceStep({
-    meanCoh: 58,
-    prevMeanCoh: 64,
-    nudgeDir: 1,
-    config: cfg,
-    signalNoisy: false
-  });
+  const drop = evaluateAutoPaceStep({ ...base, follow: 0.8, swingBpm: 11, signalNoisy: false });
   assert.equal(drop.nextNudgeDir, -1);
   assert.equal(drop.nextConfig?.inhale, 4.75);
 });
