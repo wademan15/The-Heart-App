@@ -26,6 +26,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildVascularIntuitiveCoaching,
   computeVascularIntuitiveSummary,
@@ -140,7 +141,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
   const [view, setView] = useState<VascularIntuitiveView>('WAVE');
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const summary = computeVascularIntuitiveSummary({
+  const summary = useCalmReadout(computeVascularIntuitiveSummary({
     gate,
     sqi,
     perfusion,
@@ -149,7 +150,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
     pwv,
     sys,
     dia
-  });
+  }));
 
   const coaching = buildVascularIntuitiveCoaching({
     gate,

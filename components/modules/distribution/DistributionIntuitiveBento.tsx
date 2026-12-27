@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildDistributionIntuitiveCoaching,
   computeDistributionIntuitiveSummary,
@@ -76,13 +77,13 @@ export const DistributionIntuitiveBento: React.FC<DistributionIntuitiveBentoProp
 }) => {
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
-  const summary = computeDistributionIntuitiveSummary({
+  const summary = useCalmReadout(computeDistributionIntuitiveSummary({
     stats,
     quality,
     trendSummary,
     isDerivedRr,
     baselineWidthDeltaMs
-  });
+  }));
 
   const coaching = buildDistributionIntuitiveCoaching({
     summary,

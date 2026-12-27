@@ -309,6 +309,21 @@ export function snapToTemperamentSafe(hz: number, system: TuningSystem): { hz: n
   return { hz: snapped, note: micro ? `${name} (${best.step}\\19)` : name };
 }
 
+/** How much nearer another note has to be before it takes over from the one that is sounding. */
+const NOTE_HOLD_CENTS = 15;
+
+/** The nearest note of the scale, held while the pitch wanders around the middle between two notes. */
+export function snapToTemperamentHeld(
+  hz: number,
+  system: TuningSystem,
+  sounding: { hz: number; note: string } | null
+): { hz: number; note: string } {
+  const nearest = snapToTemperamentSafe(hz, system);
+  if (!sounding || !(hz > 0)) return nearest;
+  const centsTo = (note: number) => Math.abs(1200 * Math.log2(hz / note));
+  return centsTo(sounding.hz) - centsTo(nearest.hz) < NOTE_HOLD_CENTS ? sounding : nearest;
+}
+
 /**
  * Approximates a cent interval with a low-integer Lissajous frequency ratio [p, q].
  */

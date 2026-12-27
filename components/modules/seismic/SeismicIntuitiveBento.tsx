@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildSeismicIntuitiveCoaching,
   computeSeismicIntuitiveSummary,
@@ -88,7 +89,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const [view, setView] = useState<SeismicIntuitiveView>('BEAT');
 
-  const summary = computeSeismicIntuitiveSummary({
+  const summary = useCalmReadout(computeSeismicIntuitiveSummary({
     snap,
     opState,
     provenance,
@@ -97,7 +98,9 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
     isConnected,
     isSimulating,
     isAccActive
-  });
+  }));
+
+  const beatsAveraged = useCalmReadout(snap.beats);
 
   const coaching = buildSeismicIntuitiveCoaching({
     snap,
@@ -328,7 +331,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
               rightHeader={
                 <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${innerSurface} ${subtleText}`}>
                   {view === 'BEAT'
-                    ? `${snap.beats} Beats Averaged`
+                    ? `${beatsAveraged} Beats Averaged`
                     : view === 'WAVE'
                       ? 'Smooth 4.5s Window'
                       : `${history.length} Samples`}

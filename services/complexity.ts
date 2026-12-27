@@ -1,3 +1,4 @@
+import { inSmoothSwing } from './beatSwing.ts';
 import type { MSEMetrics } from '../types.ts';
 
 /**
@@ -184,7 +185,7 @@ export const cleanRrSegmentsForEntropy = (
             neigh.sort((a, b) => a - b);
             const mid = Math.floor(neigh.length / 2);
             const med = neigh.length % 2 ? neigh[mid] : (neigh[mid - 1] + neigh[mid]) / 2;
-            ok = Math.abs(v - med) <= 0.2 * med;
+            ok = Math.abs(v - med) <= 0.2 * med || inSmoothSwing(rr, i, med);
         }
         if (ok) {
             clean.push(v);
@@ -201,7 +202,7 @@ export const cleanRrSegmentsForEntropy = (
 /**
  * Removes physiologically impossible beats and ectopic / missed-beat artifacts.
  * A beat is rejected when it is outside 300–2000 ms or deviates more than 20%
- * from the median of its 4 surrounding neighbours. Rejected beats are dropped
+ * from the median of its 4 surrounding neighbours without being part of a deep breath's swing. Rejected beats are dropped
  * (not interpolated) so no synthetic values enter the entropy estimate.
  */
 export const cleanRrForEntropy = (rr: number[]): { clean: number[]; artifactPct: number } => {

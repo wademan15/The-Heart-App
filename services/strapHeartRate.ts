@@ -8,15 +8,25 @@
  */
 const AVERAGE_SEC = 10;
 
+/** The running average after one more beat. A rate of 0 means there was no beat before it. */
+const withBeat = (rate: number, rrMs: number): number => {
+  if (!(rrMs > 0)) return rate;
+  const beat = 60_000 / rrMs;
+  return rate > 0 ? rate + (beat - rate) * (1 - Math.exp(-rrMs / 1000 / AVERAGE_SEC)) : beat;
+};
+
 export class StrapHeartRate {
   private rate = 0;
 
   /** Takes one beat interval in ms and returns the rate the strap would show, in whole beats per minute. */
   push(rrMs: number): number {
-    if (rrMs > 0) {
-      const beat = 60_000 / rrMs;
-      this.rate = this.rate > 0 ? this.rate + (beat - this.rate) * (1 - Math.exp(-rrMs / 1000 / AVERAGE_SEC)) : beat;
-    }
+    this.rate = withBeat(this.rate, rrMs);
     return Math.round(this.rate);
   }
+}
+
+/** The same average over a run of beat intervals (ms, oldest first), not rounded. Null without a beat. */
+export function averagedHeartRate(rrMs: readonly number[]): number | null {
+  const rate = rrMs.reduce(withBeat, 0);
+  return rate > 0 ? rate : null;
 }

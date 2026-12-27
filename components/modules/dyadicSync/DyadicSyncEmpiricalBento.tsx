@@ -38,6 +38,7 @@ import {
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
 import { EyesClosedPulseFrame } from '../../shared/SensoryCueControls';
+import { CalmText } from '../../shared/CalmText';
 
 const fmtMmSs = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
@@ -260,7 +261,9 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
                       : `Warming up dual-heart overlap · ~${readiness.warmupRemainingSec} s until first PLV & Welch coherence`}
               </span>
               <span className={`font-mono tabular-nums text-[10px] shrink-0 ${subtle}`}>
-                A {readiness.durationASec.toFixed(0)}s · B {readiness.durationBSec.toFixed(0)}s / {DYADIC_MIN_OVERLAP_SEC}s
+                <CalmText>
+                  {`A ${readiness.durationASec.toFixed(0)}s · B ${readiness.durationBSec.toFixed(0)}s / ${DYADIC_MIN_OVERLAP_SEC}s`}
+                </CalmText>
               </span>
             </div>
             <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>

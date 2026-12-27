@@ -54,6 +54,8 @@ import { useMotionCalm } from '../../hooks/useMotionCalm';
 interface VagalDynamicsModuleProps {
   id: string;
   index: number;
+  /** The heart rate the strap reports, as every other screen shows it. */
+  bpm?: number;
   /** Beat-to-beat RR intervals (ms). */
   rrHistory: number[];
   bivariateAutonomic?: BerntsonAutonomicMetrics;
@@ -135,6 +137,7 @@ const getTierColors = (isDarkMode: boolean) =>
 export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   id,
   index,
+  bpm = 0,
   rrHistory,
   bivariateAutonomic,
   rrIntervals,
@@ -1022,7 +1025,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const prsaDrawRef = useRef({ prsa, prsaCurve, anchors, prsaStage, isDarkMode, isIntuitive, hasFreshSignal: gate.hasFreshSignal });
   prsaDrawRef.current = { prsa, prsaCurve, anchors, prsaStage, isDarkMode, isIntuitive, hasFreshSignal: gate.hasFreshSignal };
 
-  const handleDrawPrsa = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+  const handleDrawPrsa = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const d = prsaDrawRef.current;
     const fl = prsaFluidRef.current;
     const dark = d.isDarkMode;
@@ -1177,8 +1180,8 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     ctx.font = '10px ui-monospace, monospace';
     ctx.fillStyle = text;
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(maxC)}`, padL - 5, padT + 9);
-    ctx.fillText(`${Math.round(minC)}`, padL - 5, baseY);
+    ctx.fillText(calm('top', `${Math.round(maxC)}`), padL - 5, padT + 9);
+    ctx.fillText(calm('bottom', `${Math.round(minC)}`), padL - 5, baseY);
 
     ctx.textAlign = 'left';
     ctx.fillText(`-${PRSA_HALF_WINDOW}b`, padL, height - 5);
@@ -1269,6 +1272,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       {isIntuitive ? (
         <VagalIntuitiveBento
           beats={beats}
+          bpm={bpm}
           lastBeatTime={lastBeatTime}
           liveBrake={liveBrake}
           liveRmssd={liveRmssd}

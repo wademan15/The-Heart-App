@@ -28,6 +28,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildVagalAgeIntuitiveCoachingLine,
   computePeerComparisonPct,
@@ -101,7 +102,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
   isOffline,
   isSimulating,
   hasLiveSignal,
-  readiness,
+  readiness: readinessNow,
   capture,
   durationSec,
   captureProgress,
@@ -111,15 +112,15 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
   captureNotice,
   lastResultId,
   latest,
-  ageStr,
-  ageDelta,
-  settledPct,
+  ageStr: ageStrNow,
+  ageDelta: ageDeltaNow,
+  settledPct: settledPctNow,
   statusColor,
   statusLabel,
-  ghostRmssdMs,
-  ghostAgeStr,
-  liveHr,
-  baselineMeanMs,
+  ghostRmssdMs: ghostRmssdMsNow,
+  ghostAgeStr: ghostAgeStrNow,
+  liveHr: liveHrNow,
+  baselineMeanMs: baselineMeanMsNow,
   baselineCount,
   isPacedDisplay,
   pacerActiveNow,
@@ -148,6 +149,26 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
   formatAgo,
   formatAgeForEntry
 }) => {
+  // The printed numbers turn over together; only the reading countdown counts every second
+  const {
+    readiness,
+    ageStr,
+    ageDelta,
+    settledPct,
+    ghostRmssdMs,
+    ghostAgeStr,
+    liveHr,
+    baselineMeanMs
+  } = useCalmReadout({
+    readiness: readinessNow,
+    ageStr: ageStrNow,
+    ageDelta: ageDeltaNow,
+    settledPct: settledPctNow,
+    ghostRmssdMs: ghostRmssdMsNow,
+    ghostAgeStr: ghostAgeStrNow,
+    liveHr: liveHrNow,
+    baselineMeanMs: baselineMeanMsNow
+  });
   const s = getIntuitiveBentoSurface(isDarkMode);
   const [logOpen, setLogOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);

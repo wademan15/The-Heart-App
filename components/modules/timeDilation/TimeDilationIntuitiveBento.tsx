@@ -23,6 +23,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawTimeDilationDialCanvas,
   type TimeDilationIntuitiveSummary,
@@ -96,11 +97,12 @@ export const TimeDilationIntuitiveBento: React.FC<TimeDilationIntuitiveBentoProp
   onSilenceAllAudio,
   audioNotice,
   onDismissAudioNotice,
-  summary,
+  summary: liveSummary,
   coaching,
   onDrawStage,
   redrawKey
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [showSoundDrawer, setShowSoundDrawer] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const phaseRef = useRef(0);

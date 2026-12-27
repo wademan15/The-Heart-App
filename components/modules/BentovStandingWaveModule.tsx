@@ -85,6 +85,7 @@ import { BentovIntuitiveBento } from './bentov/BentovIntuitiveBento';
 import { BentovEmpiricalBento } from './bentov/BentovEmpiricalBento';
 import { beatGlow } from '../../services/beatGlow';
 import { decorDt } from '../../services/motionPreference';
+import { CalmText } from '../shared/CalmText';
 
 type ProtocolStage = 'IDLE' | 'BASELINE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN' | 'COMPLETE';
 type ViewTab = 'STANDING_WAVE' | 'LV_VORTEX_3D';
@@ -228,7 +229,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
       `Your chest pulse echo is ringing smoothly at ${peakHz.toFixed(2)} Hz (${purity}% clarity). Stay softly still to let the wave hold steady.`,
     coachingOpen: (isWarmup, left) =>
       isWarmup
-        ? `Listening to your chest motion -- ${left.toFixed(1)}s left before the echo graph settles.`
+        ? `Listening to your chest motion -- ${Math.ceil(left)}s left before the echo graph settles.`
         : 'Relax your shoulders and let a gentle, effortless pause follow your exhale so your natural ~7 Hz chest pulse echo can rise clearly.',
     coachingNoisy:
       'Movement or strap noise detected. Sit still and check strap contact -- streaks and records are paused until the signal settles.'
@@ -253,7 +254,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
       `Thoracic resonance is centered at ${peakHz.toFixed(2)} Hz (${purity}% purity · Q=${q.toFixed(1)}); gentle exhale pauses lower respiratory damping and stabilize the aortic pressure reflection.`,
     coachingOpen: (isWarmup, left) =>
       isWarmup
-        ? `Filling 4.0 s zero-phase Butterworth + Goertzel window (${left.toFixed(1)}s remaining for full narrowband resolution).`
+        ? `Filling 4.0 s zero-phase Butterworth + Goertzel window (${Math.ceil(left)} s remaining for full narrowband resolution).`
         : 'Soften the ribcage and allow a brief, effortless post-exhale stillness so the ~7 Hz aortic pressure reflection emerges above thoracic motion noise.',
     coachingNoisy:
       'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) -- lock streaks and record persistence paused.'
@@ -397,7 +398,7 @@ const ProtocolStepperBar: React.FC<{
               isDarkMode ? 'text-amber-400' : 'text-amber-800'
             }`}
           >
-            {remainingSec.toFixed(1)}s left
+            {Math.ceil(remainingSec)}s left
           </span>
         </div>
 
@@ -536,7 +537,7 @@ const StandingWaveOscilloscope: React.FC<{
       }
     }, [hasActiveSignal, trace, traceTimes, peakFreqHz]);
 
-    const drawOscilloscope = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const drawOscilloscope = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
       const {
         inZone: zone,
         isIntuitive: intuitive,
@@ -693,9 +694,10 @@ const StandingWaveOscilloscope: React.FC<{
       ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.78)' : 'rgba(51, 65, 85, 0.85)';
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
       ctx.textAlign = 'left';
-      const sizeBadge = intuitive
-        ? `size +/-${st.smoothMaxAbs.toFixed(1)}`
-        : `+/-${st.smoothMaxAbs.toFixed(1)} mG`;
+      const sizeBadge = calm(
+        'size',
+        intuitive ? `size +/-${st.smoothMaxAbs.toFixed(1)}` : `+/-${st.smoothMaxAbs.toFixed(1)} mG`
+      );
       const fullBadge = intuitive
         ? 'Standing Wave · Locked in Place'
         : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
@@ -725,13 +727,15 @@ const StandingWaveOscilloscope: React.FC<{
               : 'Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points'}
           </span>
           <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
-            {hasActiveSignal && isWarmedUp
-              ? isIntuitive
-                ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
-                : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
-              : hasActiveSignal
-                ? 'Calibrating...'
-                : '--'}
+            <CalmText>
+              {hasActiveSignal && isWarmedUp
+                ? isIntuitive
+                  ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
+                  : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
+                : hasActiveSignal
+                  ? 'Calibrating...'
+                  : '--'}
+            </CalmText>
           </span>
         </div>
         <div

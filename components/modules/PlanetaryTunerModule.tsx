@@ -81,6 +81,7 @@ import {
   lockDeviation,
   PlanetaryConductor
 } from './planetary/planetaryConductor';
+import { useCalmReadout } from '../../hooks/useCalmReadout';
 
 interface Props {
   metrics: AlphaMetrics;
@@ -635,7 +636,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     opEval.state === 'SEEKING' ||
     opEval.state === 'MANUAL' ||
     opEval.state === 'SQI_GATED';
-  const exciterBpm = showLiveNumbers && rawSmoothBpm > TUNER_MIN_VALID_BPM ? rawSmoothBpm : 0;
+  // Every number and match below follows from this one, so they all turn over together
+  const exciterBpm = useCalmReadout(showLiveNumbers && rawSmoothBpm > TUNER_MIN_VALID_BPM ? rawSmoothBpm : 0);
   const exciterHz = exciterBpm / 60;
 
   const activeChannel =
@@ -872,7 +874,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   // =========================================================================
   // CANVAS 1: 60 fps Concentric Harmonic Lattice with Cardiac Harmonics (n=1..8)
   // =========================================================================
-  const drawLattice = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const drawLattice = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
     const v = viewRef.current;
     const p = v.pal;
     const c = conductorRef.current;
@@ -1126,7 +1128,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       v.validRrCount,
       width < 340
     );
-    ctx.fillText(caption, cx, height - 5, width - 16);
+    ctx.fillText(calm('caption', caption), cx, height - 5, width - 16);
     ctx.restore();
   }, []);
 

@@ -17,6 +17,7 @@ import {
   IntuitiveCommandBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildNeuroIntuitiveCoachingLine,
   computeCalmFocusSyncPct,
@@ -91,24 +92,24 @@ const TREND_INTUITIVE: Record<NeuroTrendDir, string> = {
 };
 
 export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
-  cap,
+  cap: capNow,
   tier,
   trendDir,
-  trendPerMin,
+  trendPerMin: trendPerMinNow,
   reserveGate,
   baselineAnchor,
   baselineBand,
   calibrating,
   isOffline,
-  quality,
+  quality: qualityNow,
   accentColor,
-  motionFactor,
+  motionFactor: motionFactorNow,
   slowRsaActive,
   personalRfBpm,
   linkedPacerRunning,
   canDrivePacer,
   isRealHardware,
-  flowCoherence,
+  flowCoherence: flowCoherenceNow,
   cognitiveState,
   testPhase,
   taskMode,
@@ -143,6 +144,14 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
   onDismissTestNotice,
   onDismissAudioNotice
 }) => {
+  // The printed numbers turn over together
+  const { cap, trendPerMin, quality, motionFactor, flowCoherence } = useCalmReadout({
+    cap: capNow,
+    trendPerMin: trendPerMinNow,
+    quality: qualityNow,
+    motionFactor: motionFactorNow,
+    flowCoherence: flowCoherenceNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const deltaCap =
     baselineAnchor !== null && !calibrating && !quality.sqiGated ? Math.round(cap - baselineAnchor) : null;
@@ -207,7 +216,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
   };
 
   const handleDrawGauge = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
       const d = drawRef.current;
       drawNeuroBatteryHeroCanvas({
         ctx,
@@ -229,7 +238,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
         displayCapRef,
         displayWarmupRef,
         displayBandMeanRef,
-        displayBandSdRef
+        displayBandSdRef,
+        calm
       });
     },
     [displayCapRef, displayWarmupRef, displayBandMeanRef, displayBandSdRef]

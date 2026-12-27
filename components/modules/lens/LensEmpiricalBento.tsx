@@ -34,6 +34,8 @@ import {
   type LensWindowMode
 } from '../../../services/lensDsp';
 import type { DiagnosticsMetrics } from '../../../types';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
 
 interface LensEmpiricalBentoProps {
   quality: LensQualityState;
@@ -113,7 +115,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
   hasChestResp,
   hoveredBeatInfo,
   hoveredTrendPoint,
-  trendSummary,
+  trendSummary: liveTrendSummary,
   directProvenance,
   exploratoryProvenance,
   diagnostics,
@@ -135,6 +137,8 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
   onTrendPointerMove,
   onTrendPointerLeave
 }) => {
+  const trendSummary = useCalmReadout(liveTrendSummary);
+  const trendTitle = useSteadyHeight<HTMLDivElement>(hoveredTrendPoint ?? trendSummary);
   const fullHrfReady = quality.calibrated && !usingLegacy;
   const showPas = (v: number, digits = 1) => (quality.calibrated ? v.toFixed(digits) : '--');
   const showFullMetric = (v: number, digits = 1) => (fullHrfReady ? v.toFixed(digits) : '--');
@@ -338,7 +342,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
         </div>
 
         <div className={`w-full rounded-xl border overflow-hidden flex flex-col min-w-0 ${cardBg}`}>
-          <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
+          <div ref={trendTitle} className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
             <span className={subtle}>
               {hoveredTrendPoint ? (
                 <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>

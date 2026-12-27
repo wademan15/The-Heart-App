@@ -27,6 +27,8 @@ import {
 } from '../../../services/hysteresisEngine';
 import { HYSTERESIS_CALIBRATE_MS, type HysteresisQualityState } from '../../../services/hysteresisDsp';
 import type { CimvaCsdMetrics, DiagnosticsMetrics } from '../../../types';
+import { CalmText } from '../../shared/CalmText';
+import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
 
 interface HysteresisEmpiricalBentoProps {
   quality: HysteresisQualityState;
@@ -100,7 +102,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
   baseline,
   metricSrcLabel,
   chestRespBpm,
-  cimvaCsd,
+  cimvaCsd: liveCimvaCsd,
   diagnostics,
   episodes,
   sessionEpisodeCount,
@@ -129,6 +131,8 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
   formatTime
 }) => {
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const cimvaCsd = useCalmSnapshot(liveCimvaCsd);
+  const multiscaleHra = useCalmSnapshot(diagnostics?.multiscaleHra);
 
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const heading = isDarkMode ? 'text-slate-200' : 'text-slate-800';
@@ -269,7 +273,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
               Calibrating resting HR x RMSSD baseline · ~{quality.warmupRemainingSec}s remaining
             </span>
             <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
-              {quality.warmupPct}% · {restPoolLen} pts / {Math.round(HYSTERESIS_CALIBRATE_MS / 1000)}s
+              <CalmText>{`${quality.warmupPct}% · ${restPoolLen} pts / ${Math.round(HYSTERESIS_CALIBRATE_MS / 1000)}s`}</CalmText>
             </span>
           </div>
           <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -408,7 +412,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
         </div>
       )}
 
-      {diagnostics?.multiscaleHra && (
+      {multiscaleHra && (
         <div className={`rounded-xl border p-3 space-y-2.5 ${panel}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
             <span className={`uppercase tracking-wider font-semibold ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
@@ -417,16 +421,16 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
             <span className={subtle}>
               RR Decel/Accel Ramp Ratio:{' '}
               <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
-                {diagnostics.multiscaleHra.ready ? diagnostics.multiscaleHra.baroreflexHysteresisRatio.toFixed(2) : '--'}
+                {multiscaleHra.ready ? multiscaleHra.baroreflexHysteresisRatio.toFixed(2) : '--'}
               </strong>
-              {diagnostics.multiscaleHra.ready && (
+              {multiscaleHra.ready && (
                 <>
-                  {' '}· Decel {diagnostics.multiscaleHra.pressorGainSlope.toFixed(1)} / Accel {diagnostics.multiscaleHra.depressorGainSlope.toFixed(1)} ms
+                  {' '}· Decel {multiscaleHra.pressorGainSlope.toFixed(1)} / Accel {multiscaleHra.depressorGainSlope.toFixed(1)} ms
                 </>
               )}
             </span>
           </div>
-          {diagnostics.multiscaleHra.ready ? (
+          {multiscaleHra.ready ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] font-mono tabular-nums">
               <div className="overflow-x-auto min-w-0">
                 <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>By Beat Lag (m = 1..4)</div>
@@ -440,7 +444,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                     </tr>
                   </thead>
                   <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
-                    {diagnostics.multiscaleHra.byLag.map(row => (
+                    {multiscaleHra.byLag.map(row => (
                       <tr key={`lag-${row.lagOrScale}`} className={isDarkMode ? 'border-t border-slate-800/70' : 'border-t border-slate-200'}>
                         <td className={`py-0.5 pr-2 ${subtle}`}>m={row.lagOrScale}</td>
                         <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>
@@ -463,7 +467,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                     </tr>
                   </thead>
                   <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
-                    {diagnostics.multiscaleHra.byScale.map(row => (
+                    {multiscaleHra.byScale.map(row => (
                       <tr key={`scale-${row.lagOrScale}`} className={isDarkMode ? 'border-t border-slate-800/70' : 'border-t border-slate-200'}>
                         <td className={`py-0.5 pr-2 ${subtle}`}>tau={row.lagOrScale}</td>
                         <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>

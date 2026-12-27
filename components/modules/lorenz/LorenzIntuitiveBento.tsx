@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildLorenzIntuitiveCoaching,
   computeLorenzIntuitiveSummary,
@@ -104,7 +105,7 @@ export const LorenzIntuitiveBento: React.FC<LorenzIntuitiveBentoProps> = ({
   const effectiveColor: LorenzColorMode =
     colorMode === 'scalingAlpha' ? 'infoFlow' : colorMode;
 
-  const summary = computeLorenzIntuitiveSummary({
+  const summary = useCalmReadout(computeLorenzIntuitiveSummary({
     ready,
     state,
     d2,
@@ -115,7 +116,7 @@ export const LorenzIntuitiveBento: React.FC<LorenzIntuitiveBentoProps> = ({
     sqiGated,
     isStale,
     isDerivedRr
-  });
+  }));
 
   const coaching = buildLorenzIntuitiveCoaching({
     summary,

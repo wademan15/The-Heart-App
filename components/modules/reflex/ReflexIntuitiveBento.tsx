@@ -16,6 +16,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   INTUITIVE_REFLEX_STEPS,
   buildReflexIntuitiveCoachingLine,
@@ -65,7 +66,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
   elapsedSec,
   hasLiveSignal,
   sqiGated,
-  bpm,
+  bpm: bpmNow,
   chimeEnabled,
   isMasterMuted,
   statusNotice,
@@ -81,6 +82,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
   onToggleChime,
   onDismissNotice
 }) => {
+  const bpm = useShownHeartRate(bpmNow) ?? 0;
   const s = getIntuitiveBentoSurface(isDarkMode);
   const stepMeta = INTUITIVE_REFLEX_STEPS[activeIdx] ?? INTUITIVE_REFLEX_STEPS[0];
   const subPhase = computeReflexSubPhase(stepMeta.id, elapsedSec, running);
@@ -145,11 +147,12 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
     });
   }, []);
 
-  const handleDrawCurve = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+  const handleDrawCurve = useCallback(({ ctx, width, height, calm }: CanvasDrawContext) => {
     drawReflexResponseCurveCanvas({
       ctx,
       width,
       height,
+      calm,
       ...curveCanvasRef.current
     });
   }, []);

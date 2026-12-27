@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   computeLoopIntuitiveSummary,
   drawLoopOverlapDialCanvas
@@ -58,10 +59,10 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
   sqiGated,
   isStale,
   isFrozen,
-  consistency,
-  openness,
-  beats,
-  oddCount,
+  consistency: consistencyNow,
+  openness: opennessNow,
+  beats: beatsNow,
+  oddCount: oddCountNow,
   view,
   phaseColorOn,
   hasSavedTemplate,
@@ -83,9 +84,16 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together; the loop follows every beat
+  const { consistency, openness, beats, oddCount } = useCalmReadout({
+    consistency: consistencyNow,
+    openness: opennessNow,
+    beats: beatsNow,
+    oddCount: oddCountNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
-  const summary = computeLoopIntuitiveSummary({
+  const summary = useCalmReadout(computeLoopIntuitiveSummary({
     sourceMode,
     isFresh,
     isWarmingUp,
@@ -99,7 +107,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
     oddCount,
     hasSavedTemplate,
     isDemoRefActive
-  });
+  }));
 
   const dialRef = useRef({
     loopMatchPct: summary.loopMatchPct,

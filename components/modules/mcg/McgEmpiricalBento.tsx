@@ -19,6 +19,7 @@ import {
   type McgSignalSourceState,
   type McgSqiGate
 } from '../../../services/mcg_dipoleDsp';
+import { CalmText } from '../../shared/CalmText';
 
 const SUP: Record<string, string> = {
   '-': '⁻',
@@ -373,10 +374,11 @@ export const McgEmpiricalBento: React.FC<McgEmpiricalBentoProps> = ({
           <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono mb-1.5 min-w-0 ${mutedTextCls}`}>
             <span className="leading-snug break-words min-w-0">{copy.traceTitle}</span>
             <span className="shrink-0 tabular-nums">
-              {signalSource.hasLiveBpm
-                ? `${Math.round(signalSource.effectiveBpm)} BPM`
-                : `${REF_BPM} BPM (ref)`}
-              {effectiveRespRate > 3 ? ` · ${effectiveRespRate.toFixed(1)} br/m` : ''}
+              <CalmText>
+                {`${signalSource.hasLiveBpm ? `${Math.round(signalSource.effectiveBpm)} BPM` : `${REF_BPM} BPM (ref)`}${
+                  effectiveRespRate > 3 ? ` · ${effectiveRespRate.toFixed(1)} br/m` : ''
+                }`}
+              </CalmText>
             </span>
           </div>
           <div className="w-full h-16">

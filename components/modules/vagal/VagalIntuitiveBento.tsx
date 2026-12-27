@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { Bell, BellOff, Check, Minus, Play, Plus, RotateCcw, Save, Square, Volume2, X } from 'lucide-react';
 import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import type { LinkedPacerState, VagalGateState } from '../../../services/vagal_dynamicsDsp';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import type { LiveBrakeState } from '../vagalDynamicsAnalytics';
 import {
   DRILL_ORDER,
@@ -66,6 +68,7 @@ const DURATION_OPTIONS = [
 
 interface VagalIntuitiveBentoProps {
   beats: number[];
+  bpm: number;
   lastBeatTime: number;
   liveBrake: LiveBrakeState;
   liveRmssd: number;
@@ -112,6 +115,7 @@ interface VagalIntuitiveBentoProps {
 
 export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
   beats,
+  bpm,
   lastBeatTime,
   liveBrake,
   liveRmssd,
@@ -155,6 +159,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
   onDismissSummary,
   onDismissAudioNotice
 }) => {
+  const shownHr = useShownHeartRate(bpm);
   const dialAnimRef = useRef(createIntuitiveCanvasAnimState());
   const curveAnimRef = useRef(createIntuitiveCanvasAnimState());
 
@@ -178,7 +183,8 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
     isSignalStale: gate.isSignalStale,
     signalNoisy: gate.signalNoisy,
     isDarkMode,
-    reducedMotion
+    reducedMotion,
+    shownHr
   });
 
   drawRef.current = {
@@ -194,11 +200,12 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
     isSignalStale: gate.isSignalStale,
     signalNoisy: gate.signalNoisy,
     isDarkMode,
-    reducedMotion
+    reducedMotion,
+    shownHr
   };
 
   const handleDrawDial = useCallback(
-    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
       const s = drawRef.current;
       drawVagalBrakeDial({
         ctx,
@@ -219,7 +226,9 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         isSignalStale: s.isSignalStale,
         signalNoisy: s.signalNoisy,
         isDarkMode: s.isDarkMode,
-        reducedMotion: s.reducedMotion
+        reducedMotion: s.reducedMotion,
+        shownHr: s.shownHr,
+        calm
       });
     },
     [readLinkedPacer]
@@ -249,9 +258,26 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
   );
 
   // Honest telemetry readouts (incorporates Kiviniemi V_index when high-tone ACh saturation applies)
-  const reservePct = computeCalmReservePct(liveRmssd, vagalEfficiency, gate.hasFreshSignal, {
+  const reserveNow = computeCalmReservePct(liveRmssd, vagalEfficiency, gate.hasFreshSignal, {
     vIndex,
     satRatio
+  });
+  const dropNow = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  // The printed numbers turn over together; the orb and the curve follow every beat
+  const {
+    reservePct,
+    dropBpm,
+    smoothnessPct,
+    breathRateBpm: shownBreathRate
+  } = useCalmReadout({
+    reservePct: reserveNow,
+    dropBpm: dropNow,
+    smoothnessPct: liveBrake.smoothnessPct,
+    breathRateBpm
   });
   const baselineReservePct =
     baselineRmssd !== null && baselineRmssd > 0
@@ -279,9 +305,9 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
   const smoothnessLabel = !gate.hasFreshSignal
     ? 'Settling'
-    : liveBrake.smoothnessPct >= 82
+    : smoothnessPct >= 82
       ? 'Smooth'
-      : liveBrake.smoothnessPct >= 62
+      : smoothnessPct >= 62
         ? 'Steady'
         : 'Shifting';
 
@@ -292,11 +318,6 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         ? `Your nervous system's stress & recovery buffer right now · ${reserveDeltaPct > 0 ? '+' : '-'}${Math.abs(reserveDeltaPct)}% this session`
         : "Your nervous system's stress & recovery buffer right now";
 
-  const dropBpm = !gate.hasFreshSignal
-    ? 0
-    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
-      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
-      : liveBrake.brakeDropBpm;
   const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
   const goalDrop = Math.round(activeDrill.deepDropBpm);
   const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
@@ -668,12 +689,12 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
                 <div className="flex items-center gap-2 text-xs font-mono tabular-nums shrink-0">
                   <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
-                    {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} / min` : `${targetCadenceBpm.toFixed(1)} / min`}
+                    {shownBreathRate > 0 ? `${shownBreathRate.toFixed(1)} / min` : `${targetCadenceBpm.toFixed(1)} / min`}
                   </span>
                   <span className={subtleText}>·</span>
                   <span className={isDarkMode ? 'text-teal-300 font-semibold' : 'text-teal-700 font-semibold'}>
                     {gate.hasFreshSignal && beats.length >= 8
-                      ? `${liveBrake.smoothnessPct}% ${smoothnessLabel}`
+                      ? `${smoothnessPct}% ${smoothnessLabel}`
                       : 'Warming up'}
                   </span>
                 </div>

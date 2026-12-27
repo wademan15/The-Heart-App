@@ -13,6 +13,7 @@ import {
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import { DualLensPanel, MetricReadout, type MetricProvenance } from '../../shared/DualLensCard';
 import { ActionToggleButton, ModuleActionStrip } from '../../shared/ModuleTemplatePrimitives';
+import { CalmText } from '../../shared/CalmText';
 import type {
   CarrierBaselineSnapshot,
   ChannelId,
@@ -375,12 +376,15 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
           <span className={mutedTextCls}>{copy.timelineHeading}</span>
           <div className="flex flex-wrap items-center gap-2">
             <span className={subtleTextCls}>
-              {beatsCount} beats
-              {rrMeanMs !== null && rrSdMs !== null
-                ? ` · RR ${Math.round(rrMeanMs)}±${Math.round(rrSdMs)} ms`
-                : bpm > 0
-                  ? ` · ${Math.round(bpm)} bpm`
-                  : ''}
+              <CalmText>
+                {`${beatsCount} beats${
+                  rrMeanMs !== null && rrSdMs !== null
+                    ? ` · RR ${Math.round(rrMeanMs)}±${Math.round(rrSdMs)} ms`
+                    : bpm > 0
+                      ? ` · ${Math.round(bpm)} bpm`
+                      : ''
+                }`}
+              </CalmText>
             </span>
             <button
               type="button"

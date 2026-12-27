@@ -29,6 +29,8 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   drawInteroSenseDialCanvas,
   type InteroIntuitiveStageMode,
@@ -102,7 +104,7 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
   whPhase,
   countedInput,
   setCountedInput,
-  bpm,
+  bpm: bpmNow,
   hasLiveSignal,
   isBlinded,
   isRunningActive,
@@ -131,12 +133,14 @@ export const InteroceptionIntuitiveBento: React.FC<InteroceptionIntuitiveBentoPr
   maiaScores,
   maiaCalib,
   onUpdateMaia,
-  summary,
+  summary: liveSummary,
   coaching,
   drawInteroCanvas,
   drawTrendCanvas,
   redrawKey
 }) => {
+  const bpm = useShownHeartRate(bpmNow) ?? 0;
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<InteroIntuitiveStageMode>('ring');
   const [showSoundDrawer, setShowSoundDrawer] = useState(false);
   const [showConfidenceCard, setShowConfidenceCard] = useState(false);

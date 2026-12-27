@@ -46,7 +46,7 @@ export interface DistributionStats {
   kurtosis: number;
   confidence: 'NONE' | 'LOW' | 'FAIR' | 'GOOD';
   geometricValid: boolean;
-  /** Day/night or dual-state bimodality detected in RR histogram */
+  /** The window holds two heart-rate levels, such as rest and activity */
   bimodalFlag: boolean;
   /** Negative-exponential interpolation decay constant tau (ms) on |dRR| histogram */
   negExpDecayTauMs: number;

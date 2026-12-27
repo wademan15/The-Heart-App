@@ -120,7 +120,7 @@ export function computeBentovIntuitiveSummary(
   const rhythmSub = !input.hasActiveSignal
     ? 'Waiting for chest motion'
     : !input.isWarmedUp
-      ? `Warming up (${input.warmupLeftSec.toFixed(1)}s left)`
+      ? `Warming up (${Math.ceil(input.warmupLeftSec)}s left)`
       : input.sqiGated
         ? 'Sit softly still to resume'
         : inSweetSpot
@@ -202,7 +202,7 @@ export function buildBentovIntuitiveCoaching(input: BentovCoachingInput): Bentov
   }
   if (!input.isWarmedUp) {
     return {
-      text: `Listening to your chest motion (${input.warmupLeftSec.toFixed(1)}s left before the echo graph settles).`,
+      text: `Listening to your chest motion (${Math.ceil(input.warmupLeftSec)}s left before the echo graph settles).`,
       tone: 'sky'
     };
   }

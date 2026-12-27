@@ -9,6 +9,7 @@ import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum
 import type { LinkedPacerState } from '../../../services/vagal_dynamicsDsp.ts';
 import { cleanBeats, type LiveBrakeState } from '../vagalDynamicsAnalytics.ts';
 import type { GameMode } from './waveSurferEngine.ts';
+import type { CanvasDrawContext } from '../../shared/CanvasStage';
 
 export interface RecentBreathDrop {
   troughIdx: number;
@@ -36,7 +37,6 @@ interface CurveBeatSample {
 
 export interface IntuitiveCanvasAnimState {
   clockSec: number;
-  displayHr: number;
   displayDrop: number;
   brakeArc01: number;
   coreBreath01: number;
@@ -360,7 +360,6 @@ export function buildIntuitiveLiveCoachingLine(params: {
 export function createIntuitiveCanvasAnimState(): IntuitiveCanvasAnimState {
   return {
     clockSec: 0,
-    displayHr: NaN,
     displayDrop: NaN,
     brakeArc01: 0,
     coreBreath01: 0.45,
@@ -383,7 +382,6 @@ export function createIntuitiveCanvasAnimState(): IntuitiveCanvasAnimState {
 
 export function resetIntuitiveCanvasAnimState(anim: IntuitiveCanvasAnimState): void {
   anim.clockSec = 0;
-  anim.displayHr = NaN;
   anim.displayDrop = NaN;
   anim.brakeArc01 = 0;
   anim.coreBreath01 = 0.45;
@@ -472,6 +470,9 @@ export interface DrawVagalBrakeDialParams {
   signalNoisy: boolean;
   isDarkMode: boolean;
   reducedMotion: boolean;
+  /** The one heart rate every screen shows; the line under it carries the swing with each breath. */
+  shownHr: number | null;
+  calm: CanvasDrawContext['calm'];
 }
 
 export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
@@ -494,7 +495,9 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
     isSignalStale,
     signalNoisy,
     isDarkMode,
-    reducedMotion
+    reducedMotion,
+    shownHr,
+    calm
   } = p;
 
   ctx.clearRect(0, 0, width, height);
@@ -517,23 +520,12 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
     anim.unpacedPhase01
   );
 
-  const rawHr = hasFreshSignal && liveBrake.currentHr > 0 ? liveBrake.currentHr : NaN;
   const activeDrop =
     hasFreshSignal && liveBrake.isBraking && liveBrake.activeDropBpm > 0.8
       ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
       : hasFreshSignal
         ? liveBrake.brakeDropBpm
         : 0;
-
-  if (Number.isFinite(rawHr)) {
-    anim.displayHr = Number.isFinite(anim.displayHr)
-      ? reducedMotion
-        ? rawHr
-        : glide(anim.displayHr, rawHr, 8.5, dt)
-      : rawHr;
-  } else if (!hasFreshSignal) {
-    anim.displayHr = NaN;
-  }
 
   anim.displayDrop = Number.isFinite(anim.displayDrop)
     ? reducedMotion
@@ -667,7 +659,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
       : gameMode === 'COUNTDOWN'
         ? `Starting · ${Math.max(1, Math.ceil(countdownSec))}s`
         : phaseInfo.isPaced
-          ? `${phaseInfo.isExhale ? 'Exhale' : 'Inhale'}${phaseInfo.secLeft > 0 ? ` · ${phaseInfo.secLeft.toFixed(1)}s` : ''}`
+          ? `${phaseInfo.isExhale ? 'Exhale' : 'Inhale'}${phaseInfo.secLeft > 0 ? ` · ${Math.ceil(phaseInfo.secLeft)}s` : ''}`
           : phaseInfo.isExhale
             ? 'Exhaling'
             : 'Inhaling';
@@ -699,7 +691,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   ctx.fillText(topLabel, labelX, topY + 0.5);
 
   // Line 2 (Center): Bold live heart rate + bpm unit
-  const hrStr = Number.isFinite(anim.displayHr) ? `${Math.round(anim.displayHr)}` : '--';
+  const hrStr = hasFreshSignal && shownHr !== null ? `${shownHr}` : '--';
   ctx.font = '700 36px ui-sans-serif, system-ui, -apple-system, sans-serif';
   const hrW = ctx.measureText(hrStr).width;
   ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
@@ -719,7 +711,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
 
   // Line 3 (Bottom): Concrete Peak -> Low swing so drop has instant meaning
   const swing = computeRecentHrSwing(beats, liveBrake, hasFreshSignal);
-  const swingText = swing ? `${swing.peakHr} \u2192 ${swing.lowHr} bpm` : 'Settling...';
+  const swingText = calm('swing', swing ? `${swing.peakHr} \u2192 ${swing.lowHr} bpm` : 'Settling...');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = textSub;

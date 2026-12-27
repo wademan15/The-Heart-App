@@ -2,6 +2,7 @@
  * Pure canvas & coaching helpers for ProvocativeReflexBattery (5-Min Reflex Check).
  * Zero React/DOM imports so unit tests run cleanly under Node.
  */
+import type { CanvasDrawContext } from '../../shared/CanvasStage';
 
 export type ReflexStepId =
   | 'deep_breath'
@@ -112,6 +113,7 @@ export interface ReflexResponseCurveCanvasInput {
   points: ReadonlyArray<{ tSec: number; hrBpm: number }>;
   liveBpm: number;
   stepId: ReflexStepId;
+  calm: CanvasDrawContext['calm'];
 }
 
 export function computeReflexSubPhase(
@@ -427,7 +429,8 @@ export function drawReflexResponseCurveCanvas({
   durationSec,
   points,
   liveBpm,
-  stepId
+  stepId,
+  calm
 }: ReflexResponseCurveCanvasInput): void {
   ctx.clearRect(0, 0, width, height);
 
@@ -538,5 +541,5 @@ export function drawReflexResponseCurveCanvas({
 
   ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
   ctx.fillStyle = lineCol;
-  ctx.fillText(`Heart speed · ${Math.round(head.hrBpm)} bpm`, padL + 4, padT + 12);
+  ctx.fillText(calm('speed', `Heart speed · ${Math.round(head.hrBpm)} bpm`), padL + 4, padT + 12);
 }

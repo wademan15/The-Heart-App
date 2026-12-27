@@ -668,7 +668,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               <div className="mb-3 flex flex-col gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className={`font-medium ${heading}`}>
-                    Calibrating 4.0 s narrowband ACC window -- {warmupLeftSec.toFixed(1)}s until lock metrics settle
+                    Calibrating 4.0 s narrowband ACC window -- {Math.ceil(warmupLeftSec)} s until lock metrics settle
                   </span>
                   <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
                     {telemetryStatus.spanSec.toFixed(1)} / {BENTOV_WARMUP_SEC.toFixed(1)} s
@@ -814,7 +814,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
           label={copy.peakLabel}
           value={isWarmedUp ? analysis.peakFreqHz.toFixed(2) : hasActiveSignal ? '...' : '--'}
           unit="Hz"
-          sublabel={!hasActiveSignal ? 'Awaiting 200 Hz ACC' : !isWarmedUp ? `Warming up (${telemetryStatus.spanSec.toFixed(1)}s / 4.0s)` : isLocked ? `Standing-Wave Lock (${BENTOV_BAND_MIN_HZ}-${BENTOV_BAND_MAX_HZ} Hz)` : 'Monitoring 5.5-8.5 Hz'}
+          sublabel={!hasActiveSignal ? 'Awaiting 200 Hz ACC' : !isWarmedUp ? `Warming up (${Math.floor(telemetryStatus.spanSec)} / 4 s)` : isLocked ? `Standing-Wave Lock (${BENTOV_BAND_MIN_HZ}-${BENTOV_BAND_MAX_HZ} Hz)` : 'Monitoring 5.5-8.5 Hz'}
           tooltip="Parabolic-interpolated peak frequency of the aortic pressure reflection inside the 4.5-9.5 Hz band (orthogonal vertical + AP spectral power)."
           provenance={sensorProvenance}
           accentColor={isLocked ? '#10b981' : analysis.inStandingWaveZone && isWarmedUp ? '#f59e0b' : undefined}

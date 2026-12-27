@@ -29,6 +29,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawBentovClarityDialCanvas,
   type BentovIntuitiveStageMode,
@@ -130,7 +131,7 @@ export const BentovIntuitiveBento: React.FC<BentovIntuitiveBentoProps> = ({
   canSaveSummaryNow,
   saveNotice,
   audioNotice,
-  summary,
+  summary: liveSummary,
   coaching,
   stepperNode,
   oscilloscopeNode,
@@ -151,6 +152,7 @@ export const BentovIntuitiveBento: React.FC<BentovIntuitiveBentoProps> = ({
   onDismissAudioNotice,
   onInit3D
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<BentovIntuitiveStageMode>('wave');
   const [showSoundDrawer, setShowSoundDrawer] = useState(false);
   const phaseRef = useRef(0);

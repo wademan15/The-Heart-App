@@ -1,4 +1,6 @@
 import React from 'react';
+import { useCalmAdvice, useCalmReadout } from '../../hooks/useCalmReadout';
+import { useSteadyHeight } from '../../hooks/useSteadyHeight';
 
 export type ActionAccent = 'cyan' | 'amber' | 'emerald' | 'rose' | 'violet';
 
@@ -53,12 +55,8 @@ interface HeaderStatusReadoutProps {
  * Layer 1 Canonical Header Live Readout.
  * Single compact tabular-nums value for the instrument header bar (desktop md+).
  */
-export const HeaderStatusReadout: React.FC<HeaderStatusReadoutProps> = ({
-  label,
-  value,
-  unit,
-  accentColor
-}) => {
+export const HeaderStatusReadout: React.FC<HeaderStatusReadoutProps> = live => {
+  const { label, value, unit, accentColor } = useCalmReadout(live);
   return (
     <div className="inline-flex items-baseline gap-1 text-[11px] font-mono tabular-nums whitespace-nowrap">
       {label && <span className="text-slate-500">{label}</span>}
@@ -269,21 +267,19 @@ interface CoachingCueBarProps {
  * Layer 6 Canonical Single-Line Mechanistic Coaching Cue.
  * Explains the live physical mechanism in one calm, readable sentence.
  */
-export const CoachingCueBar: React.FC<CoachingCueBarProps> = ({
-  text,
-  prefix,
-  accentColor,
-  isDarkMode = true
-}) => {
+export const CoachingCueBar: React.FC<CoachingCueBarProps> = ({ isDarkMode = true, ...live }) => {
+  const { text, prefix, accentColor } = useCalmAdvice(live);
+  const bar = useSteadyHeight<HTMLDivElement>(text);
   return (
     <div
-      className={`text-xs leading-relaxed pt-2.5 border-t flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 ${
+      ref={bar}
+      className={`text-xs leading-relaxed pt-2.5 border-t ${
         isDarkMode ? 'border-slate-800/70 text-slate-400' : 'border-slate-200 text-slate-600'
       }`}
     >
       {prefix && (
         <span
-          className="text-[11px] font-mono font-semibold shrink-0"
+          className="text-[11px] font-mono font-semibold mr-1.5"
           style={accentColor ? { color: accentColor } : undefined}
         >
           {prefix} ·

@@ -164,11 +164,6 @@ export function computeHarmonicsIntuitiveSummary(
       ? 'Heart note active · beat timing needed for chords'
       : `Scale ready: ${scaleLabel}`;
 
-  const bestPct =
-    input.records.bestConsonancePct > 0
-      ? input.records.bestConsonancePct
-      : musicSweetnessPct ?? 0;
-
   return {
     ready,
     musicSweetnessPct,
@@ -181,7 +176,10 @@ export function computeHarmonicsIntuitiveSummary(
     noteChordDisplay,
     noteChordSub,
     streakDisplay: `${input.stats.currentPureLockStreakBeats} beats in tune`,
-    streakSub: `Best sweetness: ${Math.round(bestPct)}%`
+    streakSub:
+      input.records.bestConsonancePct > 0
+        ? `Best sweetness: ${Math.round(input.records.bestConsonancePct)}%`
+        : 'Your best is saved here with a strap'
   };
 }
 

@@ -979,7 +979,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   // =========================================================================
   // 60 FPS HERO CANVAS: Diastolic Zero-Point Stillness Well & Sub-Channel Bay
   // =========================================================================
-  const handleDrawHero = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+  const handleDrawHero = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const {
       evalState: ev,
       provenance: prov,
@@ -1264,7 +1264,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ctx.fillText(label, rx, y);
         ctx.fillStyle = pct === null ? p.canvasMuted : p.canvasFg;
         ctx.textAlign = 'right';
-        ctx.fillText(pct === null ? absentNote || '--' : `${Math.round(pct)}%`, rx + barW, y);
+        ctx.fillText(calm(label, pct === null ? absentNote || '--' : `${Math.round(pct)}%`), rx + barW, y);
 
         const trackY = y + 6;
         ctx.fillStyle = p.canvasTrack;
@@ -1302,19 +1302,22 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         !standby && ev.diastoleMs > 0
           ? `${ev.diastoleMs} ms (${ev.diastoleDutyPct.toFixed(0)}% beat)`
           : '-- ms';
-      ctx.fillText(tpLabel, rx, topY + 92);
+      ctx.fillText(calm('window', tpLabel), rx, topY + 92);
 
       // Bentov mechanical rest cadence summary
       ctx.fillStyle = inBentovBand ? p.gold : p.canvasMuted;
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
       ctx.fillText(
-        mech.hasAcc
-          ? intuitive
-            ? `Chest Rest Pauses: ${mech.restPointsPerSec.toFixed(1)}/s`
-            : `Mech Rest: ${mech.restPointsPerSec.toFixed(1)}/s (target 11-17/s)`
-          : intuitive
-            ? 'Chest motion sensor not active'
-            : 'Awaiting thoracic ACC stream',
+        calm(
+          'restCadence',
+          mech.hasAcc
+            ? intuitive
+              ? `Chest Rest Pauses: ${mech.restPointsPerSec.toFixed(1)}/s`
+              : `Mech Rest: ${mech.restPointsPerSec.toFixed(1)}/s (target 11-17/s)`
+            : intuitive
+              ? 'Chest motion sensor not active'
+              : 'Awaiting thoracic ACC stream'
+        ),
         rx,
         topY + 112
       );
@@ -1343,20 +1346,26 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       ctx.fillStyle = p.canvasFg;
       ctx.textAlign = 'left';
       ctx.fillText(
-        !standby && ev.diastoleMs > 0
-          ? intuitive
-            ? `Rest ${ev.diastoleMs} ms`
-            : `TP ${ev.diastoleMs} ms`
-          : intuitive
-            ? 'Rest -- ms'
-            : 'TP -- ms',
+        calm(
+          'restMs',
+          !standby && ev.diastoleMs > 0
+            ? intuitive
+              ? `Rest ${ev.diastoleMs} ms`
+              : `TP ${ev.diastoleMs} ms`
+            : intuitive
+              ? 'Rest -- ms'
+              : 'TP -- ms'
+        ),
         12,
         height - 10
       );
       ctx.fillStyle = inBentovBand ? p.gold : p.canvasMuted;
       ctx.textAlign = 'right';
       ctx.fillText(
-        mech.hasAcc ? `Rest ${mech.restPointsPerSec.toFixed(1)}/s` : intuitive ? 'No Motion Sensor' : 'No ACC',
+        calm(
+          'restPoints',
+          mech.hasAcc ? `Rest ${mech.restPointsPerSec.toFixed(1)}/s` : intuitive ? 'No Motion Sensor' : 'No ACC'
+        ),
         width - 12,
         height - 10
       );

@@ -608,7 +608,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   };
 
   // ---- Main 60 fps Canvas ----
-  const handleDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const {
       stats: g,
       ext: ex,
@@ -837,7 +837,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ctx.fillStyle = P.text;
         ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(`${Math.round(maxMs)}`, lagRect.x - 5, lagRect.y + 8);
+        ctx.fillText(calm('lagMax', `${Math.round(maxMs)}`), lagRect.x - 5, lagRect.y + 8);
         ctx.fillText('ms', lagRect.x - 5, lagRect.y + lagRect.h * 0.5 + 3);
         ctx.fillText('0', lagRect.x - 5, lagRect.y + lagRect.h);
 

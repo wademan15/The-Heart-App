@@ -1,10 +1,11 @@
 /**
  * Poincaré return-map analysis for the poincare module.
- * Pure functions: beat cleaning (Malik ±20% rule), SD1/SD2 from the
+ * Pure functions: beat cleaning (local-median rule), SD1/SD2 from the
  * displayed pairs, Toichi CVI/CSI, heart-rate asymmetry (Guzik GI, Porta PI)
  * and a lag-m SD1 profile. Baselines persist in localStorage.
  */
 
+import { inSmoothSwing } from './beatSwing.ts';
 import type { EspererMorphologyClass, PoincareExtendedMetrics, PoincareLagEntry } from '../types';
 
 export const RR_MIN_MS = 320;
@@ -66,7 +67,7 @@ export function flagBeats(rr: number[]): boolean[] {
       neigh.sort((a, b) => a - b);
       const mid = neigh.length >> 1;
       const locMed = neigh.length % 2 ? neigh[mid] : 0.5 * (neigh[mid - 1] + neigh[mid]);
-      if (Math.abs(rr[i] - locMed) > Math.min(240, 0.25 * locMed)) {
+      if (Math.abs(rr[i] - locMed) > Math.min(240, 0.25 * locMed) && !inSmoothSwing(rr, i, locMed)) {
         ok[i] = false;
       }
     }

@@ -112,6 +112,12 @@ test('Artifact-immune geometric extras detect bimodal distributions and positive
   ];
   const biExtras = computeGeometricExtras(bimodal);
   assert.equal(biExtras.bimodalFlag, true);
+
+  // A slow, deep breath spends most beats near its two ends, but it is one level
+  for (const beatsPerBreath of [8, 10, 12, 14]) {
+    const breath = Array.from({ length: 160 }, (_, i) => 950 + 130 * Math.sin((2 * Math.PI * i) / beatsPerBreath));
+    assert.equal(computeGeometricExtras(breath).bimodalFlag, false, `${beatsPerBreath} beats a breath`);
+  }
 });
 
 /** Four seconds of strap ECG at 130 Hz: beats of `heightMv` every `rrSec`, plus random noise. */

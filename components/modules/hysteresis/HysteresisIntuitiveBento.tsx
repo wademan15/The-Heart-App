@@ -29,6 +29,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildHysteresisIntuitiveCoachingLine,
   computeBounceBackPct,
@@ -84,14 +85,14 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
   hasSignal,
   sqiGated,
   isCalibrating,
-  warmupPct,
-  warmupRemainingSec,
+  warmupPct: warmupPctNow,
+  warmupRemainingSec: warmupRemainingSecNow,
   phase,
   viewPhase,
   elasticityLabel,
   elasticityColor,
-  shownMetrics,
-  baseline,
+  shownMetrics: shownMetricsNow,
+  baseline: baselineNow,
   isFrozen,
   showArrows,
   canPhaseAction,
@@ -122,6 +123,13 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
   onDismissNotice,
   formatTime
 }) => {
+  // The printed numbers turn over together; the loop itself follows every beat
+  const { warmupPct, warmupRemainingSec, shownMetrics, baseline } = useCalmReadout({
+    warmupPct: warmupPctNow,
+    warmupRemainingSec: warmupRemainingSecNow,
+    shownMetrics: shownMetricsNow,
+    baseline: baselineNow
+  });
   const s = getIntuitiveBentoSurface(isDarkMode);
   const [ledgerOpen, setLedgerOpen] = useState(false);
 

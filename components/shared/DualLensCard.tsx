@@ -2,6 +2,8 @@ import React, { useContext, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
 import { ModuleFocusContext, ModuleIdContext } from '../ModuleWrapper';
 import { getModuleLaymanExplanation } from '../../data/moduleLaymanExplanations';
+import { useCalmReadout } from '../../hooks/useCalmReadout';
+import { useSteadyHeight } from '../../hooks/useSteadyHeight';
 
 export type { ScienceLens, GlobalLensContextValue, LensText } from './lens';
 export { GlobalLensContext, normalizeLens, pickLens, useLens } from './lens';
@@ -128,19 +130,18 @@ interface MetricReadoutProps {
 
 /**
  * Precision scientific telemetry readout (zero-pill, tabular-nums, separated SI unit,
- * responsive mobile sizing so values never overflow narrow columns).
+ * responsive mobile sizing so values never overflow narrow columns). The number, its line below
+ * and its colour turn over together, at most once every two seconds.
  */
 export const MetricReadout: React.FC<MetricReadoutProps> = ({
-  label,
-  value,
-  unit,
-  sublabel,
   tooltip,
   provenance,
-  accentColor,
   isDarkMode = true,
-  onClick
+  onClick,
+  ...live
 }) => {
+  const { label, value, unit, sublabel, accentColor } = useCalmReadout(live);
+  const lineBelow = useSteadyHeight<HTMLDivElement>(sublabel);
   const Tag = onClick ? 'button' : 'div';
   const prov = provenance ? PROVENANCE_META[provenance] : null;
   return (
@@ -193,7 +194,7 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
         )}
       </div>
       {sublabel && (
-        <div className="mt-1 text-[10px] sm:text-[11px] font-mono text-slate-500 leading-snug break-words">
+        <div ref={lineBelow} className="mt-1 text-[10px] sm:text-[11px] font-mono text-slate-500 leading-snug break-words">
           {sublabel}
         </div>
       )}

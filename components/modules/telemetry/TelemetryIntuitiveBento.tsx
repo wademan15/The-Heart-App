@@ -28,6 +28,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawTelemetryDialCanvas,
   type TelemetryIntuitiveSummary,
@@ -151,9 +152,10 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
   onCanvasPointerMove,
   onCanvasPointerLeave,
   drawHistory,
-  summary,
+  summary: liveSummary,
   coaching
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageView, setStageView] = useState<TelemetryStageView>('wave60s');
   const [showAudioDrawer, setShowAudioDrawer] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);

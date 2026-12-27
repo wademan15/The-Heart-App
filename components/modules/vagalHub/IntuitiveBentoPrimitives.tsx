@@ -1,4 +1,7 @@
 import React from 'react';
+import { useCalmAdvice, useCalmReadout, useSpokenLine } from '../../../hooks/useCalmReadout';
+import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
+
 export interface IntuitiveLiveCoaching {
   text: string;
   tone: 'teal' | 'amber' | 'slate' | 'sky' | 'rose' | 'neutral';
@@ -60,20 +63,18 @@ function getCoachingToneClasses(tone: IntuitiveLiveCoaching['tone'], isDarkMode:
   };
 }
 
-export const IntuitiveCoachingBanner: React.FC<{
-  coaching: IntuitiveLiveCoaching;
-  isDarkMode: boolean;
-}> = ({ coaching, isDarkMode }) => {
-  const styles = getCoachingToneClasses(coaching.tone, isDarkMode);
-
+/** A live line: shown with its numbers, read out by a screen reader again only when its words change. */
+export const SpokenLine: React.FC<{ text: string; className?: string }> = ({ text, className = '' }) => {
+  const spoken = useSpokenLine(text);
   return (
-    <div
-      role="status"
-      className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs leading-snug min-w-0 ${styles.banner}`}
-    >
-      <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${styles.dot}`} />
-      <span className="min-w-0 break-words">{coaching.text}</span>
-    </div>
+    <>
+      <span aria-hidden="true" className={className}>
+        {text}
+      </span>
+      <span role="status" className="sr-only">
+        {spoken}
+      </span>
+    </>
   );
 };
 
@@ -112,8 +113,9 @@ export const IntuitiveBentoCard: React.FC<{
   isDarkMode: boolean;
   className?: string;
   children: React.ReactNode;
-}> = ({ title, caption, rightHeader, isDarkMode, className = '', children }) => {
+}> = ({ title: liveTitle, caption: liveCaption, rightHeader, isDarkMode, className = '', children }) => {
   const { cardSurface, subtleText } = getIntuitiveBentoSurface(isDarkMode);
+  const { title, caption } = useCalmReadout({ title: liveTitle, caption: liveCaption });
   return (
     <div className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-2 min-w-0 ${cardSurface} ${className}`}>
       {(title || caption || rightHeader) && (
@@ -142,10 +144,15 @@ export const SegmentedReserveBar: React.FC<{
   pct: number | null;
   isDarkMode: boolean;
   ariaLabel?: string;
-}> = ({ pct, isDarkMode, ariaLabel = 'Segmented reserve gauge' }) => {
+}> = ({ pct: livePct, isDarkMode, ariaLabel = 'Segmented reserve gauge' }) => {
+  const pct = useCalmReadout(livePct);
   const filledSegs = pct !== null ? Math.max(1, Math.round(Math.max(0, Math.min(100, pct)) / 10)) : 0;
   return (
-    <div className="grid grid-cols-10 gap-1.5" aria-label={ariaLabel}>
+    <div
+      className="grid grid-cols-10 gap-1.5"
+      role="img"
+      aria-label={pct === null ? ariaLabel : `${ariaLabel}, ${Math.round(pct)} percent`}
+    >
       {Array.from({ length: 10 }, (_, idx) => {
         const lit = idx < filledSegs;
         return (
@@ -298,8 +305,10 @@ export const IntuitiveCommandBar: React.FC<{
   utilities?: React.ReactNode;
   coaching?: IntuitiveLiveCoaching;
   isDarkMode: boolean;
-}> = ({ primary, controls, utilities, coaching, isDarkMode }) => {
+}> = ({ primary, controls, utilities, coaching: liveCoaching, isDarkMode }) => {
   const { cardSurface } = getIntuitiveBentoSurface(isDarkMode);
+  const coaching = useCalmAdvice(liveCoaching);
+  const adviceRow = useSteadyHeight<HTMLDivElement>(coaching?.text);
   const coachingStyles = coaching ? getCoachingToneClasses(coaching.tone, isDarkMode) : null;
   return (
     <div
@@ -317,13 +326,13 @@ export const IntuitiveCommandBar: React.FC<{
       </div>
       {coaching && coachingStyles && (
         <div
-          role="status"
-          className={`pt-1.5 border-t flex items-center gap-2 text-xs leading-snug min-w-0 ${
+          ref={adviceRow}
+          className={`relative pt-1.5 border-t flex items-center gap-2 text-xs leading-snug min-w-0 ${
             isDarkMode ? 'border-slate-800/75' : 'border-slate-200'
           } ${coachingStyles.text}`}
         >
           <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${coachingStyles.dot}`} />
-          <span className="min-w-0 break-words">{coaching.text}</span>
+          <SpokenLine text={coaching.text} className="min-w-0 break-words" />
         </div>
       )}
     </div>

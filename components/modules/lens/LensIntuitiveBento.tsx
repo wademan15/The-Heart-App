@@ -18,6 +18,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildLensIntuitiveCoachingLine,
   computeWaveSmoothnessPct,
@@ -63,11 +64,11 @@ interface LensIntuitiveBentoProps {
 }
 
 export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
-  quality,
-  pip,
-  pasValue,
-  meanRunLength,
-  windowRmssd,
+  quality: qualityNow,
+  pip: pipNow,
+  pasValue: pasValueNow,
+  meanRunLength: meanRunLengthNow,
+  windowRmssd: windowRmssdNow,
   ringCount,
   ringClasses,
   ringNormDelta,
@@ -97,6 +98,14 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
   onToggleAudio,
   onDismissNotice
 }) => {
+  // The printed numbers turn over together; the ring and the ribbon follow every beat
+  const { pip, pasValue, meanRunLength, windowRmssd, quality } = useCalmReadout({
+    pip: pipNow,
+    pasValue: pasValueNow,
+    meanRunLength: meanRunLengthNow,
+    windowRmssd: windowRmssdNow,
+    quality: qualityNow
+  });
   const s = getIntuitiveBentoSurface(isDarkMode);
 
   const smoothnessPct = computeWaveSmoothnessPct(

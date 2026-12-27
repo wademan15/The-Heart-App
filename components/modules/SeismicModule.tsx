@@ -816,7 +816,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // =========================================================================
   // CANVAS 1: Live 60 fps Dorso-Ventral SCG Waveform & Valve-Band Envelope
   // =========================================================================
-  const drawLiveTrace = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+  const drawLiveTrace = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const cfg = liveCfgRef.current;
     const dark = cfg.isDarkMode;
     const an = analyzerRef.current;
@@ -914,7 +914,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.stroke();
       if (!cfg.isIntuitive && (f === 0 || f === 1 || f === -1)) {
         const mgLabel = f === 0 ? '0' : `${f > 0 ? '+' : ''}${Math.round(f * liveScaleMgRef.current)}`;
-        ctx.fillText(mgLabel, padL - 5, y + 3);
+        ctx.fillText(calm(`mg${f}`, mgLabel), padL - 5, y + 3);
       }
     }
 

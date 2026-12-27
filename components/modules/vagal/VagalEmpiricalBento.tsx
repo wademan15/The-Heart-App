@@ -31,6 +31,7 @@ import {
 } from '../vagalDynamicsAnalytics';
 import { DRILL_CONFIGS, DRILL_ORDER, type DrillId, type GameMode } from './waveSurferEngine';
 import type { IntuitiveRoundSummary } from './VagalIntuitiveBento';
+import { CalmText } from '../../shared/CalmText';
 
 const DURATION_OPTIONS = [
   { sec: 60, label: '1m' },
@@ -294,9 +295,11 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               {t('Calming Brake Curve', 'Bauer PRSA · Phase-Rectified RR', 'Phase-Rectified Ventral DC / AC')}
             </span>
             <span className={`tabular-nums text-[10px] ${subtle}`}>
-              {prsaStage === 'CALIBRATING'
-                ? `${anchors}/${PRSA_PROVISIONAL_ANCHORS} anchors (~${estPrsaSecLeft}s)`
-                : `${anchors} anchors · ${prsaStage.toLowerCase()}`}
+              <CalmText>
+                {prsaStage === 'CALIBRATING'
+                  ? `${anchors}/${PRSA_PROVISIONAL_ANCHORS} anchors (~${estPrsaSecLeft}s)`
+                  : `${anchors} anchors · ${prsaStage.toLowerCase()}`}
+              </CalmText>
             </span>
           </div>
 
@@ -429,11 +432,15 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums shrink-0">
               <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
-                {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} br/m` : `Target ${targetCadenceBpm.toFixed(1)} br/m`}
+                <CalmText>
+                  {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} br/m` : `Target ${targetCadenceBpm.toFixed(1)} br/m`}
+                </CalmText>
               </span>
               <span className={subtle}>·</span>
               <span className={isDarkMode ? 'text-teal-300 font-semibold' : 'text-teal-700 font-semibold'}>
-                {gate.hasFreshSignal && beatsCount >= 8 ? `${liveBrake.smoothnessPct}% smooth` : 'Warming up'}
+                <CalmText>
+                  {gate.hasFreshSignal && beatsCount >= 8 ? `${liveBrake.smoothnessPct}% smooth` : 'Warming up'}
+                </CalmText>
               </span>
               {lastZoneLockPct !== null && isLinkedPacerActive && (
                 <>
@@ -457,10 +464,13 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
           <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
-              Now {gate.hasFreshSignal && liveBrake.currentHr > 0 ? `${Math.round(liveBrake.currentHr)} bpm` : '--'}
-              {gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
-                ? ` · Mean RSA -${liveBrake.brakeDropBpm.toFixed(1)} bpm`
-                : ''}
+              <CalmText>
+                {`Now ${gate.hasFreshSignal && liveBrake.currentHr > 0 ? `${Math.round(liveBrake.currentHr)} bpm` : '--'}${
+                  gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
+                    ? ` · Mean RSA -${liveBrake.brakeDropBpm.toFixed(1)} bpm`
+                    : ''
+                }`}
+              </CalmText>
             </span>
             <span>
               {isLinkedPacerActive ? 'Shaded bands = unified pacer exhale window' : 'Unpaced spontaneous respiration'}

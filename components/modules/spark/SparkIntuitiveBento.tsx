@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildSparkIntuitiveCoaching,
   computeSparkIntuitiveSummary,
@@ -93,14 +94,14 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const [view, setView] = useState<SparkIntuitiveView>('BEAT');
 
-  const summary = computeSparkIntuitiveSummary({
+  const summary = useCalmReadout(computeSparkIntuitiveSummary({
     gate,
     zScore,
     slope,
     activeBaseline,
     calibActive,
     calibRemainingSec
-  });
+  }));
 
   const coaching = buildSparkIntuitiveCoaching({
     gate,

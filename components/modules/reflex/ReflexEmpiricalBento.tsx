@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { DualLensPanel } from '../../shared/DualLensCard';
 import type { ReflexStepId } from './reflexIntuitiveCanvas';
+import { CalmText } from '../../shared/CalmText';
 
 export interface EmpiricalReflexStepDef {
   id: ReflexStepId;
@@ -242,7 +243,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
           <div className="flex items-center justify-between text-xs font-mono tabular-nums">
             <span className={`font-semibold ${heading}`}>{phaseCue}</span>
             <span className={subtle}>
-              {elapsedSec.toFixed(1)}s / {step.durationSec}s · Live HR {bpm ? `${bpm.toFixed(0)} bpm` : '--'}
+              {elapsedSec.toFixed(1)}s / {step.durationSec}s · Live HR <CalmText>{bpm ? `${bpm.toFixed(0)} bpm` : '--'}</CalmText>
             </span>
           </div>
           <div className={`h-1.5 w-full rounded mt-2 overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>

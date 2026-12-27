@@ -8,6 +8,7 @@
  * persistence rule is deterministically unit-testable under Node.
  */
 
+import { inSmoothSwing } from './beatSwing.ts';
 import { monotoneTangents, smoothGaussian1D } from './superfluidSpectrum.ts';
 
 export type TunerLatticeType = 'EARTH' | 'COSMIC' | 'FLOW' | 'INSIGHT' | 'HEART';
@@ -523,26 +524,17 @@ export function prepareExciterWaveModel(
   if (!rrIntervals || rrIntervals.length === 0) return empty;
 
   const startIdx = Math.max(0, rrIntervals.length - Math.max(8, maxBeats));
-  const window5: number[] = [];
-  const cleanRr: number[] = [];
-  let ectopicRejectedCount = 0;
-
+  const beats: number[] = [];
   for (let i = startIdx; i < rrIntervals.length; i++) {
     const ms = rrIntervals[i];
-    if (!Number.isFinite(ms) || ms < TUNER_MIN_RR_MS || ms > TUNER_MAX_RR_MS) {
-      ectopicRejectedCount++;
-      continue;
-    }
-    window5.push(ms);
-    if (window5.length > 5) window5.shift();
-    const sorted = [...window5].sort((a, b) => a - b);
-    const med = sorted[Math.floor(sorted.length / 2)];
-    if (window5.length >= 3 && Math.abs(ms - med) / med > TUNER_ECTOPIC_REL_TOL) {
-      ectopicRejectedCount++;
-      continue;
-    }
-    cleanRr.push(ms);
+    if (Number.isFinite(ms) && ms >= TUNER_MIN_RR_MS && ms <= TUNER_MAX_RR_MS) beats.push(ms);
   }
+  const cleanRr = beats.filter((ms, i) => {
+    const near = beats.slice(Math.max(0, i - 2), i + 3).sort((a, b) => a - b);
+    const med = near[Math.floor(near.length / 2)];
+    return near.length < 3 || Math.abs(ms - med) / med <= TUNER_ECTOPIC_REL_TOL || inSmoothSwing(beats, i, med);
+  });
+  const ectopicRejectedCount = rrIntervals.length - startIdx - cleanRr.length;
 
   const n = cleanRr.length;
   if (n === 0) {

@@ -1,4 +1,5 @@
 import React, { useRef, useEffect } from 'react';
+import { useCalmLabels } from '../../hooks/useCalmReadout';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
 import { decorDt } from '../../services/motionPreference';
 
@@ -11,7 +12,14 @@ export interface CanvasDrawContext {
   /** Clock for decoration only (halos, glows, orbits). It stands still while motion is calm. */
   elapsed: number;
   dpr: number;
+  /**
+   * What to print for a live number: pass a name for the label and the text it would read now.
+   * Its digits turn over with every other number on the screen, at most once every two seconds.
+   */
+  calm: (key: string, text: string) => string;
 }
+
+const asItIs = (_key: string, text: string) => text;
 
 interface CanvasStageProps {
   /** Called on each animation frame (or once on resize/dependency update when mode='ondemand') */
@@ -52,6 +60,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const drawRef = useRef(onDraw);
   drawRef.current = onDraw;
 
+  const calm = useCalmLabels();
   const sizeRef = useRef({ width: 0, height: 0, dpr: 1 });
   const isActive = useVisibilityPause(containerRef, isMinimized, isPowered);
 
@@ -129,13 +138,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         height,
         dt,
         elapsed: decorSec,
-        dpr
+        dpr,
+        calm
       });
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [mode, isActive, maxFps]);
+  }, [mode, isActive, maxFps, calm]);
 
   // On-demand render pass (triggers on redrawKey or becoming visible)
   useEffect(() => {
@@ -149,7 +159,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const { width, height, dpr } = sizeRef.current;
       if (width <= 1 || height <= 1) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawRef.current({ ctx, width, height, dt: 0, elapsed: 0, dpr });
+      // Drawn once per change, so a label held back here would not get its next chance
+      drawRef.current({ ctx, width, height, dt: 0, elapsed: 0, dpr, calm: asItIs });
     });
     return () => cancelAnimationFrame(rafId);
   }, [mode, isActive, redrawKey]);

@@ -6,6 +6,8 @@
  * with t = 0 meaning the start of the step's breath cycle (inhale onset).
  */
 
+import { inSmoothSwing } from './beatSwing.ts';
+
 export interface Beat {
   /** Beat time (ms, performance.now() clock). */
   t: number;
@@ -60,6 +62,7 @@ export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: numbe
 
   const clean: Beat[] = [];
   const n = physValid.length;
+  const rrs = physValid.map(b => b.rr);
   for (let i = 0; i < n; i++) {
     const winStart = Math.max(0, Math.min(Math.max(0, n - 5), i - 2));
     const winEnd = Math.min(n, winStart + 5);
@@ -69,7 +72,7 @@ export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: numbe
     }
     const locMed = medianOf(locRrs);
     const tol = Math.min(260, Math.max(120, 0.28 * locMed));
-    if (Math.abs(physValid[i].rr - locMed) > tol) {
+    if (Math.abs(rrs[i] - locMed) > tol && !inSmoothSwing(rrs, i, locMed)) {
       rejected++;
       continue;
     }

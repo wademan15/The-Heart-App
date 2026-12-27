@@ -30,6 +30,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawCalmJournalDialCanvas,
   type CalmJournalIntuitiveSummary,
@@ -158,9 +159,10 @@ export const CoherenceMemoryIntuitiveBento: React.FC<CoherenceMemoryIntuitiveBen
   onStageClick,
   drawStage,
   stageRedrawKey,
-  summary,
+  summary: liveSummary,
   coaching
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [showNoteDrawer, setShowNoteDrawer] = useState(false);
   const [showLedger, setShowLedger] = useState(false);
   const phaseRef = useRef(0);

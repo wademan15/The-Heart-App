@@ -472,7 +472,7 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
     if (!running) return 'READY -- Press Start Maneuver';
     if (step.id === 'deep_breath') {
       const cyc = elapsedSec % 10;
-      return cyc < 5 ? `INHALE (${(5 - cyc).toFixed(1)}s)` : `EXHALE (${(10 - cyc).toFixed(1)}s)`;
+      return cyc < 5 ? `INHALE (${Math.ceil(5 - cyc)}s)` : `EXHALE (${Math.ceil(10 - cyc)}s)`;
     }
     if (step.id === 'valsalva') {
       if (elapsedSec < 10) return `BASELINE REST (${(10 - elapsedSec).toFixed(0)}s)`;

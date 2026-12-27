@@ -820,9 +820,10 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   );
 
   const referenced = quality.streamActive && Boolean(effectiveSnap?.referenced);
-  const tilt = quality.postureReady && effectiveSnap ? effectiveSnap.tiltDeg : null;
-  const pitch = quality.postureReady && effectiveSnap ? effectiveSnap.pitchDeg : null;
-  const roll = quality.postureReady && effectiveSnap ? effectiveSnap.rollDeg : null;
+  const posture = quality.postureReady && effectiveSnap ? effectiveSnap.posture : null;
+  const tilt = posture?.tiltDeg ?? null;
+  const pitch = posture?.pitchDeg ?? null;
+  const roll = posture?.rollDeg ?? null;
   const isDrifting = tilt !== null && tilt > toleranceDeg;
   const moving = quality.motionGated;
   const breath = quality.streamActive ? effectiveSnap?.breath : undefined;

@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildSyntropyWaveIntuitiveCoaching,
   computeSyntropyWaveIntuitiveSummary,
@@ -79,8 +80,8 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
   beatCount,
   coreMinBeats,
   breathHeartDirection,
-  currentStreakSec,
-  longestStreakSec,
+  currentStreakSec: currentStreakSecNow,
+  longestStreakSec: longestStreakSecNow,
   isDerivedRr,
   isStill,
   onToggleStill,
@@ -108,11 +109,16 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together
+  const { currentStreakSec, longestStreakSec } = useCalmReadout({
+    currentStreakSec: currentStreakSecNow,
+    longestStreakSec: longestStreakSecNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const [intuitiveView, setIntuitiveView] = useState<SyntropyIntuitiveView>('FIELD');
   const [saveDrawerOpen, setSaveDrawerOpen] = useState(false);
 
-  const summary = computeSyntropyWaveIntuitiveSummary({
+  const summary = useCalmReadout(computeSyntropyWaveIntuitiveSummary({
     signalState,
     regime,
     syn,
@@ -121,7 +127,7 @@ export const SyntropyWaveIntuitiveBento: React.FC<SyntropyWaveIntuitiveBentoProp
     guzik,
     breathHeartDirection,
     isDerivedRr
-  });
+  }));
 
   const coaching = buildSyntropyWaveIntuitiveCoaching({
     summary,

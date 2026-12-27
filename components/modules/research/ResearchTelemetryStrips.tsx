@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import type { DiagnosticsMetrics } from '../../../types';
 import { computeIciPrecisionTfd } from '../../../services/advancedNeurocardiologyDsp';
 import { reconstructBeatsKamath } from '../../../services/beatReconstruction';
+import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
+
+const NO_BEATS: number[] = [];
 
 /**
  * Per-module Sacha / de Geus HR-Corrected HRV toggle strip.
@@ -9,7 +12,8 @@ import { reconstructBeatsKamath } from '../../../services/beatReconstruction';
 export const HrCorrectionToggleStrip: React.FC<{
   metrics: DiagnosticsMetrics;
   compact?: boolean;
-}> = ({ metrics, compact = false }) => {
+}> = ({ metrics: liveMetrics, compact = false }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const [corrected, setCorrected] = useState(false);
   const hrc = metrics.hrCorrectedHrv;
   const rmssd = corrected && hrc?.ready ? hrc.correctedRmssd : metrics.rmssd;
@@ -78,7 +82,9 @@ export const HrCorrectionToggleStrip: React.FC<{
 export const IciPrecisionStrip: React.FC<{
   metrics: DiagnosticsMetrics;
   rrIntervals?: number[];
-}> = ({ metrics, rrIntervals = [] }) => {
+}> = ({ metrics: liveMetrics, rrIntervals: liveRr = NO_BEATS }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
+  const rrIntervals = useCalmSnapshot(liveRr);
   const [precisionMode, setPrecisionMode] = useState<'CPL_LIVE' | 'ICI_OFFLINE'>('CPL_LIVE');
 
   const display = useMemo(() => {
@@ -240,7 +246,8 @@ export const IciPrecisionStrip: React.FC<{
 /**
  * Yamamoto & Hughson Coarse-Graining Spectral Analysis (CGSA) Panel.
  */
-export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics }) => {
+export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics: liveMetrics }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const cgsa = metrics.cgsa;
   if (!cgsa?.ready) {
     return (
@@ -290,7 +297,8 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
 /**
  * Baselli 4-Pole Closed-Loop Taxonomy & 1-Beat Mechanical Lag (h_st(1), h_ss(1)) + Pagani Foot Panel.
  */
-export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics }) => {
+export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics: liveMetrics }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const b = metrics.baselliClosedLoop;
   const ppgLive = metrics.hemo?.cameraState === 'MEASURING';
   const closedLoopActive = Boolean(b?.ready) && ppgLive;
@@ -378,7 +386,8 @@ export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> =
  * Shuffled-Surrogate Hurst validation) + Dual-Lens Theoretical Biophysical Notes
  * (Aon 1/f mitochondrial oscillators, Barman 10 Hz sympathetic pacemaker, Kiyono phase transitions).
  */
-export const MaestriFrontierPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics }) => {
+export const MaestriFrontierPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics: liveMetrics }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const m = metrics.maestriNonlinear;
   return (
     <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-3">

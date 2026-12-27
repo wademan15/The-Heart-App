@@ -25,6 +25,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawTwoHeartSyncDialCanvas,
   type TwoHeartSyncIntuitiveSummary,
@@ -131,13 +132,13 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
   onSelectRegime,
   dyadicContext,
   onSetDyadicContext,
-  youBpm,
-  partnerBpm,
+  youBpm: youBpmNow,
+  partnerBpm: partnerBpmNow,
   isLiveReady,
   antiPhase,
-  plvShown,
-  sessionReadySec,
-  sessionDeepSec,
+  plvShown: plvShownNow,
+  sessionReadySec: sessionReadySecNow,
+  sessionDeepSec: sessionDeepSecNow,
   records,
   savedAt,
   canSave,
@@ -155,9 +156,18 @@ export const DyadicSyncIntuitiveBento: React.FC<DyadicSyncIntuitiveBentoProps> =
   drawWaveObservatory,
   drawPhaseDial,
   onInit3D,
-  summary,
+  summary: liveSummary,
   coaching
 }) => {
+  // The printed numbers turn over together; the two waves follow every beat
+  const { youBpm, partnerBpm, plvShown, sessionReadySec, sessionDeepSec } = useCalmReadout({
+    youBpm: youBpmNow,
+    partnerBpm: partnerBpmNow,
+    plvShown: plvShownNow,
+    sessionReadySec: sessionReadySecNow,
+    sessionDeepSec: sessionDeepSecNow
+  });
+  const summary = useCalmReadout(liveSummary);
   const [stageView, setStageView] = useState<TwoHeartStageView>('waves');
   const [showDemoDrawer, setShowDemoDrawer] = useState(false);
   const [showSoundDrawer, setShowSoundDrawer] = useState(false);

@@ -836,7 +836,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   );
 
   const handleDrawTemplate = useCallback(
-    ({ ctx, width, height }: CanvasDrawContext) => {
+    ({ ctx, width, height, calm }: CanvasDrawContext) => {
       const st = statusRef.current;
       const gatedLabel = st.sqiGated
         ? plain
@@ -863,7 +863,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         stateRef.current.templateGain,
         stateRef.current.isDarkMode,
         L.tpl,
-        { emptyMessage, gatedLabel }
+        { emptyMessage, gatedLabel, calm }
       );
     },
     [analysis?.template, L.tpl, plain, streamMeta.peakCount]

@@ -1492,7 +1492,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
         rPhase === 'CUEING'
           ? 'READY · LISTEN FOR START CHIME'
           : rPhase === 'ANALOG_WATCH'
-            ? `WATCH SWEEP (${watchLeftSec.toFixed(1)}s) · DO NOT MARK YET`
+            ? `WATCH SWEEP (${Math.ceil(watchLeftSec)}s) · DO NOT MARK YET`
             : rPhase === 'ACTIVE'
               ? 'EYES-CLOSED PHASE · TAP SPACE EVERY 10s'
               : c.analogBannerIdle,

@@ -11,6 +11,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildPoincareIntuitiveCoachingLine,
   computeBeatFlexibilityPct,
@@ -71,11 +72,11 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
   hasExtended,
   isFrozen,
   stats,
-  sd1,
-  sd2,
-  dSd1Pct,
+  sd1: sd1Now,
+  sd2: sd2Now,
+  dSd1Pct: dSd1PctNow,
   espererClass,
-  guzikGiPct,
+  guzikGiPct: guzikGiPctNow,
   hraDefined,
   reference,
   refName,
@@ -104,6 +105,14 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
   onToggleAudio,
   onDismissNotice
 }) => {
+  // The printed numbers turn over together; the cloud itself follows every beat
+  const { sd1, sd2, dSd1Pct, guzikGiPct, validCount } = useCalmReadout({
+    sd1: sd1Now,
+    sd2: sd2Now,
+    dSd1Pct: dSd1PctNow,
+    guzikGiPct: guzikGiPctNow,
+    validCount: stats.validCount
+  });
   const s = getIntuitiveBentoSurface(isDarkMode);
   const waveHoverRef = useRef<number | null>(null);
 
@@ -116,7 +125,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
     hasSignal,
     sqiGated,
     hasLocal,
-    validCount: stats.validCount,
+    validCount,
     minPairs: POINCARE_MIN_ELLIPSE_PAIRS,
     dSd1Pct,
     refName,
@@ -329,7 +338,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
               {flexPct !== null ? `${flexPct}%` : '--'}
             </span>
             <span className={`text-[11px] ${s.subtleText}`}>
-              {hasLocal ? `${stats.validCount} clean beats` : `Collecting (${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS})`}
+              {hasLocal ? `${validCount} clean beats` : `Collecting (${validCount}/${POINCARE_MIN_ELLIPSE_PAIRS})`}
             </span>
           </div>
 

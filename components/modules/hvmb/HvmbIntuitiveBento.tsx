@@ -18,6 +18,8 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   drawHvmbSpiralDialCanvas,
   type HvmbCoachingTone,
@@ -110,7 +112,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
   isHidden,
   isPowered,
   hasActiveSignal,
-  bpm,
+  bpm: bpmNow,
   safeRrMs,
   animateBeat,
   scrubPhase,
@@ -127,7 +129,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
   masterMuted,
   audioPrefs,
   audioNotice,
-  summary,
+  summary: liveSummary,
   coaching,
   onTogglePlay,
   onResumeLive,
@@ -147,6 +149,8 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
   onInitScene,
   onDrawCycleTimeline
 }) => {
+  const bpm = useShownHeartRate(bpmNow) ?? 0;
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<HvmbIntuitiveStageMode>('3d');
   const [showSoundDrawer, setShowSoundDrawer] = useState(false);
   const timelineDraggingRef = useRef(false);

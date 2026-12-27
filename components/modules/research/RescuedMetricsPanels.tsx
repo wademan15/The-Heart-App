@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { GlobalLensContext } from '../../shared/DualLensCard';
 import type { DiagnosticsMetrics, OracleMetrics } from '../../../types';
+import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
 import { HrCorrectionToggleStrip, MaestriFrontierPanel } from './ResearchTelemetryStrips';
 
 const boxCls = (isDarkMode: boolean) =>
@@ -26,7 +27,8 @@ const cellCls = (isDarkMode: boolean) =>
 export const HdigAndPrsaClinicalStrip: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
-}> = ({ metrics, isDarkMode = true }) => {
+}> = ({ metrics: liveMetrics, isDarkMode = true }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const hdig = metrics.hdigPointProcess;
@@ -169,7 +171,8 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
 export const SymbolicAndTopologyPanel: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
-}> = ({ metrics, isDarkMode = true }) => {
+}> = ({ metrics: liveMetrics, isDarkMode = true }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const sym = metrics.symbolic;
@@ -261,7 +264,8 @@ export const SymbolicAndTopologyPanel: React.FC<{
 export const CardioCausalRescuedPanel: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
-}> = ({ metrics, isDarkMode = true }) => {
+}> = ({ metrics: liveMetrics, isDarkMode = true }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const cpc = metrics.cpc;
@@ -353,7 +357,8 @@ export const CardioCausalRescuedPanel: React.FC<{
 export const OracleInverseGaussianPanel: React.FC<{
   oracle: OracleMetrics;
   isDarkMode?: boolean;
-}> = ({ oracle, isDarkMode = true }) => {
+}> = ({ oracle: liveOracle, isDarkMode = true }) => {
+  const oracle = useCalmSnapshot(liveOracle);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const hasIg = typeof oracle.igMeanMs === 'number' && Number.isFinite(oracle.igMeanMs) && oracle.igMeanMs > 0;
@@ -417,7 +422,8 @@ export const OracleInverseGaussianPanel: React.FC<{
 export const SomaticStepAndVascularRescuedStrip: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
-}> = ({ metrics, isDarkMode = true }) => {
+}> = ({ metrics: liveMetrics, isDarkMode = true }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const step = metrics.stepArtifact;
@@ -467,7 +473,7 @@ export const SomaticStepAndVascularRescuedStrip: React.FC<{
         <div className={cellCls(isDarkMode)}>
           <div className="text-[10px] text-slate-500">Sway & Breath Duty</div>
           <div className="font-semibold text-teal-400 mt-0.5">
-            Coh {(metrics.swayCoherence || 0).toFixed(2)} · Amp {(metrics.swayAmplitude || 0).toFixed(2)}
+            Coh {(metrics.swayCoherence || 0).toFixed(0)}% · Amp {(metrics.swayAmplitude || 0).toFixed(2)}
           </div>
           <div className="text-[10px] text-slate-500 mt-0.5">
             Inhale Duty {((metrics.inspiratoryDutyCycle || 0) * 100).toFixed(0)}% · {metrics.kineticState || 'IDLE'}

@@ -8,6 +8,8 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   buildPulseIntuitiveCoachingLine,
   computePulseIntuitiveSummary,
@@ -63,10 +65,10 @@ interface PulseIntuitiveBentoProps {
 }
 
 export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
-  bpm,
-  rsa,
-  cleanPct,
-  cleanCount,
+  bpm: bpmNow,
+  rsa: rsaNow,
+  cleanPct: cleanPctNow,
+  cleanCount: cleanCountNow,
   winLen,
   isWarmupReady,
   isSignalFresh,
@@ -108,9 +110,16 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together; the wave follows every beat
+  const { rsa, cleanPct, cleanCount } = useCalmReadout({
+    rsa: rsaNow,
+    cleanPct: cleanPctNow,
+    cleanCount: cleanCountNow
+  });
+  const bpm = useShownHeartRate(bpmNow) ?? 0;
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
-  const summary = computePulseIntuitiveSummary({
+  const summary = useCalmReadout(computePulseIntuitiveSummary({
     bpm,
     rsa,
     cleanPct,
@@ -119,7 +128,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
     signalNoisy,
     isDerivedRr,
     isFrozen
-  });
+  }));
 
   const coaching = buildPulseIntuitiveCoachingLine({
     bpm,

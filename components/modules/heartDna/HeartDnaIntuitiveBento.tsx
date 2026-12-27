@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawHeartDnaDialCanvas,
   type HeartDnaCoachingTone,
@@ -88,7 +89,7 @@ export const HeartDnaIntuitiveBento: React.FC<HeartDnaIntuitiveBentoProps> = ({
   audioNotice,
   canSnapshot,
   snapshotsCount,
-  summary,
+  summary: liveSummary,
   coaching,
   onTogglePacer,
   onSelectSpectralView,
@@ -103,6 +104,7 @@ export const HeartDnaIntuitiveBento: React.FC<HeartDnaIntuitiveBentoProps> = ({
   onDrawSpectral,
   onDrawTrend
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<HeartDnaIntuitiveStageMode>('3d');
   const phaseRef = useRef(0);
   const dialRef = useRef({ summary, isDarkMode });
