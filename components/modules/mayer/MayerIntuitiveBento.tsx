@@ -23,6 +23,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildMayerIntuitiveCoachingLine,
   computeWaveLockProgress,
@@ -141,19 +142,19 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
   signalNoisy,
   isStale,
   isWarmingUp,
-  warmupPct,
-  warmupLeftSec,
+  warmupPct: warmupPctNow,
+  warmupLeftSec: warmupLeftSecNow,
   dataSec,
   warmupSec,
-  lockScore,
+  lockScore: lockScoreNow,
   locked,
-  swingBpm,
-  bestSwingBpm,
-  longestStreakSec,
-  currentStreakSec,
-  unassistedStreakSec,
-  breathBpm,
-  phaseDeg,
+  swingBpm: swingBpmNow,
+  bestSwingBpm: bestSwingBpmNow,
+  longestStreakSec: longestStreakSecNow,
+  currentStreakSec: currentStreakSecNow,
+  unassistedStreakSec: unassistedStreakSecNow,
+  breathBpm: breathBpmNow,
+  phaseDeg: phaseDegNow,
   phaseSubLabel,
   isGuidedActive,
   isTrainerActive,
@@ -170,7 +171,7 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
   finderElapsedSec,
   finderStepSec,
   finderSettleSec,
-  finderLiveSwing,
+  finderLiveSwing: finderLiveSwingNow,
   finderLiveLock,
   maxComposite,
   showSweepPreflight,
@@ -206,6 +207,32 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
   onDismissCueNotice,
   onDismissRecap
 }) => {
+  // The printed numbers turn over together; the orb and the trace follow every beat
+  const {
+    warmupPct,
+    warmupLeftSec,
+    lockScore,
+    swingBpm,
+    bestSwingBpm,
+    longestStreakSec,
+    currentStreakSec,
+    unassistedStreakSec,
+    breathBpm,
+    phaseDeg,
+    finderLiveSwing
+  } = useCalmReadout({
+    warmupPct: warmupPctNow,
+    warmupLeftSec: warmupLeftSecNow,
+    lockScore: lockScoreNow,
+    swingBpm: swingBpmNow,
+    bestSwingBpm: bestSwingBpmNow,
+    longestStreakSec: longestStreakSecNow,
+    currentStreakSec: currentStreakSecNow,
+    unassistedStreakSec: unassistedStreakSecNow,
+    breathBpm: breathBpmNow,
+    phaseDeg: phaseDegNow,
+    finderLiveSwing: finderLiveSwingNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const orbAnimRef = useRef(createMayerIntuitiveAnimState());
 
@@ -213,8 +240,8 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
   const finderIsScoring = finderElapsedSec >= finderSettleSec;
   const finderRemSec = Math.max(0, finderStepSec - finderElapsedSec);
   const blindFadeAlpha =
-    !finderActive && blindFlightOn && currentStreakSec >= blindFlightEngageSec
-      ? Math.max(0.14, 1 - ((currentStreakSec - blindFlightEngageSec) / 15) * 0.86)
+    !finderActive && blindFlightOn && currentStreakSecNow >= blindFlightEngageSec
+      ? Math.max(0.14, 1 - ((currentStreakSecNow - blindFlightEngageSec) / 15) * 0.86)
       : 1;
 
   const progress = computeWaveLockProgress({

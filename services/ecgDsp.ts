@@ -368,6 +368,7 @@ export class EcgProcessor {
   private oppPolStreak = 0;
   private readonly qt = new QtTracker();
   private breathBeats: BreathBeat[] = [];
+  private lastQuality: QualityLevel = 'GOOD';
 
   /** Called for every newly accepted R peak (live only). */
   onBeat: ((p: RPeak) => void) | null = null;
@@ -388,6 +389,7 @@ export class EcgProcessor {
     this.peaks.length = 0;
     this.edr.length = 0;
     this.qt.reset();
+    this.lastQuality = 'GOOD';
     this.breathBeats.length = 0;
     if (fsHint) this.fs = fsHint;
     this.estDtMs = 1000 / Math.max(1, this.fs);
@@ -853,7 +855,8 @@ export class EcgProcessor {
   }
 
   analyze(): EcgAnalysis {
-    const quality = assessQuality(this.t, this.raw, this.ana, this.peaks);
+    const quality = assessQuality(this.t, this.raw, this.ana, this.peaks, this.lastQuality);
+    this.lastQuality = quality.level;
     const rrs: number[] = [];
     const recent = this.peaks.slice(-11);
     for (let i = 1; i < recent.length; i++) {
@@ -1186,7 +1189,41 @@ function findFiducials(offsets: number[], values: number[], rrMs: number) {
 // Signal quality
 // ---------------------------------------------------------------------------
 
-export function assessQuality(t: number[], raw: number[], ana: number[], peaks: RPeak[]): SignalQuality {
+/** Noise is looked for in this many of the last gaps between beats; the middle one counts. */
+const NOISE_GAPS = 5;
+/** The QRS itself is left out: this far to either side of the R peak (ms). */
+const NOISE_CLEAR_OF_R_MS = 70;
+const NOISE_FAIR_MV = 0.035;
+const NOISE_POOR_MV = 0.08;
+/** A verdict that was given stays until the noise is this much below its limit. */
+const NOISE_CLEARED = 0.8;
+
+/**
+ * Fast noise between the beats (mV): three times the spread of what a 3-point smoothing takes away.
+ * Every gap between two found beats is measured on its own and the middle one counts, so a beat that
+ * has only just come in and is not found yet does not pass for noise.
+ */
+function noiseBetweenBeats(t: number[], ana: number[], peaks: RPeak[]): number {
+  const gaps: number[] = [];
+  for (let b = peaks.length - 1; b > 0 && gaps.length < NOISE_GAPS; b--) {
+    if (peaks[b - 1].t < t[0]) break;
+    const from = Math.max(1, lowerBound(t, peaks[b - 1].t + NOISE_CLEAR_OF_R_MS));
+    const to = Math.min(t.length - 1, lowerBound(t, peaks[b].t - NOISE_CLEAR_OF_R_MS));
+    if (to - from < 5) continue;
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += (ana[i] - (ana[i - 1] + ana[i] + ana[i + 1]) / 3) ** 2;
+    gaps.push(Math.sqrt(sum / (to - from)));
+  }
+  return 3 * median(gaps);
+}
+
+export function assessQuality(
+  t: number[],
+  raw: number[],
+  ana: number[],
+  peaks: RPeak[],
+  before: QualityLevel = 'GOOD'
+): SignalQuality {
   const empty: SignalQuality = { level: 'NO_SIGNAL', issue: 'No ECG stream', noiseMv: 0, fsMeasured: 0, dropouts: 0 };
   if (t.length < 20) return empty;
   const lastT = t[t.length - 1];
@@ -1214,18 +1251,7 @@ export function assessQuality(t: number[], raw: number[], ana: number[], peaks: 
   }
   const std = Math.sqrt(varSum / n);
 
-  // HF noise: residual vs 3-point smoothing, excluding ±70 ms around R peaks.
-  let pIdx = 0;
-  let resSum = 0;
-  let resN = 0;
-  for (let i = Math.max(i0, 1); i < t.length - 1; i++) {
-    while (pIdx < peaks.length && peaks[pIdx].t < t[i] - 70) pIdx++;
-    if (pIdx < peaks.length && Math.abs(peaks[pIdx].t - t[i]) <= 70) continue;
-    const r = ana[i] - (ana[i - 1] + ana[i] + ana[i + 1]) / 3;
-    resSum += r * r;
-    resN++;
-  }
-  const noiseMv = resN ? Math.sqrt(resSum / resN) * 3 : 0;
+  const noiseMv = noiseBetweenBeats(t, ana, peaks);
 
   // Dropouts over the full ring
   let dropouts = 0;
@@ -1236,8 +1262,9 @@ export function assessQuality(t: number[], raw: number[], ana: number[], peaks: 
   if (maxAbs > 8 || maxFlatRun > 8) return { level: 'POOR', issue: 'Signal saturated: electrode moving or shorted', noiseMv, fsMeasured, dropouts };
   const lastPeak = peaks[peaks.length - 1];
   if (!lastPeak || lastT - lastPeak.t > 3500) return { level: 'POOR', issue: 'No beats detected: check strap position', noiseMv, fsMeasured, dropouts };
-  if (noiseMv > 0.08) return { level: 'POOR', issue: 'High noise: muscle tension or loose strap', noiseMv, fsMeasured, dropouts };
-  if (noiseMv > 0.035) return { level: 'FAIR', issue: 'Mild noise: relax shoulders, moisten electrodes', noiseMv, fsMeasured, dropouts };
+  const wasPoor = before === 'POOR';
+  if (noiseMv > NOISE_POOR_MV * (wasPoor ? NOISE_CLEARED : 1)) return { level: 'POOR', issue: 'High noise: muscle tension or loose strap', noiseMv, fsMeasured, dropouts };
+  if (noiseMv > NOISE_FAIR_MV * (wasPoor || before === 'FAIR' ? NOISE_CLEARED : 1)) return { level: 'FAIR', issue: 'Mild noise: relax shoulders, moisten electrodes', noiseMv, fsMeasured, dropouts };
   return { level: 'GOOD', issue: null, noiseMv, fsMeasured, dropouts };
 }
 

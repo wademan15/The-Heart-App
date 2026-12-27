@@ -54,6 +54,7 @@ import {
 import { ProvocativeReflexBattery } from '../research/ProvocativeReflexBattery';
 import { HrCorrectionToggleStrip, IciPrecisionStrip, MaestriFrontierPanel } from '../research/ResearchTelemetryStrips';
 import { CGraspGuardrailBanner } from '../research/Frontier2026Strips';
+import { CalmText } from '../../shared/CalmText';
 
 export type ViewMode = 'FOCUS' | 'LAB' | 'REFLEX';
 export type SpectralViewMode = 'LIVE_PSD' | 'WATERFALL';
@@ -529,7 +530,9 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[10px] shrink-0">
-            <span className={mutedCls}>RR {rrCount}</span>
+            <span className={mutedCls}>
+              <CalmText>{`RR ${rrCount}`}</CalmText>
+            </span>
             {isHeld && (
               <span className={isDarkMode ? 'text-amber-400 font-semibold' : 'text-amber-700 font-semibold'}>
                 HELD

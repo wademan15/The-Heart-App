@@ -69,6 +69,7 @@ import type { DiagnosticsMetrics } from '../../types';
 import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
 import { LoopEmpiricalBento } from './loop/LoopEmpiricalBento';
 import { LoopIntuitiveBento } from './loop/LoopIntuitiveBento';
+import { CalmText } from '../shared/CalmText';
 
 interface CardiacLoopModuleProps {
   id: string;
@@ -2068,12 +2069,13 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
             <span className={`font-mono text-[10px] ${subtleCls}`}>
               tau {tauMs} ms · {fs} Hz
-              {showLiveMetrics && stats.axisAngleDeg !== null
-                ? ` · QRS axis ${stats.axisAngleDeg >= 0 ? '+' : ''}${Math.round(stats.axisAngleDeg)}°`
-                : ''}
-              {showLiveMetrics && stats.axisSpreadDeg !== null
-                ? ` (+/-${stats.axisSpreadDeg.toFixed(1)}°)`
-                : ''}
+              <CalmText>
+                {`${
+                  showLiveMetrics && stats.axisAngleDeg !== null
+                    ? ` · QRS axis ${stats.axisAngleDeg >= 0 ? '+' : ''}${Math.round(stats.axisAngleDeg)}°`
+                    : ''
+                }${showLiveMetrics && stats.axisSpreadDeg !== null ? ` (+/-${stats.axisSpreadDeg.toFixed(1)}°)` : ''}`}
+              </CalmText>
             </span>
             <button
               type="button"

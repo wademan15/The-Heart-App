@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { audioArbiter } from '../services/audioArbiter';
+import { useCalmReadout } from './useCalmReadout';
 import {
   Band,
   HysteresisBands,
@@ -31,12 +32,12 @@ export function useSettledNumber(value: number, options: SettledNumberOptions = 
   return Number.isFinite(shown) ? shown : value;
 }
 
-const SHOWN_RATE: SettledNumberOptions = { tauSec: 0, minIntervalMs: 2000, step: 1 };
+const WHOLE_BEATS: SettledNumberOptions = { tauSec: 0, minIntervalMs: 0, step: 1 };
 
 /** The heart rate a screen shows: whole beats per minute, at most one change every two seconds. Null without a heart. */
 export function useShownHeartRate(bpm: number): number | null {
-  const shown = useSettledNumber(bpm > 0 ? bpm : NaN, SHOWN_RATE);
-  return bpm > 0 ? Math.round(shown) : null;
+  const steady = useSettledNumber(bpm > 0 ? bpm : NaN, WHOLE_BEATS);
+  return useCalmReadout(bpm > 0 ? Math.round(steady) : null);
 }
 
 /**

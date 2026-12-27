@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import type { AlternansEffectiveVerdict } from '../../../services/alternansDsp';
 import { describeQtSteadiness } from '../../../services/qtSteadiness';
 import type { QtviMetrics } from '../../../types';
@@ -115,7 +116,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
   const [tab, setTab] = useState<IntuitiveAlternansTab>('WAVES');
   const trendHoverXRef = useRef<number | null>(null);
 
-  const summary = computeAlternansSteadinessSummary({
+  const summary = useCalmReadout(computeAlternansSteadinessSummary({
     gateOpen,
     sourceMode,
     phase,
@@ -132,7 +133,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
     respAliasingAtRisk,
     respBpm,
     isSimulating
-  });
+  }));
 
   const drawRef = useRef({
     steadinessPct: summary.steadinessPct,

@@ -15,6 +15,10 @@ import {
   lockDeviation as lockDeviationHz,
   type NearestLockHint
 } from '../../../services/tunerDsp';
+import { averagedHeartRate } from '../../../services/strapHeartRate';
+
+/** Beats the tempo is averaged from: enough that where the average starts no longer shows. */
+const TEMPO_BEATS = 60;
 
 export { LOCK_ENTER, LOCK_EXIT, MAX_LOCK_HARMONIC };
 export type { NearestLockHint };
@@ -78,6 +82,7 @@ export class PlanetaryConductor {
   private smoothBpm = 0;
   private rrQueue: number[] = [];
   private recentRr: number[] = [];
+  private tempoRr: number[] = [];
   private validRrCount = 0;
   private lastRrArray: number[] | undefined;
   private lastRrTail: number | undefined;
@@ -124,6 +129,7 @@ export class PlanetaryConductor {
     this.smoothBpm = 0;
     this.rrQueue = [];
     this.recentRr = [];
+    this.tempoRr = [];
     this.validRrCount = 0;
     this.lastRrArray = undefined;
     this.lastRrTail = undefined;
@@ -181,6 +187,7 @@ export class PlanetaryConductor {
 
   private clearRrState(): void {
     this.recentRr = [];
+    this.tempoRr = [];
     this.rrQueue = [];
     this.validRrCount = 0;
     this.lastRrAt = -Infinity;
@@ -216,17 +223,18 @@ export class PlanetaryConductor {
     // Buffer shrunk significantly (e.g., sensor reconnect or simulator switch): re-seed cleanly
     if (rr.length < prevLen) {
       this.recentRr = [];
+    this.tempoRr = [];
       this.rrQueue = [];
       this.validRrCount = 0;
-      const seedSlice = rr.slice(-Math.min(rr.length, TUNER_WARMUP_BEATS));
+      const seedSlice = rr.slice(-TEMPO_BEATS);
       this.consumeFreshRr(seedSlice, t, nowWallMs);
       return true;
     }
 
     let fresh: number[];
     if (!prevRef || prevLen === 0) {
-      // Seed up to the last few beats on mount if a populated buffer already exists
-      fresh = rr.slice(-Math.min(rr.length, 5));
+      // Take over the beats that came before this screen was opened
+      fresh = rr.slice(-TEMPO_BEATS);
     } else if (rr.length > prevLen) {
       fresh = rr.slice(prevLen);
     } else if (tail !== prevTail) {
@@ -251,6 +259,8 @@ export class PlanetaryConductor {
       const med = sorted[Math.floor(sorted.length / 2)];
       if (this.recentRr.length < 3 || Math.abs(ms - med) / med <= TUNER_ECTOPIC_REL_TOL) {
         this.validRrCount += 1;
+        this.tempoRr.push(ms);
+        if (this.tempoRr.length > TEMPO_BEATS) this.tempoRr.shift();
         this.rrQueue.push(ms / 1000);
         if (this.rrQueue.length > 4) this.rrQueue.shift();
       }
@@ -258,12 +268,6 @@ export class PlanetaryConductor {
       this.lastSignalWallMs = nowWallMs;
       this.rrEverObserved = true;
     }
-  }
-
-  private rrMedianBpm(): number {
-    if (this.recentRr.length === 0) return 0;
-    const sorted = [...this.recentRr].sort((a, b) => a - b);
-    return 60000 / sorted[Math.floor(sorted.length / 2)];
   }
 
   private tick(): void {
@@ -310,7 +314,7 @@ export class PlanetaryConductor {
       : disconnectedLive || isStale
         ? 0
         : rrDriven
-          ? this.rrMedianBpm()
+          ? averagedHeartRate(this.tempoRr) ?? 0
           : input.externalBpm || 0;
 
     if (target <= TUNER_MIN_VALID_BPM) {
@@ -318,6 +322,8 @@ export class PlanetaryConductor {
     } else if (this.smoothBpm <= TUNER_MIN_VALID_BPM) {
       this.smoothBpm = target;
     } else {
+      // The beats are averaged like the rate a strap reports, which is the one in the header. Followed
+      // one by one they swing with every breath and slid the lattice in and out of lock.
       const tau = input.isSimulatingBpm ? 0.35 : 2.5;
       this.smoothBpm += (target - this.smoothBpm) * (1 - Math.exp(-dt / tau));
     }

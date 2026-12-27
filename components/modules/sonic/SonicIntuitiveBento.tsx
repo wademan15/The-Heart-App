@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawSonicSteadinessDialCanvas,
   type SonicIntuitiveStageMode,
@@ -63,7 +64,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
   canControlPacer,
   targetHz,
   targetOptions,
-  summary,
+  summary: liveSummary,
   coaching,
   audioNotice,
   onDismissAudioNotice,
@@ -82,6 +83,7 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
   redrawKey,
   hums
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<SonicIntuitiveStageMode>('trail');
   const [showRecent, setShowRecent] = useState(false);
   const phaseRef = useRef(0);

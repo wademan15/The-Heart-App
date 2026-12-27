@@ -5,7 +5,7 @@
 import { before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { EcgProcessor } from '../services/ecgDsp.ts';
+import { EcgProcessor, type SignalQuality } from '../services/ecgDsp.ts';
 import { resetSharedHwTime } from '../services/polarPmd.ts';
 import {
   loadH10Recording,
@@ -83,6 +83,15 @@ function ecgTabQtc(result: ReplayResult): (number | null)[] {
   const out: (number | null)[] = [];
   detectBeats(result, (proc, packet) => {
     if (packet > 54 && packet % 18 === 0) out.push(proc.analyze().qtcBazett);
+  });
+  return out;
+}
+
+/** What the ECG tab says about the signal at every packet, once the first 10 s are in. */
+function ecgTabQuality(result: ReplayResult): SignalQuality[] {
+  const out: SignalQuality[] = [];
+  detectBeats(result, (proc, packet) => {
+    if (packet > 18) out.push(proc.analyze().quality);
   });
   return out;
 }
@@ -183,6 +192,18 @@ describe('real Polar H10 recordings', () => {
     const all = settled('run');
     const flagged = all.filter(d => d.sanitizerReport.rhythmPattern === 'ELECTRODE_NOISE').length;
     assert.ok(flagged <= 0.1 * all.length, `${flagged} of ${all.length} updates say electrode noise`);
+  });
+
+  test('the ECG tab calls a clean resting signal clean at every moment', () => {
+    const all = ecgTabQuality(runs.rest);
+    const doubted = all.filter(q => q.level !== 'GOOD');
+    assert.equal(doubted.length, 0, `${doubted.length} of ${all.length} packets, first: ${doubted[0]?.issue}`);
+  });
+
+  test('the ECG tab says so when the contact really is poor', () => {
+    const noisy = ecgTabQuality(runs['run-poor-contact']).filter(q => q.level === 'POOR');
+    assert.ok(noisy.some(q => q.issue?.startsWith('High noise')), 'high noise is never reported');
+    assert.ok(noisy.some(q => q.issue?.startsWith('Signal saturated')), 'saturation is never reported');
   });
 
   test('breathing rate from heartbeats is not stuck at the search floor', () => {

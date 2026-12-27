@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawBioinfoAlignmentDialCanvas,
   type BioinfoCoachingTone,
@@ -111,7 +112,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
   activeChannelCount,
   channels,
   timelineMarks,
-  summary,
+  summary: liveSummary,
   coaching,
   onToggleFreeze,
   onTogglePacer,
@@ -125,6 +126,7 @@ export const BioinfoIntuitiveBento: React.FC<BioinfoIntuitiveBentoProps> = ({
   onPointerLeaveScope,
   onDrawScope
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<BioinfoIntuitiveStageMode>('tracks');
   const phaseRef = useRef(0);
   const dialRef = useRef({ summary, isDarkMode });

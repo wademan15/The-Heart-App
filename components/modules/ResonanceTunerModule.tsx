@@ -1280,7 +1280,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   // ---- Canvas 2: 60 fps Superfluid HR vs Breath Trace (Cached Per-Beat DSP) ----
   const drawTrace = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
       const p = palRef.current;
       const dark = isDarkModeRef.current;
       ctx.clearRect(0, 0, width, height);
@@ -1525,9 +1525,9 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
-      ctx.fillText(hi.toFixed(0), padL - 4, padT);
+      ctx.fillText(calm('hi', hi.toFixed(0)), padL - 4, padT);
       ctx.textBaseline = 'bottom';
-      ctx.fillText(lo.toFixed(0), padL - 4, height - padB);
+      ctx.fillText(calm('lo', lo.toFixed(0)), padL - 4, height - padB);
 
       // Interactive hover crosshair probe
       const hx = traceHoverRef.current;

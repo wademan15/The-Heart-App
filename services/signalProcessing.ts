@@ -1,5 +1,6 @@
 import { computeRqa, computeSurrogates, classifyRqa, RQA_KUBIOS_DEFAULTS, RQA_SERIES_RETAIN } from './rqaEngine.ts';
 import { analyzeMayerBand } from './mayerDsp.ts';
+import { inSmoothSwing } from './beatSwing.ts';
 import { ChakraType } from '../types.ts';
 import type {
   CepstrumMetrics,
@@ -504,7 +505,7 @@ export class ArtifactSweeper {
         clean.push(beat + rr[i + 1]);
         i++;
         corrections++;
-      } else if (beat < 280 || beat > 2200 || Math.abs(beat - median) > median * 0.28) {
+      } else if (beat < 280 || beat > 2200 || (Math.abs(beat - median) > median * 0.28 && !inSmoothSwing(rr, i, median))) {
         clean.push(median);
         corrections++;
       } else {

@@ -38,6 +38,7 @@ import {
 } from '../../shared/ModuleTemplatePrimitives';
 import { EyesClosedPulseFrame } from '../../shared/SensoryCueControls';
 import { VoiceCustomizerPanel } from '../../shared/VoiceCustomizerPanel';
+import { CalmText } from '../../shared/CalmText';
 
 export interface InteroceptionEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -317,7 +318,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
                   : 'bg-slate-100 border-slate-300 text-slate-700'
             }`}
           >
-            {isBlinded ? 'BPM Blinded' : hasLiveSignal ? `${Math.round(bpm)} BPM` : 'No Signal'}
+            <CalmText>{isBlinded ? 'BPM Blinded' : hasLiveSignal ? `${Math.round(bpm)} BPM` : 'No Signal'}</CalmText>
           </span>
 
           <ActionToggleButton

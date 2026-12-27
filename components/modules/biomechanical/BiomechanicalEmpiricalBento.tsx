@@ -16,6 +16,7 @@ import type {
 } from '../../../services/biomechanicalDsp';
 import type { BiomechSnapshot, StillnessSessionRecord } from '../../../services/biomechanicsTracker';
 import type { BiomechFieldView } from './BiomechanicalIntuitiveBento';
+import { CalmText } from '../../shared/CalmText';
 
 export interface BiomechanicalEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -248,24 +249,30 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
           {view === 'POSTURE' ? (
             <>
               <span className="break-words">
-                {quality.postureReady && pitch !== null && roll !== null
-                  ? `${referenced ? 'Ref: Neutral' : 'Ref: Sensor vertical'} · pitch ${fmtSigned(pitch)} deg · roll ${fmtSigned(roll)} deg`
-                  : quality.streamActive
-                    ? `Settling posture level (${Math.round(quality.postureWarmupPct)}%)`
-                    : 'Awaiting ACC stream'}
+                <CalmText>
+                  {quality.postureReady && pitch !== null && roll !== null
+                    ? `${referenced ? 'Ref: Neutral' : 'Ref: Sensor vertical'} · pitch ${fmtSigned(pitch)} deg · roll ${fmtSigned(roll)} deg`
+                    : quality.streamActive
+                      ? `Settling posture level (${Math.round(quality.postureWarmupPct)}%)`
+                      : 'Awaiting ACC stream'}
+                </CalmText>
               </span>
               {quality.streamActive && effectiveSnap && (
-                <span className="tabular-nums shrink-0">|a-g| {effectiveSnap.motionMg.toFixed(1)} mG</span>
+                <span className="tabular-nums shrink-0">
+                  <CalmText>{`|a-g| ${effectiveSnap.motionMg.toFixed(1)} mG`}</CalmText>
+                </span>
               )}
             </>
           ) : view === 'BREATH' ? (
             <>
               <span className="break-words">
-                {quality.breathReady && breath
-                  ? `${breath.rateBpm!.toFixed(1)} br/m · depth ${breath.depthMg!.toFixed(1)} mG · regularity ${Math.round(breath.regularity! * 100)}%`
-                  : quality.streamActive
-                    ? 'Settling: requires ~20 s of quiet breathing (0.08-0.60 Hz)'
-                    : 'Awaiting ACC stream'}
+                <CalmText>
+                  {quality.breathReady && breath
+                    ? `${breath.rateBpm!.toFixed(1)} br/m · depth ${breath.depthMg!.toFixed(1)} mG · regularity ${Math.round(breath.regularity! * 100)}%`
+                    : quality.streamActive
+                      ? 'Settling: requires ~20 s of quiet breathing (0.08-0.60 Hz)'
+                      : 'Awaiting ACC stream'}
+                </CalmText>
               </span>
               {pacerActive && (
                 <span className={`tabular-nums shrink-0 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>

@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   PLANETARY_MOOD_OPTIONS,
   drawPlanetaryAlignmentDialCanvas,
@@ -83,7 +84,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
   showOfflinePreviewToggle,
   isPreviewActive,
   onTogglePreview,
-  summary,
+  summary: liveSummary,
   coaching,
   drawLattice,
   drawExciterTrace,
@@ -93,6 +94,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
   onTraceMove,
   onTraceLeave
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<PlanetaryIntuitiveStageMode>('rings');
   const phaseRef = useRef(0);
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);

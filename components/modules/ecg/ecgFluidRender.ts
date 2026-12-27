@@ -6,6 +6,7 @@
  * - 30 s Frozen Strip Overview scrubber
  * - Lab Inspector dual-lane R-R Tachogram & QRS Slope-Range EDR sparkline
  */
+import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { BeatTemplate, RPeak } from '../../../services/ecgDsp';
 import { lowerBound } from '../../../services/ecgDsp';
 import type { CaliperPoint, EdrCurvePoint, RrTachogramSummary } from '../../../services/ecgStripDsp';
@@ -448,9 +449,10 @@ export function drawFluidBeatTemplate(
   gain: GainMmPerMv,
   dark: boolean,
   labels: TemplateLabels,
-  opts?: { emptyMessage?: string; gatedLabel?: string | null }
+  opts?: { emptyMessage?: string; gatedLabel?: string | null; calm?: CanvasDrawContext['calm'] }
 ): void {
   const c = makePalette(dark);
+  const shown = opts?.calm ?? ((_key: string, text: string) => text);
   if (!tpl) {
     const pxPerMm = Math.max(3, w / 40);
     drawCalibratedPaper(ctx, 0, 0, w, h, pxPerMm, dark);
@@ -562,7 +564,7 @@ export function drawFluidBeatTemplate(
       ctx.lineTo(xb, y - 3);
       ctx.stroke();
       ctx.fillStyle = color;
-      const txt = `${label} ${Math.round(b - a)}`;
+      const txt = shown(label, `${label} ${Math.round(b - a)}`);
       const halfW = ctx.measureText(txt).width / 2 + 4;
       const midX = Math.max(halfW, Math.min(w - halfW, (xa + xb) / 2));
       ctx.fillText(txt, midX, y - 3);
@@ -587,7 +589,7 @@ export function drawFluidBeatTemplate(
   ctx.fillStyle = c.text;
   ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'right';
-  ctx.fillText(`median of ${tpl.nBeats} beats`, w - 6, 22);
+  ctx.fillText(shown('beats', `median of ${tpl.nBeats} beats`), w - 6, 22);
   ctx.textAlign = 'left';
 }
 

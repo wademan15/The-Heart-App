@@ -10,6 +10,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   HARMONICS_INTUITIVE_SCALES,
   drawHarmonicsSweetnessDialCanvas,
@@ -66,7 +67,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
   tuning,
   onSetTuningSystem,
   isAveragedHrOnly,
-  summary,
+  summary: liveSummary,
   coaching,
   audioNotice,
   onDismissAudioNotice,
@@ -75,6 +76,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
   onHistPointerMove,
   onHistPointerLeave
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<HarmonicsIntuitiveStageMode>('orbit');
   const phaseRef = useRef(0);
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);

@@ -11,6 +11,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   MCG_INTUITIVE_DISTANCE_PRESETS,
   drawMcgFieldDialCanvas,
@@ -85,7 +86,7 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
   pacerActive,
   hasBreathPacerControl,
   tiltStatusLabel,
-  summary,
+  summary: liveSummary,
   coaching,
   onSetProbeCm,
   onToggleAudio,
@@ -97,6 +98,7 @@ export const McgIntuitiveBento: React.FC<McgIntuitiveBentoProps> = ({
   onInit3D,
   onDrawIntuitivePulse
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<McgIntuitiveStageMode>('3d');
   const [hoverCm, setHoverCm] = useState<number | null>(null);
   const draggingRef = useRef(false);

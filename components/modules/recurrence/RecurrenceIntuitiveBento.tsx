@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildRecurrenceIntuitiveCoaching,
   computeRecurrenceIntuitiveSummary,
@@ -79,12 +80,12 @@ export const RecurrenceIntuitiveBento: React.FC<RecurrenceIntuitiveBentoProps> =
   const [intuitiveView, setIntuitiveView] = useState<RecurrenceIntuitiveView>('WEAVE');
   const [hoverCell, setHoverCell] = useState<EchoWeaveHoverCell | null>(null);
 
-  const summary = computeRecurrenceIntuitiveSummary({
+  const summary = useCalmReadout(computeRecurrenceIntuitiveSummary({
     result,
     enrichment,
     quality,
     isDerivedRr
-  });
+  }));
 
   const coaching = buildRecurrenceIntuitiveCoaching({
     summary,

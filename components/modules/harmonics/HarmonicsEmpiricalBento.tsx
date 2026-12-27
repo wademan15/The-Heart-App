@@ -27,6 +27,7 @@ import {
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
 import { CgsaSeparationPanel } from '../research/ResearchTelemetryStrips';
+import { CalmText } from '../../shared/CalmText';
 
 export interface HarmonicsEmpiricalCopy {
   temperamentLabel: string;
@@ -313,7 +314,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
       <div className={`rounded-lg border p-3 ${cardSurface}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-mono mb-2 min-w-0">
           <span className={`leading-snug break-words ${subtleText}`}>
-            {copy.devPrefix} {last && !last.isArtifact ? last.degree.name : copy.devFallback}
+            <CalmText>{`${copy.devPrefix} ${last && !last.isArtifact ? last.degree.name : copy.devFallback}`}</CalmText>
           </span>
           <span className={`font-semibold tabular-nums shrink-0 ${strongText}`}>
             {!last || !provenance.isFresh

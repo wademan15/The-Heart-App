@@ -1,5 +1,6 @@
 import React, { useContext } from 'react';
 import { GlobalLensContext } from '../../shared/DualLensCard';
+import { useCalmReadout, useCalmSnapshot } from '../../../hooks/useCalmReadout';
 import type {
   DdfaMetrics,
   DiagnosticsMetrics,
@@ -19,7 +20,8 @@ const cardClass = (isDarkMode: boolean) =>
 export const CGraspGuardrailBanner: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
-}> = ({ metrics, isDarkMode = true }) => {
+}> = ({ metrics: liveMetrics, isDarkMode = true }) => {
+  const metrics = useCalmSnapshot(liveMetrics);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
   const g = metrics.dynamicHrvGuardrails;
@@ -144,7 +146,8 @@ export const CGraspGuardrailBanner: React.FC<{
 export const DdfaThresholdStrip: React.FC<{
   ddfa?: DdfaMetrics;
   isDarkMode?: boolean;
-}> = ({ ddfa, isDarkMode = true }) => {
+}> = ({ ddfa: liveDdfa, isDarkMode = true }) => {
+  const ddfa = useCalmSnapshot(liveDdfa);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
 
@@ -300,7 +303,9 @@ export const DistEntropyComplexityStrip: React.FC<{
   distEntropy?: DistEntropyMetrics;
   sampEn?: number;
   isDarkMode?: boolean;
-}> = ({ distEntropy, sampEn = 0, isDarkMode = true }) => {
+}> = ({ distEntropy: liveDistEntropy, sampEn: liveSampEn = 0, isDarkMode = true }) => {
+  const distEntropy = useCalmSnapshot(liveDistEntropy);
+  const sampEn = useCalmReadout(liveSampEn);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
 
@@ -415,7 +420,8 @@ export const DistEntropyComplexityStrip: React.FC<{
 export const HighOrderNetworkStrip: React.FC<{
   info?: HighOrderInfoMetrics;
   isDarkMode?: boolean;
-}> = ({ info, isDarkMode = true }) => {
+}> = ({ info: liveInfo, isDarkMode = true }) => {
+  const info = useCalmSnapshot(liveInfo);
   const { globalLens } = useContext(GlobalLensContext);
   const plain = globalLens === 'INTUITIVE';
 

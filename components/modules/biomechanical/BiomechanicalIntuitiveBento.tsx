@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildBiomechanicalIntuitiveCoaching,
   computeBiomechanicalIntuitiveSummary,
@@ -95,7 +96,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
   const { cardSurface, innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const holdActive = sessionRemaining !== null;
 
-  const summary = computeBiomechanicalIntuitiveSummary({
+  const summary = useCalmReadout(computeBiomechanicalIntuitiveSummary({
     quality,
     snap,
     tilt,
@@ -105,7 +106,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
     isConnected,
     isSimulating,
     isStale
-  });
+  }));
 
   const coaching = buildBiomechanicalIntuitiveCoaching({
     quality,

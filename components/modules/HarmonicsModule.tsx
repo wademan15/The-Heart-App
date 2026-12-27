@@ -37,8 +37,9 @@ import {
   recoverRrPairFromInterval,
   resolveHarmonicsProvenance,
   saveHarmonicsRecords,
-  snapToTemperamentSafe
+  snapToTemperamentHeld
 } from '../../services/harmonicsDsp';
+import { averagedHeartRate } from '../../services/strapHeartRate';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { BreathPhase, DiagnosticsMetrics, HarmonicMetrics, TuningSystem } from '../../types';
 import {
@@ -47,6 +48,9 @@ import {
 } from './harmonics/harmonicsIntuitiveCanvas';
 import { HarmonicsIntuitiveBento } from './harmonics/HarmonicsIntuitiveBento';
 import { HarmonicsEmpiricalBento } from './harmonics/HarmonicsEmpiricalBento';
+
+/** Beats looked back on for the root note; far more than its 10 s average needs. */
+const ROOT_BEATS = 60;
 
 interface Props {
   metrics: HarmonicMetrics;
@@ -391,6 +395,7 @@ export const HarmonicsModule: React.FC<Props> = ({
   const lastBeatWallMsRef = useRef(0);
   const hasRrPropRef = useRef(false);
   const hrHzRef = useRef<number | null>(null);
+  const rootNoteRef = useRef<{ hz: number; note: string; tuning: TuningSystem } | null>(null);
   const tierRef = useRef<0 | 1 | 2>(0);
   const pendingCleanBeatsRef = useRef(0);
   const [beatVersion, setBeatVersion] = useState(0);
@@ -638,27 +643,17 @@ export const HarmonicsModule: React.FC<Props> = ({
           : { r: 2, g: 132, b: 199 }
         : palette[tier];
 
-  // Smoothed heart-rate-derived drone root (never displays fabricated 256 Hz while in standby)
+  // The drone's root is the heart rate averaged over 10 s, like the rate a strap reports. Following
+  // each beat gave it another note with every breath. No note is made up while there is no heart.
   const rootInfo = useMemo(() => {
     if (!isFrozenRef.current) {
-      const rawBuf = rawBeatsRef.current;
-      const latestBeatRr = rawBuf.length > 0 ? rawBuf[rawBuf.length - 1].rr : null;
-      const latestRr =
-        latestBeatRr && latestBeatRr >= HARMONICS_MIN_RR_MS && latestBeatRr <= HARMONICS_MAX_RR_MS
-          ? latestBeatRr
-          : rrIntervals && rrIntervals.length > 0
-            ? rrIntervals[rrIntervals.length - 1]
-            : null;
-
-      if (latestRr && latestRr >= HARMONICS_MIN_RR_MS && latestRr <= HARMONICS_MAX_RR_MS) {
-        const hz = 1000 / latestRr;
-        hrHzRef.current = hrHzRef.current === null ? hz : hrHzRef.current + 0.1 * (hz - hrHzRef.current);
-      } else if (metrics.currentInterval) {
-        const hz = recoverHeartHzFromValue(metrics.currentInterval.targetHz);
-        if (hz !== null) {
-          hrHzRef.current = hrHzRef.current === null ? hz : hrHzRef.current + 0.1 * (hz - hrHzRef.current);
-        }
-      }
+      const beats = rawBeatsRef.current.length > 0 ? rawBeatsRef.current.map(b => b.rr) : rrIntervals ?? [];
+      const rate = averagedHeartRate(
+        beats.slice(-ROOT_BEATS).filter(rr => rr >= HARMONICS_MIN_RR_MS && rr <= HARMONICS_MAX_RR_MS)
+      );
+      const reportedHz = metrics.currentInterval ? recoverHeartHzFromValue(metrics.currentInterval.targetHz) : null;
+      if (rate !== null) hrHzRef.current = rate / 60;
+      else if (reportedHz !== null) hrHzRef.current = reportedHz;
     }
 
     if (hrHzRef.current === null) {
@@ -670,8 +665,10 @@ export const HarmonicsModule: React.FC<Props> = ({
       };
     }
     const raw = hrHzRef.current * 256;
-    const snapped = snapToTemperamentSafe(raw, tuning);
-    return { ready: true, raw, ...snapped };
+    const sounding = rootNoteRef.current?.tuning === tuning ? rootNoteRef.current : null;
+    const held = snapToTemperamentHeld(raw, tuning, sounding);
+    rootNoteRef.current = { hz: held.hz, note: held.note, tuning };
+    return { ready: true, raw, hz: held.hz, note: held.note };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beatVersion, metrics.currentInterval, rrIntervals, tuning]);
 

@@ -4,6 +4,7 @@
  *
  * Every series here is evenly spaced, in UTC order, with null for a missing sample.
  */
+import { inSmoothSwing } from './beatSwing.ts';
 import { fftRadix2 } from './signalProcessing.ts';
 
 export type PulsationBandId = 'PC5' | 'PC4' | 'PC3';
@@ -179,10 +180,11 @@ export interface BeatPoint {
 
 /** Beat intervals read at whole UTC seconds. Null where the nearest beats are more than 5 s apart. */
 export function resampleBeats(beats: readonly BeatPoint[], startSec: number, count: number): (number | null)[] {
+  const rrs = beats.map(b => b.rr);
   const good = beats.filter((b, i) => {
     if (b.rr < 300 || b.rr > 2000) return false;
-    const near = beats.slice(Math.max(0, i - 5), i + 6).map(x => x.rr);
-    return Math.abs(b.rr - median(near)) <= 0.25 * median(near);
+    const near = median(rrs.slice(Math.max(0, i - 5), i + 6));
+    return Math.abs(b.rr - near) <= 0.25 * near || inSmoothSwing(rrs, i, near);
   });
   const out = new Array<number | null>(count).fill(null);
   let j = 0;

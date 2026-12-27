@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, Play, Square } from 'lucide-react';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import type { FieldAim } from '../../../services/fieldExperimentDsp';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import {
@@ -44,7 +45,9 @@ interface FieldIntuitiveBentoProps extends FieldViewProps {
 }
 
 export const FieldIntuitiveBento: React.FC<FieldIntuitiveBentoProps> = props => {
-  const { isDarkMode, isRunning, aim, minutes, elapsedSec, thisRun, soFar } = props;
+  const { isDarkMode, isRunning, aim, minutes, elapsedSec } = props;
+  // The results turn over together; only the time left counts every second
+  const { thisRun, soFar } = useCalmReadout({ thisRun: props.thisRun, soFar: props.soFar });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const groupClass = `inline-flex items-center gap-0.5 rounded-xl border p-0.5 ${
     isDarkMode ? 'border-slate-700/80 bg-slate-900/70' : 'border-slate-300 bg-slate-100'

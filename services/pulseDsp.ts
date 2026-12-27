@@ -3,6 +3,8 @@
  * Zero browser/DOM globals so every function is deterministic and unit-testable in Node.
  */
 
+import { inSmoothSwing } from './beatSwing.ts';
+
 export interface PulseBeat {
   rr: number;
   hr: number;
@@ -113,7 +115,7 @@ export const buildBeats = (rrIntervals: readonly number[], maxBeats = 240): Puls
       const start = Math.max(0, Math.min(n - 5, i - 2));
       const end = Math.min(n, start + 5);
       const med = median(sliced.slice(start, end));
-      ectopic = med > 0 && Math.abs(rr - med) / med > ECTOPIC_TOLERANCE;
+      ectopic = med > 0 && Math.abs(rr - med) / med > ECTOPIC_TOLERANCE && !inSmoothSwing(sliced, i, med);
     }
     out[i] = { rr, hr: 60000 / rr, t: 0, ectopic };
   }

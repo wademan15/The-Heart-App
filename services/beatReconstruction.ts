@@ -13,9 +13,10 @@
  *  3. Schafer & Vagedes Optical PRV-vs-HRV Divergence Guardrail during physical/mental stress
  *  4. Pre-Sanitized Stream Tap for Spontaneous PVC Detection & Heart Rate Turbulence (TO & TS)
  *  5. Artifact-Immune Geometric Extras: Negative-exponential successive-difference fit &
- *     day/night bimodality detector
+ *     a detector for two heart-rate levels in one window
  */
 
+import { inSmoothSwing } from './beatSwing.ts';
 import type { SanitizerReport } from '../types';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -314,26 +315,7 @@ export function reconstructBeatsKamath(
       const tol = Math.min(220, Math.max(95, 0.22 * locMed));
       const dev = Math.abs(v - locMed);
       if (dev > tol) {
-        // Distinguish sharp ectopic/artifact jumps from smooth deep resonant RSA waves
-        // (e.g. 46-78 BPM at 6 breaths/min where crests smoothly exceed locMed by 250-350 ms).
-        let isSmoothRsaWave = false;
-        if (dev <= 0.45 * locMed && k >= 1 && k <= n1 - 2) {
-          const prev = stage1[k - 1];
-          const next = stage1[k + 1];
-          const curvature = Math.abs(v - 0.5 * (prev + next));
-          const stepMax = Math.max(Math.abs(v - prev), Math.abs(next - v));
-          const outerStepLeft = k >= 2 ? Math.abs(prev - stage1[k - 2]) : stepMax;
-          const outerStepRight = k <= n1 - 3 ? Math.abs(stage1[k + 2] - next) : stepMax;
-          const maxLocalStep = Math.max(stepMax, outerStepLeft, outerStepRight);
-          const smoothSlope = (v - prev) * (next - v) >= -0.05 * locMed * locMed;
-          if (
-            curvature <= Math.max(65, 0.14 * locMed) &&
-            maxLocalStep <= Math.max(140, smoothSlope ? 0.34 * locMed : 0.24 * locMed)
-          ) {
-            isSmoothRsaWave = true;
-          }
-        }
-        if (!isSmoothRsaWave) isBad[k] = 1;
+        if (!inSmoothSwing(stage1, k, locMed)) isBad[k] = 1;
       }
     }
   }
@@ -533,9 +515,12 @@ export function computeHeartRateTurbulence(
   };
 }
 
+/** Long enough to average out one slow breath. */
+const LEVEL_BEATS = 15;
+
 /**
  * 5. Artifact-Immune Geometric Extras:
- *  - Day/Night Bimodality Detector (Hartigan-like dual-peak KDE/histogram separation)
+ *  - Two heart-rate levels in one window, such as rest and activity
  *  - Negative-Exponential Interpolation of successive-difference histogram |RR_{i+1} - RR_i|
  *    estimating exponential decay constant tau (ms) robust to isolated outlier tails
  */
@@ -546,20 +531,30 @@ export function computeGeometricExtras(rrMs: ArrayLike<number>): {
   const n = rrMs.length;
   if (n < 30) return { bimodalFlag: false, negExpDecayTauMs: 0 };
 
-  // 1. Bimodality check via 40 ms histogram smoothed with [0.25, 0.5, 0.25] kernel
+  // 1. Two heart-rate levels in one window: 40 ms histogram smoothed with a [0.25, 0.5, 0.25] kernel.
+  //    It looks at the mean of 15 beats, because a slow, deep breath spends most of its time near its
+  //    two ends and would otherwise look like two states.
+  const level = new Float64Array(n - LEVEL_BEATS + 1);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    sum += rrMs[i];
+    if (i >= LEVEL_BEATS) sum -= rrMs[i - LEVEL_BEATS];
+    if (i >= LEVEL_BEATS - 1) level[i - LEVEL_BEATS + 1] = sum / LEVEL_BEATS;
+  }
+  const nLevels = level.length;
   let minV = Infinity;
   let maxV = -Infinity;
-  for (let i = 0; i < n; i++) {
-    if (rrMs[i] < minV) minV = rrMs[i];
-    if (rrMs[i] > maxV) maxV = rrMs[i];
+  for (let i = 0; i < nLevels; i++) {
+    if (level[i] < minV) minV = level[i];
+    if (level[i] > maxV) maxV = level[i];
   }
   let bimodalFlag = false;
   if (maxV - minV >= 160) {
     const binW = 40;
     const nBins = Math.min(40, Math.ceil((maxV - minV) / binW) + 1);
     const hist = new Float64Array(nBins);
-    for (let i = 0; i < n; i++) {
-      const b = clamp(Math.floor((rrMs[i] - minV) / binW), 0, nBins - 1);
+    for (let i = 0; i < nLevels; i++) {
+      const b = clamp(Math.floor((level[i] - minV) / binW), 0, nBins - 1);
       hist[b]++;
     }
     const sm = new Float64Array(nBins);
@@ -572,7 +567,7 @@ export function computeGeometricExtras(rrMs: ArrayLike<number>): {
     for (let i = 0; i < nBins; i++) {
       const prev = i > 0 ? sm[i - 1] : 0;
       const next = i < nBins - 1 ? sm[i + 1] : 0;
-      if (sm[i] > prev && sm[i] >= next && sm[i] >= n * 0.06) {
+      if (sm[i] > prev && sm[i] >= next && sm[i] >= nLevels * 0.06) {
         peaks.push({ idx: i, val: sm[i] });
       }
     }

@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildResilienceIntuitiveCoaching,
   computeResilienceIntuitiveSummary,
@@ -81,12 +82,12 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
   const [intuitiveView, setIntuitiveView] = useState<ResilienceIntuitiveView>('HORIZON');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const summary = computeResilienceIntuitiveSummary({
+  const summary = useCalmReadout(computeResilienceIntuitiveSummary({
     display,
     quality,
     cimvaCsd,
     isDerivedRr
-  });
+  }));
 
   const coaching = buildResilienceIntuitiveCoaching({
     display,

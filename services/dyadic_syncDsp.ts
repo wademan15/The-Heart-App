@@ -2,9 +2,11 @@
  * Pure DSP, readiness, SQI, persistence gating, and visual smoothing helpers
  * for the Dyadic Two-Heart Synchronization module (`dyadic_sync`).
  *
- * Strictly dependency-free pure functions so they can be unit-tested directly
+ * Pure functions without React or DOM so they can be unit-tested directly
  * under `node --experimental-strip-types --test tests/dyadic_syncDsp.test.ts`.
  */
+
+import { inSmoothSwing } from './beatSwing.ts';
 
 export type DyadicPartnerSource = 'SIM_COUPLED' | 'BLE_HRM_B' | 'REMOTE_PEER';
 export type DyadicBleStatus = 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'LOST';
@@ -140,7 +142,7 @@ export function computeRrArtifactRate(rrMs: readonly number[], windowBeats = 32)
     const mid = scratch.length >> 1;
     const med =
       scratch.length % 2 === 1 ? scratch[mid] : 0.5 * (scratch[mid - 1] + scratch[mid]);
-    if (med > 0 && Math.abs(v - med) / med > 0.20) {
+    if (med > 0 && Math.abs(v - med) / med > 0.20 && !inSmoothSwing(slice, i, med)) {
       artifacts++;
     }
   }

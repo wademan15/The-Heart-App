@@ -575,7 +575,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   };
 
   // --- 60 fps Smooth Phase-Loop Canvas Renderer (Zero per-frame spline allocations) ---
-  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
     const {
       view: v,
       splineCache: sc,
@@ -927,9 +927,9 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     ctx.fillStyle = pal.axisText;
     ctx.font = '10px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`${Math.round(vb.minHr)}`, padL, padT + plotH + 12);
+    ctx.fillText(calm('minHr', `${Math.round(vb.minHr)}`), padL, padT + plotH + 12);
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(vb.maxHr)}`, padL + plotW, padT + plotH + 12);
+    ctx.fillText(calm('maxHr', `${Math.round(vb.maxHr)}`), padL + plotW, padT + plotH + 12);
     ctx.textAlign = 'center';
     ctx.fillText(
       plain ? 'heart speed ->' : 'HR (bpm) ->',
@@ -937,8 +937,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       padT + plotH + 25
     );
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(vb.maxHrv)}`, padL - 6, padT + 9);
-    ctx.fillText(`${Math.round(vb.minHrv)}`, padL - 6, padT + plotH);
+    ctx.fillText(calm('maxHrv', `${Math.round(vb.maxHrv)}`), padL - 6, padT + 9);
+    ctx.fillText(calm('minHrv', `${Math.round(vb.minHrv)}`), padL - 6, padT + plotH);
 
     ctx.save();
     ctx.translate(12, padT + plotH / 2);

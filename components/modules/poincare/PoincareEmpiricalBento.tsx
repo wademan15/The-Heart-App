@@ -15,6 +15,7 @@ import {
 } from '../../../services/poincareDsp';
 import type { PoincareBaseline, PoincareStats } from '../../../services/poincareAnalysis';
 import type { PoincareExtendedMetrics } from '../../../types';
+import { CalmText } from '../../shared/CalmText';
 
 type TrailWindow = 30 | 60 | 120;
 type CompareMode = 'off' | 'rest' | 'last';
@@ -530,9 +531,11 @@ export const PoincareEmpiricalBento: React.FC<PoincareEmpiricalBentoProps> = ({
           <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${subtleText}`}>
             <span>Acceleration (below line)</span>
             <span>
-              {enrichment.guzikGi !== null
-                ? `Guzik GI ${enrichment.guzikGi.toFixed(1)}% · ${enrichment.offIdentityCount} off-diagonal pairs`
-                : 'Collecting off-diagonal pairs for HRA balance'}
+              <CalmText>
+                {enrichment.guzikGi !== null
+                  ? `Guzik GI ${enrichment.guzikGi.toFixed(1)}% · ${enrichment.offIdentityCount} off-diagonal pairs`
+                  : 'Collecting off-diagonal pairs for HRA balance'}
+              </CalmText>
             </span>
             <span>Deceleration (above line)</span>
           </div>

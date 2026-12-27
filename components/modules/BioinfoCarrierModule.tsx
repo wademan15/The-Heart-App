@@ -37,6 +37,7 @@ import {
   smoothGaussian1D,
   traceMonotoneSpline
 } from '../../services/superfluidSpectrum';
+import { useCalmReadout } from '../../hooks/useCalmReadout';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { readPpgWindow } from '../../services/ppgBus';
 import { bioinfoCarrierAudio } from '../../services/bioinfo_carrierAudio';
@@ -1055,7 +1056,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
   };
 
   const handleDraw = useCallback(
-    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
       const {
         enabled: en,
         channels: cs,
@@ -1549,7 +1550,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             : state.prov === 'MODEL' && intuitive
               ? 'Modeled'
               : `${state.quality}%`;
-        ctx.fillText(`${label} · ${qBadge}`, 10, top + 14);
+        ctx.fillText(calm(`lane${idx}`, `${label} · ${qBadge}`), 10, top + 14);
         ctx.fillStyle = p.dimText;
         ctx.textAlign = 'right';
         ctx.fillText(rightTimebaseLabel, width - 10, top + 14);
@@ -1879,7 +1880,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     [isIntuitive, channelColor, enabled, summary.channels]
   );
 
-  const timelineMarksView = useMemo(
+  const liveTimelineMarks = useMemo(
     () =>
       laidOutMarks.map(m => ({
         key: m.key,
@@ -1897,6 +1898,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       })),
     [laidOutMarks, isIntuitive]
   );
+  const timelineMarksView = useCalmReadout(liveTimelineMarks);
 
   const weakMeta = weakest ? CHANNELS.find(c => c.id === weakest.id) : null;
   const weakLabel = weakMeta ? (isIntuitive ? weakMeta.intuitive : weakMeta.short) : null;

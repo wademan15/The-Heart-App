@@ -7,7 +7,8 @@ import { gunzipSync } from 'node:zlib';
 import { createTravel } from '../components/alien/alienTypes.ts';
 import { beatGlow, msSinceBeat, noteBeat } from '../services/beatGlow.ts';
 import { decorDt, MotionPreference, motionPreference } from '../services/motionPreference.ts';
-import { StrapHeartRate } from '../services/strapHeartRate.ts';
+import { snapToTemperamentHeld, snapToTemperamentSafe } from '../services/harmonicsDsp.ts';
+import { averagedHeartRate, StrapHeartRate } from '../services/strapHeartRate.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -112,4 +113,22 @@ test('the demo heart reports its rate the way a real Polar H10 does', () => {
     const changes = (xs: number[]) => xs.filter((x, i) => i > 0 && x !== xs[i - 1]).length;
     assert.ok(changes(shown) < changes(lastBeat) / 2, `${name}: ${changes(shown)} changes, not ${changes(lastBeat)}`);
   }
+});
+
+test('a resting heart keeps its note for a while instead of changing it with every breath', () => {
+  const { rr } = strapReports('rest');
+  const beat: string[] = [];
+  const held: string[] = [];
+  let sounding: { hz: number; note: string } | null = null;
+  for (let i = 20; i < rr.length; i++) {
+    beat.push(snapToTemperamentSafe((1000 / rr[i]) * 256, '12_TET').note);
+    const rate = averagedHeartRate(rr.slice(Math.max(0, i - 59), i + 1))!;
+    sounding = snapToTemperamentHeld((rate / 60) * 256, '12_TET', sounding);
+    held.push(sounding.note);
+  }
+  const changes = (notes: string[]) => notes.filter((n, i) => i > 0 && n !== notes[i - 1]).length;
+  assert.ok(changes(beat) > 100, `beat by beat: ${changes(beat)} changes`);
+  assert.ok(changes(held) < changes(beat) / 5, `held: ${changes(held)} changes, beat by beat ${changes(beat)}`);
+  assert.equal(averagedHeartRate([]), null);
+  assert.ok(Math.abs(averagedHeartRate([1000, 1000, 1000])! - 60) < 1e-9);
 });

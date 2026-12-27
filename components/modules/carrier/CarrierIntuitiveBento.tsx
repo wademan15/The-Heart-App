@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   computeCarrierIntuitiveSummary,
   drawCarrierClarityDialCanvas,
@@ -72,15 +73,15 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
   edrReady,
   isStale,
   isSqiGated,
-  integrity,
-  edrBpm,
-  modIndex,
-  rsaCoupling,
-  streakSec,
-  cleanBeatCount,
+  integrity: integrityNow,
+  edrBpm: edrBpmNow,
+  modIndex: modIndexNow,
+  rsaCoupling: rsaCouplingNow,
+  streakSec: streakSecNow,
+  cleanBeatCount: cleanBeatCountNow,
   minEnvelopeBeats,
   minEdrBeats,
-  spanSec,
+  spanSec: spanSecNow,
   minEdrSpanSec,
   deltaMv,
   hasActiveAnchor,
@@ -114,9 +115,19 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together; the wave follows every beat
+  const { integrity, edrBpm, modIndex, rsaCoupling, streakSec, cleanBeatCount, spanSec } = useCalmReadout({
+    integrity: integrityNow,
+    edrBpm: edrBpmNow,
+    modIndex: modIndexNow,
+    rsaCoupling: rsaCouplingNow,
+    streakSec: streakSecNow,
+    cleanBeatCount: cleanBeatCountNow,
+    spanSec: spanSecNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
-  const summary = computeCarrierIntuitiveSummary({
+  const summary = useCalmReadout(computeCarrierIntuitiveSummary({
     opState,
     envelopeReady,
     edrReady,
@@ -130,7 +141,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
     spanSec,
     minEdrSpanSec,
     deltaMv
-  });
+  }));
 
   const isLocked = opState === 'LOCKED';
   const dialRef = useRef({

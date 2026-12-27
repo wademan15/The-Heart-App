@@ -18,6 +18,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawPreStimulusReadinessDialCanvas,
   type PreStimulusIntuitiveStageMode,
@@ -96,7 +97,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
   onExportPng,
   onSelectSession,
   statusNoticeText,
-  summary,
+  summary: liveSummary,
   coaching,
   drawStage,
   drawChart,
@@ -107,6 +108,7 @@ export const PreStimulusIntuitiveBento: React.FC<PreStimulusIntuitiveBentoProps>
   evidencePanel,
   experimentSwitch
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [stageMode, setStageMode] = useState<PreStimulusIntuitiveStageMode>('screen');
   const [showPastRounds, setShowPastRounds] = useState(false);
   const phaseRef = useRef(0);

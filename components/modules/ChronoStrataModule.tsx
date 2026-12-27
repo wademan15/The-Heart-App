@@ -71,6 +71,7 @@ import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 import { ChronobiologySuitePanel } from './research/ChronobiologySuitePanel';
 import { StrataEmpiricalBento } from './strata/StrataEmpiricalBento';
 import { StrataIntuitiveBento } from './strata/StrataIntuitiveBento';
+import { CalmText } from '../shared/CalmText';
 
 interface ChronoStrataModuleProps {
   id: string;
@@ -1910,10 +1911,12 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 <div className="flex items-baseline gap-1.5">
                   <span className={`text-[10px] font-sans ${subtle}`}>{copy.purityLabel}</span>
                   <span className={`font-semibold ${heading}`}>
-                    {shares && gate.hasLiveSignal ? `${pct(shares.QRS + shares.SLOPE)}%` : '--'}
+                    <CalmText>{shares && gate.hasLiveSignal ? `${pct(shares.QRS + shares.SLOPE)}%` : '--'}</CalmText>
                   </span>
                   {snrDb !== null && gate.hasLiveSignal && !plain && (
-                    <span className={`text-[10px] ${subtle}`}>({snrDb >= 0 ? '+' : ''}{snrDb.toFixed(1)} dB)</span>
+                    <span className={`text-[10px] ${subtle}`}>
+                      <CalmText>{`(${snrDb >= 0 ? '+' : ''}${snrDb.toFixed(1)} dB)`}</CalmText>
+                    </span>
                   )}
                 </div>
                 <div className="flex items-baseline gap-1.5">

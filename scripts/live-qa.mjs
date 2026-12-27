@@ -112,6 +112,13 @@ async function analyzeFrames(page, b64Frames, makeStrip, theme) {
       bgB /= 4;
       const bgLum = Math.round(0.299 * bgR + 0.587 * bgG + 0.114 * bgB);
 
+      const distance = (frame, i) =>
+        Math.abs(frame[i] - bgR) + Math.abs(frame[i + 1] - bgG) + Math.abs(frame[i + 2] - bgB);
+      let strongest = 0;
+      for (let i = 0; i < b0.length; i += 4) strongest = Math.max(strongest, distance(b0, i));
+      // The height is that of the picture itself, not of faint guide lines that come and go in so small a copy
+      const ink = Math.max(45, 0.3 * strongest);
+
       const diffs = [];
       const maxColDeltas = [];
       const ySpans = [];
@@ -123,7 +130,7 @@ async function analyzeFrames(page, b64Frames, makeStrip, theme) {
           let rowInk = 0;
           for (let x = 4; x < W - 4; x++) {
             const i = (y * W + x) * 4;
-            if (Math.abs(cur[i] - bgR) + Math.abs(cur[i + 1] - bgG) + Math.abs(cur[i + 2] - bgB) > 45) rowInk++;
+            if (distance(cur, i) > ink) rowInk++;
           }
           if (rowInk >= 2) {
             if (y < minY) minY = y;
@@ -268,8 +275,12 @@ async function sampleCanvas(page, locator, { numFrames, intervalMs, stripMode, s
 }
 
 async function openSuiteFromSidebar(page, nameMatcher) {
-  await page.locator('button[aria-label*="instrument menu sidebar"]:visible').first().click();
-  await page.waitForTimeout(450);
+  // On a wide screen the menu stays open after a choice
+  const closed = page.locator('button[aria-label="Open instrument menu sidebar"]:visible').first();
+  if (await closed.count()) {
+    await closed.click();
+    await page.waitForTimeout(450);
+  }
   const liBtn = page.locator('aside li button:visible').filter({ hasText: nameMatcher }).first();
   const btn = (await liBtn.count()) > 0
     ? liBtn

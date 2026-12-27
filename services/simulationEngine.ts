@@ -43,8 +43,8 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
   RESONANCE_FLOW: {
     baseHr: 62,
     respHz: 0.10, // 6 breaths/min resonant breathing
-    rsaGain: 10.5,
-    mayerGain: 5.5,
+    rsaGain: 8.0,
+    mayerGain: 4.0,
     phiHarmonic: 1.2,
     pepMs: 92,
     scgGain: 0.024,
@@ -67,8 +67,8 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
   VAGAL_RECOVERY: {
     baseHr: 54,
     respHz: 0.14, // ~8.4 breaths/min deep rest
-    rsaGain: 13.0,
-    mayerGain: 3.0,
+    rsaGain: 7.0,
+    mayerGain: 2.0,
     phiHarmonic: 0.6,
     pepMs: 104,
     scgGain: 0.02,
@@ -79,9 +79,9 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
   DEEP_SYNTROPY: {
     baseHr: 58,
     respHz: 0.10, // Exact 0.10 Hz Mayer lock + Phi overtone cascade
-    rsaGain: 9.0,
-    mayerGain: 6.0,
-    phiHarmonic: 3.8, // 0.1618 Hz & 0.2618 Hz coherent golden cascade
+    rsaGain: 7.0,
+    mayerGain: 4.5,
+    phiHarmonic: 2.8, // 0.1618 Hz & 0.2618 Hz coherent golden cascade
     pepMs: 96,
     scgGain: 0.026,
     emgNoise: 0.005,

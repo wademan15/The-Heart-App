@@ -18,6 +18,7 @@ import {
   IntuitiveCommandBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildCompassIntuitiveCoachingLine,
   computeCalmVsDriveBalance,
@@ -112,11 +113,19 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
   onResetSession,
   onToggleBreathGuide,
   onDismissNotice,
-  calmPct,
-  tisTotal,
-  lastRecovery,
-  medianRecovery
+  calmPct: calmPctNow,
+  tisTotal: tisTotalNow,
+  lastRecovery: lastRecoveryNow,
+  medianRecovery: medianRecoveryNow
 }) => {
+  // The printed numbers turn over together; the compass itself follows every beat
+  const { calmPct, tisTotal, lastRecovery, medianRecovery, recordedSec } = useCalmReadout({
+    calmPct: calmPctNow,
+    tisTotal: tisTotalNow,
+    lastRecovery: lastRecoveryNow,
+    medianRecovery: medianRecoveryNow,
+    recordedSec: snap.timelineLen
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const coaching = buildCompassIntuitiveCoachingLine({
@@ -134,7 +143,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
     coactivationAlert: bivariateAutonomic?.coactivationAlpha1Alert
   });
 
-  const balance = computeCalmVsDriveBalance({
+  const balance = useCalmReadout(computeCalmVsDriveBalance({
     viewMode,
     berntsonReady: quality.berntsonReady,
     paraAxis: bivariateAutonomic?.parasympatheticAxis,
@@ -145,7 +154,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
     hrSplit: thresholds.hrSplit,
     rmssdSplit: thresholds.rmssdSplit,
     isStale: quality.isStale
-  });
+  }));
 
   const drawRef = useRef({
     viewMode,
@@ -462,7 +471,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
             caption="Teal wave = your calming brake · Amber wave = active energy and stress drive."
             rightHeader={
               <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
-                {snap.timelineLen > 1 ? `${snap.timelineLen}s recorded` : 'Collecting'}
+                {recordedSec > 1 ? `${recordedSec}s recorded` : 'Collecting'}
               </span>
             }
             isDarkMode={isDarkMode}

@@ -23,6 +23,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawSpaceWeatherDialCanvas,
   type SpaceWeatherIntuitiveSummary,
@@ -128,9 +129,10 @@ export const SpaceWeatherIntuitiveBento: React.FC<SpaceWeatherIntuitiveBentoProp
   onDeleteEntry,
   onClearJournal,
   onExportCsv,
-  summary,
+  summary: liveSummary,
   coaching
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [diaryOpen, setDiaryOpen] = useState(false);
   const phaseRef = useRef(0);
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);

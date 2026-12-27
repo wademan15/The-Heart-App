@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   computeDailyBodyClockSummary,
   computeStrataPuritySummary,
@@ -92,12 +93,12 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
   isStale,
   shares,
   emgIndex,
-  cleanStreakSec,
+  cleanStreakSec: cleanStreakSecNow,
   reconRef,
   focus,
   onChangeFocus,
   hasActiveBaseline,
-  baselineQrsDeltaPct,
+  baselineQrsDeltaPct: baselineQrsDeltaPctNow,
   linkedPacerRunning,
   linkedRateBpm,
   hasPacerControl,
@@ -119,6 +120,11 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together; the four waves follow every beat
+  const { cleanStreakSec, baselineQrsDeltaPct } = useCalmReadout({
+    cleanStreakSec: cleanStreakSecNow,
+    baselineQrsDeltaPct: baselineQrsDeltaPctNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   // Daily Body Clock state
@@ -128,7 +134,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
   const [showLogHistory, setShowLogHistory] = useState(false);
   const clockHoverXRef = useRef<number | null>(null);
 
-  const puritySummary = computeStrataPuritySummary({
+  const puritySummary = useCalmReadout(computeStrataPuritySummary({
     sourceMode,
     hasLiveSignal,
     isWarmingUp,
@@ -137,7 +143,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
     isStale,
     shares,
     emgIndex
-  });
+  }));
 
   const activeEpochs = useMemo(
     () => (clockSource === 'SAMPLE' ? generateSynthetic24hDataset('NORMAL_CIRCADIAN') : localEpochs),

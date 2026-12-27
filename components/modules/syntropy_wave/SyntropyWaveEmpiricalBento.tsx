@@ -32,6 +32,7 @@ import {
   type SyntropyTrendPoint
 } from '../../../services/syntropy_waveDsp';
 import type { ReadinessMetrics, SyntropyMetrics, TakensInfoFlowMetrics } from '../../../types';
+import { CalmText } from '../../shared/CalmText';
 
 export interface SyntropyWaveEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -248,13 +249,17 @@ export const SyntropyWaveEmpiricalBento: React.FC<SyntropyWaveEmpiricalBentoProp
         <div className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 text-[11px] ${cardBorder} ${subtleBg}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
             <span className={mutedText}>
-              {signalState.warmupStage === 'WAITING'
-                ? 'Awaiting live RR interval buffer'
-                : signalState.warmupStage === 'CALIBRATING'
-                  ? `Core warmup (${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS} beats)`
-                  : `Preliminary horizon · DFA alpha2 stabilizes at ${ALPHA2_MIN_BEATS} beats (${beatCount}/${ALPHA2_MIN_BEATS})`}
+              <CalmText>
+                {signalState.warmupStage === 'WAITING'
+                  ? 'Awaiting live RR interval buffer'
+                  : signalState.warmupStage === 'CALIBRATING'
+                    ? `Core warmup (${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS} beats)`
+                    : `Preliminary horizon · DFA alpha2 stabilizes at ${ALPHA2_MIN_BEATS} beats (${beatCount}/${ALPHA2_MIN_BEATS})`}
+              </CalmText>
             </span>
-            <span className={`tabular-nums font-semibold ${primaryText}`}>{signalState.warmupPct}%</span>
+            <span className={`tabular-nums font-semibold ${primaryText}`}>
+              <CalmText>{`${signalState.warmupPct}%`}</CalmText>
+            </span>
           </div>
           <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
             <div className="h-full rounded-full transition-all duration-500" style={{ width: `${signalState.warmupPct}%`, backgroundColor: isDarkMode ? '#22d3ee' : '#0891b2' }} />

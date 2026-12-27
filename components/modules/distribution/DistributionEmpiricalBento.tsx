@@ -33,6 +33,8 @@ import {
   type DistributionTrendSummary,
   type SiMode
 } from '../../../services/distributionDsp';
+import { useCalmAdvice } from '../../../hooks/useCalmReadout';
+import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
 
 export interface DistributionEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -159,6 +161,8 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
   const strongText = isDarkMode ? 'text-slate-200' : 'text-slate-800';
   const chartBoxW = chartBoxRef.current?.clientWidth ?? 320;
   const tooltipOnLeft = hoverX > chartBoxW * 0.56;
+  const twoLevels = useCalmAdvice(stats.bimodalFlag);
+  const trendTitle = useSteadyHeight<HTMLDivElement>(`${trendSummary.count} ${trendDirLabel}`);
 
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
@@ -193,7 +197,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
         </div>
       )}
 
-      {hasData && stats.bimodalFlag && (
+      {hasData && twoLevels && (
         <div
           role="status"
           className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
@@ -201,7 +205,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           }`}
         >
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>Bimodal RR distribution detected (multi-state / circadian shift). Single-triangle TINN/HTI assumes a unimodal epoch.</span>
+          <span>Two heart-rate levels in this window, such as rest and activity. TINN and HTI fit one level: a shorter window shows each on its own.</span>
         </div>
       )}
 
@@ -357,7 +361,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
       </div>
 
       <div className="flex flex-col gap-1 min-w-0">
-        <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleText}`}>
+        <div ref={trendTitle} className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleText}`}>
           <span>Session {siMode === 'robust' ? 'Robust SI' : 'SI'} Trend (1 Hz)</span>
           {trendSummary.count >= 2 && (
             <span>min {trendSummary.minSi} · mean {trendSummary.meanSi} · max {trendSummary.maxSi} · &lt;=100 {trendSummary.calmPct}%{trendDirLabel ? ` · ${trendDirLabel}` : ''}</span>

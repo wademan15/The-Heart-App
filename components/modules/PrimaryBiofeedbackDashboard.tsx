@@ -31,7 +31,9 @@ import {
   traceMonotoneSplineReverse,
   WaveformFluid
 } from '../../services/superfluidSpectrum';
+import { SteadyFrame } from '../../services/steadyFrame';
 import { useShownHeartRate } from '../../hooks/useSettled';
+import { useCalmReadout, useCalmSnapshot } from '../../hooks/useCalmReadout';
 import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
 import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
@@ -170,11 +172,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   heartRateOnly = false,
   waveform,
   spectrum,
-  diagnostics,
-  vagal,
-  spectral,
-  mayer,
-  syntropy,
+  diagnostics: liveDiagnostics,
+  vagal: liveVagal,
+  spectral: liveSpectral,
+  mayer: liveMayer,
+  syntropy: liveSyntropy,
   resonantFreq,
   pacerState,
   breathConfig,
@@ -183,7 +185,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   onSetPacerRate,
   onStopPacer,
   onOpenSuite,
-  chestRespBpm = 0,
+  chestRespBpm: liveChestRespBpm = 0,
   isConnected,
   isSimulating,
   epochRejected,
@@ -239,6 +241,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const { focusedModuleId, setFocusedModuleId } = useContext(ModuleFocusContext);
   const isIntuitive = globalLens === 'INTUITIVE';
   const isHidden = isMinimized && focusedModuleId !== id;
+
+  // Everything printed here follows one set of measurements that turns over on the calm tick
+  // (services/calmReadout.ts). The wave and the spectrum are drawn from the live data.
+  const diagnostics = useCalmSnapshot(liveDiagnostics);
+  const vagal = useCalmSnapshot(liveVagal);
+  const spectral = useCalmSnapshot(liveSpectral);
+  const mayer = useCalmSnapshot(liveMayer);
+  const syntropy = useCalmSnapshot(liveSyntropy);
+  const chestRespBpm = useCalmReadout(liveChestRespBpm);
 
   const [useHrCorrected, setUseHrCorrected] = useState(false);
   const [showHomeHowTo, setShowHomeHowTo] = useState(false);
@@ -346,7 +357,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const [profileSex] = useState(() => loadVagalProfile()?.sex ?? 'pooled');
   const heartAge = vagal.physioAge > 0 ? vagalAgeFromLn(vagal.lnRmssd, profileSex).age || 0 : 0;
 
-  const holistic = useMemo(
+  const holisticNow = useMemo(
     () =>
       synthesizeHolisticState({
         bpm,
@@ -377,6 +388,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       heartRateOnly
     ]
   );
+  const holistic = useCalmReadout(holisticNow);
 
   // --- 60 fps PLL-locked Liquid Heart-Breath Wave Surfer ---
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -388,8 +400,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const packetIdRef = useRef<number>(0);
   const lastPacketMsRef = useRef<number>(0);
   const anchorTimeMsRef = useRef<number>(0);
-  const baselineRef = useRef<number>(65);
-  const halfSpanRef = useRef<number>(12);
+  const waveFrameRef = useRef<SteadyFrame>(new SteadyFrame(10, 45));
   const breathBufRef = useRef<Float32Array>(new Float32Array(Math.ceil(WAVE_WINDOW_SEC * BREATH_FS) + 32));
   const breathCountRef = useRef<number>(0);
   const lastBreathSampleMsRef = useRef<number>(0);
@@ -398,7 +409,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const liveRef = useRef({
     bpm,
-    mayerLockPct: holistic.mayerLockPct,
+    mayerLockPct: holisticNow.mayerLockPct,
     pacerActive,
     activeBreathBpm,
     pacerState,
@@ -406,11 +417,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     isDarkMode,
     hasLiveSignal,
     hasFeed: isConnected || isSimulating,
-    chestRespBpm
+    chestRespBpm: liveChestRespBpm
   });
   liveRef.current = {
     bpm,
-    mayerLockPct: holistic.mayerLockPct,
+    mayerLockPct: holisticNow.mayerLockPct,
     pacerActive,
     activeBreathBpm,
     pacerState,
@@ -418,7 +429,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     isDarkMode,
     hasLiveSignal,
     hasFeed: isConnected || isSimulating,
-    chestRespBpm
+    chestRespBpm: liveChestRespBpm
   };
 
   // Ingest incoming 4 Hz HR waveform into PLL-locked fluid buffer
@@ -437,16 +448,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     if (prev.length === 0) {
       smoothedRef.current = smoothGaussian1D(raw, 1.35);
       fluidRef.current.reset();
-      let sum = 0;
-      for (let i = 0; i < raw.length; i++) sum += raw[i];
-      const initMean = sum / raw.length;
-      let initDev = 8;
-      for (let i = 0; i < raw.length; i++) {
-        const d = Math.abs(raw[i] - initMean);
-        if (d > initDev) initDev = d;
-      }
-      baselineRef.current = initMean;
-      halfSpanRef.current = Math.max(10, Math.min(45, initDev * 1.28));
+      waveFrameRef.current.reset();
       anchorTimeMsRef.current = now;
       lastPacketMsRef.current = now;
       packetIdRef.current += 1;
@@ -682,41 +684,21 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           const cols = fluid.columns;
           const vStart = fluid.validStart;
 
-          // Glided mean baseline (snap on cold start so wave never enters off-center)
-          let meanSum = 0;
-          let countMean = 0;
+          let lowest = Infinity;
+          let highest = -Infinity;
           for (let k = vStart; k < cols; k++) {
-            meanSum += vals[k];
-            countMean++;
+            if (vals[k] < lowest) lowest = vals[k];
+            if (vals[k] > highest) highest = vals[k];
           }
-          const rawMean = countMean > 0 ? meanSum / countMean : st.bpm || 65;
-          if (!Number.isFinite(baselineRef.current) || Math.abs(rawMean - baselineRef.current) > 40) {
-            baselineRef.current = rawMean;
-          } else {
-            baselineRef.current = glide(baselineRef.current, rawMean, 1.4, dt);
-          }
-
-          let maxDev = 6;
-          for (let k = vStart; k < cols; k++) {
-            const d = Math.abs(vals[k] - baselineRef.current);
-            if (d > maxDev) maxDev = d;
-          }
-          const desiredHalfSpan = Math.max(10, Math.min(45, maxDev * 1.28));
-          halfSpanRef.current = glide(
-            halfSpanRef.current,
-            desiredHalfSpan,
-            desiredHalfSpan > halfSpanRef.current ? 2.8 : 0.45,
-            dt
-          );
-          const halfSpan = halfSpanRef.current;
+          const frame = waveFrameRef.current;
+          frame.fit(lowest, highest, dt);
 
           const xs: number[] = [];
           const ys: number[] = [];
           for (let k = cols - 1; k >= vStart; k--) {
             const ageSec = fluid.ageOf(k);
             const x = nowX - (ageSec / WAVE_WINDOW_SEC) * plotW;
-            const norm = Math.max(-1, Math.min(1, (vals[k] - baselineRef.current) / halfSpan));
-            const y = padT + (0.5 - 0.45 * norm) * plotH;
+            const y = padT + (0.5 - 0.45 * frame.place(vals[k])) * plotH;
             xs.push(x);
             ys.push(y);
           }

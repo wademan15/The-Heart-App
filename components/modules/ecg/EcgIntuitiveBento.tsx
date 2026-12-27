@@ -19,6 +19,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildEcgIntuitiveCoachingLine,
   computeEcgIntuitiveSummary
@@ -83,15 +84,15 @@ interface EcgIntuitiveBentoProps {
 export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
   hasFreshEcg,
   isWarmingUp,
-  warmupPct,
-  peakCount,
+  warmupPct: warmupPctNow,
+  peakCount: peakCountNow,
   sqiGated,
   isStale,
   isRrOnlyStrap,
   qualityLevel,
-  noiseUv,
-  liveHr,
-  rrMs,
+  noiseUv: noiseUvNow,
+  liveHr: liveHrNow,
+  rrMs: rrMsNow,
   rrIntervalsMs,
   isFrozen,
   gain,
@@ -133,10 +134,18 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together; the trace runs live
+  const { warmupPct, peakCount, noiseUv, liveHr, rrMs } = useCalmReadout({
+    warmupPct: warmupPctNow,
+    peakCount: peakCountNow,
+    noiseUv: noiseUvNow,
+    liveHr: liveHrNow,
+    rrMs: rrMsNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const overviewDragRef = React.useRef(false);
 
-  const summary = computeEcgIntuitiveSummary({
+  const summary = useCalmReadout(computeEcgIntuitiveSummary({
     hasFreshEcg,
     isWarmingUp,
     warmupPct,
@@ -149,7 +158,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
     liveHr,
     rrMs,
     rrIntervalsMs
-  });
+  }));
 
   const coaching = buildEcgIntuitiveCoachingLine({
     isRrOnlyStrap,

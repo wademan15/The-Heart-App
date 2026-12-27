@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildCardiopulmonaryIntuitiveCoachingLine,
   computeBreathHeartSyncSummary,
@@ -56,12 +57,12 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
   cpc,
   stability,
   phaseDeg,
-  breathBpm,
+  breathBpm: breathBpmNow,
   locked,
   lockThreshold,
   isWarmingUp,
-  warmupSec,
-  warmupPct,
+  warmupSec: warmupSecNow,
+  warmupPct: warmupPctNow,
   signalNoisy,
   rrFresh,
   sourceLabel,
@@ -86,10 +87,16 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
   onLogToMemory,
   onDismissNotice
 }) => {
+  // The printed numbers turn over together; the orbit follows every beat
+  const { breathBpm, warmupSec, warmupPct } = useCalmReadout({
+    breathBpm: breathBpmNow,
+    warmupSec: warmupSecNow,
+    warmupPct: warmupPctNow
+  });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const animRef = useRef(createCardiopulmonaryIntuitiveAnimState());
 
-  const summary = computeBreathHeartSyncSummary({
+  const summary = useCalmReadout(computeBreathHeartSyncSummary({
     cpc,
     stability,
     phaseDeg,
@@ -98,7 +105,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
     signalNoisy,
     rrFresh,
     beatsPerBreath
-  });
+  }));
 
   const coaching = buildCardiopulmonaryIntuitiveCoachingLine({
     rrFresh,

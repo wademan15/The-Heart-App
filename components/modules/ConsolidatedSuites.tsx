@@ -26,6 +26,7 @@ import type { DiagnosticsMetrics, OracleMetrics } from '../../types';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { useLens } from '../shared/lens';
+import { useCalmSnapshot } from '../../hooks/useCalmReadout';
 
 const suiteTitleFor = (suiteId: string, frontier: string) => ({
   intuitive: getModuleIntuitiveCopy(suiteId)?.title ?? MODULE_MAP[suiteId]?.shortTitle ?? suiteId,
@@ -87,7 +88,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   activeTabId,
   onSelectTab,
   renderLegacyModule,
-  diagnostics,
+  diagnostics: liveDiagnostics,
   oracle,
   bpm,
   rrIntervals,
@@ -112,6 +113,8 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   isDarkMode
 }) => {
   const { isIntuitive } = useLens();
+  // Badges and banner strips only print; the instruments themselves get their data live
+  const diagnostics = useCalmSnapshot(liveDiagnostics);
   const shellProps = {
     id: suiteId,
     index,
@@ -227,7 +230,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         badge: isIntuitive ? undefined : '5 Steps',
         render: () => (
           <ProvocativeReflexBattery
-            metrics={diagnostics}
+            metrics={liveDiagnostics}
             rrIntervals={rrIntervals}
             bpm={bpm}
             lastBeatTime={lastBeatTime}

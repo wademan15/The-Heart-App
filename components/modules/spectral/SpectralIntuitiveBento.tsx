@@ -8,6 +8,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildSpectralIntuitiveCoachingLine,
   computeRhythmEqualizerBands,
@@ -62,22 +63,22 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
   hasBeats,
   signalNoisy,
   isStale,
-  summary,
+  summary: liveSummary,
   freqs,
   psd,
   ghostFreqs,
   ghostPsd,
   mbdCpl,
-  warmupSec,
+  warmupSec: warmupSecNow,
   segmentSec,
   windowSec,
   logY,
   isFrozen,
-  sessionLockSec,
-  bestPeakSharePct,
+  sessionLockSec: sessionLockSecNow,
+  bestPeakSharePct: bestPeakSharePctNow,
   canLinkPacer,
   pacerRunningNow,
-  activeBreathBpm,
+  activeBreathBpm: activeBreathBpmNow,
   audioNotice,
   isDarkMode,
   isHidden,
@@ -90,6 +91,14 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
   onExportPng,
   onDismissAudioNotice
 }) => {
+  // The printed numbers turn over together; the wave mountain follows the heart
+  const { warmupSec, sessionLockSec, bestPeakSharePct, activeBreathBpm } = useCalmReadout({
+    warmupSec: warmupSecNow,
+    sessionLockSec: sessionLockSecNow,
+    bestPeakSharePct: bestPeakSharePctNow,
+    activeBreathBpm: activeBreathBpmNow
+  });
+  const summary = useCalmReadout(liveSummary);
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const animRef = useRef(createSpectralIntuitiveAnimState());
 

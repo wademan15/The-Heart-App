@@ -48,6 +48,8 @@ export interface BiomechSnapshot {
   pitchDeg: number;
   rollDeg: number;
   tiltDeg: number;
+  /** The same three angles averaged over the last whole breath: how the person sits, without the chest going up and down. */
+  posture: { pitchDeg: number; rollDeg: number; tiltDeg: number };
   breath: BreathEstimate;
   sway: SwayEstimate;
   tremorMg: number | null;
@@ -57,6 +59,8 @@ const DS_HZ = 25;
 const DS_DT = 1000 / DS_HZ;
 const TRAIL_HZ = 5;
 const BREATH_WINDOW_S = 30;
+/** A breath as slow as 4 a minute needs this long to show the three peaks a rate takes. */
+const SLOW_BREATH_WINDOW_S = 55;
 const SWAY_AREA_WINDOW_S = 30;
 const SWAY_FREQ_WINDOW_S = 60;
 const MOTION_THRESHOLD_G = 0.04;
@@ -193,7 +197,12 @@ export class BiomechanicsTracker {
   private pc: Vec3 = [1, 0, 0];
 
   // Rings
-  private breathVec = { x: new Ring(DS_HZ * 40), y: new Ring(DS_HZ * 40), z: new Ring(DS_HZ * 40) };
+  private breathVec = {
+    x: new Ring(DS_HZ * SLOW_BREATH_WINDOW_S),
+    y: new Ring(DS_HZ * SLOW_BREATH_WINDOW_S),
+    z: new Ring(DS_HZ * SLOW_BREATH_WINDOW_S),
+    t: new Ring(DS_HZ * SLOW_BREATH_WINDOW_S)
+  };
   readonly breathScalar = new Ring(DS_HZ * BREATH_WINDOW_S);
   readonly breathTime = new Ring(DS_HZ * BREATH_WINDOW_S);
   readonly trailPitch = new Ring(TRAIL_HZ * 30);
@@ -369,6 +378,7 @@ export class BiomechanicsTracker {
     this.breathVec.x.push(bp[0]);
     this.breathVec.y.push(bp[1]);
     this.breathVec.z.push(bp[2]);
+    this.breathVec.t.push(t);
     this.breathScalar.push(breathVal);
     this.breathTime.push(t);
     this.dsMoving.push(moving ? 1 : 0);
@@ -442,7 +452,7 @@ export class BiomechanicsTracker {
     if (n < DS_HZ * 10) return empty;
 
     // Principal axis of the band-passed 3-axis signal (power iteration on covariance).
-    const w = Math.min(n, DS_HZ * BREATH_WINDOW_S);
+    const w = n;
     const xs = this.breathVec.x.tail(w);
     const ys = this.breathVec.y.tail(w);
     const zs = this.breathVec.z.tail(w);
@@ -482,7 +492,7 @@ export class BiomechanicsTracker {
 
     // Hysteresis peak/trough detection.
     const th = sd * 0.35;
-    const times = this.breathTime.tail(w);
+    const times = this.breathVec.t.tail(w);
     const peaks: { t: number; v: number }[] = [];
     const troughs: number[] = [];
     let state: 'up' | 'down' | 'none' = 'none';
@@ -509,9 +519,12 @@ export class BiomechanicsTracker {
       }
     }
     this.breathPeakTimes = peaks.map(p => p.t);
+    // The last half minute of breaths, or the last three when breathing is slower than that shows
+    const recent = peaks.filter(p => p.t >= times[w - 1] - BREATH_WINDOW_S * 1000);
+    const breaths = recent.length >= 3 ? recent : peaks.slice(-3);
     const intervals: number[] = [];
-    for (let i = 1; i < peaks.length; i++) {
-      const d = (peaks[i].t - peaks[i - 1].t) / 1000;
+    for (let i = 1; i < breaths.length; i++) {
+      const d = (breaths[i].t - breaths[i - 1].t) / 1000;
       if (d >= 1.5 && d <= 15) intervals.push(d);
     }
     if (intervals.length < 2) return { ...empty, confidence: 0.15 };
@@ -519,12 +532,14 @@ export class BiomechanicsTracker {
     const median = sorted[Math.floor(sorted.length / 2)];
     const mean = intervals.reduce((a, b) => a + b, 0) / intervals.length;
     const cv = Math.sqrt(intervals.reduce((a, b) => a + (b - mean) ** 2, 0) / intervals.length) / (mean || 1);
-    const meanPeak = peaks.reduce((a, p) => a + p.v, 0) / peaks.length;
+    const meanPeak = breaths.reduce((a, p) => a + p.v, 0) / breaths.length;
     const meanTrough = troughs.length ? troughs.reduce((a, b) => a + b, 0) / troughs.length : -meanPeak;
 
     const movingFrac = this.dsMoving.tail(w).reduce((a, b) => a + b, 0) / w;
     const durationOk = w >= DS_HZ * 20 ? 1 : w / (DS_HZ * 20);
-    const confidence = clamp(Math.min(1, intervals.length / 4) * durationOk * (movingFrac < 0.2 ? 1 : 0.2), 0, 1);
+    // Four breaths, or 20 s of them: slow breathing shows only two whole breaths in that time
+    const seen = Math.min(1, Math.max(intervals.length / 4, (mean * intervals.length) / 20));
+    const confidence = clamp(seen * durationOk * (movingFrac < 0.2 ? 1 : 0.2), 0, 1);
     return {
       rateBpm: 60 / median,
       depthMg: (meanPeak - meanTrough) * 1000,
@@ -680,6 +695,19 @@ export class BiomechanicsTracker {
     return sorted[Math.floor(n * 0.15)] * 1000;
   }
 
+  private settledPosture(breathBpm: number | null): BiomechSnapshot['posture'] {
+    const { pitch, roll, tilt } = this.live;
+    const breathSec = breathBpm ? clamp(60 / breathBpm, 3, 12) : 5;
+    const p = this.trailPitch.tail(Math.round(breathSec * TRAIL_HZ));
+    const r = this.trailRoll.tail(p.length);
+    // Lying down against an upright reference is no wobble around it
+    if (p.length === 0 || tilt > 60) return { pitchDeg: pitch, rollDeg: roll, tiltDeg: tilt };
+    const pitchDeg = p.reduce((a, v) => a + v, 0) / p.length;
+    const rollDeg = r.reduce((a, v) => a + v, 0) / r.length;
+    const lean = Math.hypot(Math.sin(pitchDeg / DEG), Math.sin(rollDeg / DEG));
+    return { pitchDeg, rollDeg, tiltDeg: Math.asin(Math.min(1, lean)) * DEG };
+  }
+
   analyze(): BiomechSnapshot {
     const hasData = this.dsCount > DS_HZ;
     const breath = this.analyzeBreath();
@@ -693,6 +721,7 @@ export class BiomechanicsTracker {
       pitchDeg: this.live.pitch,
       rollDeg: this.live.roll,
       tiltDeg: this.live.tilt,
+      posture: this.settledPosture(breath.rateBpm),
       breath,
       sway: this.analyzeSway(breath),
       tremorMg: this.tremorFloor()

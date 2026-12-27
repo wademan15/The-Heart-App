@@ -6,6 +6,7 @@ import { type ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import { moduleAudioEngine, type ModuleAudioState } from '../../services/moduleAudioEngine';
 import { SuitePageContext } from '../ModuleWrapper';
 import type { ScienceLens } from '../shared/DualLensCard';
+import { useCalmReadout } from '../../hooks/useCalmReadout';
 
 /**
  * Lab answers one question: which instrument do I want?
@@ -47,12 +48,13 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   gridMode,
   onToggleGridMode,
   activeModuleIds,
-  suiteMetrics = {},
+  suiteMetrics: liveSuiteMetrics = {},
   renderSuite,
   renderAll44,
   onJumpToChapterModule
 }) => {
   const isIntuitive = globalLens === 'INTUITIVE';
+  const suiteMetrics = useCalmReadout(liveSuiteMetrics);
   const [audioState, setAudioState] = React.useState<ModuleAudioState>(() => moduleAudioEngine.getState());
 
   React.useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);

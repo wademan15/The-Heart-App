@@ -24,6 +24,8 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   buildPacerIntuitiveCoachingLine,
   computePacerCalmSyncSummary,
@@ -121,10 +123,10 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
   onSyncToResonantFreq,
   hasLiveBio,
   signalNoisy,
-  coherenceScore,
-  bpm,
+  coherenceScore: coherenceScoreNow,
+  bpm: bpmNow,
   rrIntervals,
-  liveOscAmpBpm,
+  liveOscAmpBpm: liveOscAmpBpmNow,
   isOscWarmupReady,
   isAnyRunning,
   completedBreaths,
@@ -158,10 +160,16 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
   isHidden,
   isPowered
 }) => {
+  // The printed numbers turn over together
+  const { liveOscAmpBpm, coherenceScore } = useCalmReadout({
+    liveOscAmpBpm: liveOscAmpBpmNow,
+    coherenceScore: coherenceScoreNow
+  });
+  const bpm = useShownHeartRate(bpmNow) ?? 0;
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
   const waveAnimRef = useRef(createPacerIntuitiveWaveState());
 
-  const summary = computePacerCalmSyncSummary({
+  const summary = useCalmReadout(computePacerCalmSyncSummary({
     hasLiveBio,
     signalNoisy,
     coherenceScore,
@@ -170,7 +178,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
     targetBpm,
     inSweetSpot,
     isAnyRunning
-  });
+  }));
 
   const coaching = buildPacerIntuitiveCoachingLine({
     studioMode,

@@ -14,6 +14,7 @@ import {
   type NeuroTier,
   type TestPhase
 } from '../../../services/neuroDsp.ts';
+import type { CanvasDrawContext } from '../../shared/CanvasStage.tsx';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives.ts';
 
 function fmtSecAgo(sec: number): string {
@@ -183,6 +184,7 @@ export interface NeuroGaugeDrawParams {
   displayWarmupRef: { current: number };
   displayBandMeanRef: { current: number | null };
   displayBandSdRef: { current: number | null };
+  calm: CanvasDrawContext['calm'];
 }
 
 export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
@@ -206,7 +208,8 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     displayCapRef,
     displayWarmupRef,
     displayBandMeanRef,
-    displayBandSdRef
+    displayBandSdRef,
+    calm
   } = p;
 
   ctx.clearRect(0, 0, width, height);
@@ -341,8 +344,9 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
 
   ctx.fillStyle = textStrong;
   ctx.font = '700 34px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  const centerValue = isOffline ? '--' : calibrating ? `${Math.round(shownWarmup)}%` : `${Math.round(shown)}`;
-  ctx.fillText(centerValue, cx, cy - 22);
+  // The arc glides; the number says where it is going instead of counting through every step
+  const centerValue = isOffline ? '--' : calibrating ? `${Math.round(warmupPct)}%` : `${Math.round(cap)}`;
+  ctx.fillText(calm('center', centerValue), cx, cy - 22);
 
   ctx.fillStyle = isOffline ? textSub : accentColor;
   ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';

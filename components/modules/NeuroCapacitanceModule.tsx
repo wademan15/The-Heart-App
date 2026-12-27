@@ -1048,7 +1048,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     traceHoverRelRef.current = null;
   }, []);
 
-  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
     const d = drawRef.current;
     const p = d.pal;
     ctx.clearRect(0, 0, width, height);
@@ -1205,9 +1205,10 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     const centerText = d.isOffline
       ? '--'
       : d.calibrating
-        ? `${Math.round(shownWarmup)}%`
-        : `${Math.round(shown)}`;
-    ctx.fillText(centerText, cx, cy - 16);
+        ? `${Math.round(d.warmupPct)}%`
+        : `${Math.round(d.cap)}`;
+    // The arc glides; the number says where it is going instead of counting through every step
+    ctx.fillText(calm('center', centerText), cx, cy - 16);
 
     ctx.fillStyle = d.isOffline ? p.textDim : d.accentColor;
     ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';

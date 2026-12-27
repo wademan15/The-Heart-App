@@ -9,6 +9,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildZeroPointIntuitiveCoaching,
   computeZeroPointIntuitiveSummary,
@@ -83,12 +84,12 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
   const [view, setView] = useState<ZeroPointIntuitiveView>('POND');
   const [soundsOpen, setSoundsOpen] = useState(false);
 
-  const summary = computeZeroPointIntuitiveSummary({
+  const summary = useCalmReadout(computeZeroPointIntuitiveSummary({
     evalState,
     provenance,
     streakSec,
     bestDisplayStreak
-  });
+  }));
 
   const coaching = buildZeroPointIntuitiveCoaching({
     evalState,

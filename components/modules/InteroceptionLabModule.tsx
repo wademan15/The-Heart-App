@@ -1650,7 +1650,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
   };
 
   // Primary 60 FPS Cardiac-Respiratory Interoception Phase Ring (strictly blinded during active & judging states)
-  const drawInteroCanvas = useCallback(({ ctx, width, height, elapsed, dt }: CanvasDrawContext) => {
+  const drawInteroCanvas = useCallback(({ ctx, width, height, elapsed, dt, calm }: CanvasDrawContext) => {
     const st = visualStateRef.current;
     const dark = st.isDarkMode;
     const intuitive = st.isIntuitive;
@@ -1954,17 +1954,8 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
       ctx.fillStyle = pal.fg;
       ctx.font = '600 11px JetBrains Mono, ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(
-        intuitive
-          ? inSystole
-            ? 'PULSE'
-            : inDiastole
-              ? 'PAUSE'
-              : 'BEAT'
-          : `R + ${Math.round(msSinceR)} ms`,
-        cx,
-        cy + 4
-      );
+      // The dot says where in the beat we are; the middle says how long one turn takes
+      ctx.fillText(intuitive ? 'ONE BEAT' : calm('turn', `RR ${Math.round(targetRrMs)} ms`), cx, cy + 4);
     } else {
       ctx.fillStyle = pal.muted;
       ctx.font = '600 10px JetBrains Mono, ui-monospace, monospace';

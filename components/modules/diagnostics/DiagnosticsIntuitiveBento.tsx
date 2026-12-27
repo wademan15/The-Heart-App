@@ -27,6 +27,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   drawDiagnosticsDialCanvas,
   type DiagnosticsIntuitiveSummary,
@@ -199,9 +200,10 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
   onSpeakSummary,
   audioNotice,
   stageRightCaption,
-  summary,
+  summary: liveSummary,
   coaching
 }) => {
+  const summary = useCalmReadout(liveSummary);
   const [showRecordDrawer, setShowRecordDrawer] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
   const phaseRef = useRef(0);

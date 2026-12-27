@@ -36,6 +36,7 @@ import {
   summarizeRestingLog,
   updateRestingLog
 } from '../../services/pulseDsp';
+import { CalmText } from '../shared/CalmText';
 
 export type { PulseBeat } from '../../services/pulseDsp';
 export { buildBeats } from '../../services/pulseDsp';
@@ -1661,10 +1662,10 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
                     <span className={`text-lg font-semibold ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
-                      {stats.lastRr > 0 ? Math.round(stats.lastRr) : '--'}
+                      <CalmText>{stats.lastRr > 0 ? Math.round(stats.lastRr) : '--'}</CalmText>
                     </span>
                     <span className={`text-[10px] ${subtleCls}`}>
-                      ms{stats.meanHr > 0 ? ` · avg ${stats.meanHr.toFixed(0)} bpm` : ''}
+                      <CalmText>{`ms${stats.meanHr > 0 ? ` · avg ${stats.meanHr.toFixed(0)} bpm` : ''}`}</CalmText>
                     </span>
                   </div>
                 </div>
@@ -1678,7 +1679,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
                     <span className={`text-lg font-semibold ${isDarkMode ? 'text-rose-400' : 'text-rose-600'}`}>
-                      {stats.rsa > 0 ? stats.rsa.toFixed(1) : '--'}
+                      <CalmText>{stats.rsa > 0 ? stats.rsa.toFixed(1) : '--'}</CalmText>
                     </span>
                     <span className={`text-[10px] ${subtleCls}`}>
                       {stats.isWarmupReady ? (plain ? 'bpm swing' : 'BPM ΔHR') : 'warming up'}
@@ -1695,12 +1696,14 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
                     <span className={`text-lg font-semibold ${isDarkMode ? 'text-violet-300' : 'text-violet-700'}`}>
-                      {stats.rmssd > 0 ? Math.round(stats.rmssd) : '--'}
+                      <CalmText>{stats.rmssd > 0 ? Math.round(stats.rmssd) : '--'}</CalmText>
                     </span>
                     <span className={`text-[10px] ${subtleCls}`}>
-                      {stats.rmssd > 0
-                        ? `ms · ${stats.win.length} beats (${Math.round(stats.windowSpanSec)} s)`
-                        : 'warming up'}
+                      <CalmText>
+                        {stats.rmssd > 0
+                          ? `ms · ${stats.win.length} beats (${Math.round(stats.windowSpanSec)} s)`
+                          : 'warming up'}
+                      </CalmText>
                     </span>
                   </div>
                 </div>

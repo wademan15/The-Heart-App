@@ -22,6 +22,7 @@ import {
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
+import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import {
   buildResonanceIntuitiveCoachingLine,
   computePaceFinderSummary,
@@ -173,7 +174,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
 }) => {
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
-  const summary = computePaceFinderSummary({
+  const summary = useCalmReadout(computePaceFinderSummary({
     status,
     signalNoisy,
     isSignalFresh,
@@ -183,7 +184,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
     outcomeConfidence,
     savedProfileRateBpm,
     liveSmoothness: smoothnessPct !== null ? smoothnessPct / 100 : null
-  });
+  }));
 
   const coaching = buildResonanceIntuitiveCoachingLine({
     status,
