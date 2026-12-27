@@ -10,6 +10,8 @@ import {
   Keyboard
 } from 'lucide-react';
 import type { ModuleHowToGuide } from '../../data/moduleHowToGuides';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer';
+import { adaptPointerInstruction } from '../../services/pointerInput';
 
 interface ModuleHowToDrawerProps {
   id: string;
@@ -36,6 +38,7 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
   onOpenFullInfo
 }) => {
   const accent = accentColor || guide.accentColor || '#06b6d4';
+  const isTouch = useCoarsePointer();
 
   const containerCls = isDarkMode
     ? 'bg-[rgb(var(--ht-card-inner-rgb)/0.82)] border-[rgb(var(--ht-border-rgb)/0.72)] text-slate-200'
@@ -132,7 +135,7 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
       </div>
 
       {/* Plain-Language Summary */}
-      <p className={`text-xs leading-relaxed ${mutedTextCls}`}>{guide.summary}</p>
+      <p className={`text-xs leading-relaxed ${mutedTextCls}`}>{adaptPointerInstruction(guide.summary, isTouch)}</p>
 
       {/* Numbered Quick-Start Steps */}
       <ol
@@ -155,7 +158,7 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
             >
               {idx + 1}
             </span>
-            <span className={`text-xs leading-relaxed ${bodyTextCls}`}>{step}</span>
+            <span className={`text-xs leading-relaxed ${bodyTextCls}`}>{adaptPointerInstruction(step, isTouch)}</span>
           </li>
         ))}
       </ol>
@@ -199,7 +202,7 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
                   className={`inline-flex items-start gap-1.5 text-[11px] leading-snug ${mutedTextCls}`}
                 >
                   <Lightbulb size={12} style={{ color: accent }} className="shrink-0 mt-0.5" />
-                  <span>{tip}</span>
+                  <span>{adaptPointerInstruction(tip, isTouch)}</span>
                 </span>
               ))}
             </div>

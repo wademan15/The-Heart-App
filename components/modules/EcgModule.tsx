@@ -30,6 +30,7 @@ import {
   ModuleActionStrip
 } from '../shared/ModuleTemplatePrimitives';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
+import { getPhoneHeartKind } from '../../services/phoneHeartSource';
 import { ecgBeatAudio } from '../../services/ecgAudio';
 import { describeQtSteadiness } from '../../services/qtSteadiness';
 import {
@@ -51,6 +52,7 @@ import {
   buildEcgCsvExport,
   computeBeatTemplateStats,
   computeCaliperMeasurements,
+  computeCameraEcgBeatMetrics,
   createEcgPlayheadState,
   evaluateEcgTelemetryStatus,
   extractEdrCurve,
@@ -85,6 +87,8 @@ interface EcgModuleProps {
   isPolar: boolean;
   isSimulating: boolean;
   bpm: number;
+  rrIntervals?: number[];
+  isCameraActive?: boolean;
   diagnostics?: DiagnosticsMetrics;
   /** Optional App.tsx hardware/SQI/breath props with safe fallbacks. */
   isConnected?: boolean;
@@ -275,6 +279,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   isPolar,
   isSimulating,
   bpm,
+  rrIntervals,
+  isCameraActive = false,
   diagnostics,
   isConnected,
   epochRejected,
@@ -380,6 +386,10 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const edrCurveRef = useRef(edrCurve);
   edrCurveRef.current = edrCurve;
 
+  const effectiveCameraActive = Boolean(
+    !isSimulating && (isCameraActive || (isConnected && getPhoneHeartKind() === 'camera'))
+  );
+
   // Derived telemetry status (SQI, freshness, warmup, hardware vs demo provenance)
   const status = useMemo(
     () =>
@@ -393,6 +403,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         isSimulating,
         isConnected,
         isPolar,
+        isCameraActive: effectiveCameraActive,
         pmdEcgActive: diagnostics?.pmdEcgActive,
         epochRejected: effectiveEpochRejected,
         artifactRate: effectiveArtifactRate
@@ -406,6 +417,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       isSimulating,
       isConnected,
       isPolar,
+      effectiveCameraActive,
       diagnostics?.pmdEcgActive,
       effectiveEpochRejected,
       effectiveArtifactRate
@@ -830,10 +842,14 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         liveHead: isFreshNow,
         statusTag,
         emptyMessage:
-          'Awaiting single-lead ECG (connect Polar H10 PMD or start Demo Simulator)'
+          st.sourceMode === 'CAMERA_PPG'
+            ? plain
+              ? 'Camera gives heart speed and steadiness below. Only the trace needs a chest strap.'
+              : 'Camera PPG gives HR and RR intervals. Connect a Polar H10 chest strap for the Lead-I ECG trace.'
+            : 'Awaiting single-lead ECG (connect Polar H10 PMD or start Demo Simulator)'
       });
     },
-    [ingestLatest]
+    [ingestLatest, plain]
   );
 
   const handleDrawTemplate = useCallback(
@@ -841,20 +857,25 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       const st = statusRef.current;
       const gatedLabel = st.sqiGated
         ? plain
-          ? 'Paused — Signal Noise'
+          ? 'Paused - Signal Noise'
           : 'Intervals SQI Gated'
         : st.isStale
           ? 'Stale Signal'
           : null;
-      const emptyMessage = st.isWarmingUp
-        ? plain
-          ? `Collecting first beats (${streamMeta.peakCount}/4)...`
-          : `Building median template (${streamMeta.peakCount}/4 beats)...`
-        : st.isStale
-          ? 'Signal paused — awaiting live beats'
-          : plain
-            ? 'Waiting for heartbeats...'
-            : 'Awaiting 4 clean beats for median template...';
+      const emptyMessage =
+        st.sourceMode === 'CAMERA_PPG'
+          ? plain
+            ? 'Beat shape needs a chest strap.'
+            : 'Median ECG beat requires Polar H10 chest strap.'
+          : st.isWarmingUp
+            ? plain
+              ? `Collecting first beats (${streamMeta.peakCount}/4)...`
+              : `Building median template (${streamMeta.peakCount}/4 beats)...`
+            : st.isStale
+              ? 'Signal paused - awaiting live beats'
+              : plain
+                ? 'Waiting for heartbeats...'
+                : 'Awaiting 4 clean beats for median template...';
 
       drawFluidBeatTemplate(
         ctx,
@@ -936,6 +957,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     }
     if (status.sourceMode === 'POLAR_PMD') {
       return plain ? 'Polar H10 chest strap' : 'Polar H10 PMD · 130 Hz';
+    }
+    if (status.sourceMode === 'CAMERA_PPG') {
+      return plain ? 'Fingertip camera' : 'Camera PPG (HR & RR only)';
     }
     if (status.sourceMode === 'POLAR_HRM') {
       return plain ? 'Polar strap (raw ECG inactive)' : 'Polar BLE HRM (PMD inactive)';
@@ -1043,10 +1067,27 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     [caliperA, caliperB]
   );
 
-  // Never show stale/disconnected bpm as a fresh live reading
-  const liveHr =
-    status.isFresh
-      ? (analysis?.hrBpm ?? (bpm > 0 && (isSimulating || status.isHardwareLive) ? bpm : null))
+  const isCameraMode = status.sourceMode === 'CAMERA_PPG';
+  const cameraBeats = useMemo(
+    () =>
+      isCameraMode && isConnected && !isSimulating
+        ? computeCameraEcgBeatMetrics(rrIntervals, bpm)
+        : null,
+    [isCameraMode, isConnected, isSimulating, rrIntervals, bpm]
+  );
+  const hasCameraBeats = Boolean(cameraBeats && cameraBeats.hrBpm !== null);
+
+  // Never show stale/disconnected bpm as a fresh live reading; camera beats still provide live HR and RR
+  const liveHr = status.isFresh
+    ? (analysis?.hrBpm ?? (bpm > 0 && (isSimulating || status.isHardwareLive) ? bpm : null))
+    : hasCameraBeats
+      ? cameraBeats!.hrBpm
+      : null;
+
+  const displayRrMs = status.isFresh
+    ? (analysis?.rrMs ?? null)
+    : hasCameraBeats
+      ? cameraBeats!.rrMs
       : null;
 
   const quality = analysis?.quality;
@@ -1060,6 +1101,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     status.isFresh && !status.sqiGated ? (analysis?.phasePrediction ?? null) : null;
 
   const primaryProvenance: MetricProvenance = status.primaryProvenance;
+  const beatRateProvenance: MetricProvenance =
+    hasCameraBeats ? 'MEASURED' : primaryProvenance;
   const caliperProvenance: MetricProvenance = frozenSnap
     ? frozenSnap.isHardwareLive && !frozenSnap.isSimulating
       ? 'MEASURED'
@@ -1069,6 +1112,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       : 'MODEL';
 
   const hrSublabel = useMemo(() => {
+    if (hasCameraBeats) return plain ? 'from fingertip camera' : 'camera PPG HR';
     if (!status.isFresh) return plain ? 'waiting for signal' : 'awaiting fresh stream';
     if (analysis?.hrBpm) {
       return isSimulating
@@ -1081,9 +1125,12 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     }
     if (isSimulating) return plain ? 'demo estimate' : 'simulator HR';
     return status.isHardwareLive ? (plain ? 'from chest strap' : 'BLE strap HR') : 'standby';
-  }, [status.isFresh, status.isHardwareLive, analysis?.hrBpm, isSimulating, plain]);
+  }, [hasCameraBeats, status.isFresh, status.isHardwareLive, analysis?.hrBpm, isSimulating, plain]);
 
   const qualitySublabel = useMemo(() => {
+    if (isCameraMode) {
+      return plain ? 'trace needs a chest strap' : 'Lead-I trace requires Polar H10 strap';
+    }
     if (status.effectiveQualityLevel === 'STALE') {
       return plain ? 'signal paused (> 4 s)' : 'no new packets > 4 s';
     }
@@ -1099,7 +1146,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       return quality.dropouts ? `${quality.dropouts} short gaps` : 'how clean the line is';
     }
     return `${quality.fsMeasured.toFixed(0)} Hz · noise ${(quality.noiseMv * 1000).toFixed(0)} µV${quality.dropouts ? ` · ${quality.dropouts} gaps` : ''}`;
-  }, [status.effectiveQualityLevel, quality, plain, streamMeta.peakCount]);
+  }, [isCameraMode, status.effectiveQualityLevel, quality, plain, streamMeta.peakCount]);
 
   const coachingCue = useMemo(() => {
     if (dtMs !== null) {
@@ -1108,12 +1155,17 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       }
       return `Caliper span ${Math.round(dtMs)} ms${caliperRate ? ` (~${caliperRate} BPM)` : ''}, ${dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)} mV` : ''}.${marchOut ? ' March-out ticks project evenly spaced beats across the strip.' : ''}`;
     }
+    if (isCameraMode) {
+      return hasCameraBeats
+        ? 'Camera PPG provides live heart rate and RR intervals. Connect a Polar H10 chest strap for the 130 Hz Lead-I electrical trace.'
+        : 'Camera PPG will show live heart rate and RR intervals once beats lock in. Connect a Polar H10 chest strap for the Lead-I electrical trace.';
+    }
     if (status.isStale) return L.staleBanner;
     if (status.sqiGated) return quality?.issue ?? L.sqiBanner;
     if (status.isWarmingUp) return L.warmupLabel;
     if (quality?.issue && quality.level === 'FAIR') return quality.issue;
     return L.cue;
-  }, [dtMs, dvMv, caliperRate, marchOut, plain, status, quality, L]);
+  }, [dtMs, dvMv, caliperRate, marchOut, plain, isCameraMode, hasCameraBeats, status, quality, L]);
 
   // High-contrast Dark + Light styling tokens
   const headingCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
@@ -1134,8 +1186,13 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     () => tachogram.points.map(p => p.rrMs).filter(v => Number.isFinite(v) && v > 0),
     [tachogram.points]
   );
+  const displayRrIntervalsMs = status.isFresh
+    ? ecgRrIntervalsMs
+    : hasCameraBeats
+      ? cameraBeats!.validRrMs
+      : [];
   const stripRedrawKey = `${isDarkMode ? 'd' : 'l'}-${isFrozen ? 'f' : 'r'}-${gain}-${sweepMode}-${snap ? 1 : 0}-${marchOut ? 1 : 0}-${Math.round(viewEndT)}-${caliperA?.t ?? ''}-${caliperB?.t ?? ''}-${streamMeta.sampleCount}`;
-  const templateRedrawKey = `${isDarkMode ? 'd' : 'l'}-${streamMeta.sampleCount}-${streamMeta.peakCount}-${analysis?.hrBpm ?? ''}`;
+  const templateRedrawKey = `${isDarkMode ? 'd' : 'l'}-${status.sourceMode}-${streamMeta.sampleCount}-${streamMeta.peakCount}-${analysis?.hrBpm ?? ''}`;
   const overviewRedrawKey = `${isDarkMode ? 'd' : 'l'}-${isFrozen ? Math.round(viewEndT) : 0}-${frozenRange?.first ?? 0}-${frozenRange?.last ?? 0}`;
 
   return (
@@ -1222,11 +1279,12 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           sqiGated={status.sqiGated}
           isStale={status.isStale}
           isRrOnlyStrap={status.sourceMode === 'POLAR_HRM'}
+          isCameraMode={isCameraMode}
           qualityLevel={status.effectiveQualityLevel}
           noiseUv={quality ? Math.round(quality.noiseMv * 1000) : 0}
           liveHr={liveHr}
-          rrMs={status.isFresh ? (analysis?.rrMs ?? null) : null}
-          rrIntervalsMs={ecgRrIntervalsMs}
+          rrMs={displayRrMs}
+          rrIntervalsMs={displayRrIntervalsMs}
           isFrozen={isFrozen}
           gain={gain}
           sweepMode={sweepMode}
@@ -1695,24 +1753,28 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               label={L.hr}
               value={fmt(liveHr)}
               unit={plain ? 'beats/min' : 'BPM'}
-              provenance={primaryProvenance}
+              provenance={beatRateProvenance}
               sublabel={hrSublabel}
               accentColor={accentHr}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
               label={L.rr}
-              value={status.isFresh ? fmt(analysis?.rrMs) : '--'}
+              value={fmt(displayRrMs)}
               unit="ms"
-              provenance={primaryProvenance}
+              provenance={beatRateProvenance}
               sublabel={
-                !status.isFresh
+                hasCameraBeats
                   ? plain
-                    ? 'waiting for beats'
-                    : 'awaiting fresh beats'
-                  : plain
-                    ? 'time between beats'
-                    : 'median of 10 beats'
+                    ? 'from fingertip camera'
+                    : 'camera PPG median RR'
+                  : !status.isFresh
+                    ? plain
+                      ? 'waiting for beats'
+                      : 'awaiting fresh beats'
+                    : plain
+                      ? 'time between beats'
+                      : 'median of 10 beats'
               }
               isDarkMode={isDarkMode}
             />
@@ -1813,7 +1875,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             >
               <CanvasStage
                 mode="ondemand"
-                redrawKey={`${analysis?.template?.values.length}-${analysis?.template?.nBeats}-${analysis?.qtMs}-${analysis?.qrsMs}-${gain}-${isDarkMode}-${globalLens}-${status.effectiveQualityLevel}-${status.sqiGated}-${streamMeta.peakCount}-${focusedModuleId}`}
+                redrawKey={`${analysis?.template?.values.length}-${analysis?.template?.nBeats}-${analysis?.qtMs}-${analysis?.qrsMs}-${gain}-${isDarkMode}-${globalLens}-${status.sourceMode}-${status.effectiveQualityLevel}-${status.sqiGated}-${streamMeta.peakCount}-${focusedModuleId}`}
                 onDraw={handleDrawTemplate}
                 isMinimized={isHidden}
                 isPowered={props.isPowered}

@@ -503,7 +503,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
               <span className={`font-semibold leading-snug break-words ${heading}`}>
                 Cardiac Harmonic Comb (n = 1..8) vs. Log-Frequency Cavity Lattice (6.5–60 Hz)
               </span>
-              <span className={`text-[10px] font-mono ${subtle}`}>EXPLORATORY · Hover to probe</span>
+              <span className={`text-[10px] font-mono ${subtle}`}>EXPLORATORY · Point or touch to probe</span>
             </div>
             <div
               className="h-52 w-full rounded-md overflow-hidden cursor-crosshair"

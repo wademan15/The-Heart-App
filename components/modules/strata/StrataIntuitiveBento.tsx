@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 import {
   computeDailyBodyClockSummary,
   computeStrataPuritySummary,
@@ -126,6 +127,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
     baselineQrsDeltaPct: baselineQrsDeltaPctNow
   });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const isTouch = useCoarsePointer();
 
   // Daily Body Clock state
   const [clockSource, setClockSource] = useState<'SAMPLE' | 'LOCAL'>('SAMPLE');
@@ -652,11 +654,15 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
             <div className="flex flex-col gap-3.5 min-w-0">
               <IntuitiveBentoCard
                 title="24-Hour Calm & Energy Curve"
-                caption="Hover across the day to see how your calm reserve rises overnight."
+                caption={`${isTouch ? 'Touch' : 'Hover'} across the day to see how your calm reserve rises overnight.`}
                 isDarkMode={isDarkMode}
               >
                 <div
                   className={`w-full h-[200px] sm:h-[216px] rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
+                  onPointerDown={e => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    clockHoverXRef.current = e.clientX - rect.left;
+                  }}
                   onPointerMove={e => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     clockHoverXRef.current = e.clientX - rect.left;

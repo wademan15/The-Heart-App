@@ -41,6 +41,7 @@ import {
   type PersonalResonanceProfile
 } from '../../services/resonanceProfileStore';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer';
 import { exportSessionSummaryPng } from '../../services/sessionCardExporter';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { audioArbiter } from '../../services/audioArbiter';
@@ -318,6 +319,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
   isDarkMode = true
 }) => {
   const { lens, isIntuitive } = useLens();
+  const isTouch = useCoarsePointer();
   const copy = isIntuitive ? LENS_COPY.INTUITIVE : LENS_COPY.CLASSICAL;
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
@@ -1767,8 +1769,8 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       }
       if (filteredRecordsChrono.length >= 2) {
         return isIntuitive
-          ? `Showing ${filteredRecordsChrono.length} saved sessions · Hover or tap the curve to inspect any point`
-          : `Showing ${filteredRecordsChrono.length} snapshots (60 fps monotone spline) · Hover curve for per-session telemetry`;
+          ? `Showing ${filteredRecordsChrono.length} saved sessions · ${isTouch ? 'Touch' : 'Hover or tap'} the curve to inspect any point`
+          : `Showing ${filteredRecordsChrono.length} snapshots (60 fps monotone spline) · ${isTouch ? 'Touch' : 'Hover'} curve for per-session telemetry`;
       }
       return isIntuitive
         ? 'Save 2 or more real-sensor sessions to unlock your personal calm curve.'
@@ -1831,6 +1833,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
     filteredRecordsChrono,
     copy.unitBpm,
     isIntuitive,
+    isTouch,
     currentBucket,
     baselines,
     recommendation,

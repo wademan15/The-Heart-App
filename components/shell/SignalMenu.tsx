@@ -1,8 +1,15 @@
 import React from 'react';
 import { Bluetooth, Camera, Hand, Sparkles, Unplug } from 'lucide-react';
 import type { SimPreset } from '../../types';
-import type { HeartLinkState } from '../../services/heartLink';
 import { getPhoneHeartKind } from '../../services/phoneHeartSource';
+import {
+  isStrapBusy,
+  resolveActiveSignalSource,
+  type SignalSourceId,
+  type SignalState
+} from '../../services/signalLabels';
+
+export { isStrapBusy, resolveActiveSignalSource, type SignalSourceId, type SignalState };
 
 /**
  * Signal menu: the single home for "where does the heartbeat come from".
@@ -19,30 +26,6 @@ export const SIM_PRESET_OPTIONS: { id: SimPreset; label: string; empirical: stri
   { id: 'DONG_CHIRP_BENCHMARK', label: 'Rising pace', empirical: 'Chirp benchmark' },
   { id: 'PVC_ECTOPIC_STRESS', label: 'Skipped beats', empirical: 'PVC ectopic stress' }
 ];
-
-export type SignalSourceId = 'strap' | 'camera' | 'tap' | 'demo' | 'none';
-
-export interface SignalState {
-  isConnected: boolean;
-  isConnecting: boolean;
-  btState: HeartLinkState;
-  isCameraActive: boolean;
-  isPulseTapMode: boolean;
-  isSimulating: boolean;
-}
-
-/** Which source is feeding the instruments right now. The strap always wins; a live camera counts as connected. */
-export function resolveActiveSignalSource(s: SignalState): SignalSourceId {
-  if (s.isConnected) return getPhoneHeartKind() ?? 'strap';
-  if (s.isCameraActive) return 'camera';
-  if (s.isPulseTapMode) return 'tap';
-  if (s.isSimulating) return 'demo';
-  return 'none';
-}
-
-export function isStrapBusy(s: Pick<SignalState, 'isConnecting' | 'btState'>): boolean {
-  return s.isConnecting || s.btState === 'connecting' || s.btState === 'reconnecting';
-}
 
 export interface SignalMenuContentProps extends SignalState {
   isDarkMode: boolean;
@@ -68,6 +51,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
     isCameraActive,
     isPulseTapMode,
     isSimulating,
+    isReplaying = false,
     simPreset,
     onSelectSimPreset,
     onToggleSim,
@@ -97,7 +81,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
   const chipLive = isDarkMode ? 'text-emerald-300' : 'text-emerald-700';
 
   const rows: {
-    id: Exclude<SignalSourceId, 'none'>;
+    id: Exclude<SignalSourceId, 'none' | 'replay'>;
     icon: React.ReactNode;
     title: string;
     intuitive: string;
@@ -159,7 +143,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
       title: 'Demo heart',
       intuitive: 'A simulated heart, so every instrument can be explored right now.',
       empirical: 'Synthetic beat generator with selectable autonomic states.',
-      status: isSimulating && !isConnected ? 'On' : null,
+      status: isSimulating && !isReplaying && !isConnected ? 'On' : null,
       onClick: () => {
         onToggleSim();
       }
@@ -172,6 +156,20 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
         <div className="text-sm font-semibold">Signal</div>
         <p className={`text-xs leading-snug ${mutedCls}`}>Choose where your heartbeat comes from.</p>
       </div>
+
+      {active === 'replay' && (
+        <div
+          data-signal-source="replay"
+          className={`px-3 py-2 rounded-xl border text-xs ${
+            isDarkMode
+              ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
+              : 'border-cyan-400 bg-cyan-50 text-cyan-900'
+          }`}
+        >
+          <span className="font-semibold">Replay active.</span>{' '}
+          <span className={mutedCls}>Playing your saved recording. Pick a source below to switch.</span>
+        </div>
+      )}
 
       <div className="space-y-1.5">
         {rows.map(row => {
@@ -232,7 +230,7 @@ export const SignalMenuContent: React.FC<SignalMenuContentProps> = props => {
                 </button>
               )}
 
-              {row.id === 'demo' && isSimulating && !isConnected && (
+              {row.id === 'demo' && isSimulating && !isReplaying && !isConnected && (
                 <label className="flex items-center gap-2 pl-1">
                   <span className={`text-[11.5px] whitespace-nowrap ${mutedCls}`}>Demo state</span>
                   <select

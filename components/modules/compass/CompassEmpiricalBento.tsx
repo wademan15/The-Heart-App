@@ -504,7 +504,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
               : 'RMSSD & HR Trajectory · last 3 min'}
           </span>
           <span className={muted}>
-            {snap.timelineLen > 1 ? `n=${snap.timelineLen}s · hover to inspect` : 'collecting'}
+            {snap.timelineLen > 1 ? `n=${snap.timelineLen}s · point or touch to inspect` : 'collecting'}
           </span>
         </div>
         <div

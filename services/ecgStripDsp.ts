@@ -13,7 +13,7 @@ export const ECG_WARMUP_MIN_SEC = 3.5;
 export const ECG_WARMUP_MIN_BEATS = 4;
 export const ECG_ARTIFACT_GATE_THRESHOLD = 0.20;
 
-export type EcgSourceMode = 'POLAR_PMD' | 'POLAR_HRM' | 'SIMULATOR' | 'STANDBY';
+export type EcgSourceMode = 'POLAR_PMD' | 'POLAR_HRM' | 'CAMERA_PPG' | 'SIMULATOR' | 'STANDBY';
 export type EcgEffectiveQuality = QualityLevel | 'WARMING_UP' | 'STALE';
 export type EcgMetricProvenance = 'MEASURED' | 'MODEL' | 'EXPLORATORY';
 
@@ -162,6 +162,7 @@ export interface EcgTelemetryInput {
   isSimulating: boolean;
   isConnected?: boolean;
   isPolar: boolean;
+  isCameraActive?: boolean;
   pmdEcgActive?: boolean;
   epochRejected?: boolean;
   artifactRate?: number;
@@ -186,14 +187,17 @@ export interface EcgTelemetryStatus {
 export function evaluateEcgTelemetryStatus(input: EcgTelemetryInput): EcgTelemetryStatus {
   const isHardwareLive = Boolean((input.isConnected ?? input.isPolar) && !input.isSimulating);
   const isPolarPmd = Boolean(isHardwareLive && (input.pmdEcgActive ?? input.isPolar));
+  const isCamera = Boolean(!input.isSimulating && !isPolarPmd && input.isCameraActive);
 
   const sourceMode: EcgSourceMode = input.isSimulating
     ? 'SIMULATOR'
     : isPolarPmd
       ? 'POLAR_PMD'
-      : isHardwareLive && input.isPolar
-        ? 'POLAR_HRM'
-        : 'STANDBY';
+      : isCamera
+        ? 'CAMERA_PPG'
+        : isHardwareLive && input.isPolar
+          ? 'POLAR_HRM'
+          : 'STANDBY';
 
   const hasSource = input.isSimulating || isHardwareLive;
   const arrivalAgeMs =
@@ -280,6 +284,33 @@ export function evaluateEcgTelemetryStatus(input: EcgTelemetryInput): EcgTelemet
     suppressMorphology,
     primaryProvenance
   };
+}
+
+export interface CameraEcgBeatMetrics {
+  hrBpm: number | null;
+  rrMs: number | null;
+  validRrMs: number[];
+}
+
+/**
+ * Extracts live heart speed and beat spacing from fingertip camera beats when no
+ * electrical ECG strip is available. Never fabricates ECG morphology.
+ */
+export function computeCameraEcgBeatMetrics(
+  rrIntervals: readonly number[] | undefined,
+  bpm: number
+): CameraEcgBeatMetrics {
+  const validRrMs = (rrIntervals ?? []).filter(v => Number.isFinite(v) && v >= 280 && v <= 2200);
+  let rrMs: number | null = null;
+  if (validRrMs.length > 0) {
+    const recent = validRrMs.slice(-10).sort((a, b) => a - b);
+    const mid = Math.floor(recent.length / 2);
+    rrMs = recent.length % 2 === 1 ? recent[mid] : (recent[mid - 1] + recent[mid]) / 2;
+  } else if (Number.isFinite(bpm) && bpm > 0) {
+    rrMs = 60_000 / bpm;
+  }
+  const hrBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : rrMs ? 60_000 / rrMs : null;
+  return { hrBpm, rrMs, validRrMs };
 }
 
 // ---------------------------------------------------------------------------

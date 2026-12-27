@@ -31,6 +31,7 @@ import { SessionTagRow } from '../journey/SessionTagRow';
 import { useTrainingState } from '../../hooks/useTraining';
 import { formatZoneTime, ZONE_NAMES } from '../../services/coherenceTraining';
 import { savePersonalResonanceProfile } from '../../services/resonanceProfileStore';
+import { resolveSessionCompleteDemoLabels } from '../../services/signalLabels';
 
 export interface CalmMomentumStripProps {
   journal: CalmPracticeEntry[];
@@ -128,6 +129,7 @@ export interface SessionCompleteCardProps {
   entry: CalmPracticeEntry;
   journal: CalmPracticeEntry[];
   isDarkMode: boolean;
+  isReplaying?: boolean;
   onUpdateMeta: (id: string, patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }) => void;
   onUndo: (id: string) => void;
   onClose: () => void;
@@ -138,6 +140,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
   entry,
   journal,
   isDarkMode,
+  isReplaying = false,
   onUpdateMeta,
   onUndo,
   onClose,
@@ -150,6 +153,10 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
 
   const { lastSummary } = useTrainingState();
   const training = lastSummary?.entryId === entry.id ? lastSummary : null;
+  // The label belongs to the finished session, so it must not change when the replay stops.
+  const replayAtFinishRef = useRef({ entryId: entry.id, isReplaying });
+  if (replayAtFinishRef.current.entryId !== entry.id) replayAtFinishRef.current = { entryId: entry.id, isReplaying };
+  const demoLabels = resolveSessionCompleteDemoLabels(replayAtFinishRef.current.isReplaying);
 
   const deltaBpm = entry.afterBpm - entry.beforeBpm;
   const deltaBal = entry.afterBalance - entry.beforeBalance;
@@ -198,7 +205,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
               : entry.source === 'camera'
                 ? 'Saved · Fingertip camera'
               : entry.source === 'demo'
-                ? 'Demo Preview · Saved Locally'
+                ? demoLabels.sourceBadge
                 : 'Saved Locally'}
           </span>
         </div>
@@ -266,7 +273,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
               {training.leveledUp ? `You reached level ${training.level + 1}` : `Training level ${training.level}`}
             </span>
             <span className={mutedCls}>
-              {training.isDemo ? 'Demo run, not saved' : `Longest stretch in sync ${formatZoneTime(training.longestHighSec)}`}
+              {training.isDemo ? demoLabels.trainingNote : `Longest stretch in sync ${formatZoneTime(training.longestHighSec)}`}
             </span>
           </div>
           <div className="grid grid-cols-3 gap-2">

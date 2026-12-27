@@ -52,6 +52,7 @@ interface VascularIntuitiveBentoProps {
   sys: number;
   dia: number;
   isCameraActive: boolean;
+  hasStrap: boolean;
   effectiveSimulating: boolean;
   isFrozen: boolean;
   pacerRunning: boolean;
@@ -100,6 +101,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
   sys,
   dia,
   isCameraActive,
+  hasStrap,
   effectiveSimulating,
   isFrozen,
   pacerRunning,
@@ -149,7 +151,10 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
     primaryDeltaMs,
     pwv,
     sys,
-    dia
+    dia,
+    isCameraActive,
+    hasStrap,
+    isSimulating: effectiveSimulating
   }));
 
   const coaching = buildVascularIntuitiveCoaching({
@@ -158,7 +163,9 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
     summary,
     isFrozen,
     pacerRunning,
-    isCameraActive
+    isCameraActive,
+    hasStrap,
+    isSimulating: effectiveSimulating
   });
 
   const cameraFirstPrimary = Boolean(onToggleCamera && (!effectiveSimulating || isCameraActive));

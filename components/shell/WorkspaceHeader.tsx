@@ -21,6 +21,11 @@ import { audioArbiter } from '../../services/audioArbiter';
 import { useMasterMute, useShownHeartRate } from '../../hooks/useSettled';
 import type { FooterTabId } from './AppFooterNav';
 import { SignalMenuContent, isStrapBusy, resolveActiveSignalSource } from './SignalMenu';
+import {
+  resolveHeaderSignalButtonLabel,
+  resolveHeaderStatusBadge
+} from '../../services/signalLabels';
+import { formatStaleHeartRateAriaLabel } from '../../services/heartRateStaleness';
 
 const DEFAULT_BREATH_AUDIO_CONFIG: BreathAudioConfig = {
   waveVolume: 0.45,
@@ -55,6 +60,8 @@ interface WorkspaceHeaderProps {
   onTogglePulseTap: () => void;
   pulseTapBpm?: number | null;
   isSimulating: boolean;
+  isReplaying?: boolean;
+  isHrStale?: boolean;
   simPreset: SimPreset;
   onSelectSimPreset: (preset: SimPreset) => void;
   onToggleSim: () => void;
@@ -120,6 +127,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onTogglePulseTap,
   pulseTapBpm = null,
   isSimulating,
+  isReplaying = false,
+  isHrStale = false,
   simPreset,
   onSelectSimPreset,
   onToggleSim,
@@ -468,20 +477,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
   }`;
 
-  const signalState = { isConnected, isConnecting, btState, isCameraActive, isPulseTapMode, isSimulating };
+  const signalState = { isConnected, isConnecting, btState, isCameraActive, isPulseTapMode, isSimulating, isReplaying };
   const signalSource = resolveActiveSignalSource(signalState);
   const strapBusy = isStrapBusy(signalState);
-  const signalLabel = signalSource === 'strap'
-    ? 'H10 Live'
-    : btState === 'reconnecting'
-      ? 'Reconnecting...'
-      : strapBusy
-        ? 'Connecting...'
-        : signalSource === 'camera'
-          ? 'Camera'
-          : signalSource === 'tap'
-            ? 'Pulse Tap'
-            : null;
+  const signalLabel = resolveHeaderSignalButtonLabel(signalSource, btState, strapBusy);
 
   /**
    * One Signal button. It never connects or disconnects on its own: it opens the
@@ -489,11 +488,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
    */
   const renderSignalButton = (compact: boolean) => {
     const isLive = isConnected || signalSource === 'camera' || signalSource === 'tap';
+    const isReplayActive = signalSource === 'replay';
     const tone = isLive
       ? isDarkMode
         ? 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
         : 'border border-emerald-500 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-      : strapBusy
+      : strapBusy || isReplayActive
         ? isDarkMode
           ? 'border border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
           : 'border border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
@@ -518,13 +518,15 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         data-testid="signal-menu-button"
         className={`h-9 inline-flex items-center gap-1.5 pl-2.5 pr-2 lg:pl-3.5 lg:pr-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${tone}`}
         style={
-          !isLive && !strapBusy
+          !isLive && !strapBusy && !isReplayActive
             ? { backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }
             : undefined
         }
       >
         {isLive ? (
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+        ) : isReplayActive ? (
+          <Play size={12} className={`shrink-0 ${compact ? 'max-[389px]:hidden' : ''}`} />
         ) : (
           <Bluetooth size={13} className={`shrink-0 ${compact ? 'max-[389px]:hidden' : ''}`} />
         )}
@@ -561,23 +563,36 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
   const shownBpm = useShownHeartRate(bpm);
   const bpmValue = blindLocked ? '--' : pulseTapBpm ?? shownBpm ?? '--';
+  const isHrDimmed = Boolean(isHrStale && !blindLocked && pulseTapBpm === null && shownBpm !== null);
+  const statusBadgeKind = resolveHeaderStatusBadge({
+    blindLocked,
+    pulseTapActive: pulseTapBpm !== null,
+    signalSource,
+    isReplaying,
+    isSimulating,
+    isConnected
+  });
 
-  const statusBadge = blindLocked ? (
+  const statusBadge = statusBadgeKind === 'BLIND' ? (
     <span
       title="Heart rate hidden during active blind heartbeat trial"
       className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-400/40 leading-none"
     >
       BLIND
     </span>
-  ) : pulseTapBpm !== null ? (
+  ) : statusBadgeKind === 'TAP' ? (
     <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-400/40 leading-none">
       TAP
     </span>
-  ) : signalSource === 'camera' ? (
+  ) : statusBadgeKind === 'CAM' ? (
     <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-400/40 leading-none">
       CAM
     </span>
-  ) : isSimulating && !isConnected ? (
+  ) : statusBadgeKind === 'REPLAY' ? (
+    <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-400/40 leading-none">
+      REPLAY
+    </span>
+  ) : statusBadgeKind === 'DEMO' ? (
     <span className="px-1 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/40 leading-none">
       DEMO
     </span>
@@ -735,7 +750,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Right: live vitals + Intuitive/Empirical + Day/Night + Mute + Signal menu */}
           <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
             <div className="hidden xl:flex items-center gap-1.5 text-xs font-mono tabular-nums whitespace-nowrap pr-1">
-              <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+              <span
+                aria-label={isHrDimmed ? formatStaleHeartRateAriaLabel(bpmValue) : undefined}
+                title={isHrDimmed ? 'Last reading before the strap dropped out' : undefined}
+                className={`${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}${isHrDimmed ? ' opacity-45' : ''}`}
+              >
                 {bpmValue} <span className="text-[10.5px] text-slate-500 font-normal">BPM</span>
               </span>
               {statusBadge}
@@ -880,7 +899,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="flex items-center gap-1 text-xs font-mono tabular-nums">
-                <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+                <span
+                  aria-label={isHrDimmed ? formatStaleHeartRateAriaLabel(bpmValue) : undefined}
+                  title={isHrDimmed ? 'Last reading before the strap dropped out' : undefined}
+                  className={`${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}${isHrDimmed ? ' opacity-45' : ''}`}
+                >
                   {bpmValue}
                   <span className="text-[10px] text-slate-500 font-normal ml-0.5 max-[389px]:hidden">BPM</span>
                 </span>
@@ -1083,6 +1106,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             isCameraActive={isCameraActive}
             isPulseTapMode={isPulseTapMode}
             isSimulating={isSimulating}
+            isReplaying={isReplaying}
             simPreset={simPreset}
             onSelectSimPreset={onSelectSimPreset}
             onToggleSim={onToggleSim}
