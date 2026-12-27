@@ -32,6 +32,8 @@ import { breathSessionBridge, type DockedBreathSnapshot } from '../../services/b
 import { spectralCoherenceAudio } from '../../services/spectralAudio';
 import { SpectralIntuitiveBento } from './spectral/SpectralIntuitiveBento';
 import { SpectralEmpiricalBento } from './spectral/SpectralEmpiricalBento';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -49,7 +51,6 @@ import {
   analyzeRr
 } from '../../services/spectralWelch';
 import {
-  buildColormapLut,
   buildSpectralCsv,
   canPersistSpectralRecords,
   classifyCoherenceState,
@@ -125,8 +126,28 @@ const SIGNAL_STALE_MS = 10000;
 const TARGET_COHERENCE_BREATH_BPM = 6.0;
 const INHALE_FRAC = 0.42;
 
-const DARK_LUT = buildColormapLut(true);
-const LIGHT_LUT = buildColormapLut(false);
+/** Which colors a cached heat map was painted in. */
+const heatKey = (c: ChartColors): string => c.surface + c.heart + c.ink;
+let heatLut: { key: string; lut: Uint8ClampedArray } | null = null;
+
+/** 256 steps from the empty picture through the heart color to a stronger tone at the peak. */
+function getHeatLut(): Uint8ClampedArray {
+  const c = getChartColors();
+  const key = heatKey(c);
+  if (heatLut?.key === key) return heatLut.lut;
+  const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const [low, mid, ink] = [rgb(c.surface), rgb(c.heart), rgb(c.ink)];
+  const high = mid.map((v, i) => v + (ink[i] - v) * 0.5);
+  const lut = new Uint8ClampedArray(256 * 4);
+  for (let i = 0; i < 256; i += 1) {
+    const t = i / 255;
+    const [from, to, u] = t < 0.75 ? [low, mid, t / 0.75] : [mid, high, (t - 0.75) / 0.25];
+    for (let k = 0; k < 3; k += 1) lut[i * 4 + k] = from[k] + (to[k] - from[k]) * u;
+    lut[i * 4 + 3] = 255;
+  }
+  heatLut = { key, lut };
+  return lut;
+}
 
 interface Palette {
   bg: string;
@@ -135,17 +156,24 @@ interface Palette {
   text: string;
   textStrong: string;
   line: string;
+  heartText: string;
   ghost: string;
   vlf: string;
+  vlfDim: string;
   lf: string;
+  lfLabel: string;
   hf: string;
   peak: string;
   lfStroke: string;
   hfStroke: string;
   breath: string;
+  breathText: string;
+  neutral: string;
+  cursor: string;
   ok: string;
   warn: string;
   danger: string;
+  attentionText: string;
   halo: string;
   probeBg: string;
   probeBorder: string;
@@ -153,56 +181,37 @@ interface Palette {
   phiLight: [string, string, string];
 }
 
-const paletteFor = (dark: boolean): Palette =>
-  dark
-    ? {
-        bg: '#020617',
-        grid: 'rgba(148,163,184,0.12)',
-        axis: '#94a3b8',
-        text: '#cbd5e1',
-        textStrong: '#f1f5f9',
-        line: '#22d3ee',
-        ghost: 'rgba(226,232,240,0.55)',
-        vlf: 'rgba(245,158,11,0.10)',
-        lf: 'rgba(34,211,238,0.08)',
-        hf: 'rgba(52,211,153,0.08)',
-        peak: 'rgba(34,211,238,0.20)',
-        lfStroke: '#fbbf24',
-        hfStroke: '#22d3ee',
-        breath: '#a78bfa',
-        ok: '#34d399',
-        warn: '#fbbf24',
-        danger: '#fb7185',
-        halo: 'rgba(2,6,23,0.82)',
-        probeBg: 'rgba(15,23,42,0.94)',
-        probeBorder: 'rgba(148,163,184,0.32)',
-        vlfMask: 'rgba(2,6,23,0.84)',
-        phiLight: ['#e879f9', '#fbbf24', '#38bdf8']
-      }
-    : {
-        bg: '#f8fafc',
-        grid: 'rgba(71,85,105,0.13)',
-        axis: '#475569',
-        text: '#334155',
-        textStrong: '#0f172a',
-        line: '#0284c7',
-        ghost: 'rgba(15,23,42,0.45)',
-        vlf: 'rgba(217,119,6,0.10)',
-        lf: 'rgba(2,132,199,0.08)',
-        hf: 'rgba(5,150,105,0.08)',
-        peak: 'rgba(2,132,199,0.18)',
-        lfStroke: '#b45309',
-        hfStroke: '#0369a1',
-        breath: '#7c3aed',
-        ok: '#047857',
-        warn: '#b45309',
-        danger: '#e11d48',
-        halo: 'rgba(248,250,252,0.88)',
-        probeBg: 'rgba(255,255,255,0.96)',
-        probeBorder: 'rgba(71,85,105,0.28)',
-        vlfMask: 'rgba(226,232,240,0.88)',
-        phiLight: ['#a21caf', '#b45309', '#0369a1']
-      };
+const paletteFrom = (c: ChartColors): Palette => ({
+  bg: c.surface,
+  grid: c.grid,
+  axis: c.muted,
+  text: c.muted,
+  textStrong: c.ink,
+  line: c.heart,
+  heartText: c.heartText,
+  ghost: fade(c.neutral, 0.65),
+  vlf: fade(c.neutral, c.isDark ? 0.10 : 0.08),
+  vlfDim: fade(c.muted, 0.06),
+  lf: c.zoneFill,
+  lfLabel: c.zoneText,
+  hf: fade(c.breath, c.isDark ? 0.10 : 0.08),
+  peak: fade(c.heart, c.isDark ? 0.20 : 0.16),
+  lfStroke: c.heart,
+  hfStroke: c.breath,
+  breath: c.breath,
+  breathText: c.breathText,
+  neutral: c.neutral,
+  cursor: c.cursor,
+  ok: c.heart,
+  warn: c.attention,
+  danger: c.attention,
+  attentionText: c.attentionText,
+  halo: fade(c.surface, c.isDark ? 0.84 : 0.88),
+  probeBg: c.tipBg,
+  probeBorder: c.tipBorder,
+  vlfMask: fade(c.surface, c.isDark ? 0.84 : 0.88),
+  phiLight: [c.heart, c.heartSoft, c.breath]
+});
 
 const MARGIN = { l: 48, r: 14, t: 22, b: 30 };
 
@@ -280,14 +289,14 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.fillStyle = color;
     ctx.fillRect(xOf(a), MARGIN.t, xOf(b) - xOf(a), ph);
   };
-  band(BANDS.VLF[0], BANDS.VLF[1], s.vlfDim ? 'rgba(100,116,139,0.10)' : pal.vlf);
+  band(BANDS.VLF[0], BANDS.VLF[1], s.vlfDim ? pal.vlfDim : pal.vlf);
   band(BANDS.LF[0], BANDS.LF[1], pal.lf);
   band(BANDS.HF[0], BANDS.HF[1], pal.hf);
 
   // Grid + responsive axes (zero tick collisions on narrow widths)
   ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillStyle = pal.axis;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -314,6 +323,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.stroke();
     ctx.fillText(fmtPow(v), MARGIN.l - 6, y);
   }
+  setChartFont(ctx, 10, s.plain ? 'body' : 'number', 500);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(
@@ -321,30 +331,35 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     4,
     4
   );
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'right';
   ctx.fillText(s.plain ? '/min' : 'Hz', MARGIN.l - 6, MARGIN.t + ph + 6);
 
   // Band labels (skip/abbreviate if band pixel span is too narrow to prevent overlap)
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = pal.axis;
-  const drawBandLbl = (lo: number, hi: number, full: string, short: string) => {
+  const drawBandLbl = (lo: number, hi: number, full: string, short: string, color: string) => {
     const a = Math.max(f0, lo);
     const b = Math.min(f1, hi);
     if (b <= a) return;
     const availW = xOf(b) - xOf(a) - 6;
     if (availW < 18) return;
     const text = ctx.measureText(full).width <= availW ? full : ctx.measureText(short).width <= availW ? short : '';
-    if (text) ctx.fillText(text, xOf(a) + 4, MARGIN.t + 3);
+    if (text) {
+      ctx.fillStyle = color;
+      ctx.fillText(text, xOf(a) + 4, MARGIN.t + 3);
+    }
   };
   drawBandLbl(
     0,
     BANDS.VLF[1],
     s.vlfDim ? (s.plain ? 'Very slow (5m)' : 'VLF (needs 5 min)') : s.plain ? 'Very slow' : 'VLF',
-    s.plain ? 'VS' : 'VLF'
+    s.plain ? 'VS' : 'VLF',
+    pal.axis
   );
-  drawBandLbl(BANDS.LF[0], BANDS.LF[1], s.plain ? 'Slow waves' : 'LF', s.plain ? 'Slow' : 'LF');
-  drawBandLbl(BANDS.HF[0], BANDS.HF[1], s.plain ? 'Breathing' : 'HF', s.plain ? 'Breath' : 'HF');
+  drawBandLbl(BANDS.LF[0], BANDS.LF[1], s.plain ? 'Slow waves' : 'LF', s.plain ? 'Slow' : 'LF', pal.lfLabel);
+  drawBandLbl(BANDS.HF[0], BANDS.HF[1], s.plain ? 'Breathing' : 'HF', s.plain ? 'Breath' : 'HF', pal.axis);
 
   ctx.save();
   ctx.beginPath();
@@ -372,7 +387,8 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.lineTo(bx, MARGIN.t + ph);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = pal.breath;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = pal.breathText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.fillText(
@@ -423,8 +439,8 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.lineTo(xs[0], MARGIN.t + ph);
     ctx.closePath();
     const g = ctx.createLinearGradient(0, MARGIN.t, 0, MARGIN.t + ph);
-    g.addColorStop(0, pal.line + '55');
-    g.addColorStop(1, pal.line + '06');
+    g.addColorStop(0, fade(pal.line, 0.33));
+    g.addColorStop(1, fade(pal.line, 0.025));
     ctx.fillStyle = g;
     ctx.fill();
   }
@@ -443,16 +459,17 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.fill();
   }
 
-  // Phi markers (theme-safe contrast in light mode)
+  // Phi markers (theme-driven)
   if (s.showPhi && sum && sum.phi.f0 !== null && sum.phi.f1 !== null && sum.phi.f2 !== null) {
-    const c0 = s.isDarkMode ? s.phiColors[0] || pal.phiLight[0] : pal.phiLight[0];
-    const c1 = s.isDarkMode ? s.phiColors[1] || pal.phiLight[1] : pal.phiLight[1];
-    const c2 = s.isDarkMode ? s.phiColors[2] || pal.phiLight[2] : pal.phiLight[2];
+    const c0 = pal.phiLight[0];
+    const c1 = pal.phiLight[1];
+    const c2 = pal.phiLight[2];
     const marks: [number, string, string][] = [
       [sum.phi.f0, s.plain ? 'main' : 'f₀', c0],
       [sum.phi.f1, s.plain ? 'golden 1' : 'Φ·f₀', c1],
       [sum.phi.f2, s.plain ? 'golden 2' : 'Φ²·f₀', c2]
     ];
+    setChartFont(ctx, 10, s.plain ? 'body' : 'number', 500);
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1.25;
     ctx.textAlign = 'center';
@@ -484,7 +501,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     const p = s.psd[idx] ?? 0;
     const pm = s.measured[idx] ?? p;
     const x = xOf(f);
-    ctx.strokeStyle = pal.axis;
+    ctx.strokeStyle = pal.cursor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, MARGIN.t);
@@ -497,7 +514,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     const label = s.plain
       ? `${(f * 60).toFixed(1)} waves/min · strength ${fmtPow(pm)}`
       : `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(pm)} ms²/Hz`;
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 11, 'number', 500);
     const tw = ctx.measureText(label).width + 12;
     const bx = Math.min(Math.max(MARGIN.l, x - tw / 2), MARGIN.l + pw - tw);
     ctx.fillStyle = pal.probeBg;
@@ -514,7 +531,6 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
 /** Offscreen heatmap cache helper: rasterizes an arbitrary 2D scalar surface once per update via LUT. */
 function rasterizeMbdOffscreen(
   mbd: MbdCplMetrics,
-  isDarkMode: boolean,
   existing: HTMLCanvasElement | null
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -531,7 +547,7 @@ function rasterizeMbdOffscreen(
   if (!octx) return null;
   const img = octx.createImageData(nT, nF);
   const data = img.data;
-  const lut = isDarkMode ? DARK_LUT : LIGHT_LUT;
+  const lut = getHeatLut();
 
   for (let t = 0; t < nT; t++) {
     const slice = mbd.surface[t];
@@ -555,7 +571,6 @@ function rasterizeHistoryOffscreen(
   freqs: number[],
   rows: number[][],
   domain: [number, number],
-  isDarkMode: boolean,
   existing: HTMLCanvasElement | null
 ): { canvas: HTMLCanvasElement | null; lo: number; hi: number } {
   if (typeof document === 'undefined' || rows.length === 0 || freqs.length < 2) {
@@ -570,7 +585,7 @@ function rasterizeHistoryOffscreen(
   const nRows = rows.length;
   const { lo, hi } = computeWaterfallLogRange(freqs, rows, domain);
   const invSpan = 1 / Math.max(1e-6, hi - lo);
-  const lut = isDarkMode ? DARK_LUT : LIGHT_LUT;
+  const lut = getHeatLut();
 
   const canvas = existing ?? document.createElement('canvas');
   if (canvas.width !== nF || canvas.height !== nRows) {
@@ -615,7 +630,7 @@ function drawMbdCpl(
   offscreen: HTMLCanvasElement | null,
   anim: MbdAnimState,
   dt: number,
-  elapsed: number,
+  _elapsed: number,
   breathFreqHz: number | null,
   hover: { relX: number; relY: number } | null,
   pal: Palette,
@@ -633,7 +648,7 @@ function drawMbdCpl(
 
   if (!mbd || !mbd.ready || mbd.surface.length === 0 || mbd.freqsHz.length < 2) {
     ctx.fillStyle = pal.axis;
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     fillWrappedCentered(
@@ -718,6 +733,7 @@ function drawMbdCpl(
   const drawRidge = (
     pts: { tSec: number; freqHz: number }[],
     stroke: string,
+    textColor: string,
     label: string,
     glidedFreqHz: number
   ) => {
@@ -746,14 +762,13 @@ function drawMbdCpl(
     traceMonotoneSpline(ctx, ridgeXs, ridgeYs, cap);
     ctx.stroke();
 
-    // Soft breathing leading-edge beacon
+    // Soft leading-edge beacon
     const lx = ridgeXs[cap - 1];
     const ly = ridgeYs[cap - 1];
-    const pulseR = 6 + 1.8 * Math.sin(elapsed * 3.4);
     ctx.fillStyle = stroke;
     ctx.globalAlpha = 0.22;
     ctx.beginPath();
-    ctx.arc(lx, ly, pulseR, 0, Math.PI * 2);
+    ctx.arc(lx, ly, 6.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.globalAlpha = 1;
@@ -766,17 +781,17 @@ function drawMbdCpl(
     const lastFreq = glidedFreqHz > 0 ? glidedFreqHz : pts[cap - 1].freqHz;
     labelItems.push({
       y: ly,
-      stroke,
+      stroke: textColor,
       text: plain ? `${label} ${(lastFreq * 60).toFixed(1)}/m` : `${label} ${lastFreq.toFixed(3)} Hz`
     });
   };
 
-  drawRidge(mbd.lfRidge, pal.lfStroke, plain ? 'Slow' : 'LF IF', anim.lfHz);
-  drawRidge(mbd.hfRidge, pal.hfStroke, plain ? 'Breath' : 'HF IF', anim.hfHz);
+  drawRidge(mbd.lfRidge, pal.lfStroke, pal.heartText, plain ? 'Slow' : 'LF IF', anim.lfHz);
+  drawRidge(mbd.hfRidge, pal.hfStroke, pal.breathText, plain ? 'Breath' : 'HF IF', anim.hfHz);
 
   // De-conflicted pill badges for LF/HF ridge labels (zero overlap even when ridges approach)
   const resolvedLabels = deconflictLabelPositions(labelItems, 18, MARGIN.t + 12, MARGIN.t + ph - 12);
-  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 600);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (const item of resolvedLabels) {
@@ -793,7 +808,7 @@ function drawMbdCpl(
   }
 
   // Axes
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillStyle = pal.axis;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
@@ -801,6 +816,7 @@ function drawMbdCpl(
     ctx.fillText(plain ? `${(f * 60).toFixed(0)}/m` : f.toFixed(2), MARGIN.l - 6, yOf(f));
   });
 
+  setChartFont(ctx, 10, plain ? 'body' : 'number', 500);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const topLabel = plain
@@ -813,6 +829,7 @@ function drawMbdCpl(
   ctx.fillText(fitBannerSegments(s => ctx.measureText(s).width, topLabel, pw - 8), MARGIN.l + 4, 5);
   ctx.restore();
 
+  setChartFont(ctx, 10, 'body', 500);
   ctx.fillStyle = pal.axis;
   ctx.textAlign = 'center';
   ctx.fillText(
@@ -828,7 +845,7 @@ function drawMbdCpl(
     const freqAtHover = fMin + (1 - hover.relY) * (fMax - fMin);
     const secAgo = Math.max(0, (1 - hover.relX) * tSpan);
     ctx.save();
-    ctx.strokeStyle = pal.axis;
+    ctx.strokeStyle = pal.cursor;
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 2]);
     ctx.beginPath();
@@ -842,7 +859,7 @@ function drawMbdCpl(
     const label = plain
       ? `-${secAgo.toFixed(0)}s · ${(freqAtHover * 60).toFixed(1)} waves/min`
       : `-${secAgo.toFixed(0)}s · ${freqAtHover.toFixed(3)} Hz (${(freqAtHover * 60).toFixed(1)}/min)`;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     const tw = ctx.measureText(label).width + 12;
     const bx = Math.min(MARGIN.l + pw - tw - 2, Math.max(MARGIN.l + 2, hx - tw / 2));
     const by = MARGIN.t + 4;
@@ -874,7 +891,7 @@ function drawZPlanePoles(
   tvAr: TvArPoleMetrics | undefined,
   anim: ZPoleAnimState,
   dt: number,
-  elapsed: number,
+  _elapsed: number,
   pal: Palette,
   plain: boolean,
   fsBeat: number
@@ -893,7 +910,7 @@ function drawZPlanePoles(
   const rings = [
     { r: 0.5, stroke: pal.grid },
     { r: 0.75, stroke: pal.grid },
-    { r: 0.88, stroke: `${pal.warn}66` },
+    { r: 0.88, stroke: fade(pal.warn, 0.4) },
     { r: 1.0, stroke: pal.axis }
   ];
   for (const rg of rings) {
@@ -919,7 +936,7 @@ function drawZPlanePoles(
   // Radial frequency rays matched to live beat sampling rate fsBeat = 1000 / meanRr
   const liveFs = Math.max(0.5, Math.min(3.5, fsBeat));
   const guideFreqs = [0.1, 0.15, 0.25, 0.4];
-  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillStyle = pal.axis;
   ctx.textBaseline = 'middle';
   for (const f of guideFreqs) {
@@ -943,7 +960,7 @@ function drawZPlanePoles(
 
   if (!tvAr || !tvAr.ready) {
     ctx.fillStyle = pal.axis;
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
@@ -980,10 +997,10 @@ function drawZPlanePoles(
       for (let i = 1; i < nTrail; i++) {
         const p0 = tvAr.trail[i - 1];
         const p1 = tvAr.trail[i];
-        const fade = i / nTrail;
+        const trailFrac = i / nTrail;
         ctx.strokeStyle = pal.hfStroke;
-        ctx.globalAlpha = (sign === 1 ? 0.1 + fade * 0.65 : 0.05 + fade * 0.25);
-        ctx.lineWidth = sign === 1 ? 1.2 + fade * 1.1 : 1.0;
+        ctx.globalAlpha = sign === 1 ? 0.1 + trailFrac * 0.65 : 0.05 + trailFrac * 0.25;
+        ctx.lineWidth = sign === 1 ? 1.2 + trailFrac * 1.1 : 1.0;
         ctx.beginPath();
         ctx.moveTo(cx + p0.re * rUnit, cy - sign * p0.im * rUnit);
         ctx.lineTo(cx + p1.re * rUnit, cy - sign * p1.im * rUnit);
@@ -1013,9 +1030,8 @@ function drawZPlanePoles(
       ctx.lineTo(px - s, py + s);
       ctx.stroke();
       if (isDom && sign === 1) {
-        const ringR = 9 + 1.4 * Math.sin(elapsed * 3.5);
         ctx.beginPath();
-        ctx.arc(px, py, ringR, 0, Math.PI * 2);
+        ctx.arc(px, py, 9, 0, Math.PI * 2);
         ctx.strokeStyle = tvAr.dampingLossFlag ? pal.danger : color;
         ctx.lineWidth = 1.4;
         ctx.stroke();
@@ -1028,7 +1044,7 @@ function drawZPlanePoles(
     const rx = Math.max(cx + rUnit + 28, width * 0.64);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, plain ? 'body' : 'number', 600);
     ctx.fillStyle = pal.textStrong;
     ctx.fillText(
       plain ? 'LIVE RHYTHM FOCUS' : `TV-AR(${tvAr.order}) · w=${tvAr.forgettingFactor}`,
@@ -1036,8 +1052,8 @@ function drawZPlanePoles(
       18
     );
 
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = dom?.band === 'LF' ? pal.lfStroke : pal.hfStroke;
+    setChartFont(ctx, 11, 'number', 500);
+    ctx.fillStyle = dom?.band === 'LF' ? pal.heartText : pal.breathText;
     ctx.fillText(
       plain
         ? `Main: ${dom ? `${(dom.freqHz * 60).toFixed(1)}/min` : '--'}`
@@ -1054,7 +1070,8 @@ function drawZPlanePoles(
       56
     );
     ctx.fillText(`Sharpness: ${Math.round(anim.sharpness)}%`, rx, 74);
-    ctx.fillStyle = tvAr.dampingLossFlag ? pal.danger : pal.ok;
+    setChartFont(ctx, 11, 'body', 500);
+    ctx.fillStyle = tvAr.dampingLossFlag ? pal.attentionText : pal.heartText;
     ctx.fillText(
       plain
         ? tvAr.dampingLossFlag
@@ -1067,16 +1084,16 @@ function drawZPlanePoles(
       94
     );
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = pal.lfStroke;
+    setChartFont(ctx, 10, 'body', 500);
+    ctx.fillStyle = pal.heartText;
     ctx.fillText(plain ? 'x Slow Wave' : 'x LF Pole (0.04-0.15 Hz)', rx, height - 44);
-    ctx.fillStyle = pal.hfStroke;
+    ctx.fillStyle = pal.breathText;
     ctx.fillText(plain ? 'x Breathing Wave' : 'x HF Pole (0.15-0.45 Hz)', rx, height - 26);
   } else {
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 600);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = dom?.band === 'LF' ? pal.lfStroke : pal.hfStroke;
+    ctx.fillStyle = dom?.band === 'LF' ? pal.heartText : pal.breathText;
     ctx.fillText(
       plain
         ? `${dom ? `${(dom.freqHz * 60).toFixed(1)}/m` : '--'} · Focus ${Math.round(anim.radius * 100)}%`
@@ -1084,8 +1101,9 @@ function drawZPlanePoles(
       10,
       10
     );
+    setChartFont(ctx, 10, plain ? 'body' : 'number', 600);
     ctx.textAlign = 'right';
-    ctx.fillStyle = tvAr.dampingLossFlag ? pal.danger : pal.ok;
+    ctx.fillStyle = tvAr.dampingLossFlag ? pal.attentionText : pal.heartText;
     ctx.fillText(
       plain
         ? tvAr.dampingLossFlag ? 'Tight Ring' : 'Balanced'
@@ -1094,13 +1112,13 @@ function drawZPlanePoles(
       10
     );
 
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = pal.lfStroke;
+    ctx.fillStyle = pal.heartText;
     ctx.fillText(plain ? 'x Slow' : 'x LF', 10, height - 8);
     ctx.textAlign = 'right';
-    ctx.fillStyle = pal.hfStroke;
+    ctx.fillStyle = pal.breathText;
     ctx.fillText(plain ? 'x Breath' : 'x HF', width - 10, height - 8);
   }
 }
@@ -1127,7 +1145,7 @@ function drawCgsa(
     fractalFluid.reset();
     harmonicFluid.reset();
     ctx.fillStyle = pal.axis;
-    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
@@ -1167,7 +1185,7 @@ function drawCgsa(
   // Adaptive ticks
   ctx.strokeStyle = pal.grid;
   ctx.lineWidth = 1;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillStyle = pal.axis;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -1219,22 +1237,22 @@ function drawCgsa(
       ctx.lineTo(xsBuf[0], MARGIN.t + ph);
       ctx.closePath();
       const g = ctx.createLinearGradient(0, MARGIN.t, 0, MARGIN.t + ph);
-      g.addColorStop(0, stroke + '44');
-      g.addColorStop(1, stroke + '05');
+      g.addColorStop(0, fade(stroke, 0.27));
+      g.addColorStop(1, fade(stroke, 0.02));
       ctx.fillStyle = g;
       ctx.fill();
     }
     ctx.restore();
   };
 
-  drawSplineCurve(fractalFluid.values, pal.lfStroke, true, false);
+  drawSplineCurve(fractalFluid.values, pal.neutral, true, false);
   drawSplineCurve(harmonicFluid.values, pal.line, false, true);
 
   // Top legend
-  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number', 600);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = pal.line;
+  ctx.fillStyle = pal.heartText;
   ctx.fillText(
     plain
       ? `Smooth wave ${cgsa.harmonicPowerPct.toFixed(0)}%`
@@ -1243,7 +1261,7 @@ function drawCgsa(
     5
   );
   ctx.textAlign = 'right';
-  ctx.fillStyle = pal.lfStroke;
+  ctx.fillStyle = pal.axis;
   ctx.fillText(
     plain
       ? `Background ${cgsa.fractalPowerPct.toFixed(0)}%`
@@ -1257,7 +1275,7 @@ function drawCgsa(
     const x = xOf(hoverF);
     const hp = harmonicFluid.sampleAt(hoverF);
     const fp = fractalFluid.sampleAt(hoverF);
-    ctx.strokeStyle = pal.axis;
+    ctx.strokeStyle = pal.cursor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, MARGIN.t);
@@ -1266,7 +1284,7 @@ function drawCgsa(
     const label = plain
       ? `${(hoverF * 60).toFixed(1)}/m · wave ${fmtPow(hp)} · bg ${fmtPow(fp)}`
       : `${hoverF.toFixed(3)} Hz · harm ${fmtPow(hp)} · frac ${fmtPow(fp)}`;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     const tw = ctx.measureText(label).width + 12;
     const bx = Math.min(Math.max(MARGIN.l, x - tw / 2), MARGIN.l + pw - tw);
     ctx.fillStyle = pal.probeBg;
@@ -1298,9 +1316,9 @@ function drawHistory(
   const ph = Math.max(10, height - MARGIN.t - MARGIN.b);
   const [f0, f1] = domain;
   const xOf = (f: number) => MARGIN.l + ((f - f0) / (f1 - f0)) * pw;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
 
   if (rows.length === 0 || freqs.length < 2) {
+    setChartFont(ctx, 11, 'body', 500);
     ctx.fillStyle = pal.axis;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1334,6 +1352,7 @@ function drawHistory(
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
+  setChartFont(ctx, 10, 'number', 500);
   ctx.fillStyle = pal.axis;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -1355,7 +1374,7 @@ function drawHistory(
     const hx = MARGIN.l + hover.relX * pw;
     const hy = MARGIN.t + hover.relY * ph;
     ctx.save();
-    ctx.strokeStyle = pal.axis;
+    ctx.strokeStyle = pal.cursor;
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 2]);
     ctx.beginPath();
@@ -1375,7 +1394,7 @@ function drawHistory(
       const label = plain
         ? `${secAgo}s ago · ${(f * 60).toFixed(1)}/min · strength ${fmtPow(p)}`
         : `-${secAgo}s · ${f.toFixed(3)} Hz · ${fmtPow(p)} ms²/Hz`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(label).width + 12;
       const bx = Math.min(MARGIN.l + pw - tw - 2, Math.max(MARGIN.l + 2, hx - tw / 2));
       const by = MARGIN.t + ph - 22;
@@ -1426,6 +1445,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
   onOpenBreathPacer,
   ...props
 }) => {
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
@@ -1482,16 +1502,16 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const mbdOffscreenRef = useRef<{
     source: MbdCplMetrics | undefined;
-    dark: boolean;
+    look: string;
     canvas: HTMLCanvasElement | null;
-  }>({ source: undefined, dark: isDarkMode, canvas: null });
+  }>({ source: undefined, look: '', canvas: null });
 
   const histOffscreenRef = useRef<{
     version: number;
     domainKey: string;
-    dark: boolean;
+    look: string;
     canvas: HTMLCanvasElement | null;
-  }>({ version: -1, domainKey: '', dark: isDarkMode, canvas: null });
+  }>({ version: -1, domainKey: '', look: '', canvas: null });
 
   const hoverFreqRef = useRef<number | null>(null);
   const hoverRelRef = useRef<{ relX: number; relY: number } | null>(null);
@@ -1551,8 +1571,6 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const liveRef = useRef(live);
   liveRef.current = live;
-  const isDarkModeRef = useRef(isDarkMode);
-  isDarkModeRef.current = isDarkMode;
 
   // Empty-buffer reset + fresh beat arrival timestamping
   useEffect(() => {
@@ -1570,8 +1588,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       breathGlideRef.current = null;
       mbdAnimRef.current = { lfHz: 0, hfHz: 0, primed: false };
       zPoleAnimRef.current = { re: 0, im: 0, radius: 0, sharpness: 0, primed: false };
-      mbdOffscreenRef.current = { source: undefined, dark: isDarkModeRef.current, canvas: null };
-      histOffscreenRef.current = { version: -1, domainKey: '', dark: isDarkModeRef.current, canvas: null };
+      mbdOffscreenRef.current = { source: undefined, look: '', canvas: null };
+      histOffscreenRef.current = { version: -1, domainKey: '', look: '', canvas: null };
       lockStreakRef.current = 0;
       setSessionLockSec(0);
       setLive(null);
@@ -1765,7 +1783,6 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     showGhost && ghost && !frozen && live && ghost.freqs.length === live.freqs.length ? ghost.psd : null;
   const domain = BAND_DOMAINS[bandFocus];
   const vlfDim = !shown || !shown.vlfValid;
-  const pal = useMemo(() => paletteFor(isDarkMode), [isDarkMode]);
 
   // Active breath rate from unified Breath Pacer bridge or Chest ACC (zero duplicate pacer)
   const activeBreathBpm = useMemo(() => {
@@ -1806,19 +1823,21 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     [shown, ghostPsd, domain]
   );
 
+  const look = heatKey(getChartColors());
+
   // Pre-rasterize MBD heatmap outside the 60 fps draw loop
   useEffect(() => {
     if (!mbdCpl?.ready) {
-      mbdOffscreenRef.current = { source: undefined, dark: isDarkMode, canvas: null };
+      mbdOffscreenRef.current = { source: undefined, look: '', canvas: null };
       return;
     }
     const cache = mbdOffscreenRef.current;
-    if (cache.source !== mbdCpl || cache.dark !== isDarkMode) {
-      cache.canvas = rasterizeMbdOffscreen(mbdCpl, isDarkMode, cache.canvas);
+    if (cache.source !== mbdCpl || cache.look !== look) {
+      cache.canvas = rasterizeMbdOffscreen(mbdCpl, cache.canvas);
       cache.source = mbdCpl;
-      cache.dark = isDarkMode;
+      cache.look = look;
     }
-  }, [mbdCpl, isDarkMode]);
+  }, [mbdCpl, look]);
 
   // Pre-rasterize History waterfall outside the 60 fps draw loop
   useEffect(() => {
@@ -1829,27 +1848,29 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       cache.canvas = null;
       cache.version = historyVersion;
       cache.domainKey = domainKey;
-      cache.dark = isDarkMode;
+      cache.look = look;
       return;
     }
-    const res = rasterizeHistoryOffscreen(freqs, historyRef.current, domain, isDarkMode, cache.canvas);
+    const res = rasterizeHistoryOffscreen(freqs, historyRef.current, domain, cache.canvas);
     cache.canvas = res.canvas;
     cache.version = historyVersion;
     cache.domainKey = domainKey;
-    cache.dark = isDarkMode;
-  }, [historyVersion, domain, isDarkMode, live?.freqs]);
+    cache.look = look;
+  }, [historyVersion, domain, look, live?.freqs]);
 
   // --- 60 fps Canvas draw callbacks ---
   const onDrawSpectrum = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const c = getChartColors();
+      const pal = paletteFrom(c);
       const fluid = fluidRef.current;
       if (!shown) {
         fluid.reset();
         peakGlideRef.current = null;
-        ctx.fillStyle = pal.bg;
+        ctx.fillStyle = c.surface;
         ctx.fillRect(0, 0, width, height);
-        ctx.fillStyle = pal.axis;
-        ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 12, 'body', 500);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
@@ -1910,7 +1931,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         breathFreqHz: breathGlideRef.current,
         showPhi,
         phiColors,
-        isDarkMode,
+        isDarkMode: c.isDark,
         vlfDim,
         hoverF: hoverFreqRef.current,
         pal,
@@ -1931,15 +1952,15 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       activeBreathHz,
       showPhi,
       phiColors,
-      isDarkMode,
       vlfDim,
-      pal,
       isIntuitive
     ]
   );
 
   const onDrawMbd = useCallback(
     ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+      const c = getChartColors();
+      const pal = paletteFrom(c);
       if (mbdCpl?.ready) {
         const needed = Math.max(mbdCpl.lfRidge.length, mbdCpl.hfRidge.length);
         if (ridgeXsRef.current.length < needed) {
@@ -1947,10 +1968,10 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
           ridgeYsRef.current = new Float32Array(needed);
         }
         const cache = mbdOffscreenRef.current;
-        if (cache.source !== mbdCpl || cache.dark !== isDarkMode) {
-          cache.canvas = rasterizeMbdOffscreen(mbdCpl, isDarkMode, cache.canvas);
+        if (cache.source !== mbdCpl || cache.look !== heatKey(c)) {
+          cache.canvas = rasterizeMbdOffscreen(mbdCpl, cache.canvas);
           cache.source = mbdCpl;
-          cache.dark = isDarkMode;
+          cache.look = heatKey(c);
         }
       }
       drawMbdCpl(
@@ -1970,11 +1991,12 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         ridgeYsRef.current
       );
     },
-    [mbdCpl, activeBreathHz, pal, isIntuitive, isDarkMode]
+    [mbdCpl, activeBreathHz, isIntuitive]
   );
 
   const onDrawZPoles = useCallback(
     ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+      const pal = paletteFrom(getChartColors());
       drawZPlanePoles(
         ctx,
         width,
@@ -1988,11 +2010,12 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         liveFsBeat
       );
     },
-    [tvArPoles, pal, isIntuitive, liveFsBeat]
+    [tvArPoles, isIntuitive, liveFsBeat]
   );
 
   const onDrawCgsa = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const pal = paletteFrom(getChartColors());
       const cgsa = diagnostics?.cgsa;
       if (cgsa?.ready && cgsaXsRef.current.length < cgsa.freqsHz.length) {
         cgsaXsRef.current = new Float32Array(cgsa.freqsHz.length);
@@ -2013,24 +2036,26 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         cgsaYsRef.current
       );
     },
-    [diagnostics?.cgsa, pal, isIntuitive]
+    [diagnostics?.cgsa, isIntuitive]
   );
 
   const onDrawHistory = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
+      const c = getChartColors();
+      const pal = paletteFrom(c);
       const freqs = live?.freqs ?? [];
       const domainKey = `${domain[0]}-${domain[1]}`;
       const cache = histOffscreenRef.current;
       if (
         historyRef.current.length > 0 &&
         freqs.length >= 2 &&
-        (cache.version !== historyVersion || cache.domainKey !== domainKey || cache.dark !== isDarkMode)
+        (cache.version !== historyVersion || cache.domainKey !== domainKey || cache.look !== heatKey(c))
       ) {
-        const res = rasterizeHistoryOffscreen(freqs, historyRef.current, domain, isDarkMode, cache.canvas);
+        const res = rasterizeHistoryOffscreen(freqs, historyRef.current, domain, cache.canvas);
         cache.canvas = res.canvas;
         cache.version = historyVersion;
         cache.domainKey = domainKey;
-        cache.dark = isDarkMode;
+        cache.look = heatKey(c);
       }
       drawHistory(
         ctx,
@@ -2045,7 +2070,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         isIntuitive
       );
     },
-    [historyVersion, domain, pal, live?.freqs, isIntuitive, isDarkMode]
+    [historyVersion, domain, live?.freqs, isIntuitive]
   );
 
   // Unified pointer handler (mouse + touch) for hover crosshairs
@@ -2145,6 +2170,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const exportPng = () => {
     if (!shown) return;
+    const themeColors = getChartColors();
+    const exportPal = paletteFrom(themeColors);
     const W = 1200;
     const H = 640;
     const head = 70;
@@ -2153,15 +2180,15 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     c.height = H;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = pal.bg;
+    ctx.fillStyle = themeColors.surface;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = pal.textStrong;
-    ctx.font = '600 22px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = themeColors.ink;
+    setChartFont(ctx, 22, 'body', 600);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(isIntuitive ? 'Heart Rhythm Smoothness' : 'Spectral Coherence · Welch PSD', 24, 18);
-    ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = pal.text;
+    setChartFont(ctx, 14, 'number', 500);
+    ctx.fillStyle = themeColors.muted;
     const s = shown.summary;
     ctx.fillText(
       `${new Date(shown.takenAt).toLocaleString()} · ${prov.directMetricProvenance} · ${Math.round(shown.dataSec)} s window (${shown.segments}x${SEGMENT_SEC} s) · ` +
@@ -2188,10 +2215,10 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       breathFreqHz: activeBreathHz,
       showPhi,
       phiColors,
-      isDarkMode,
+      isDarkMode: themeColors.isDark,
       vlfDim,
       hoverF: null,
-      pal,
+      pal: exportPal,
       plain: isIntuitive
     });
     ctx.restore();
@@ -2218,12 +2245,12 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
   const peakF = sum?.peakFreq ?? null;
   const locked = cohState.locked;
   const accent = sqi.signalNoisy
-    ? isDarkMode ? '#fbbf24' : '#b45309'
+    ? chart.attention
     : !sum
-      ? isDarkMode ? '#94a3b8' : '#64748b'
+      ? chart.muted
       : locked
-        ? isDarkMode ? '#22d3ee' : '#0e7490'
-        : isDarkMode ? '#f59e0b' : '#b45309';
+        ? chart.heart
+        : chart.muted;
 
   const perMin = peakF !== null ? (peakF * 60).toFixed(1) : null;
   const phiSharePct = sum && sum.phi.share !== null ? sum.phi.share * 100 : null;
@@ -2277,15 +2304,15 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     ? { coh: 'Rhythm Smoothness', peak: 'Main Rhythm', bal: 'Slow vs. Fast Swings', phi: 'Golden Spacing' }
     : { coh: 'Coherence Ratio', peak: 'Peak Frequency', bal: 'LF / HF Ratio', phi: 'Φ Window Share' };
 
-  const panelBorder = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
-  const cardBg = isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-white';
+  const panelBorder = isDarkMode ? 'border-slate-800 heart-bento-card' : 'border-slate-200 heart-bento-card';
+  const cardBg = isDarkMode ? 'border-slate-800 heart-bento-card' : 'border-slate-200 heart-bento-card';
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const headingText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
 
   const badge = (tone: 'ok' | 'warn' | 'muted') =>
     `px-1.5 py-0.5 rounded border ${
       tone === 'ok'
-        ? isDarkMode ? 'text-emerald-300 border-emerald-500/40 bg-emerald-950/25' : 'text-emerald-800 border-emerald-400 bg-emerald-50'
+        ? isDarkMode ? 'text-teal-300 border-teal-500/40 bg-teal-950/25' : 'text-teal-800 border-teal-400 bg-teal-50'
         : tone === 'warn'
           ? isDarkMode ? 'text-amber-300 border-amber-500/40 bg-amber-950/25' : 'text-amber-800 border-amber-400 bg-amber-50'
           : isDarkMode ? 'text-slate-400 border-slate-700' : 'text-slate-600 border-slate-300'
@@ -2395,7 +2422,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   ? undefined
                   : 'ratio'
           }
-          accentColor={!sum && mbdLiveWhileWelchWarming && !sqi.signalNoisy ? pal.lfStroke : accent}
+          accentColor={!sum && mbdLiveWhileWelchWarming && !sqi.signalNoisy ? chart.heart : accent}
         />
       }
       coachingPrefix={
@@ -2493,7 +2520,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -2548,7 +2575,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   ariaLabel={isIntuitive ? 'Which speed of swings to show' : 'Frequency band focus'}
                   value={bandFocus}
                   onChange={v => setBandFocus(v)}
-                  accent="violet"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   options={[
                     { value: 'ALL', label: 'All' },
@@ -2581,7 +2608,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   active={logY}
                   onClick={() => setLogY(v => !v)}
                   label={isIntuitive ? 'Show small' : 'Log Y'}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title={
                     isIntuitive
@@ -2621,7 +2648,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   onClick={() => setShowGhost(v => !v)}
                   icon={<Ghost size={12} />}
                   label={isIntuitive ? 'Outline' : 'Ghost'}
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title={
                     isIntuitive
@@ -2702,7 +2729,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 ? 'How many times a minute your heart rate drifts up and back down in its strongest wave.'
                 : `Tallest peak between 0.04 and 0.26 Hz. Width is full width at half maximum; minimum resolvable width is ${RESOLUTION_HZ.toFixed(3)} Hz.`
             }
-            accentColor={pal.lfStroke}
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2750,7 +2777,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 ? 'Compares slow swings with fast, breath-paced swings. Below 9 breaths/min your vagal breathing wave moves into the slow band, so this ratio is dimmed.'
                 : 'Slow-Breath Band Note: below 9 breaths/min (<0.15 Hz), vagal respiratory sinus arrhythmia moves directly into the LF band (0.04-0.15 Hz), invalidating LF/HF as a sympathovagal index.'
             }
-            accentColor={diagnostics?.dynamicHrvGuardrails?.rsaInLfContaminated ? pal.warn : pal.ok}
+            accentColor={diagnostics?.dynamicHrvGuardrails?.rsaInLfContaminated ? chart.attention : chart.heart}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2778,19 +2805,22 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 ? 'How much of the leftover rhythm sits at golden-ratio steps from your main wave. Only a value clearly above chance is notable. Exploratory.'
                 : 'Share of off-peak power within +/-0.015 Hz of Φ·f₀ and Φ²·f₀ relative to a flat-spectrum chance baseline. Exploratory index, not a clinical standard.'
             }
-            accentColor={pal.phiLight[0]}
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
           />
         </div>
 
         {/* Single Unified 60 fps Viewport (Zero Duplicate Charts) */}
         <div
-          className={`relative w-full h-64 rounded-xl border overflow-hidden cursor-crosshair min-w-0 ${panelBorder}`}
+          className={`relative w-full h-64 rounded-xl border overflow-hidden cursor-crosshair min-w-0 ${
+            isDarkMode ? 'border-slate-800' : 'border-slate-200'
+          }`}
           onPointerMove={handleCanvasPointer}
           onPointerLeave={clearCanvasHover}
         >
           {view === 'MBD_CPL' ? (
             <CanvasStage
+              themed
               onDraw={onDrawMbd}
               mode="continuous"
               maxFps={60}
@@ -2804,6 +2834,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             />
           ) : view === 'Z_POLES' ? (
             <CanvasStage
+              themed
               onDraw={onDrawZPoles}
               mode="continuous"
               maxFps={60}
@@ -2817,6 +2848,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             />
           ) : view === 'SPECTRUM' ? (
             <CanvasStage
+              themed
               onDraw={onDrawSpectrum}
               mode="continuous"
               maxFps={60}
@@ -2830,6 +2862,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             />
           ) : view === 'CGSA' ? (
             <CanvasStage
+              themed
               onDraw={onDrawCgsa}
               mode="continuous"
               maxFps={60}
@@ -2843,6 +2876,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             />
           ) : (
             <CanvasStage
+              themed
               onDraw={onDrawHistory}
               mode="continuous"
               maxFps={60}
@@ -2871,8 +2905,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
         {/* Absolute band powers + VLF readiness + SQI/Hardware status */}
         <div
-          className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 rounded-lg border text-[11px] font-mono tabular-nums min-w-0 ${
-            isDarkMode ? 'bg-slate-900/40 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 rounded-lg border text-[11px] font-mono tabular-nums min-w-0 heart-bento-card ${
+            isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-200 text-slate-700'
           }`}
         >
           {bandCell(isIntuitive ? 'Very slow' : 'VLF', BANDS.VLF, sum ? sum.vlf : null, sum ? sum.lnVlf : null, vlfDim)}
@@ -2954,7 +2988,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                       ? 'Start 6/min Breathing Guide'
                       : 'Pace 0.10 Hz (6.0/m)'
                 }
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Links directly to the unified Breath Pacer (never spawns a duplicate clock)"
               />
@@ -2963,7 +2997,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
               <ActionToggleButton
                 onClick={onOpenBreathPacer}
                 label={isIntuitive ? 'Open Breathing Guide' : 'Breath Studio'}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -3028,21 +3062,21 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                       : `Kamath-sanitized NN (${cleanNn.length} beats) · independent of live MBD+CPL ridges above.`}
                   </div>
                 </div>
-                <span className={`text-[10px] font-mono uppercase tracking-wider shrink-0 ${mutedText}`}>
+                <span className={`text-[10px] uppercase tracking-wider shrink-0 ${mutedText}`}>
                   {prov.directMetricProvenance}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono tabular-nums min-w-0">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs min-w-0">
                 <div className={`p-2 rounded border min-w-0 ${panelBorder}`}>
                   <div className={`text-[10px] ${mutedText}`}>{isIntuitive ? 'Window Fit' : 'Adaptive Lag h*'}</div>
-                  <div className={`font-semibold break-words ${headingText}`}>
+                  <div className={`font-mono tabular-nums font-semibold break-words ${headingText}`}>
                     {offlineIci?.ready ? `${offlineIci.adaptiveLagWindow} samp` : '--'}
                   </div>
                 </div>
                 <div className={`p-2 rounded border min-w-0 ${panelBorder}`}>
                   <div className={`text-[10px] ${mutedText}`}>{isIntuitive ? 'Slow / Breath' : 'ICI LF / HF'}</div>
-                  <div className="font-semibold break-words" style={{ color: pal.line }}>
+                  <div className="font-mono tabular-nums font-semibold break-words" style={{ color: chart.heartText }}>
                     {offlineIci?.ready
                       ? isIntuitive
                         ? `${(offlineIci.lfFreqHz * 60).toFixed(1)} / ${(offlineIci.hfFreqHz * 60).toFixed(1)}/m`
@@ -3052,7 +3086,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 </div>
                 <div className={`p-2 rounded border min-w-0 ${panelBorder}`}>
                   <div className={`text-[10px] ${mutedText}`}>{isIntuitive ? 'Est. Error' : 'Est. MSE (LF/HF)'}</div>
-                  <div className={`font-semibold break-words ${headingText}`}>
+                  <div className={`font-mono tabular-nums font-semibold break-words ${headingText}`}>
                     {offlineIci?.ready
                       ? `${offlineIci.estimatedMseLf.toExponential(1)} / ${offlineIci.estimatedMseHf.toExponential(1)}`
                       : '--'}
@@ -3060,7 +3094,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 </div>
                 <div className={`p-2 rounded border min-w-0 ${panelBorder}`}>
                   <div className={`text-[10px] ${mutedText}`}>{isIntuitive ? 'Clarity' : 'Signal SNR'}</div>
-                  <div className={`font-semibold break-words ${headingText}`}>
+                  <div className={`font-mono tabular-nums font-semibold break-words ${headingText}`}>
                     {offlineIci?.ready ? `${offlineIci.snrDb.toFixed(1)} dB` : '--'}
                   </div>
                 </div>
@@ -3068,7 +3102,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   <div className={`text-[10px] ${mutedText}`}>{isIntuitive ? 'Noise Filter' : 'TFPF Gate'}</div>
                   <div
                     className="font-semibold break-words"
-                    style={{ color: offlineIci?.ready ? (offlineIci.tfpfApplied ? pal.warn : pal.ok) : undefined }}
+                    style={{ color: offlineIci?.ready ? (offlineIci.tfpfApplied ? chart.attentionText : chart.heartText) : undefined }}
                   >
                     {offlineIci?.ready ? (offlineIci.tfpfApplied ? 'ENGAGED' : 'STANDBY') : '--'}
                   </div>
@@ -3089,7 +3123,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setView('CGSA')}
-                      className={`text-[10px] font-mono underline shrink-0 ${
+                      className={`text-[10px] underline shrink-0 ${
                         isDarkMode ? 'text-cyan-400 hover:text-cyan-300' : 'text-cyan-700 hover:text-cyan-800'
                       }`}
                     >
@@ -3099,10 +3133,10 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 </div>
                 {diagnostics.cgsa?.ready ? (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums">
-                    <span style={{ color: pal.line }} className="font-semibold">
+                    <span style={{ color: chart.heartText }} className="font-semibold">
                       {isIntuitive ? 'Wave' : 'Harmonic'} {diagnostics.cgsa.harmonicPowerPct.toFixed(0)}%
                     </span>
-                    <span style={{ color: pal.lfStroke }}>
+                    <span style={{ color: chart.muted }}>
                       {isIntuitive ? 'Background' : 'Fractal'} {diagnostics.cgsa.fractalPowerPct.toFixed(0)}%
                     </span>
                     {!isIntuitive && (
@@ -3113,25 +3147,25 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                     </span>
                   </div>
                 ) : (
-                  <span className={`text-[11px] font-mono ${mutedText}`}>
+                  <span className={`text-[11px] ${mutedText}`}>
                     {isIntuitive ? 'Gathering >= 32 clean heartbeats...' : 'Buffering >= 32 clean beats...'}
                   </span>
                 )}
               </div>
 
               <div className={`rounded-lg border p-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0 ${cardBg}`}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-xs min-w-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
                   <div>
                     <span className={`text-[10px] uppercase mr-1.5 ${mutedText}`}>
                       {hrCorrected
                         ? isIntuitive ? 'Rate-Adjusted' : 'cRMSSD (Sacha)'
                         : isIntuitive ? 'Beat Swing' : 'Raw RMSSD'}
                     </span>
-                    <span className="font-semibold" style={{ color: pal.line }}>
+                    <span className="font-mono tabular-nums font-semibold" style={{ color: chart.heartText }}>
                       {activeRmssd > 0 ? `${activeRmssd.toFixed(1)} ms` : '--'}
                     </span>
                     {hrCorrected && hrc?.ready && (
-                      <span className={`text-[10px] ml-1 ${mutedText}`}>({hrc.rmssdPerIbiPct.toFixed(2)}% IBI)</span>
+                      <span className={`text-[10px] font-mono tabular-nums ml-1 ${mutedText}`}>({hrc.rmssdPerIbiPct.toFixed(2)}% IBI)</span>
                     )}
                   </div>
                   <div>
@@ -3140,7 +3174,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                         ? isIntuitive ? 'Adjusted Spread' : 'cSDNN'
                         : isIntuitive ? 'Overall Spread' : 'Raw SDNN'}
                     </span>
-                    <span className={`font-semibold ${headingText}`}>
+                    <span className={`font-mono tabular-nums font-semibold ${headingText}`}>
                       {activeSdnn > 0 ? `${activeSdnn.toFixed(1)} ms` : '--'}
                     </span>
                   </div>
@@ -3165,8 +3199,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         <DualLensPanel
           isDarkMode={isDarkMode}
           laymanTitle="Tracking drifting waves without blurring them"
-          laymanBody="Classic heart-rhythm charts blur rapid shifts when your breathing or stress changes mid-minute. The Live Waves view tracks your slow baroreflex wave (gold) and faster breathing wave (cyan) moment by moment, the Focus Map shows how tightly your rhythm locks into one clean wave, and Wave Split separates smooth repeating waves from background drift."
-          laymanTakeaway="Breathe slowly and evenly, about 6 breaths a minute, and watch the gold wave sharpen while the rhythm curve gathers into one tall peak."
+          laymanBody="Classic heart-rhythm charts blur rapid shifts when your breathing or stress changes mid-minute. The Live Waves view tracks your slow heart rhythm wave and faster breathing wave moment by moment, the Focus Map shows how tightly your rhythm locks into one clean wave, and Wave Split separates smooth repeating waves from background drift."
+          laymanTakeaway="Breathe slowly and evenly, about 6 breaths a minute, and watch the heart wave sharpen while the rhythm curve gathers into one tall peak."
           classicalTitle="Modified B-Distribution (MBD) + 10-Connected CPL, Recursive TV-AR Poles & Welch PSD"
           classicalBody="Detrended RR intervals are lifted into an analytic signal via the Hilbert transform and mapped through a lag-independent Modified B-Distribution (β = 0.015) that suppresses Wigner-Ville cross-terms between LF and HF. A 10-connected directional Component Linking (CPL) pass extracts continuous instantaneous frequency f_m(t) ridges while excluding VLF (< 0.04 Hz). Concurrently, a recursive Time-Variant AR (TV-AR, forgetting factor w = 0.96) updates conjugate z-plane poles per beat, while fixed 64 s Hann Welch segments compute Task Force band powers and McCraty-Childre coherence ratio."
           classicalFormula="G_β(t) = cosh^(-2β)(t) / ∫ cosh^(-2β)(ζ) dζ  ·  Coh = P_peak(±0.015 Hz) / (P_total - P_peak)"

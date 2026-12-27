@@ -101,7 +101,8 @@ import {
   NoiseColor,
   SavedBreathRoutine
 } from '../../types';
-import { readableInk } from '../../services/themeRuntime';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface Props {
   pacerState: {
@@ -174,11 +175,11 @@ const COMPOSER_STORAGE_KEY = 'bio_breath_composer_blocks_v1';
 const ROUTINES_STORAGE_KEY = 'bio_breath_saved_routines_v1';
 const OSC_PLUS_STORAGE_KEY = 'bio_breath_osc_plus_v1';
 
-const BLOCK_META: Record<BreathType, { label: string; shortLabel: string; color: string; lane: number }> = {
-  INHALE: { label: 'Inhale', shortLabel: 'Inhale', color: '#06b6d4', lane: 0 },
-  HOLD_FULL: { label: 'Hold Full', shortLabel: 'Hold Full', color: '#f59e0b', lane: 1 },
-  EXHALE: { label: 'Exhale', shortLabel: 'Exhale', color: '#10b981', lane: 2 },
-  HOLD_EMPTY: { label: 'Hold Empty', shortLabel: 'Hold Out', color: '#a855f7', lane: 3 }
+const BLOCK_META: Record<BreathType, { label: string; shortLabel: string; lane: number }> = {
+  INHALE: { label: 'Inhale', shortLabel: 'Inhale', lane: 0 },
+  HOLD_FULL: { label: 'Hold Full', shortLabel: 'Hold Full', lane: 1 },
+  EXHALE: { label: 'Exhale', shortLabel: 'Exhale', lane: 2 },
+  HOLD_EMPTY: { label: 'Hold Empty', shortLabel: 'Hold Out', lane: 3 }
 };
 
 const STANDARD_PRESETS = [
@@ -221,7 +222,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', PacerLensCopy> = {
   INTUITIVE: {
     title: 'Guided Breath Pacer',
     subtitles: {
-      STANDARD: 'Follow the glowing breath wave & colored ocean noise to sync heart and lungs',
+      STANDARD: 'Follow the glowing breath wave and ocean soundscape to sync heart and lungs',
       COMPOSER: 'Build your own custom breathing routine block by block',
       CADUCEUS: 'Smooth golden-ratio wave shrinking to stillness and expanding back out',
       RETENTION: 'Rhythmic charge breaths, calm empty-lung hold, and full recovery breath'
@@ -251,12 +252,6 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', PacerLensCopy> = {
     rmssdLabel: 'Tail RMSSD'
   }
 };
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const num = parseInt(clean, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
 
 function formatTimer(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -325,6 +320,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const isIntuitive = globalLens === 'INTUITIVE';
@@ -629,7 +625,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     targetScale: 0.45,
     countdownText: '0.0 s',
     subCaption: '6.0 BPM',
-    accentHex: '#06b6d4',
+    isHold: false,
     cycleFrac: 0,
     progress: 0
   });
@@ -648,11 +644,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   const orbAnimRef = useRef({
     scale: 0.45,
-    scaleVel: 0,
-    r: 6,
-    g: 182,
-    b: 212,
-    coherenceGlow: 0
+    scaleVel: 0
   });
 
   const isAnyRunning =
@@ -1033,7 +1025,6 @@ export const BreathStudioModule: React.FC<Props> = ({
       lehrerSpec: spec,
       pacerState: ps,
       breathConfig: cfg,
-      isDarkMode: dark,
       isPacerRunning: pacerRunning,
       studioMode: curStudioMode,
       isSignalFresh: fresh,
@@ -1052,43 +1043,10 @@ export const BreathStudioModule: React.FC<Props> = ({
     const topH = Math.max(46, (height - padT - padB - gap) * 0.56);
     const botTop = padT + topH + gap;
     const botH = Math.max(36, height - botTop - padB);
-
-    const pal = dark
-      ? {
-          grid: 'rgba(148,163,184,0.12)',
-          gridSub: 'rgba(148,163,184,0.06)',
-          muted: '#94a3b8',
-          hr: '#2dd4bf',
-          hrFillTop: 'rgba(45,212,191,0.18)',
-          hrFillBot: 'rgba(45,212,191,0.00)',
-          breath: 'rgba(56,189,248,0.68)',
-          gate: 'rgba(45,212,191,0.10)',
-          spec: '#38bdf8',
-          specFillTop: 'rgba(56,189,248,0.22)',
-          specFillBot: 'rgba(56,189,248,0.02)',
-          rfLine: 'rgba(251,191,36,0.72)',
-          rfText: '#fbbf24',
-          noisyTint: 'rgba(245,158,11,0.06)'
-        }
-      : {
-          grid: 'rgba(15,23,42,0.10)',
-          gridSub: 'rgba(15,23,42,0.05)',
-          muted: '#475569',
-          hr: '#0d9488',
-          hrFillTop: 'rgba(13,148,136,0.15)',
-          hrFillBot: 'rgba(13,148,136,0.00)',
-          breath: 'rgba(2,132,199,0.68)',
-          gate: 'rgba(13,148,136,0.10)',
-          spec: '#0284c7',
-          specFillTop: 'rgba(2,132,199,0.18)',
-          specFillBot: 'rgba(2,132,199,0.02)',
-          rfLine: 'rgba(180,83,9,0.72)',
-          rfText: '#b45309',
-          noisyTint: 'rgba(217,119,6,0.07)'
-        };
+    const c = getChartColors();
 
     // --- TOP PLOT: Superfluid 60 FPS Cardiotachometer + Asymmetric Breath Phase ---
-    ctx.strokeStyle = pal.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, padT, plotW, topH);
 
@@ -1096,11 +1054,11 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.beginPath();
     ctx.moveTo(padL, padT + topH * 0.5);
     ctx.lineTo(padL + plotW, padT + topH * 0.5);
-    ctx.strokeStyle = pal.gridSub;
+    ctx.strokeStyle = c.grid;
     ctx.stroke();
 
     if (noisy && fresh) {
-      ctx.fillStyle = pal.noisyTint;
+      ctx.fillStyle = fade(c.attention, 0.08);
       ctx.fillRect(padL + 1, padT + 1, plotW - 2, topH - 2);
     }
 
@@ -1124,7 +1082,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         bXs[i] = x;
         bYs[i] = y;
         if (isEarlyExhaleGate && i < numSteps) {
-          ctx.fillStyle = pal.gate;
+          ctx.fillStyle = c.zoneFill;
           ctx.fillRect(x, padT + 1, colW + 0.8, topH - 2);
         }
       }
@@ -1132,7 +1090,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       ctx.save();
       ctx.beginPath();
       traceMonotoneSpline(ctx, bXs, bYs, numSteps + 1);
-      ctx.strokeStyle = pal.breath;
+      ctx.strokeStyle = fade(c.breath, 0.78);
       ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 3]);
       ctx.stroke();
@@ -1201,9 +1159,10 @@ export const BreathStudioModule: React.FC<Props> = ({
         }
 
         // Subtle area fill under HR curve
+        const hrCol = noisy ? c.attention : c.heart;
         const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + topH);
-        areaGrad.addColorStop(0, pal.hrFillTop);
-        areaGrad.addColorStop(1, pal.hrFillBot);
+        areaGrad.addColorStop(0, fade(hrCol, c.isDark ? 0.20 : 0.16));
+        areaGrad.addColorStop(1, fade(hrCol, 0));
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, count);
         ctx.lineTo(xs[count - 1], padT + topH);
@@ -1215,26 +1174,26 @@ export const BreathStudioModule: React.FC<Props> = ({
         // Crisp monotone spline HR trace
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, count);
-        ctx.strokeStyle = pal.hr;
+        ctx.strokeStyle = hrCol;
         ctx.lineWidth = 2;
         ctx.stroke();
 
         // Live right-edge beat dot
         ctx.beginPath();
         ctx.arc(xs[count - 1], ys[count - 1], 3, 0, Math.PI * 2);
-        ctx.fillStyle = pal.hr;
+        ctx.fillStyle = hrCol;
         ctx.fill();
 
         // Y-axis numeric labels
-        ctx.fillStyle = pal.muted;
-        ctx.font = '9px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'right';
         ctx.fillText(`${Math.round(hi)}`, padL - 5, padT + 9);
         ctx.fillText(`${Math.round(lo)}`, padL - 5, padT + topH - 1);
       }
     } else {
-      ctx.fillStyle = pal.muted;
-      ctx.font = '10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       const msg =
         tach.cleanBeats > 0 && fresh
@@ -1244,7 +1203,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     }
 
     // --- BOTTOM PLOT: Superfluid 60 FPS 0.005-0.40 Hz Spectrum ---
-    ctx.strokeStyle = pal.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, botTop, plotW, botH);
 
@@ -1257,14 +1216,14 @@ export const BreathStudioModule: React.FC<Props> = ({
     // 0.075-0.115 Hz baroreflex RF corridor highlight
     const rfLeft = mapFx(0.075);
     const rfRight = mapFx(0.115);
-    ctx.fillStyle = dark ? 'rgba(251,191,36,0.06)' : 'rgba(180,83,9,0.06)';
+    ctx.fillStyle = c.zoneFill;
     ctx.fillRect(rfLeft, botTop + 1, rfRight - rfLeft, botH - 2);
 
     // 0.10 Hz Lehrer target line
     const x010 = mapFx(0.10);
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = pal.rfLine;
+    ctx.strokeStyle = c.neutral;
     ctx.beginPath();
     ctx.moveTo(x010, botTop);
     ctx.lineTo(x010, botTop + botH);
@@ -1288,8 +1247,8 @@ export const BreathStudioModule: React.FC<Props> = ({
         }
 
         const sGrad = ctx.createLinearGradient(0, botTop, 0, botTop + botH);
-        sGrad.addColorStop(0, pal.specFillTop);
-        sGrad.addColorStop(1, pal.specFillBot);
+        sGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.24 : 0.18));
+        sGrad.addColorStop(1, fade(c.heart, 0));
 
         ctx.beginPath();
         traceMonotoneSpline(ctx, sXs, sYs, n);
@@ -1301,7 +1260,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
         ctx.beginPath();
         traceMonotoneSpline(ctx, sXs, sYs, n);
-        ctx.strokeStyle = pal.spec;
+        ctx.strokeStyle = c.heart;
         ctx.lineWidth = 1.8;
         ctx.stroke();
 
@@ -1316,12 +1275,12 @@ export const BreathStudioModule: React.FC<Props> = ({
 
         ctx.beginPath();
         ctx.arc(pkX, pkY, 3, 0, Math.PI * 2);
-        ctx.fillStyle = pal.rfText;
+        ctx.fillStyle = c.heart;
         ctx.fill();
 
         if (width >= 240) {
-          ctx.fillStyle = pal.rfText;
-          ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.fillStyle = c.ink;
+          setChartFont(ctx, 10, 'number', 600);
           ctx.textAlign = 'right';
           ctx.fillText(
             `Peak ${spec.peakHz.toFixed(3)} Hz (${spec.peakBpm.toFixed(1)}/m)`,
@@ -1331,8 +1290,8 @@ export const BreathStudioModule: React.FC<Props> = ({
         }
       }
     } else {
-      ctx.fillStyle = pal.muted;
-      ctx.font = '10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         'Awaiting 0.005-0.40 Hz HRV spectrum...',
@@ -1342,13 +1301,14 @@ export const BreathStudioModule: React.FC<Props> = ({
     }
 
     // Bottom frequency ticks & compact axis label
-    ctx.fillStyle = pal.muted;
-    ctx.font = '9px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.fillText('PSD (0.005-0.40 Hz)', padL + 2, botTop - 5);
     ctx.textAlign = 'right';
     ctx.fillText('0.10 Hz RF', width - padR, botTop - 5);
 
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'center';
     const ticks = width >= 300 ? [0.04, 0.10, 0.15, 0.25, 0.40] : [0.04, 0.10, 0.25, 0.40];
     ticks.forEach(f => {
@@ -1948,6 +1908,10 @@ export const BreathStudioModule: React.FC<Props> = ({
       const currentFadeFactor =
         remSec !== null && remSec <= 8 ? Math.max(0.02, remSec / 8) : 1;
       const canEmitAudio = audioEnabledRef.current && !audioArbiter.isMuted();
+      const bridgeAccent = (isHold: boolean) => {
+        const card = getChartColors('card');
+        return isHold ? card.neutral : card.breath;
+      };
 
       if (modeNow === 'STANDARD') {
         const ps = pacerStateRef.current;
@@ -1959,19 +1923,17 @@ export const BreathStudioModule: React.FC<Props> = ({
         if (isPacerRunningRef.current) {
           const p = Math.max(0, Math.min(1, ps.progress));
           let scale = 0.45;
-          let hex = '#06b6d4';
+          let isHold = false;
           if (ps.phase === 'Inhale') {
             scale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
-            hex = '#06b6d4';
           } else if (ps.phase === 'Hold (Full)') {
             scale = 1.0;
-            hex = '#f59e0b';
+            isHold = true;
           } else if (ps.phase === 'Exhale') {
             scale = 0.28 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.72;
-            hex = '#10b981';
           } else {
             scale = 0.28;
-            hex = '#a855f7';
+            isHold = true;
           }
           lv.phaseLabel = ps.phase;
           lv.targetScale = scale;
@@ -1979,7 +1941,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           lv.subCaption = isIntuitiveRef.current
             ? `${rate.toFixed(1)} breaths/min`
             : `${rate.toFixed(1)} BPM · ${(rate / 60).toFixed(3)} Hz`;
-          lv.accentHex = hex;
+          lv.isHold = isHold;
           lv.cycleFrac = Math.max(0, Math.min(1, ps.totalProgress));
           lv.progress = p;
         } else {
@@ -1989,7 +1951,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           lv.subCaption = isIntuitiveRef.current
             ? `${rate.toFixed(1)} breaths/min`
             : `${rate.toFixed(1)} BPM · 1:${ie.toFixed(1)} I:E`;
-          lv.accentHex = '#06b6d4';
+          lv.isHold = false;
           lv.cycleFrac = 0;
           lv.progress = 0;
         }
@@ -2004,7 +1966,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           timeText: lv.countdownText,
           metaText: `${rate.toFixed(1)}/m`,
           rateBpm: rate,
-          accentHex: lv.accentHex,
+          accentHex: bridgeAccent(lv.isHold),
           sessionRemainingSec: remSec,
           fadeFactor: currentFadeFactor,
           onToggleRun: () => togglePacerRef.current(),
@@ -2031,7 +1993,7 @@ export const BreathStudioModule: React.FC<Props> = ({
             const p = Math.max(0, Math.min(1, (t - blk.startTime) / blk.duration));
             const rem = blk.duration - (t - blk.startTime);
             lv.phaseLabel = BLOCK_META[blk.type].label;
-            lv.accentHex = BLOCK_META[blk.type].color;
+            lv.isHold = blk.type === 'HOLD_FULL' || blk.type === 'HOLD_EMPTY';
             lv.countdownText = `${rem.toFixed(1)} s`;
             lv.subCaption = `Loop ${t.toFixed(1)} / ${total.toFixed(1)} s`;
             lv.cycleFrac = t / total;
@@ -2047,7 +2009,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           } else {
             lv.phaseLabel = 'Rest Gap';
             lv.targetScale = 0.28;
-            lv.accentHex = '#64748b';
+            lv.isHold = true;
             lv.countdownText = `${t.toFixed(1)} s`;
             lv.subCaption = `Loop ${total.toFixed(1)} s`;
             lv.cycleFrac = t / total;
@@ -2059,7 +2021,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         } else {
           lv.phaseLabel = isIntuitiveRef.current ? 'Custom Rhythm' : 'Composer Idle';
           lv.targetScale = 0.44;
-          lv.accentHex = '#06b6d4';
+          lv.isHold = false;
           lv.countdownText = `${total.toFixed(1)} s`;
           lv.subCaption = `${curBlocks.length} blocks`;
           lv.cycleFrac = 0;
@@ -2075,7 +2037,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           progress: lv.progress,
           timeText: lv.countdownText,
           metaText: `Composer · ${total.toFixed(0)}s`,
-          accentHex: lv.accentHex,
+          accentHex: bridgeAccent(lv.isHold),
           sessionRemainingSec: remSec,
           fadeFactor: currentFadeFactor,
           onToggleRun: toggleComposerPlayback,
@@ -2093,7 +2055,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           const p = Math.min(1, elSec / 12);
           lv.targetScale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
           lv.phaseLabel = 'Measuring Inhale';
-          lv.accentHex = '#06b6d4';
+          lv.isHold = false;
           lv.countdownText = `${elSec.toFixed(1)} s`;
           lv.subCaption = 'Release to begin Φ cascade';
           lv.cycleFrac = p;
@@ -2113,15 +2075,15 @@ export const BreathStudioModule: React.FC<Props> = ({
           if (gPhase === 'INHALE') {
             lv.targetScale = 0.28 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.72;
             lv.phaseLabel = 'Inhale';
-            lv.accentHex = '#06b6d4';
+            lv.isHold = false;
           } else if (gPhase === 'EXHALE') {
             lv.targetScale = 0.28 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.72;
             lv.phaseLabel = 'Exhale';
-            lv.accentHex = '#10b981';
+            lv.isHold = false;
           } else {
             lv.targetScale = 0.28;
             lv.phaseLabel = 'Still Point';
-            lv.accentHex = '#f59e0b';
+            lv.isHold = true;
           }
 
           lv.countdownText = `${rem.toFixed(1)} s`;
@@ -2185,7 +2147,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         } else {
           lv.phaseLabel = isIntuitiveRef.current ? 'Golden Wave' : 'Caduceus Ready';
           lv.targetScale = 0.45;
-          lv.accentHex = '#a855f7';
+          lv.isHold = false;
           lv.countdownText = `${effectiveCaduceusSeed.toFixed(effectiveCaduceusSeed % 1 === 0 ? 0 : 1)} s`;
           lv.subCaption = `${caduceusStepsRef.current.length} steps · Φ = ${PHI.toFixed(3)}`;
           lv.cycleFrac = 0;
@@ -2201,7 +2163,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           progress: lv.progress,
           timeText: lv.countdownText,
           metaText: gPhase !== 'IDLE' ? `Φ ${eng.goldenStepIdx + 1}/${Math.max(1, eng.goldenSteps.length)}` : 'Φ Caduceus',
-          accentHex: lv.accentHex,
+          accentHex: bridgeAccent(lv.isHold),
           sessionRemainingSec: remSec,
           fadeFactor: currentFadeFactor,
           onToggleRun: () => {
@@ -2219,7 +2181,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       const holding = view.phase === 'HOLD' || view.phase === 'RECOVERY_HOLD';
       lv.phaseLabel = view.label;
       lv.targetScale = view.scale;
-      lv.accentHex = view.accentHex;
+      lv.isHold = holding;
       lv.countdownText = view.countdown;
       lv.subCaption = view.caption;
       lv.cycleFrac = view.frac;
@@ -2237,7 +2199,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         progress: lv.progress,
         timeText: lv.countdownText,
         metaText: view.phase === 'IDLE' ? 'Breath Hold' : view.caption,
-        accentHex: lv.accentHex,
+        accentHex: bridgeAccent(holding),
         sessionRemainingSec: remSec,
         fadeFactor: currentFadeFactor,
         onToggleRun: toggleRetention,
@@ -2276,6 +2238,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     lab.bestFullSec,
     sessionRemainingSec,
     isIntuitive,
+    chart,
     evaluateAndPublishBridgeStep
   ]);
 
@@ -2299,7 +2262,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   // --- SUPERFLUID 60 FPS COSINE-EASED BREATH ORB RENDERER (pure visual consumer) ---
   const drawBreathOrb = useCallback(({ ctx, width, height, elapsed, dt }: CanvasDrawContext) => {
-    const dark = isDarkModeRef.current;
+    const c = getChartColors();
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
     const modeNow = studioModeRef.current;
     const anim = orbAnimRef.current;
@@ -2328,29 +2291,10 @@ export const BreathStudioModule: React.FC<Props> = ({
     anim.scaleVel += acc * safeDt;
     anim.scale = Math.max(0.24, Math.min(1.06, anim.scale + anim.scaleVel * safeDt));
 
-    // Smooth RGB color crossfade
-    const [tr, tg, tb] = hexToRgb(lv.accentHex);
-    const colEase = 1 - Math.exp(-5.0 * safeDt);
-    anim.r += (tr - anim.r) * colEase;
-    anim.g += (tg - anim.g) * colEase;
-    anim.b += (tb - anim.b) * colEase;
-    const rc = Math.round(anim.r);
-    const gc = Math.round(anim.g);
-    const bc = Math.round(anim.b);
-    const colRgb = `rgb(${rc}, ${gc}, ${bc})`;
-    // Deepen phase label color slightly in light mode for crisp readability
-    const labelRgb = dark
-      ? colRgb
-      : `rgb(${Math.round(rc * 0.72)}, ${Math.round(gc * 0.72)}, ${Math.round(bc * 0.72)})`;
+    const orbColor = lv.isHold ? c.neutral : c.breath;
 
-    const cleanCoherence =
-      hasLiveBioRef.current && !signalNoisyRef.current ? coherenceRef.current : 0;
-    const targetCohGlow = Math.max(0, Math.min(1, (cleanCoherence - 55) / 35));
-    anim.coherenceGlow += (targetCohGlow - anim.coherenceGlow) * (1 - Math.exp(-2.5 * safeDt));
-
-    // Outer calibration + cycle progress ring
-    const ringColor = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.14)';
-    ctx.strokeStyle = ringColor;
+    // One thin progress track with its progress arc
+    ctx.strokeStyle = c.track;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(cx, cy, maxR + 6, 0, Math.PI * 2);
@@ -2359,73 +2303,25 @@ export const BreathStudioModule: React.FC<Props> = ({
     if (lv.cycleFrac > 0.002) {
       ctx.beginPath();
       ctx.arc(cx, cy, maxR + 6, -Math.PI / 2, -Math.PI / 2 + lv.cycleFrac * Math.PI * 2);
-      ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.78 : 0.85})`;
+      ctx.strokeStyle = fade(orbColor, c.isDark ? 0.82 : 0.88);
       ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
 
-    // Inner Phi reference ring
-    ctx.strokeStyle = ringColor;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR / PHI, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Subtle golden spiral petals in Caduceus mode
-    if (modeNow === 'CADUCEUS') {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(elapsed * 0.22);
-      ctx.strokeStyle = dark ? 'rgba(168,85,247,0.22)' : 'rgba(126,34,206,0.22)';
-      ctx.lineWidth = 1;
-      for (let arm = 0; arm < 2; arm++) {
-        ctx.beginPath();
-        for (let i = 0; i <= 80; i++) {
-          const theta = (i / 80) * Math.PI * 3 + arm * Math.PI;
-          const sr = Math.min(maxR, 4 * Math.exp(0.19 * (i / 80) * Math.PI * 3));
-          const x = Math.cos(theta) * sr;
-          const y = Math.sin(theta) * sr;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Subtle HRV Coherence golden halo (clean signal only)
+    // Orb body with radial depth (light spot slightly above center)
     const r = Math.max(minR, anim.scale * maxR);
-    if (anim.coherenceGlow > 0.05) {
-      const haloR = r + 18;
-      const hGrad = ctx.createRadialGradient(cx, cy, r * 0.75, cx, cy, haloR);
-      hGrad.addColorStop(0, `rgba(251, 191, 36, ${(0.2 * anim.coherenceGlow).toFixed(3)})`);
-      hGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-      ctx.fillStyle = hGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Concentric soft ocean-wave breath rings
-    for (let w = 1; w <= 2; w++) {
-      const wr = r * (1 - w * 0.22);
-      if (wr > 12) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, wr, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, ${(0.24 - w * 0.06).toFixed(2)})`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    }
-
-    // Liquid active breath orb
-    const grad = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
-    grad.addColorStop(0, `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.42 : 0.30})`);
-    grad.addColorStop(0.68, `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.16 : 0.14})`);
-    grad.addColorStop(1, `rgba(${rc}, ${gc}, ${bc}, 0.04)`);
+    const grad = ctx.createRadialGradient(
+      cx - r * 0.14,
+      cy - r * 0.24,
+      r * 0.08,
+      cx,
+      cy,
+      r
+    );
+    grad.addColorStop(0, fade(orbColor, c.isDark ? 0.48 : 0.34));
+    grad.addColorStop(0.62, fade(orbColor, c.isDark ? 0.20 : 0.15));
+    grad.addColorStop(1, fade(orbColor, 0.04));
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
@@ -2433,27 +2329,27 @@ export const BreathStudioModule: React.FC<Props> = ({
 
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = colRgb;
+    ctx.strokeStyle = orbColor;
     ctx.lineWidth = 2;
     ctx.stroke();
 
     // Center typography
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+    ctx.fillStyle = c.ink;
     const numFontPx = Math.max(14, Math.min(22, r * 0.36));
-    ctx.font = `600 ${numFontPx.toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
+    setChartFont(ctx, numFontPx, 'number', 600);
     ctx.fillText(lv.countdownText, cx, cy - 7, Math.max(44, r * 1.56));
 
-    ctx.fillStyle = labelRgb;
-    const labelFontPx = Math.max(9, Math.min(10.5, r * 0.19));
-    ctx.font = `600 ${labelFontPx.toFixed(1)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillStyle = c.muted;
+    const labelFontPx = Math.max(10, Math.min(11, r * 0.19));
+    setChartFont(ctx, labelFontPx, 'body', 600);
     wrapCanvasText(s => ctx.measureText(s).width, lv.phaseLabel.toUpperCase(), Math.max(44, r * 1.56)).forEach(
       (line, i) => ctx.fillText(line, cx, cy + 12 + i * (labelFontPx + 1.5))
     );
 
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-    ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.fillText(lv.subCaption, cx, Math.min(height - 10, cy + maxR + 20));
   }, []);
 
@@ -2490,7 +2386,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       return `Pacing at ${targetBpm.toFixed(1)} BPM (${(targetBpm / 60).toFixed(3)} Hz · I:E 1:${ieRatio.toFixed(1)}); allow 60-90 seconds for vagal RSA amplitude to build.`;
     }
     if (isIntuitive) {
-      return 'Pick a calm pace, choose your ocean wave color (Brown, Green, Pink, Blue), set a fade-out timer if desired, or dock to the floating pill anytime.';
+      return 'Pick a calm pace, choose your ocean sound (Brown, Green, Pink, Blue), set a fade-out timer if desired, or dock to the floating pill anytime.';
     }
     return 'Target 4.5-6.5 BPM (0.075-0.11 Hz) for arterial baroreflex resonance, enable HRV Auto-Pace to optimize live, or compose custom multi-phase routines.';
   }, [
@@ -2512,15 +2408,19 @@ export const BreathStudioModule: React.FC<Props> = ({
   const activeCyanCls = isDarkMode
     ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
     : 'border-cyan-500 bg-cyan-50 text-cyan-800';
-  const activeEmeraldCls = isDarkMode
-    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-    : 'border-emerald-500 bg-emerald-50 text-emerald-800';
+  const activeTealCls = isDarkMode
+    ? 'border-teal-500/50 bg-teal-500/15 text-teal-300'
+    : 'border-teal-500 bg-teal-50 text-teal-800';
   const activeAmberCls = isDarkMode
     ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
     : 'border-amber-500 bg-amber-50 text-amber-800';
-  const activePurpleCls = isDarkMode
-    ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
-    : 'border-purple-500 bg-purple-50 text-purple-800';
+  const activeSkyCls = isDarkMode
+    ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+    : 'border-sky-500 bg-sky-50 text-sky-800';
+  const blockColor = (t: BreathType) =>
+    t === 'HOLD_FULL' || t === 'HOLD_EMPTY' ? chart.neutral : chart.breath;
+  const blockTextColor = (t: BreathType) =>
+    t === 'HOLD_FULL' || t === 'HOLD_EMPTY' ? chart.muted : chart.breathText;
   const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strongTextCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
 
@@ -2597,12 +2497,12 @@ export const BreathStudioModule: React.FC<Props> = ({
                         ? `Best ${formatHoldTime(lab.bestSec)}`
                         : '--'
             }
-            accentColor={isAnyRunning ? (isDarkMode ? '#22d3ee' : '#0e7490') : '#94a3b8'}
+            accentColor={isAnyRunning ? chart.breathText : chart.muted}
           />
         ) : undefined
       }
       coachingPrefix={isIntuitive ? undefined : lensCopy.coachingPrefix}
-      coachingAccentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
+      coachingAccentColor={chart.breathText}
       coachingCue={isIntuitive ? undefined : coachingText}
       audioOverride={{
         active: effectiveAudioActive,
@@ -2794,7 +2694,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       commitBlocks(() => []);
                     }}
                     className={`p-1.5 rounded border ${
-                      isDarkMode ? 'border-rose-500/30 text-rose-400' : 'border-rose-300 bg-white text-rose-700'
+                      isDarkMode ? 'border-amber-500/30 text-amber-400' : 'border-amber-300 bg-white text-amber-700'
                     }`}
                     title="Clear timeline"
                   >
@@ -2813,9 +2713,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                   onSelectType={setSelectedType}
                   isDarkMode={isDarkMode}
                 />
-                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${mutedTextCls}`}>
-                  <span>Loop {loopDurationSeconds.toFixed(1)}s{composerStats.avgBpm > 0 ? ` · ${composerStats.avgBpm.toFixed(1)}/m` : ''}</span>
-                  <span className="font-sans">Drag lanes to draw · Click to adjust</span>
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${mutedTextCls}`}>
+                  <span className="font-mono tabular-nums">Loop {loopDurationSeconds.toFixed(1)}s{composerStats.avgBpm > 0 ? ` · ${composerStats.avgBpm.toFixed(1)}/m` : ''}</span>
+                  <span>Drag lanes to draw · Click to adjust</span>
                 </div>
               </div>
             ) : studioMode === 'CADUCEUS' ? (
@@ -2861,7 +2761,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       type="button"
                       onClick={() => setIsLooping(l => !l)}
                       className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
-                        isLooping ? activeEmeraldCls : isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-300 bg-white text-slate-700'
+                        isLooping ? activeTealCls : isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-300 bg-white text-slate-700'
                       }`}
                     >
                       {isLooping ? 'Loop' : 'Once'}
@@ -2926,7 +2826,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                   className={`w-full py-2 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 ${
                     goldenPhase === 'IDLE'
                       ? 'bg-teal-600 hover:bg-teal-500 text-white'
-                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                      : 'bg-amber-600 hover:bg-amber-500 text-white'
                   }`}
                 >
                   {goldenPhase === 'IDLE' ? <Play size={12} fill="currentColor" /> : <RotateCcw size={12} />}
@@ -3056,7 +2956,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 onClick={toggleTone}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isToneOn
-                    ? activeEmeraldCls
+                    ? activeTealCls
                     : isDarkMode
                       ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
                       : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
@@ -3111,7 +3011,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                   onClick={studioMode === 'STANDARD' ? togglePacer : toggleComposerPlayback}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     isAnyRunning
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white'
                       : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
                   }`}
                 >
@@ -3173,7 +3073,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         ? 'Open-ended session (no timer)'
                         : `${opt.minutes}-minute session with 8s gentle wave fade-out & closing Tibetan bowl`
                     }
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors ${
+                    className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors ${
                       active
                         ? activeAmberCls
                         : isDarkMode
@@ -3227,7 +3127,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       if (val > 0) lastToneVolRef.current = val;
                       setAudioConfig(p => ({ ...p, toneVolume: val }));
                     }}
-                    className="w-full h-1.5 accent-emerald-500"
+                    className="w-full h-1.5 accent-teal-500"
                   />
                 </div>
                 <div className="min-w-0">
@@ -3252,8 +3152,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                 <div className="min-w-0">
                   <div className="flex justify-between text-[11px] mb-1">
                     <span className={mutedTextCls}>Chime Voice</span>
-                    <span className={`font-mono text-[10px] ${mutedTextCls}`}>
-                      Master {Math.round(sensoryMasterVol * 100)}%
+                    <span className={`text-[10px] ${mutedTextCls}`}>
+                      Master <span className="font-mono tabular-nums">{Math.round(sensoryMasterVol * 100)}%</span>
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
@@ -3304,7 +3204,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                     onClick={() => setAudioConfig(p => ({ ...p, hapticCues: !p.hapticCues }))}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                       audioConfig.hapticCues
-                        ? activePurpleCls
+                        ? activeSkyCls
                         : isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                           : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
@@ -3316,9 +3216,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                 </div>
 
                 {!isIntuitive && (
-                  <div className={`flex flex-wrap items-center gap-3 text-[11px] font-mono ${mutedTextCls}`}>
+                  <div className={`flex flex-wrap items-center gap-3 text-[11px] ${mutedTextCls}`}>
                     <label className="flex items-center gap-1.5">
-                      <span>In {audioConfig.inhalePitch}Hz</span>
+                      <span>In <span className="font-mono tabular-nums">{audioConfig.inhalePitch}Hz</span></span>
                       <input
                         type="range"
                         min={110}
@@ -3330,7 +3230,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       />
                     </label>
                     <label className="flex items-center gap-1.5">
-                      <span>Ex {audioConfig.exhalePitch}Hz</span>
+                      <span>Ex <span className="font-mono tabular-nums">{audioConfig.exhalePitch}Hz</span></span>
                       <input
                         type="range"
                         min={110}
@@ -3354,7 +3254,7 @@ export const BreathStudioModule: React.FC<Props> = ({
               className={`${
                 studioMode === 'COMPOSER' ? 'lg:col-span-4' : 'lg:col-span-5'
               } rounded-lg border relative overflow-hidden min-h-[256px] min-w-0 ${
-                isDarkMode ? 'bg-[#070b14] border-slate-800' : 'bg-slate-50 border-slate-200'
+                isDarkMode ? 'border-slate-800' : 'border-slate-200'
               }`}
             >
               <CanvasStage
@@ -3367,6 +3267,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                     ? 'Glowing orb that grows as you breathe in and shrinks as you breathe out'
                     : 'Superfluid cosine-eased breath pacing orb'
                 }
+                themed
               />
 
               {/* Top Overlay: Elapsed/Remaining Timer + Live Clean HR/Coherence */}
@@ -3387,8 +3288,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                             : 'text-amber-700'
                           : coherenceScore >= 65
                             ? isDarkMode
-                              ? 'text-amber-300'
-                              : 'text-amber-700'
+                              ? 'text-teal-300'
+                              : 'text-teal-700'
                             : mutedTextCls
                       }
                     >
@@ -3402,10 +3303,10 @@ export const BreathStudioModule: React.FC<Props> = ({
 
               {sessionCompletedNotice && !isAnyRunning && (
                 <div
-                  className={`absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-mono ${
+                  className={`absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] ${
                     isDarkMode
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                      ? 'bg-teal-500/15 border-teal-500/40 text-teal-300'
+                      : 'bg-teal-50 border-teal-400 text-teal-800'
                   }`}
                 >
                   <CheckCircle2 size={11} className="shrink-0" />
@@ -3456,8 +3357,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                       onClick={syncToResonantFreq}
                       className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         isDarkMode
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                          : 'border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                          ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
+                          : 'border-teal-400 bg-teal-50 text-teal-800 hover:bg-teal-100'
                       }`}
                     >
                       Sync {resonantFreq.toFixed(1)}/m
@@ -3507,10 +3408,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(
                       [
-                        { key: 'inhale', label: 'Inhale', min: 1, max: 12, color: isDarkMode ? '#06b6d4' : '#0891b2' },
-                        { key: 'holdIn', label: 'Hold (Full)', min: 0, max: 12, color: isDarkMode ? '#f59e0b' : '#b45309' },
-                        { key: 'exhale', label: 'Exhale', min: 1, max: 14, color: isDarkMode ? '#10b981' : '#059669' },
-                        { key: 'holdOut', label: 'Hold (Empty)', min: 0, max: 12, color: isDarkMode ? '#a855f7' : '#7e22ce' }
+                        { key: 'inhale', label: 'Inhale', min: 1, max: 12, color: chart.breath, textColor: chart.breathText },
+                        { key: 'holdIn', label: 'Hold (Full)', min: 0, max: 12, color: chart.neutral, textColor: chart.muted },
+                        { key: 'exhale', label: 'Exhale', min: 1, max: 14, color: chart.breath, textColor: chart.breathText },
+                        { key: 'holdOut', label: 'Hold (Empty)', min: 0, max: 12, color: chart.neutral, textColor: chart.muted }
                       ] as const
                     ).map(item => (
                       <div
@@ -3521,7 +3422,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       >
                         <div className="flex justify-between text-[11px] mb-1.5">
                           <span className={mutedTextCls}>{item.label}</span>
-                          <span className="font-mono tabular-nums font-semibold" style={{ color: readableInk(item.color) }}>
+                          <span className="font-mono tabular-nums font-semibold" style={{ color: item.textColor }}>
                             {breathConfig[item.key].toFixed(2).replace(/\.00$/, '.0')} s
                           </span>
                         </div>
@@ -3543,21 +3444,21 @@ export const BreathStudioModule: React.FC<Props> = ({
                   </div>
 
                   {/* Cycle Telemetry Summary + Biofeedback / Sweet Spot Badge */}
-                  <div className={`flex flex-wrap items-center justify-between gap-2 text-xs font-mono px-1 ${mutedTextCls}`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-xs px-1 ${mutedTextCls}`}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span>
-                        Cycle <strong className={strongTextCls}>{cycleSeconds.toFixed(1)} s</strong>
+                        Cycle <strong className={`font-mono tabular-nums ${strongTextCls}`}>{cycleSeconds.toFixed(1)} s</strong>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        Rate <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>{targetBpm.toFixed(2)}/m</strong>
-                        {!isIntuitive && ` (${(targetBpm / 60).toFixed(3)} Hz)`}
+                        Rate <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>{targetBpm.toFixed(2)}/m</strong>
+                        {!isIntuitive && <span className="font-mono tabular-nums">{` (${(targetBpm / 60).toFixed(3)} Hz)`}</span>}
                       </span>
                       {!isIntuitive && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>
-                            I:E <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>1 : {ieRatio.toFixed(2)}</strong>
+                            I:E <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>1 : {ieRatio.toFixed(2)}</strong>
                           </span>
                         </>
                       )}
@@ -3567,7 +3468,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         biofeedbackOn
                           ? activeAmberCls
                           : inSweetSpot
-                            ? activeEmeraldCls
+                            ? activeTealCls
                             : isDarkMode
                               ? 'bg-slate-800/60 border-slate-700 text-slate-300'
                               : 'bg-slate-100 border-slate-300 text-slate-700'
@@ -3585,7 +3486,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
                   {/* Osc+ Resting HRV Mediation Summary (Real-Hardware-Only Persisted History) */}
                   <div
-                    className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono ${
+                    className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
                       isDarkMode
                         ? 'bg-slate-900/45 border-slate-800 text-slate-300'
                         : 'bg-slate-50 border-slate-200 text-slate-700'
@@ -3597,7 +3498,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       </span>
                       {!isRealHardware && (
                         <span
-                          className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                          className={`text-[10px] px-1.5 py-0.5 rounded border ${
                             isDarkMode
                               ? 'border-slate-700 bg-slate-800/80 text-slate-400'
                               : 'border-slate-300 bg-white text-slate-600'
@@ -3608,7 +3509,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                      <span className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                         Live{' '}
                         {!hasLiveBio
                           ? '--'
@@ -3619,16 +3520,16 @@ export const BreathStudioModule: React.FC<Props> = ({
                               : `Warmup (${pacerBioStats.cleanBeatCount}/${MIN_OSC_BEATS})`}
                       </span>
                       <span>
-                        Sessions: <strong>{oscPlusLog.length}</strong>
+                        Sessions: <strong className="font-mono tabular-nums">{oscPlusLog.length}</strong>
                       </span>
                       {oscPlusLog.length > 0 && (
-                        <span className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                        <span className={`font-mono tabular-nums ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                           Last Peak {oscPlusLog[0].peakOscAmplitudeBpm.toFixed(1)} bpm
                         </span>
                       )}
                       {oscRmssdTrendDelta !== null && (
                         <span
-                          className={
+                          className={`font-mono tabular-nums ${
                             oscRmssdTrendDelta >= 0
                               ? isDarkMode
                                 ? 'text-teal-400'
@@ -3636,7 +3537,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                               : isDarkMode
                                 ? 'text-amber-400'
                                 : 'text-amber-700'
-                          }
+                          }`}
                         >
                           Rest RMSSD {oscRmssdTrendDelta >= 0 ? '+' : ''}
                           {oscRmssdTrendDelta} ms
@@ -3684,7 +3585,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => setShowRoutineLibrary(v => !v)}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium transition-colors ${
                           showRoutineLibrary
-                            ? activePurpleCls
+                            ? activeSkyCls
                             : isDarkMode
                               ? 'border-slate-800 text-slate-300 hover:bg-slate-800'
                               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
@@ -3756,8 +3657,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                         }}
                         className={`p-1.5 rounded border ${
                           isDarkMode
-                            ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
-                            : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
+                            ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10'
+                            : 'border-amber-300 bg-white text-amber-700 hover:bg-amber-50'
                         }`}
                         title="Clear timeline"
                       >
@@ -3792,7 +3693,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           type="button"
                           onClick={handleSaveRoutine}
                           disabled={!routineNameInput.trim() || blocks.length === 0}
-                          className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white text-xs font-medium"
+                          className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium"
                         >
                           Save
                         </button>
@@ -3829,7 +3730,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         />
                       </div>
 
-                      {importError && <p className={`text-[11px] ${isDarkMode ? 'text-rose-400' : 'text-rose-700'}`}>{importError}</p>}
+                      {importError && <p className={`text-[11px] ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>{importError}</p>}
 
                       {savedRoutines.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
@@ -3859,7 +3760,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                                 onClick={() =>
                                   setSavedRoutines(prev => prev.filter(item => item.id !== r.id))
                                 }
-                                className="text-slate-500 hover:text-rose-500"
+                                className="text-slate-500 hover:text-amber-500"
                                 title="Delete saved routine"
                               >
                                 <Trash2 size={10} />
@@ -3887,9 +3788,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                             selectedType === t ? 'opacity-100' : 'opacity-65 hover:opacity-90'
                           }`}
                           style={{
-                            borderColor: BLOCK_META[t].color,
-                            color: BLOCK_META[t].color,
-                            backgroundColor: selectedType === t ? `${BLOCK_META[t].color}18` : 'transparent'
+                            borderColor: blockColor(t),
+                            color: blockTextColor(t),
+                            backgroundColor: selectedType === t ? fade(blockColor(t), 0.14) : 'transparent'
                           }}
                         >
                           {BLOCK_META[t].label}
@@ -3899,7 +3800,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
                     {selectedBlock && (
                       <div
-                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono ${
+                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] ${
                           isDarkMode
                             ? 'bg-slate-900 border-slate-700 text-slate-200'
                             : 'bg-white border-slate-300 text-slate-800'
@@ -3907,7 +3808,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       >
                         <span
                           className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: BLOCK_META[selectedBlock.type].color }}
+                          style={{ backgroundColor: blockColor(selectedBlock.type) }}
                         />
                         <span>{BLOCK_META[selectedBlock.type].shortLabel}</span>
                         <button
@@ -3921,7 +3822,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         >
                           -
                         </button>
-                        <span className="tabular-nums font-semibold">{selectedBlock.duration.toFixed(1)}s</span>
+                        <span className="font-mono tabular-nums font-semibold">{selectedBlock.duration.toFixed(1)}s</span>
                         <button
                           type="button"
                           onClick={() => adjustSelectedDuration(0.5)}
@@ -3939,7 +3840,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                             commitBlocks(prev => prev.filter(b => b.id !== selectedBlock.id));
                             setSelectedBlockId(null);
                           }}
-                          className={isDarkMode ? 'text-rose-400 hover:text-rose-300 pl-0.5' : 'text-rose-600 hover:text-rose-800 pl-0.5'}
+                          className={isDarkMode ? 'text-amber-400 hover:text-amber-300 pl-0.5' : 'text-amber-600 hover:text-amber-800 pl-0.5'}
                         >
                           <Trash2 size={11} />
                         </button>
@@ -3961,13 +3862,13 @@ export const BreathStudioModule: React.FC<Props> = ({
                     isDarkMode={isDarkMode}
                   />
 
-                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono px-0.5 ${mutedTextCls}`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] px-0.5 ${mutedTextCls}`}>
                     <span>
-                      Loop <strong className={strongTextCls}>{loopDurationSeconds.toFixed(1)}s</strong>
+                      Loop <strong className={`font-mono tabular-nums ${strongTextCls}`}>{loopDurationSeconds.toFixed(1)}s</strong>
                       {composerStats.avgBpm > 0 && (
                         <>
                           {' · '}
-                          <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                          <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                             {composerStats.avgBpm.toFixed(1)}/m
                           </strong>
                         </>
@@ -3975,13 +3876,13 @@ export const BreathStudioModule: React.FC<Props> = ({
                       {!isIntuitive && composerStats.inhaleCount > 0 && (
                         <>
                           {' · I:E '}
-                          <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                          <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                             1:{composerStats.ie.toFixed(1)}
                           </strong>
                         </>
                       )}
                     </span>
-                    <span className={`font-sans ${mutedTextCls}`}>
+                    <span className={mutedTextCls}>
                       Drag lanes to draw · Move 2D across phases · Alt+Drag copy · Right-click/Del erase · Space play · Ctrl/Cmd+Z undo
                     </span>
                   </div>
@@ -4031,7 +3932,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => handleSelectGoldenDirection('UP')}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                           goldenDirection === 'UP'
-                            ? 'bg-purple-600 text-white'
+                            ? 'bg-sky-600 text-white'
                             : isDarkMode
                               ? 'text-slate-400 hover:text-slate-200'
                               : 'text-slate-700 hover:text-slate-900'
@@ -4064,7 +3965,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => setIsLooping(l => !l)}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                           isLooping
-                            ? activeEmeraldCls
+                            ? activeTealCls
                             : isDarkMode
                               ? 'border-slate-800 text-slate-400'
                               : 'border-slate-300 bg-white text-slate-700'
@@ -4099,7 +4000,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                             }}
                             className={`py-1.5 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                               measuredSeedSec === null && startFib === sec
-                                ? activePurpleCls
+                                ? activeSkyCls
                                 : isDarkMode
                                   ? 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
                                   : 'border-slate-200 bg-white text-slate-700'
@@ -4134,7 +4035,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           onClick={() => setGoldenIeMode('PHI')}
                           className={`py-1.5 rounded-md border font-mono text-[11px] font-medium transition-colors ${
                             goldenIeMode === 'PHI'
-                              ? activeEmeraldCls
+                              ? activeTealCls
                               : isDarkMode
                                 ? 'border-slate-800 bg-slate-900/60 text-slate-400'
                                 : 'border-slate-200 bg-white text-slate-700'
@@ -4175,9 +4076,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                       isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono mb-2 ${mutedTextCls}`}>
+                    <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] mb-2 ${mutedTextCls}`}>
                       <span>Φ Cascade Preview ({caduceusSteps.length} steps)</span>
-                      <span className="tabular-nums">
+                      <span className="font-mono tabular-nums">
                         Total {Math.round(totalCaduceusSec)}s ({(totalCaduceusSec / 60).toFixed(1)} min)
                       </span>
                     </div>
@@ -4191,8 +4092,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         const hPct = Math.max(22, Math.round((durVal / maxDur) * 100));
                         const isActive = activeStepIdx === i;
                         const isPast = activeStepIdx > i;
-                        const barColor =
-                          step.kind === 'STILL' ? '#f59e0b' : step.leg === 'UP' ? '#a855f7' : '#06b6d4';
+                        const barColor = step.kind === 'STILL' ? chart.neutral : chart.breath;
                         return (
                           <div
                             key={step.idx}
@@ -4209,11 +4109,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                                 height: `${hPct}%`,
                                 backgroundColor: barColor,
                                 opacity: isActive ? 1 : isPast ? 0.3 : 0.7,
-                                boxShadow: isActive ? `0 0 10px ${barColor}99` : undefined
+                                boxShadow: isActive ? `0 0 10px ${fade(barColor, 0.6)}` : undefined
                               }}
                             />
                             <span
-                              className={`text-[9px] font-mono tabular-nums leading-tight break-words ${
+                              className={`text-[10px] font-mono tabular-nums leading-tight break-words ${
                                 isActive
                                   ? `${strongTextCls} font-semibold`
                                   : mutedTextCls
@@ -4241,8 +4141,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                       }}
                       className={`py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
                         goldenPhase === 'IDLE'
-                          ? 'bg-purple-600 hover:bg-purple-500 text-white'
-                          : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          ? 'bg-teal-600 hover:bg-teal-500 text-white'
+                          : 'bg-amber-600 hover:bg-amber-500 text-white'
                       }`}
                     >
                       {goldenPhase === 'IDLE' ? (
@@ -4327,7 +4227,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         : 'Best full-lung hold'
               }
               provenance={cadenceProvenance}
-              accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
+              accentColor={chart.breathText}
               isDarkMode={isDarkMode}
             />
 
@@ -4357,9 +4257,7 @@ export const BreathStudioModule: React.FC<Props> = ({
               provenance={bioProvenance}
               accentColor={
                 hasLiveBio && !signalNoisy && pacerBioStats.isOscWarmupReady
-                  ? isDarkMode
-                    ? '#2dd4bf'
-                    : '#0f766e'
+                  ? chart.heartText
                   : undefined
               }
               isDarkMode={isDarkMode}
@@ -4377,9 +4275,7 @@ export const BreathStudioModule: React.FC<Props> = ({
               provenance={bioProvenance}
               accentColor={
                 hasLiveSpectrum && lehrerSpec.inRfZone
-                  ? isDarkMode
-                    ? '#fbbf24'
-                    : '#b45309'
+                  ? chart.heartText
                   : undefined
               }
               isDarkMode={isDarkMode}
@@ -4399,9 +4295,7 @@ export const BreathStudioModule: React.FC<Props> = ({
               provenance={bioProvenance}
               accentColor={
                 hasLiveBio && pacerBioStats.isRmssdWarmupReady
-                  ? isDarkMode
-                    ? '#34d399'
-                    : '#047857'
+                  ? chart.heartText
                   : undefined
               }
               isDarkMode={isDarkMode}
@@ -4410,8 +4304,8 @@ export const BreathStudioModule: React.FC<Props> = ({
 
           {/* Lehrer & Vaschillo Superfluid 60 FPS Resonant-Frequency Biofeedback Deck */}
           <div
-            className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/90' : 'bg-slate-50 border-slate-200'
+            className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 heart-bento-card ${
+              isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -4459,18 +4353,18 @@ export const BreathStudioModule: React.FC<Props> = ({
             {lehrerOpen && (
               <div className="flex flex-col gap-2 min-w-0">
                 {/* Wrapping HTML legend (eliminates narrow-viewport canvas text clipping) */}
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono ${mutedTextCls}`}>
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] ${mutedTextCls}`}>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-0.5 rounded-full"
-                      style={{ backgroundColor: isDarkMode ? '#2dd4bf' : '#0d9488' }}
+                      style={{ backgroundColor: chart.heart }}
                     />
                     <span>Cardiotachometer (30s)</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-0.5 border-t border-dashed"
-                      style={{ borderColor: isDarkMode ? '#38bdf8' : '#0284c7' }}
+                      style={{ borderColor: chart.breath }}
                     />
                     <span>
                       {isPacerRunning && studioMode === 'STANDARD'
@@ -4481,18 +4375,14 @@ export const BreathStudioModule: React.FC<Props> = ({
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-2 rounded-sm"
-                      style={{
-                        backgroundColor: isDarkMode
-                          ? 'rgba(45,212,191,0.28)'
-                          : 'rgba(13,148,136,0.24)'
-                      }}
+                      style={{ backgroundColor: chart.zoneFill }}
                     />
                     <span>Early-exhale baroreflex gate</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-0.5 border-t border-dashed"
-                      style={{ borderColor: isDarkMode ? '#fbbf24' : '#b45309' }}
+                      style={{ borderColor: chart.neutral }}
                     />
                     <span>0.10 Hz RF target</span>
                   </span>
@@ -4500,7 +4390,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
                 <div
                   className={`w-full h-56 rounded-lg border overflow-hidden ${
-                    isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
+                    isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
                   }`}
                 >
                   <CanvasStage
@@ -4510,13 +4400,14 @@ export const BreathStudioModule: React.FC<Props> = ({
                     isMinimized={isHidden}
                     isPowered={isPowered}
                     ariaLabel="Lehrer and Vaschillo resonant frequency biofeedback cardiotachometer and moving spectrum"
+                    themed
                   />
                 </div>
 
-                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${mutedTextCls}`}>
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${mutedTextCls}`}>
                   <span>
                     Phase: <strong className={strongTextCls}>{pacerState.phase}</strong> · In/Ex{' '}
-                    <strong className={strongTextCls}>
+                    <strong className={`font-mono tabular-nums ${strongTextCls}`}>
                       {breathConfig.inhale.toFixed(1)}s / {breathConfig.exhale.toFixed(1)}s
                     </strong>
                   </span>
@@ -4544,7 +4435,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           <DualLensPanel
             laymanTitle="Finding Your Body's Sweet-Spot Breathing Rhythm"
             laymanBody="Breathing slowly near 5 to 6 breaths per minute with a slightly longer exhale synchronizes your lungs, heart rate, and blood-pressure reflex into one smooth wave. Use Guided mode for effortless baroreflex pacing, Custom to design your own routine, Golden Phi for tapering into stillness, or Breath Hold for calm retention rounds."
-            laymanTakeaway="Smooth, unforced nasal breaths matter more than breathing deeply. Watch the teal heart-rate curve rise and fall with your breath wave."
+            laymanTakeaway="Smooth, unforced nasal breaths matter more than breathing deeply. Watch the heart-rate curve rise and fall with your breath wave."
             classicalTitle="Baroreflex Respiratory Pacing, Lehrer RF & Mechanical Stretch"
             classicalBody="Slow asymmetric breathing (42% inhale / 58% exhale) near 4.5-6.5 breaths/min synchronizes thoracic pressure with the ~10-second arterial baroreflex loop (0.10 Hz), maximizing RSA amplitude and early-expiration vagal gating (Lehrer & Vaschillo). Alongside vagal outflow, mechanical sinoatrial node stretch from venous return adds a +90 deg phase-lead RSA component proportional to lung-volume rate of change (Saul & Bernardi)."
             classicalFormula="f_resp = 1 / (T_in + T_hold1 + T_ex + T_hold2) · Optimal Resonance = 0.075-0.115 Hz · 42/58 Inhale/Exhale"

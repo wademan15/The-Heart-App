@@ -90,6 +90,8 @@ import {
   traceMonotoneSpline,
   traceMonotoneSplineReverse
 } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface Props {
   bpm: number;
@@ -185,7 +187,7 @@ const DEFAULT_AUDIO_PREFS: ResonanceAudioPrefs = {
 interface AudioNotice {
   title: string;
   detail: string;
-  tone: 'emerald' | 'amber';
+  tone: 'teal' | 'amber';
 }
 
 const TRACE_COLS = RESONANCE_TRACE_WINDOW_SEC * RESONANCE_TRACE_FS + 1;
@@ -264,6 +266,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const intuitive = globalLens === 'INTUITIVE';
@@ -429,7 +432,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   // ---- Audio notices & opt-in audio controls ----
   const flashAudioNotice = useCallback(
-    (title: string, detail: string, tone: AudioNotice['tone'] = 'emerald') => {
+    (title: string, detail: string, tone: AudioNotice['tone'] = 'teal') => {
       setAudioNotice({ title, detail, tone });
       if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
       audioNoticeTimerRef.current = window.setTimeout(() => setAudioNotice(null), 4500);
@@ -1035,45 +1038,6 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     diagnostics?.sanitizerReport?.validEpochPct
   ]);
 
-  // ---- Palette (Clean Dark + Light Mode Contrast) ----
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.14)',
-            text: '#94a3b8',
-            textStrong: '#f8fafc',
-            heart: '#38bdf8',
-            breath: '#ec4899',
-            breathStroke: 'rgba(236,72,153,0.72)',
-            emerald: '#10b981',
-            amber: '#f59e0b',
-            violet: '#a855f7',
-            cyan: '#06b6d4',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.34)',
-            dotStroke: '#020617'
-          }
-        : {
-            grid: 'rgba(15,23,42,0.12)',
-            text: '#475569',
-            textStrong: '#0f172a',
-            heart: '#0284c7',
-            breath: '#db2777',
-            breathStroke: 'rgba(219,39,119,0.72)',
-            emerald: '#059669',
-            amber: '#d97706',
-            violet: '#7c3aed',
-            cyan: '#0891b2',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)',
-            dotStroke: '#f8fafc'
-          },
-    [isDarkMode]
-  );
-  const palRef = useRef(pal);
-  palRef.current = pal;
-
   // ---- Cached Curve Data (Computed only when sweep/profile updates, NEVER per 60 fps frame) ----
   const preparedCurve = useMemo(() => {
     const bestMap = new Map<number, ResonanceStepResult>();
@@ -1115,8 +1079,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   // ---- Canvas 1: Synchronized Breath Mirror Orb (60 fps) ----
   const drawPacerOrb = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
-      const p = palRef.current;
-      const dark = isDarkModeRef.current;
+      const c = getChartColors();
       const pl = intuitiveRef.current;
       ctx.clearRect(0, 0, width, height);
 
@@ -1125,13 +1088,26 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       const maxR = Math.min(width, height) * 0.36;
       const minR = maxR * 0.32;
 
-      ctx.strokeStyle = p.grid;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      const fillOrbDepth = (rad: number, color: string) => {
+        const grad = ctx.createRadialGradient(
+          cx - rad * 0.14,
+          cy - rad * 0.22,
+          rad * 0.08,
+          cx,
+          cy,
+          rad
+        );
+        grad.addColorStop(0, fade(color, c.isDark ? 0.44 : 0.30));
+        grad.addColorStop(0.62, fade(color, c.isDark ? 0.18 : 0.14));
+        grad.addColorStop(1, fade(color, 0.04));
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      };
 
       const st = statusRef.current;
       const linked = readLinkedPacer();
@@ -1168,44 +1144,38 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         const r = minR + smoothVol * (maxR - minR);
         const isSettling =
           st === 'SCANNING' && elapsedStepSec * 1000 < settleMsFor(stepSecRef.current);
-        const accent = gateRef.current.signalNoisy
-          ? p.amber
-          : isInhale
-            ? p.breath
-            : p.emerald;
+        const noisy = gateRef.current.signalNoisy;
+        const accent = noisy ? c.attention : c.breath;
+        const accentText = noisy ? c.attentionText : c.breathText;
 
-        const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
-        grad.addColorStop(0, `${accent}${dark ? '48' : '34'}`);
-        grad.addColorStop(1, `${accent}0d`);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        fillOrbDepth(r, accent);
 
-        // Step progress ring during active sweep
+        // Step progress track and arc during active sweep
         if (st === 'SCANNING') {
+          ctx.beginPath();
+          ctx.arc(cx, cy, maxR + 6, 0, Math.PI * 2);
+          ctx.strokeStyle = c.track;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
           const prog = Math.min(1, elapsedStepSec / Math.max(1, stepSecRef.current));
           ctx.beginPath();
           ctx.arc(cx, cy, maxR + 6, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2);
-          ctx.strokeStyle = isSettling ? p.amber : p.breath;
-          ctx.globalAlpha = 0.72;
+          ctx.strokeStyle = fade(isSettling ? c.neutral : c.breath, 0.85);
           ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
           ctx.stroke();
-          ctx.globalAlpha = 1;
         }
 
-        ctx.fillStyle = p.textStrong;
-        ctx.font = '600 19px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 19, 'number', 600);
         ctx.fillText(
           `${freq.toFixed(2).replace(/0$/, '')}${pl ? '/m' : ' BPM'}`,
           cx,
           cy - 8
         );
-        ctx.fillStyle = accent;
-        ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillStyle = accentText;
+        setChartFont(ctx, 11, 'body', 600);
         ctx.fillText(
           isInhale ? (pl ? 'BREATHE IN' : 'INHALE') : pl ? 'BREATHE OUT' : 'EXHALE',
           cx,
@@ -1213,26 +1183,20 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         );
 
         if (linked && st !== 'SCANNING') {
-          ctx.fillStyle = p.text;
-          ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.fillText('LINKED PACER', cx, height - 10);
         }
       } else {
         const out = outcomeRef.current;
         const prof = savedProfileRef.current;
         if (st === 'COMPLETE' && out) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, maxR * 0.74, 0, Math.PI * 2);
-          ctx.fillStyle = dark ? 'rgba(16,185,129,0.14)' : 'rgba(5,150,105,0.10)';
-          ctx.fill();
-          ctx.strokeStyle = p.emerald;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.fillStyle = p.textStrong;
-          ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
+          fillOrbDepth(maxR * 0.74, c.breath);
+          ctx.fillStyle = c.ink;
+          setChartFont(ctx, 20, 'number', 600);
           ctx.fillText(`${out.refined.toFixed(2)}${pl ? '/m' : ' BPM'}`, cx, cy - 8);
-          ctx.fillStyle = p.emerald;
-          ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.fillStyle = c.breathText;
+          setChartFont(ctx, 10, 'number', 600);
           ctx.fillText(
             pl
               ? `${(60 / out.refined).toFixed(1)}s PER BREATH`
@@ -1241,41 +1205,31 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             cy + 13
           );
         } else if (st === 'NO_SIGNAL') {
-          ctx.fillStyle = p.amber;
-          ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillStyle = c.attentionText;
+          setChartFont(ctx, 12, 'body', 600);
           ctx.fillText(pl ? 'Not enough clean beats' : 'Quality gate not met', cx, cy - 6);
-          ctx.fillStyle = p.text;
-          ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.fillText(
             pl ? 'Check strap contact and retry' : 'Verify sensor contact & retry sweep',
             cx,
             cy + 12
           );
         } else if (prof) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, maxR * 0.62, 0, Math.PI * 2);
-          ctx.fillStyle = dark ? 'rgba(16,185,129,0.10)' : 'rgba(5,150,105,0.08)';
-          ctx.fill();
-          ctx.strokeStyle = p.emerald;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.fillStyle = p.textStrong;
-          ctx.font = '600 18px "IBM Plex Mono", ui-monospace, monospace';
+          fillOrbDepth(maxR * 0.68, c.breath);
+          ctx.fillStyle = c.ink;
+          setChartFont(ctx, 18, 'number', 600);
           ctx.fillText(`${prof.rateBpm.toFixed(2)}${pl ? '/m' : ' BPM'}`, cx, cy - 8);
-          ctx.fillStyle = p.emerald;
-          ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.fillStyle = c.breathText;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.fillText(pl ? 'YOUR SAVED PACE' : 'SYNCED RF PROFILE', cx, cy + 12);
         } else {
-          ctx.beginPath();
-          ctx.arc(cx, cy, maxR * 0.74, 0, Math.PI * 2);
-          ctx.strokeStyle = p.breathStroke;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.fillStyle = p.textStrong;
-          ctx.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
+          fillOrbDepth(maxR * 0.74, c.breath);
+          ctx.fillStyle = c.ink;
+          setChartFont(ctx, 12, 'number', 600);
           ctx.fillText(pl ? '7.0 -> 4.5 /min' : '7.0 -> 4.5 BPM', cx, cy - 6, maxR * 1.32);
-          ctx.fillStyle = p.text;
-          ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.fillText(
             pl ? `tests ${RESONANCE_STEPS.length} slow paces` : `${RESONANCE_STEPS.length}-step sweep`,
             cx,
@@ -1290,9 +1244,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   // ---- Canvas 2: 60 fps Superfluid HR vs Breath Trace (Cached Per-Beat DSP) ----
   const drawTrace = useCallback(
-    ({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
-      const p = palRef.current;
-      const dark = isDarkModeRef.current;
+    ({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
+      const c = getChartColors();
       ctx.clearRect(0, 0, width, height);
 
       const padL = 28;
@@ -1336,8 +1289,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       const isFresh = gateRef.current.isSignalFresh;
 
       if (cached.validCount < 4 || !isFresh) {
-        ctx.fillStyle = p.text;
-        ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
@@ -1417,7 +1370,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       const yOfHr = (hrVal: number) => padT + h - ((hrVal - lo) / (hi - lo)) * h;
 
       // Subtle midline grid
-      ctx.strokeStyle = p.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, padT + h * 0.5);
@@ -1481,7 +1434,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       // Soft translucent coupling ribbon between HR and Breath
       if (bCnt >= 3) {
         ctx.save();
-        ctx.fillStyle = dark ? 'rgba(236,72,153,0.10)' : 'rgba(219,39,119,0.08)';
+        ctx.fillStyle = fade(c.breath, c.isDark ? 0.11 : 0.08);
         ctx.beginPath();
         traceMonotoneSpline(ctx, bXs, hAtBYs, bCnt);
         traceMonotoneSplineReverse(ctx, bXs, bYs, bCnt, true);
@@ -1489,9 +1442,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         ctx.fill();
         ctx.restore();
 
-        // Breath curve
+        // Breath curve drawn dashed over heart trace
         ctx.save();
-        ctx.strokeStyle = p.breathStroke;
+        ctx.strokeStyle = fade(c.breath, 0.78);
+        ctx.setLineDash([4, 3]);
         ctx.lineWidth = 1.5;
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -1500,30 +1454,28 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         ctx.restore();
       }
 
-      // Primary HR Superfluid Spline + leading halo
+      // Primary HR Superfluid Spline + leading dot
       if (cnt >= 2) {
-        const lineColor = gateRef.current.signalNoisy ? p.amber : p.heart;
+        const lineColor = gateRef.current.signalNoisy ? c.attention : c.heart;
         ctx.save();
-        ctx.strokeStyle = lineColor;
-        ctx.globalAlpha = dark ? 0.22 : 0.14;
+        ctx.strokeStyle = fade(lineColor, c.isDark ? 0.22 : 0.14);
         ctx.lineWidth = 4.5;
         ctx.lineJoin = 'round';
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, cnt);
         ctx.stroke();
-        ctx.globalAlpha = 1;
+        ctx.strokeStyle = lineColor;
         ctx.lineWidth = 1.85;
         ctx.stroke();
 
         // Leading pulse dot
         const headX = xs[cnt - 1];
         const headY = ys[cnt - 1];
-        ctx.fillStyle = lineColor;
-        ctx.globalAlpha = 0.26;
+        ctx.fillStyle = fade(lineColor, 0.24);
         ctx.beginPath();
-        ctx.arc(headX, headY, 4.5 + 1.2 * Math.sin(elapsed * 3.5), 0, Math.PI * 2);
+        ctx.arc(headX, headY, 4.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.fillStyle = lineColor;
         ctx.beginPath();
         ctx.arc(headX, headY, 2.4, 0, Math.PI * 2);
         ctx.fill();
@@ -1531,8 +1483,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       }
 
       // Y-axis bounds
-      ctx.fillStyle = p.text;
-      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
       ctx.fillText(calm('hi', hi.toFixed(0)), padL - 4, padT);
@@ -1549,30 +1501,30 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         if (sample !== null) {
           const py = yOfHr(sample);
           ctx.save();
-          ctx.strokeStyle = p.text;
+          ctx.strokeStyle = c.cursor;
           ctx.setLineDash([2, 2]);
           ctx.beginPath();
           ctx.moveTo(px, padT);
           ctx.lineTo(px, padT + h);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = p.heart;
+          ctx.fillStyle = c.heart;
           ctx.beginPath();
           ctx.arc(px, py, 3, 0, Math.PI * 2);
           ctx.fill();
 
           const lbl = `-${secAgo.toFixed(0)}s · ${sample.toFixed(1)} bpm`;
-          ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+          setChartFont(ctx, 10, 'number', 500);
           const tw = ctx.measureText(lbl).width + 10;
           const bx = Math.max(padL + 2, Math.min(padL + w - tw - 2, px + 6));
-          ctx.fillStyle = p.probeBg;
-          ctx.strokeStyle = p.probeBorder;
-          ctx.fillRect(bx, padT, tw, 15);
-          ctx.strokeRect(bx, padT, tw, 15);
-          ctx.fillStyle = p.textStrong;
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
+          ctx.fillRect(bx, padT, tw, 16);
+          ctx.strokeRect(bx, padT, tw, 16);
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(lbl, bx + 5, padT + 7.5);
+          ctx.fillText(lbl, bx + 5, padT + 8);
           ctx.restore();
         }
       }
@@ -1582,8 +1534,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   // ---- Canvas 3: Superfluid Resonance Curve (Cached layout + Saved Profile + Hover Probe) ----
   const drawCurve = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const p = palRef.current;
-    const dark = isDarkModeRef.current;
+    const c = getChartColors();
     const fl = curveFluidRef.current;
     const prep = preparedCurveRef.current;
     ctx.clearRect(0, 0, width, height);
@@ -1601,10 +1552,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const yOf = (s: number) => baseY - Math.min(1, Math.max(0, s)) * plotH;
 
     // Grid
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
-    ctx.fillStyle = p.text;
-    ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     for (let i = 0; i <= 4; i++) {
@@ -1656,7 +1607,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     if (prep.savedRateBpm && st !== 'COMPLETE' && prep.savedRateBpm >= fMin && prep.savedRateBpm <= fMax) {
       const rx = xOf(prep.savedRateBpm);
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(16,185,129,0.55)' : 'rgba(5,150,105,0.55)';
+      ctx.strokeStyle = fade(c.neutral, 0.72);
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 1.25;
       ctx.beginPath();
@@ -1664,8 +1615,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.lineTo(rx, baseY);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = p.emerald;
-      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText(`${intuitiveRef.current ? 'Saved' : 'RF'} ${prep.savedRateBpm.toFixed(2)}`, rx, padT - 2);
@@ -1676,9 +1627,9 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     if (st === 'COMPLETE' && out) {
       const x0 = xOf(Math.min(fMax, out.high));
       const x1 = xOf(Math.max(fMin, out.low));
-      ctx.fillStyle = dark ? 'rgba(16,185,129,0.12)' : 'rgba(5,150,105,0.10)';
+      ctx.fillStyle = c.zoneFill;
       ctx.fillRect(x0, padT, x1 - x0, plotH);
-      ctx.strokeStyle = p.emerald;
+      ctx.strokeStyle = c.heart;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(xOf(out.refined), padT);
@@ -1705,25 +1656,19 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           const score = useFluid ? fl.scores.values[idx] : r.score;
           const y = yOf(score);
           ctx.fillStyle = isBest
-            ? dark
-              ? 'rgba(16,185,129,0.28)'
-              : 'rgba(5,150,105,0.22)'
+            ? fade(c.heart, c.isDark ? 0.34 : 0.26)
             : r.pass === 'refine'
-              ? dark
-                ? 'rgba(168,85,247,0.24)'
-                : 'rgba(124,58,237,0.18)'
-              : dark
-                ? 'rgba(6,182,212,0.22)'
-                : 'rgba(8,145,178,0.16)';
+              ? fade(c.heartSoft, c.isDark ? 0.26 : 0.20)
+              : fade(c.heart, c.isDark ? 0.16 : 0.13);
           ctx.fillRect(x - barW / 2, y, barW, baseY - y);
-          ctx.strokeStyle = isBest ? p.emerald : r.pass === 'refine' ? p.violet : p.cyan;
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = isBest ? c.heart : r.pass === 'refine' ? c.heartSoft : fade(c.heart, 0.45);
+          ctx.lineWidth = isBest ? 1.6 : 1.25;
           ctx.strokeRect(x - barW / 2, y, barW, baseY - y);
           fl.xs[ptCount] = x;
           fl.ys[ptCount] = y;
           ptCount++;
         } else {
-          ctx.strokeStyle = p.amber;
+          ctx.strokeStyle = c.attention;
           ctx.setLineDash([2, 2]);
           ctx.strokeRect(x - barW / 2, baseY - 10, barW, 10);
           ctx.setLineDash([]);
@@ -1732,15 +1677,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         const score = useFluid ? fl.scores.values[idx] : savedPt.score;
         const y = yOf(score);
         ctx.fillStyle = isBest
-          ? dark
-            ? 'rgba(16,185,129,0.24)'
-            : 'rgba(5,150,105,0.18)'
-          : dark
-            ? 'rgba(56,189,248,0.16)'
-            : 'rgba(2,132,199,0.13)';
+          ? fade(c.heart, c.isDark ? 0.32 : 0.24)
+          : fade(c.heart, c.isDark ? 0.16 : 0.13);
         ctx.fillRect(x - barW / 2, y, barW, baseY - y);
-        ctx.strokeStyle = isBest ? p.emerald : p.heart;
-        ctx.lineWidth = 1.15;
+        ctx.strokeStyle = isBest ? c.heart : fade(c.heart, 0.45);
+        ctx.lineWidth = isBest ? 1.5 : 1.15;
         ctx.strokeRect(x - barW / 2, y, barW, baseY - y);
         fl.xs[ptCount] = x;
         fl.ys[ptCount] = y;
@@ -1748,32 +1689,31 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       } else if (isLive) {
         const liveScore = liveA ? Math.max(0.08, Math.min(0.95, liveA.smoothness * 0.7 + liveA.quality * 0.3)) : 0.08;
         const y = yOf(liveScore);
-        ctx.fillStyle = dark ? 'rgba(236,72,153,0.18)' : 'rgba(219,39,119,0.14)';
+        ctx.fillStyle = fade(c.breath, c.isDark ? 0.20 : 0.15);
         ctx.fillRect(x - barW / 2, y, barW, baseY - y);
-        ctx.strokeStyle = p.breath;
+        ctx.strokeStyle = c.breath;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(x - barW / 2, y, barW, baseY - y);
       } else {
-        ctx.fillStyle = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.08)';
+        ctx.fillStyle = c.track;
         ctx.fillRect(x - barW / 2, baseY - 3, barW, 3);
       }
 
       if (RESONANCE_STEPS.includes(f)) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        ctx.fillStyle = isBest ? p.emerald : isLive ? p.breath : p.text;
-        ctx.font = `${isBest || isLive ? '700' : '500'} 9px "IBM Plex Mono", ui-monospace, monospace`;
+        ctx.fillStyle = isBest ? c.heartText : isLive ? c.breathText : c.muted;
+        setChartFont(ctx, 10, 'number', isBest || isLive ? 700 : 500);
         ctx.fillText(f.toFixed(1), x, baseY + 6);
       }
     }
 
-    // Zero-overshoot monotone cubic spline through valid steps with translucent fill & crest glow
+    // Zero-overshoot monotone cubic spline through valid steps (fitted curve in c.neutral)
     if (ptCount >= 2) {
-      const crestColor = st === 'COMPLETE' || prep.showingSavedProfile ? p.emerald : p.heart;
       const grad = ctx.createLinearGradient(0, padT, 0, baseY);
-      grad.addColorStop(0, `${crestColor}${dark ? '34' : '24'}`);
-      grad.addColorStop(0.75, `${crestColor}${dark ? '10' : '0a'}`);
-      grad.addColorStop(1, `${crestColor}02`);
+      grad.addColorStop(0, fade(c.neutral, c.isDark ? 0.20 : 0.14));
+      grad.addColorStop(0.75, fade(c.neutral, 0.06));
+      grad.addColorStop(1, fade(c.neutral, 0));
 
       ctx.beginPath();
       ctx.moveTo(fl.xs[0], baseY);
@@ -1786,23 +1726,22 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.save();
       ctx.beginPath();
       traceMonotoneSpline(ctx, fl.xs, fl.ys, ptCount);
-      ctx.strokeStyle = crestColor;
+      ctx.strokeStyle = fade(c.neutral, c.isDark ? 0.22 : 0.14);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.globalAlpha = dark ? 0.2 : 0.12;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5;
       ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 2.15;
+      ctx.strokeStyle = c.neutral;
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
 
       for (let i = 0; i < ptCount; i++) {
         ctx.beginPath();
         ctx.arc(fl.xs[i], fl.ys[i], 3, 0, Math.PI * 2);
-        ctx.fillStyle = crestColor;
+        ctx.fillStyle = c.neutral;
         ctx.fill();
-        ctx.strokeStyle = p.dotStroke;
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.1;
         ctx.stroke();
       }
@@ -1827,7 +1766,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       const savedPt = prep.showingSavedProfile ? prep.savedMap.get(f) : undefined;
 
       ctx.save();
-      ctx.strokeStyle = p.text;
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(rx, padT);
@@ -1844,17 +1783,17 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         label = `${f.toFixed(2)}/m (saved) · ΔHR ${savedPt.rsaAmplitude.toFixed(1)} · R² ${Math.round(savedPt.smoothness * 100)}%`;
       }
 
-      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(label).width + 10;
       const bx = Math.max(padL + 2, Math.min(padL + plotW - tw - 2, rx - tw / 2));
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
-      ctx.fillRect(bx, 1, tw, 15);
-      ctx.strokeRect(bx, 1, tw, 15);
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
+      ctx.fillRect(bx, 1, tw, 16);
+      ctx.strokeRect(bx, 1, tw, 16);
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, bx + 5, 8.5);
+      ctx.fillText(label, bx + 5, 9);
       ctx.restore();
     }
   }, []);
@@ -1863,8 +1802,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   const historyRef = useRef(history);
   historyRef.current = history;
   const drawTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const p = palRef.current;
-    const dark = isDarkModeRef.current;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
 
     const recs = [...historyRef.current].reverse().slice(-30);
@@ -1872,15 +1810,15 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const padL = 26;
     const yOf = (f: number) => pad + ((7.25 - f) / 3) * (height - pad * 2);
 
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     [7, 6, 5].forEach(f => {
       ctx.beginPath();
       ctx.moveTo(padL, yOf(f));
       ctx.lineTo(width - pad, yOf(f));
       ctx.stroke();
-      ctx.fillStyle = p.text;
-      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ctx.fillText(f.toFixed(0), padL - 6, yOf(f));
@@ -1889,7 +1827,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const prof = savedProfileRef.current;
     if (prof && prof.rateBpm >= 4 && prof.rateBpm <= 7.25) {
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(16,185,129,0.4)' : 'rgba(5,150,105,0.4)';
+      ctx.strokeStyle = fade(c.neutral, 0.55);
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(padL, yOf(prof.rateBpm));
@@ -1909,8 +1847,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
     if (n >= 2) {
       const grad = ctx.createLinearGradient(0, pad, 0, height - pad);
-      grad.addColorStop(0, `${p.emerald}${dark ? '30' : '22'}`);
-      grad.addColorStop(1, `${p.emerald}02`);
+      grad.addColorStop(0, fade(c.heart, c.isDark ? 0.24 : 0.18));
+      grad.addColorStop(1, fade(c.heart, 0));
       ctx.beginPath();
       ctx.moveTo(xs[0], height - pad);
       traceMonotoneSpline(ctx, xs, ys, n, true);
@@ -1921,7 +1859,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, n);
-      ctx.strokeStyle = p.emerald;
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 1.75;
       ctx.stroke();
     }
@@ -1929,10 +1867,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     for (let i = 0; i < n; i++) {
       ctx.beginPath();
       ctx.arc(xs[i], ys[i], 2.5 + recs[i].confidence * 1.5, 0, Math.PI * 2);
-      ctx.fillStyle = p.emerald;
-      ctx.globalAlpha = 0.45 + recs[i].confidence * 0.55;
+      ctx.fillStyle = fade(c.heart, 0.45 + recs[i].confidence * 0.55);
       ctx.fill();
-      ctx.globalAlpha = 1;
     }
   }, []);
 
@@ -2054,7 +1990,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           : `Low step quality (${Math.round(shown.quality * 100)}% < ${Math.round(QUALITY_THRESHOLD * 100)}% gate). Step auto-requeues if noise persists.`;
       }
       return intuitive
-        ? 'Breathe smoothly with the orb. Relaxed belly, effortless pace — let the blue heart wave grow large and smooth.'
+        ? 'Breathe smoothly with the orb. Relaxed belly, effortless pace, letting the heart wave grow large and smooth.'
         : 'Scoring active: measuring Lomb-Scargle LF power (50%), per-breath ΔHR swing (30%), and sinusoidal smoothness R² (20%).';
     }
     if (status === 'COMPLETE' && outcome) {
@@ -2118,8 +2054,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
       active
         ? isDarkMode
-          ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-          : 'border-rose-400 bg-rose-50 text-rose-800'
+          ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+          : 'border-cyan-400 bg-cyan-50 text-cyan-800'
         : isDarkMode
           ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:text-white'
           : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-950'
@@ -2144,7 +2080,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         intuitive: 'Find the slow breathing pace that makes your heart wave biggest and smoothest',
         empirical: 'Lehrer-Vaschillo Baroreflex Sweep · Synced RF Profile'
       }}
-      icon={<Radio className={isDarkMode ? 'text-pink-400' : 'text-pink-600'} size={18} />}
+      icon={<Radio className={isDarkMode ? 'text-sky-400' : 'text-sky-600'} size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
       onDragStart={onDragStart}
@@ -2160,7 +2096,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       coachingPrefix={intuitive ? undefined : coachingPrefix}
       coachingCue={intuitive ? undefined : coachingCueText}
       coachingAccentColor={
-        gate.signalNoisy ? '#f59e0b' : status === 'COMPLETE' ? '#10b981' : '#ec4899'
+        gate.signalNoisy ? chart.attentionText : status === 'COMPLETE' ? chart.heartText : chart.breathText
       }
       journeyValue={shown ? shown.smoothness * 100 : null}
       headerContent={
@@ -2170,11 +2106,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           unit={intuitive ? '/min' : 'BPM'}
           accentColor={
             gate.signalNoisy
-              ? '#f59e0b'
+              ? chart.attentionText
               : status === 'COMPLETE'
-                ? '#10b981'
+                ? chart.heartText
                 : status === 'SCANNING'
-                  ? '#ec4899'
+                  ? chart.breathText
                   : undefined
           }
         />
@@ -2318,27 +2254,27 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           <div
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
               isDarkMode
-                ? 'border-emerald-500/35 bg-emerald-950/20 text-slate-200'
-                : 'border-emerald-300 bg-emerald-50/70 text-slate-800'
+                ? 'border-teal-500/35 bg-teal-950/20 text-slate-200'
+                : 'border-teal-300 bg-teal-50/70 text-slate-800'
             }`}
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
               <Link2
                 size={13}
-                className={isDarkMode ? 'text-emerald-400 shrink-0' : 'text-emerald-700 shrink-0'}
+                className={isDarkMode ? 'text-teal-400 shrink-0' : 'text-teal-700 shrink-0'}
               />
               <span className={`font-semibold ${heading}`}>
                 {intuitive ? 'Synced Personal Pace:' : 'Synced Personal RF:'}
               </span>
               <span
                 className={`font-mono font-semibold tabular-nums ${
-                  isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
+                  isDarkMode ? 'text-teal-400' : 'text-teal-700'
                 }`}
               >
                 {savedProfile.rateBpm.toFixed(2)} {intuitive ? 'breaths/min' : 'BPM'}
               </span>
-              <span className={`text-[11px] font-mono ${subtle}`}>
-                ({(savedProfile.rateBpm / 60).toFixed(3)} Hz ·{' '}
+              <span className={`text-[11px] ${subtle}`}>
+                (<span className="font-mono tabular-nums">{(savedProfile.rateBpm / 60).toFixed(3)} Hz</span> ·{' '}
                 {savedProfile.source === 'MAYER'
                   ? 'from Mayer Wave'
                   : savedProfile.source === 'RESONANCE_TUNER'
@@ -2355,11 +2291,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     linkedPacerNow
                       ? isDarkMode
-                        ? 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                        : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                        : 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
                       : isDarkMode
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                        : 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700'
+                        ? 'border-teal-500/50 bg-teal-500/15 text-teal-300 hover:bg-teal-500/25'
+                        : 'border-teal-500 bg-teal-600 text-white hover:bg-teal-700'
                   }`}
                 >
                   {linkedPacerNow ? <Square size={10} fill="currentColor" /> : <Wind size={11} />}
@@ -2394,7 +2330,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   ariaLabel="Resonance sweep duration preset"
                   value={prefs.presetId}
                   onChange={v => updatePrefs({ presetId: v })}
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   options={RESONANCE_PROTOCOL_PRESETS.map(p => ({
                     value: p.id,
@@ -2412,7 +2348,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   checked={prefs.refine}
                   disabled={status === 'SCANNING'}
                   onChange={e => updatePrefs({ refine: e.target.checked })}
-                  className="accent-pink-500"
+                  className="accent-cyan-500"
                 />
                 <span>{intuitive ? 'Fine-tune ±0.25' : 'Refine ±0.25 BPM'}</span>
               </label>
@@ -2425,7 +2361,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 onClick={() => setShowAudioDrawer(v => !v)}
                 icon={activeAudioCount > 0 ? <Volume2 size={12} /> : <VolumeX size={12} />}
                 label={activeAudioCount > 0 ? `Audio (${activeAudioCount})` : 'Audio Off'}
-                accent="rose"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Optional sweep audio layers — all sounds start off until explicitly enabled"
               />
@@ -2433,7 +2369,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleStopSweep}
-                  className="h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <Square size={11} fill="currentColor" /> Stop Sweep
                 </button>
@@ -2441,7 +2377,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleStartSweep}
-                  className="h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   {status === 'IDLE' ? (
                     <Play size={11} fill="currentColor" />
@@ -2569,8 +2505,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 ${
                     audioPrefs[item.key]
                       ? isDarkMode
-                        ? 'border-rose-500/40 bg-rose-950/20'
-                        : 'border-rose-300 bg-rose-50/60'
+                        ? 'border-cyan-500/40 bg-cyan-950/20'
+                        : 'border-cyan-300 bg-cyan-50/60'
                       : isDarkMode
                         ? 'border-slate-800 bg-slate-950/60'
                         : 'border-slate-200 bg-slate-50/70'
@@ -2581,7 +2517,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       type="checkbox"
                       checked={audioPrefs[item.key]}
                       onChange={e => updateAudioPrefs({ [item.key]: e.target.checked })}
-                      className="mt-0.5 accent-pink-500"
+                      className="mt-0.5 accent-cyan-500"
                     />
                     <span className="flex flex-col min-w-0">
                       <span className={`font-semibold leading-snug ${heading}`}>{item.title}</span>
@@ -2593,7 +2529,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={item.preview}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 transition-colors ${
                       isDarkMode
                         ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                         : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -2614,8 +2550,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
                       : 'border-amber-300 bg-amber-50 text-amber-900'
                     : isDarkMode
-                      ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      ? 'border-teal-500/40 bg-teal-950/30 text-teal-200'
+                      : 'border-teal-300 bg-teal-50 text-teal-900'
                 }`}
               >
                 <span>
@@ -2624,7 +2560,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setAudioNotice(null)}
-                  className="text-[10px] font-mono hover:underline"
+                  className="text-[10px] hover:underline"
                 >
                   Dismiss
                 </button>
@@ -2644,14 +2580,14 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       ? 'bg-amber-500'
                       : settling
                         ? 'bg-amber-400'
-                        : 'bg-emerald-500'
+                        : 'bg-teal-500'
                   }`}
                 />
                 <span className={heading}>{statusText}</span>
               </span>
-              <span className={`text-[10px] font-mono tabular-nums ${subtle}`}>
+              <span className={`text-[10px] ${subtle}`}>
                 {linkedPacerNow ? 'Unified Breath Pacer Active' : 'Guide Active'} ·{' '}
-                {prefs.exhaleRatio === 0.5 ? '50/50' : '40/60'}
+                <span className="font-mono tabular-nums">{prefs.exhaleRatio === 0.5 ? '50/50' : '40/60'}</span>
               </span>
             </div>
             <div
@@ -2665,7 +2601,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                     ? 'bg-amber-500'
                     : settling
                       ? 'bg-amber-400'
-                      : 'bg-pink-500'
+                      : 'bg-sky-500'
                 }`}
                 style={{ width: `${Math.max(2, stepPct)}%` }}
               />
@@ -2675,7 +2611,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
         {/* Main Viewports: Synchronized Breath Mirror + 60 fps Superfluid Trace + Resonance Curve */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
-          <div className={`md:col-span-5 rounded-lg border overflow-hidden flex flex-col min-w-0 ${panel}`}>
+          <div className={`md:col-span-5 rounded-lg border overflow-hidden flex flex-col min-w-0 heart-bento-card ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
             <div className="relative min-h-[196px] flex-1">
               <CanvasStage
                 onDraw={drawPacerOrb}
@@ -2687,6 +2623,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                     ? 'Synchronized breathing guide orb'
                     : 'Unified Breath Pacer mirror orb for resonance sweep'
                 }
+                themed
               />
             </div>
             <div
@@ -2694,11 +2631,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 isDarkMode ? 'border-slate-800' : 'border-slate-200'
               }`}
             >
-              <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono ${subtle}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] ${subtle}`}>
                 <span>
                   {intuitive
-                    ? 'Heart wave (blue) vs breath (pink)'
-                    : '4 Hz Superfluid HR (blue) vs breath (pink) · 45 s'}
+                    ? 'Heart wave (solid) vs breath (dashed)'
+                    : '4 Hz Superfluid HR (solid) vs breath (dashed) · 45 s'}
                 </span>
                 {!gate.isSignalFresh && (
                   <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>
@@ -2723,13 +2660,14 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       ? 'Your smooth heart-rate wave moving with your breath'
                       : 'Superfluid 60 fps heart rate trace overlaid with linked breath wave'
                   }
+                  themed
                 />
               </div>
             </div>
           </div>
 
-          <div className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col min-h-[224px] min-w-0 ${panel}`}>
-            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono px-1 mb-1 ${subtle}`}>
+          <div className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col min-h-[224px] min-w-0 heart-bento-card ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] px-1 mb-1 ${subtle}`}>
               <span className="leading-snug break-words">
                 {preparedCurve.showingSavedProfile
                   ? intuitive
@@ -2762,23 +2700,24 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                     ? 'How well each breathing pace worked'
                     : 'Composite resonance score across swept breathing frequencies'
                 }
+                themed
               />
             </div>
             <div className={`flex flex-wrap gap-x-3 gap-y-1 text-[10px] px-1 pt-1.5 ${subtle}`}>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-cyan-500/70" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: fade(chart.heart, 0.45) }} />
                 {intuitive ? 'paces tried' : 'coarse sweep'}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-purple-500/70" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heartSoft }} />
                 {intuitive ? 'fine-tune' : 'refine ±0.25'}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm border border-amber-500 border-dashed" />
+                <span className="inline-block w-2 h-2 rounded-sm border border-dashed" style={{ borderColor: chart.attention }} />
                 {intuitive ? 'too noisy' : 'SQI / quality gate'}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/70" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heart }} />
                 {intuitive ? 'best pace' : 'peak ± conf'}
               </span>
             </div>
@@ -2799,7 +2738,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 : `~${fmtMin(totalSec)} sweep`
             }
             provenance={modelProvenance}
-            accentColor={status === 'COMPLETE' || savedProfile ? pal.emerald : pal.breath}
+            accentColor={status === 'COMPLETE' || savedProfile ? chart.heartText : chart.breathText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2821,7 +2760,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 : 'Average peak-to-trough heart rate swing across complete breath cycles.'
             }
             provenance={directProvenance}
-            accentColor={pal.cyan}
+            accentColor={chart.heartText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2841,7 +2780,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 : 'Parseval-normalized Lomb-Scargle power of RR intervals in the baroreflex band.'
             }
             provenance={directProvenance}
-            accentColor={pal.heart}
+            accentColor={chart.heartText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2861,7 +2800,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 : 'Least-squares sinusoidal goodness-of-fit (R²) at the driven breath frequency.'
             }
             provenance={modelProvenance}
-            accentColor={pal.violet}
+            accentColor={chart.heartSoftText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2874,7 +2813,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 : `gate >= ${Math.round(QUALITY_THRESHOLD * 100)}%`
             }
             provenance={directProvenance}
-            accentColor={shown && shown.quality < QUALITY_THRESHOLD ? pal.amber : pal.emerald}
+            accentColor={shown && shown.quality < QUALITY_THRESHOLD ? chart.attentionText : chart.heartText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2891,20 +2830,20 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   : 'share of redraws'
             }
             provenance={modelProvenance}
-            accentColor={pal.emerald}
+            accentColor={chart.heartText}
             isDarkMode={isDarkMode}
           />
         </div>
 
         {/* Secondary Physiology Bar (Non-Duplicate: Phase Offset, PB-RSA Applicability, Secondary Resp Cross-Check) */}
         <div
-          className={`rounded-lg border px-3 py-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] font-mono tabular-nums ${panel}`}
+          className={`rounded-lg border px-3 py-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px] ${panel}`}
         >
           <div className="min-w-0">
             <span className={subtle}>
               {intuitive ? 'Breath-Heart Timing: ' : 'HR-Breath Phase: '}
             </span>
-            <strong className={isDarkMode ? 'text-violet-400' : 'text-violet-700'}>
+            <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>
               {shown ? `${shown.phaseDeg > 0 ? '+' : ''}${shown.phaseDeg.toFixed(0)}°` : '--'}
             </strong>
             <div className={`text-[10px] leading-snug break-words mt-0.5 ${subtle}`}>
@@ -2931,7 +2870,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               </>
             ) : (
               <>
-                <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                   {diagnostics?.porgesBohrerRsa?.ready
                     ? `${diagnostics.porgesBohrerRsa.pbRsaLnMs2.toFixed(2)} ${intuitive ? 'index' : 'ln(ms²)'}`
                     : '--'}
@@ -2955,7 +2894,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   ? 'Chest ACC Resp: '
                   : 'Single-Lead QRS EDR: '}
             </span>
-            <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+            <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
               {secondaryResp.bpm !== null
                 ? `${secondaryResp.bpm.toFixed(1)} ${intuitive ? '/min' : 'BPM'}`
                 : '--'}
@@ -2986,7 +2925,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setPersistenceNotice(null)}
-              className="text-[10px] font-mono shrink-0 hover:underline"
+              className="text-[10px] shrink-0 hover:underline"
             >
               Dismiss
             </button>
@@ -3029,7 +2968,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               ariaLabel="Inhale to exhale split"
               value={prefs.exhaleRatio}
               onChange={v => updatePrefs({ exhaleRatio: v })}
-              accent="rose"
+              accent="cyan"
               isDarkMode={isDarkMode}
               options={[
                 { value: 0.5 as const, label: intuitive ? 'Even 50/50' : 'Even 50/50' },
@@ -3040,7 +2979,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               type="button"
               disabled={!outcome && !savedProfile}
               onClick={handleApplyToPacer}
-              className="h-8 sm:h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="h-8 sm:h-7 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-40 disabled:hover:bg-teal-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <CheckCircle2 size={13} />
               <span>
@@ -3089,6 +3028,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       ? 'Your best pace across past runs'
                       : 'Refined peak resonance frequency trend across past hardware sweeps'
                   }
+                  themed
                 />
               </div>
 
@@ -3100,7 +3040,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 </div>
               ) : (
                 <div className="max-h-48 overflow-y-auto overflow-x-auto">
-                  <table className="w-full text-[11px] font-mono tabular-nums">
+                  <table className="w-full text-[11px]">
                     <thead className={subtle}>
                       <tr className="text-left">
                         <th className="py-1 pr-2 font-medium">Date</th>
@@ -3110,7 +3050,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                         <th />
                       </tr>
                     </thead>
-                    <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
+                    <tbody className={`font-mono tabular-nums ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
                       {history.map(r => (
                         <tr
                           key={r.id}
@@ -3131,7 +3071,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => deleteResonanceSweep(r.id)}
-                              className="text-slate-500 hover:text-rose-500 p-1"
+                              className="text-slate-500 hover:text-amber-500 p-1"
                               title={intuitive ? 'Delete this run' : 'Delete this sweep'}
                               aria-label={intuitive ? 'Delete this run' : 'Delete this sweep'}
                             >
@@ -3170,7 +3110,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                         clearResonanceSweeps();
                         setConfirmClear(false);
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
                     >
                       <Trash2 size={12} /> {intuitive ? 'Yes, delete all' : 'Confirm clear all'}
                     </button>

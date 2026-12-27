@@ -1,5 +1,7 @@
 import { wrapCanvasText } from '../../services/canvasText';
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   Infinity as InfinityIcon,
   Gauge,
@@ -137,16 +139,6 @@ const RESONANCE_INHALE_FRAC = 0.42;
 
 const clamp = (v: number, lo: number, hi: number): number =>
   v < lo ? lo : v > hi ? hi : v;
-
-const mixRgb = (a: [number, number, number], b: [number, number, number], t: number): string =>
-  `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)}, ${Math.round(
-    a[1] + (b[1] - a[1]) * t
-  )}, ${Math.round(a[2] + (b[2] - a[2]) * t)})`;
-
-const DARK_CYAN_RGB: [number, number, number] = [34, 211, 238];
-const DARK_AMBER_RGB: [number, number, number] = [251, 191, 36];
-const LIGHT_CYAN_RGB: [number, number, number] = [8, 145, 178];
-const LIGHT_AMBER_RGB: [number, number, number] = [217, 119, 6];
 
 /** Lens-specific copy so labels and coaching follow the global Intuitive / Empirical lens. */
 const LENS_COPY: Record<
@@ -290,6 +282,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const plain = globalLens === 'INTUITIVE';
@@ -855,65 +848,6 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   }, [isHidden, isPowered, accBuffer, resetFluids]);
 
   // -------------------------------------------------------------------------
-  // Dark / Light Canvas Palette
-  // -------------------------------------------------------------------------
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            muted: '#94a3b8',
-            textStrong: '#e2e8f0',
-            grid: 'rgba(148, 163, 184, 0.14)',
-            gridStrong: 'rgba(148, 163, 184, 0.28)',
-            cyan: '#22d3ee',
-            cyanFillTop: 'rgba(34, 211, 238, 0.40)',
-            cyanFillBot: 'rgba(34, 211, 238, 0.04)',
-            teal: '#2dd4bf',
-            tealFillTop: 'rgba(45, 212, 191, 0.42)',
-            tealFillBot: 'rgba(45, 212, 191, 0.04)',
-            amber: '#fbbf24',
-            amberFillTop: 'rgba(251, 191, 36, 0.36)',
-            amberFillBot: 'rgba(251, 191, 36, 0.04)',
-            violet: '#a78bfa',
-            envelope: 'rgba(226, 232, 240, 0.68)',
-            cohStroke: 'rgba(226, 232, 240, 0.86)',
-            fallbackStroke: 'rgba(148, 163, 184, 0.78)',
-            fallbackTop: 'rgba(148, 163, 184, 0.36)',
-            fallbackBot: 'rgba(148, 163, 184, 0.04)',
-            lfShade: 'rgba(251, 191, 36, 0.07)',
-            hfShade: 'rgba(45, 212, 191, 0.07)',
-            probeBg: 'rgba(15, 23, 42, 0.94)',
-            probeBorder: 'rgba(148, 163, 184, 0.32)'
-          }
-        : {
-            muted: '#475569',
-            textStrong: '#0f172a',
-            grid: 'rgba(15, 23, 42, 0.10)',
-            gridStrong: 'rgba(15, 23, 42, 0.22)',
-            cyan: '#0891b2',
-            cyanFillTop: 'rgba(8, 145, 178, 0.30)',
-            cyanFillBot: 'rgba(8, 145, 178, 0.03)',
-            teal: '#0d9488',
-            tealFillTop: 'rgba(13, 148, 136, 0.30)',
-            tealFillBot: 'rgba(13, 148, 136, 0.03)',
-            amber: '#d97706',
-            amberFillTop: 'rgba(217, 119, 6, 0.28)',
-            amberFillBot: 'rgba(217, 119, 6, 0.03)',
-            violet: '#7c3aed',
-            envelope: 'rgba(15, 23, 42, 0.58)',
-            cohStroke: 'rgba(15, 23, 42, 0.78)',
-            fallbackStroke: 'rgba(100, 116, 139, 0.78)',
-            fallbackTop: 'rgba(100, 116, 139, 0.28)',
-            fallbackBot: 'rgba(100, 116, 139, 0.03)',
-            lfShade: 'rgba(217, 119, 6, 0.07)',
-            hfShade: 'rgba(13, 148, 136, 0.07)',
-            probeBg: 'rgba(255, 255, 255, 0.96)',
-            probeBorder: 'rgba(100, 116, 139, 0.32)'
-          },
-    [isDarkMode]
-  );
-
-  // -------------------------------------------------------------------------
   // 60 fps Superfluid Canvas Renderer (zero DSP allocations inside loop)
   // -------------------------------------------------------------------------
   const drawMessage = (
@@ -922,8 +856,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     h: number,
     lines: string[]
   ) => {
-    ctx.fillStyle = pal.muted;
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const c = getChartColors();
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 500);
     ctx.textAlign = 'center';
     const fitted = lines.flatMap(l => wrapCanvasText(s => ctx.measureText(s).width, l, w - 16));
     fitted.forEach((l, i) =>
@@ -933,10 +868,11 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   };
 
   const handleDraw = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
       const live = liveRef.current;
       const e = engineRef.current;
       const sf = specFluidRef.current;
+      const c = getChartColors();
 
       const ensureBuf = (n: number) => {
         if (sf.xs.length < n) {
@@ -949,11 +885,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         }
       };
 
-      // Smooth colour easing (~2 s) so lock state never flashes
+      // Smooth lock strength easing (~2 s) so lock state never flashes
       e.lockBlend = glide(e.lockBlend, e.lockState.locked ? 1 : 0, 1.4, dt);
-      const accent = live.isDarkMode
-        ? mixRgb(DARK_CYAN_RGB, DARK_AMBER_RGB, e.lockBlend)
-        : mixRgb(LIGHT_CYAN_RGB, LIGHT_AMBER_RGB, e.lockBlend);
+      const accent = c.heart;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -973,13 +907,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         const fx = (f: number) => padL + (clamp(f, 0, CPC_F_MAX) / CPC_F_MAX) * plotW;
 
         // Subtle LF (0.04-0.15) & HF (0.15-0.40) band shading
-        ctx.fillStyle = pal.lfShade;
+        ctx.fillStyle = fade(c.neutral, 0.08);
         ctx.fillRect(fx(0.04), padT, fx(0.15) - fx(0.04), plotH);
-        ctx.fillStyle = pal.hfShade;
+        ctx.fillStyle = fade(c.breath, 0.08);
         ctx.fillRect(fx(0.15), padT, fx(0.4) - fx(0.15), plotH);
 
         // Band boundary guide at 0.15 Hz
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(fx(0.15), padT);
@@ -1026,11 +960,11 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.lineTo(sf.xs[n - 1], padT + plotH);
           ctx.closePath();
           const nonCohGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          nonCohGrad.addColorStop(0, pal.amberFillTop);
-          nonCohGrad.addColorStop(1, pal.amberFillBot);
+          nonCohGrad.addColorStop(0, fade(c.heartSoft, c.isDark ? 0.34 : 0.26));
+          nonCohGrad.addColorStop(1, fade(c.heartSoft, 0.03));
           ctx.fillStyle = nonCohGrad;
           ctx.fill();
-          ctx.strokeStyle = pal.amber;
+          ctx.strokeStyle = c.heartSoft;
           ctx.lineWidth = 1.5;
           ctx.lineJoin = 'round';
           ctx.beginPath();
@@ -1048,20 +982,19 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.lineTo(sf.xs[n - 1], padT + plotH);
           ctx.closePath();
           const respGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          respGrad.addColorStop(0, pal.cyanFillTop);
-          respGrad.addColorStop(1, pal.cyanFillBot);
+          respGrad.addColorStop(0, fade(c.breath, c.isDark ? 0.38 : 0.28));
+          respGrad.addColorStop(1, fade(c.breath, 0.03));
           ctx.fillStyle = respGrad;
           ctx.fill();
 
           ctx.save();
-          ctx.strokeStyle = pal.cyan;
-          ctx.globalAlpha = 0.24;
+          ctx.strokeStyle = fade(c.breath, 0.24);
           ctx.lineWidth = 4.2;
           ctx.lineJoin = 'round';
           ctx.beginPath();
           traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
           ctx.stroke();
-          ctx.globalAlpha = 0.96;
+          ctx.strokeStyle = fade(c.breath, 0.96);
           ctx.lineWidth = 1.85;
           ctx.stroke();
           ctx.restore();
@@ -1073,7 +1006,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           }
           ctx.save();
           ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = pal.envelope;
+          ctx.strokeStyle = c.neutral;
           ctx.lineWidth = 1.15;
           ctx.beginPath();
           traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
@@ -1081,7 +1014,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.restore();
 
           // Collision-free top legend (left & right aligned with colored swatches)
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          setChartFont(ctx, 10, 'body', 500);
           const respPct = Math.round(split.respSharePct);
           const nonPct = Math.round(100 - split.respSharePct);
           const leftLabel = compact
@@ -1095,14 +1028,16 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               ? `Other rhythm ${nonPct}%`
               : `S_t/wt(f) Non-Coherent ${nonPct}%`;
 
-          ctx.fillStyle = pal.cyan;
+          ctx.fillStyle = c.breath;
           ctx.fillRect(padL, 6, 7, 7);
+          ctx.fillStyle = c.breathText;
           ctx.textAlign = 'left';
           ctx.fillText(leftLabel, padL + 11, 13);
 
           const rightW = ctx.measureText(rightLabel).width;
-          ctx.fillStyle = pal.amber;
+          ctx.fillStyle = c.heartSoft;
           ctx.fillRect(width - padR - rightW - 11, 6, 7, 7);
+          ctx.fillStyle = c.heartSoftText;
           ctx.textAlign = 'right';
           ctx.fillText(rightLabel, width - padR, 13);
           ctx.textAlign = 'left';
@@ -1112,8 +1047,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const tag = live.isSimulating
               ? 'Simulated Model'
               : 'Pacer Reference (Model)';
-            ctx.fillStyle = pal.muted;
-            ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.fillStyle = c.muted;
+            setChartFont(ctx, 10, 'body', 500);
             ctx.textAlign = 'right';
             ctx.fillText(tag, width - padR - 2, padT + 12);
             ctx.textAlign = 'left';
@@ -1129,7 +1064,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const k2 = totV > 1e-9 ? clamp(respV / totV, 0, 1) : 0;
 
             ctx.save();
-            ctx.strokeStyle = pal.gridStrong;
+            ctx.strokeStyle = c.gridStrong;
             ctx.setLineDash([2, 2]);
             ctx.beginPath();
             ctx.moveTo(px, padT);
@@ -1137,7 +1072,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             ctx.stroke();
             ctx.setLineDash([]);
 
-            ctx.fillStyle = pal.cyan;
+            ctx.fillStyle = c.breath;
             ctx.beginPath();
             ctx.arc(px, yOf(respV), 3.4, 0, Math.PI * 2);
             ctx.fill();
@@ -1145,23 +1080,23 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const probeTxt = live.plain
               ? `${(freq * 60).toFixed(1)}/min · ${Math.round(k2 * 100)}% breath-linked`
               : `${freq.toFixed(3)} Hz (${(freq * 60).toFixed(1)}/m) · K^2=${Math.round(k2 * 100)}%`;
-            ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+            setChartFont(ctx, 10, 'number', 500);
             const tw = ctx.measureText(probeTxt).width + 12;
             const bx = clamp(px + 8, padL + 2, padL + plotW - tw - 2);
             const by = padT + 4;
-            ctx.fillStyle = pal.probeBg;
-            ctx.strokeStyle = pal.probeBorder;
+            ctx.fillStyle = c.tipBg;
+            ctx.strokeStyle = c.tipBorder;
             ctx.fillRect(bx, by, tw, 18);
             ctx.strokeRect(bx, by, tw, 18);
-            ctx.fillStyle = pal.textStrong;
+            ctx.fillStyle = c.ink;
             ctx.fillText(probeTxt, bx + 6, by + 12);
             ctx.restore();
           }
         }
 
         // Frequency axis ticks
-        ctx.fillStyle = pal.muted;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'center';
         [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f =>
           ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}`, fx(f), height - 8)
@@ -1177,7 +1112,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         const radius = Math.min(width, height) * 0.37;
 
         // Concentric reticle rings & cardinal crosshairs
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         [0.5, 1.0].forEach(frac => {
           ctx.beginPath();
@@ -1201,30 +1136,26 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               : 'Requires Polar H10 chest ACC or active Breath Pacer + RR'
           ]);
         } else {
-          // Subtle lock aura behind orbit when phase-locked
+          // Subtle lock fill behind orbit when phase-locked (c.heart, stronger when locked)
           if (e.lockBlend > 0.08) {
             const aura = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.08);
-            aura.addColorStop(
-              0,
-              live.isDarkMode
-                ? `rgba(251, 191, 36, ${(0.12 * e.lockBlend).toFixed(3)})`
-                : `rgba(217, 119, 6, ${(0.09 * e.lockBlend).toFixed(3)})`
-            );
-            aura.addColorStop(1, 'rgba(251, 191, 36, 0)');
+            aura.addColorStop(0, fade(c.heart, (c.isDark ? 0.14 : 0.10) * e.lockBlend));
+            aura.addColorStop(1, fade(c.heart, 0));
             ctx.fillStyle = aura;
             ctx.beginPath();
             ctx.arc(cx, cy, radius * 1.08, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          const orbitColor =
-            orbit.source === 'PACER' && !e.lockState.locked ? pal.violet : accent;
+          const orbitColor = c.heart;
           const cnt = orbit.count;
           const px = (v: number) => cx + v * radius;
           const py = (v: number) => cy - v * radius;
 
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
+          const maxAlpha = 0.76 + 0.16 * e.lockBlend;
+          const tipWidth = 1.7 + 0.45 * e.lockBlend;
           for (let i = 1; i < cnt; i++) {
             const prog = i / cnt;
             const x0 = px(orbit.xNorm[i - 1]);
@@ -1237,15 +1168,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const prevX = i > 1 ? (px(orbit.xNorm[i - 2]) + x0) * 0.5 : x0;
             const prevY = i > 1 ? (py(orbit.yNorm[i - 2]) + y0) * 0.5 : y0;
 
-            ctx.globalAlpha = 0.08 + prog * prog * 0.84;
-            ctx.strokeStyle = orbitColor;
-            ctx.lineWidth = 1.15 + prog * 1.85;
+            ctx.strokeStyle = fade(orbitColor, 0.08 + prog * prog * maxAlpha);
+            ctx.lineWidth = 1.15 + prog * tipWidth;
             ctx.beginPath();
             ctx.moveTo(prevX, prevY);
             ctx.quadraticCurveTo(x0, y0, mx, my);
             ctx.stroke();
           }
-          ctx.globalAlpha = 1;
 
           const tx = px(orbit.xNorm[cnt - 1]);
           const ty = py(orbit.yNorm[cnt - 1]);
@@ -1262,32 +1191,29 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           if (cnt >= 2) {
             const lastMidX = (px(orbit.xNorm[cnt - 2]) + tx) * 0.5;
             const lastMidY = (py(orbit.yNorm[cnt - 2]) + ty) * 0.5;
-            ctx.strokeStyle = orbitColor;
-            ctx.globalAlpha = 0.92;
-            ctx.lineWidth = 2.9;
+            ctx.strokeStyle = fade(orbitColor, 0.92);
+            ctx.lineWidth = 2.9 + 0.4 * e.lockBlend;
             ctx.beginPath();
             ctx.moveTo(lastMidX, lastMidY);
             ctx.lineTo(e.headX, e.headY);
             ctx.stroke();
-            ctx.globalAlpha = 1;
           }
 
-          // Pulsing comet head
+          // Comet head
           ctx.save();
-          ctx.fillStyle = orbitColor;
-          ctx.globalAlpha = 0.22 + 0.14 * e.lockBlend;
+          ctx.fillStyle = fade(orbitColor, 0.22 + 0.14 * e.lockBlend);
           ctx.beginPath();
-          ctx.arc(e.headX, e.headY, 7.5 + 1.4 * Math.sin(elapsed * 3.2), 0, Math.PI * 2);
+          ctx.arc(e.headX, e.headY, 7.5 + 1.2 * e.lockBlend, 0, Math.PI * 2);
           ctx.fill();
-          ctx.globalAlpha = 1;
+          ctx.fillStyle = orbitColor;
           ctx.beginPath();
           ctx.arc(e.headX, e.headY, 4.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
           // Provenance badge in top-right corner
-          ctx.fillStyle = pal.muted;
-          ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.textAlign = 'right';
           const badge = live.isSimulating
             ? orbit.source === 'PACER'
@@ -1302,8 +1228,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.textAlign = 'left';
         }
 
-        ctx.fillStyle = pal.muted;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         const axisText = compact
           ? live.plain
@@ -1330,13 +1256,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         const fx = (f: number) => padL + (clamp(f, 0, CPC_F_MAX) / CPC_F_MAX) * plotW;
         const splitX = fx(CPC_F_SPLIT);
 
-        ctx.fillStyle = pal.lfShade;
+        ctx.fillStyle = fade(c.neutral, 0.08);
         ctx.fillRect(padL, padT, splitX - padL, plotH);
-        ctx.fillStyle = pal.hfShade;
+        ctx.fillStyle = fade(c.breath, 0.08);
         ctx.fillRect(splitX, padT, padL + plotW - splitX, plotH);
 
         // Band divider line at 0.10 Hz
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(splitX, padT);
@@ -1390,25 +1316,30 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
             ctx.beginPath();
             traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
-            ctx.strokeStyle = strokeHex;
-            ctx.globalAlpha = 0.25;
+            ctx.strokeStyle = fade(strokeHex, 0.25);
             ctx.lineWidth = 4.4;
             ctx.lineJoin = 'round';
             ctx.stroke();
 
-            ctx.globalAlpha = 0.95;
+            ctx.strokeStyle = fade(strokeHex, 0.95);
             ctx.lineWidth = 1.85;
             ctx.stroke();
             ctx.restore();
           };
 
-          drawBandSlice(padL, splitX - padL, pal.amber, pal.amberFillTop, pal.amberFillBot);
+          drawBandSlice(
+            padL,
+            splitX - padL,
+            c.heartSoft,
+            fade(c.heartSoft, c.isDark ? 0.34 : 0.26),
+            fade(c.heartSoft, 0.03)
+          );
           drawBandSlice(
             splitX,
             padL + plotW - splitX,
-            pal.teal,
-            pal.tealFillTop,
-            pal.tealFillBot
+            c.heart,
+            fade(c.heart, c.isDark ? 0.40 : 0.28),
+            fade(c.heart, 0.03)
           );
 
           // Bias-adjusted Welch MSC curve overlay
@@ -1417,7 +1348,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               sf.xs[i] = fx(sf.coherence.freqs[i]);
               sf.ys[i] = padT + plotH - clamp(sf.coherence.values[i], 0, 1) * plotH;
             }
-            ctx.strokeStyle = pal.cohStroke;
+            ctx.strokeStyle = c.neutral;
             ctx.lineWidth = 1.5;
             ctx.lineJoin = 'round';
             ctx.beginPath();
@@ -1431,20 +1362,20 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           const by = yCoupling(sf.coupling.sampleAt(bHz));
           ctx.save();
           ctx.setLineDash([3, 4]);
-          ctx.strokeStyle = accent;
+          ctx.strokeStyle = c.breath;
           ctx.beginPath();
           ctx.moveTo(bx, padT);
           ctx.lineTo(bx, padT + plotH);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = accent;
+          ctx.fillStyle = c.breath;
           ctx.beginPath();
           ctx.arc(bx, by, 3.6, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          ctx.fillStyle = accent;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.breathText;
+          setChartFont(ctx, 10, 'number', 500);
           const alignRight = bx > width - 105;
           ctx.textAlign = alignRight ? 'right' : 'left';
           ctx.fillText(
@@ -1463,7 +1394,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const coup = sf.coupling.sampleAt(freq);
 
             ctx.save();
-            ctx.strokeStyle = pal.gridStrong;
+            ctx.strokeStyle = c.gridStrong;
             ctx.setLineDash([2, 2]);
             ctx.beginPath();
             ctx.moveTo(px, padT);
@@ -1471,7 +1402,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             ctx.stroke();
             ctx.setLineDash([]);
 
-            ctx.fillStyle = pal.cohStroke;
+            ctx.fillStyle = c.neutral;
             ctx.beginPath();
             ctx.arc(px, padT + plotH - clamp(coh, 0, 1) * plotH, 3.2, 0, Math.PI * 2);
             ctx.fill();
@@ -1479,14 +1410,15 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             const probeTxt = live.plain
               ? `${(freq * 60).toFixed(1)}/min · sync ${Math.round(coh * 100)}%`
               : `${freq.toFixed(3)} Hz · MSC ${Math.round(coh * 100)}% · CPC ${Math.round(coup * 100)}%`;
+            setChartFont(ctx, 10, 'number', 500);
             const tw = ctx.measureText(probeTxt).width + 12;
             const boxX = clamp(px + 8, padL + 2, padL + plotW - tw - 2);
             const boxY = padT + 4;
-            ctx.fillStyle = pal.probeBg;
-            ctx.strokeStyle = pal.probeBorder;
+            ctx.fillStyle = c.tipBg;
+            ctx.strokeStyle = c.tipBorder;
             ctx.fillRect(boxX, boxY, tw, 18);
             ctx.strokeRect(boxX, boxY, tw, 18);
-            ctx.fillStyle = pal.textStrong;
+            ctx.fillStyle = c.ink;
             ctx.fillText(probeTxt, boxX + 6, boxY + 12);
             ctx.restore();
           }
@@ -1524,18 +1456,18 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.lineTo(sf.xs[n - 1], padT + plotH);
           ctx.closePath();
           const fg = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          fg.addColorStop(0, pal.fallbackTop);
-          fg.addColorStop(1, pal.fallbackBot);
+          fg.addColorStop(0, fade(c.muted, c.isDark ? 0.34 : 0.26));
+          fg.addColorStop(1, fade(c.muted, 0.03));
           ctx.fillStyle = fg;
           ctx.fill();
-          ctx.strokeStyle = pal.fallbackStroke;
+          ctx.strokeStyle = c.muted;
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
           ctx.stroke();
 
-          ctx.fillStyle = pal.muted;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.textAlign = 'center';
           ctx.fillText(
             live.isSimulating
@@ -1564,8 +1496,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
         // Collision-free LFC / HFC headers
         const lfcWidth = splitX - padL;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = pal.amber;
+        setChartFont(ctx, 10, 'body', 500);
+        ctx.fillStyle = c.heartSoftText;
         ctx.fillText(
           lfcWidth < 96
             ? live.plain
@@ -1577,7 +1509,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           padL + 4,
           padT - 7
         );
-        ctx.fillStyle = pal.teal;
+        ctx.fillStyle = c.heartText;
         ctx.fillText(
           compact
             ? live.plain
@@ -1590,7 +1522,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           padT - 7
         );
 
-        ctx.fillStyle = pal.muted;
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'center';
         [0, 0.1, 0.2, 0.3, 0.4].forEach(f =>
           ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : f.toFixed(1), fx(f), height - 8)
@@ -1607,15 +1540,15 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         const r = Math.max(24, Math.min(width * 0.31, dialH - 26));
         const angOf = (deg: number) => Math.PI + ((deg + 180) / 360) * Math.PI;
 
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.track;
         ctx.lineWidth = 8;
         ctx.lineCap = 'butt';
         ctx.beginPath();
         ctx.arc(cx, cy, r, Math.PI, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = pal.muted;
-        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'center';
         [-180, -90, 0, 90, 180].forEach(d => {
           const a = angOf(d);
@@ -1642,8 +1575,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           const targetSd = clamp((Math.sqrt(-2 * Math.log(R)) * 180) / Math.PI, 4, 90);
           e.spreadDeg = live.isFrozen ? targetSd : glide(e.spreadDeg, targetSd, 3.2, dt);
 
-          ctx.strokeStyle = accent;
-          ctx.globalAlpha = 0.34;
+          ctx.strokeStyle = fade(accent, 0.30 + 0.14 * e.lockBlend);
           ctx.lineWidth = 8;
           ctx.beginPath();
           ctx.arc(
@@ -1654,11 +1586,10 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             angOf(clamp(e.needleDeg + e.spreadDeg, -180, 180))
           );
           ctx.stroke();
-          ctx.globalAlpha = 1;
 
           const a = angOf(e.needleDeg);
           ctx.strokeStyle = accent;
-          ctx.lineWidth = 2.5;
+          ctx.lineWidth = 2.5 + 0.4 * e.lockBlend;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(cx, cy);
@@ -1669,8 +1600,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.fillStyle = accent;
           ctx.fill();
 
-          ctx.fillStyle = pal.textStrong;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.ink;
+          setChartFont(ctx, 10, 'number', 500);
           ctx.fillText(
             live.plain
               ? `Timing offset ${Math.round(spec.phaseDeg)}°`
@@ -1679,8 +1610,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             cy - r * 0.34
           );
         } else {
-          ctx.fillStyle = pal.muted;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = c.muted;
+          setChartFont(ctx, 10, 'body', 500);
           ctx.fillText(
             live.plain
               ? 'Appears after ~32 s of breathing'
@@ -1697,15 +1628,14 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         const tL = 30;
         const tW = Math.max(20, width - tL - 14);
 
-        ctx.strokeStyle = pal.grid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         ctx.strokeRect(tL, tTop, tW, tH);
 
         const thrY = tTop + tH - (live.lockThreshold / 100) * tH;
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = pal.amber;
-        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = fade(c.neutral, 0.65);
         ctx.beginPath();
         ctx.moveTo(tL, thrY);
         ctx.lineTo(tL + tW, thrY);
@@ -1731,13 +1661,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           ctx.lineTo(sf.xs[count - 1], tTop + tH);
           ctx.closePath();
           const tg = ctx.createLinearGradient(0, tTop, 0, tTop + tH);
-          tg.addColorStop(0, e.lockState.locked ? pal.amberFillTop : pal.cyanFillTop);
-          tg.addColorStop(1, e.lockState.locked ? pal.amberFillBot : pal.cyanFillBot);
+          tg.addColorStop(0, fade(c.heart, (c.isDark ? 0.30 : 0.22) + 0.12 * e.lockBlend));
+          tg.addColorStop(1, fade(c.heart, 0.03));
           ctx.fillStyle = tg;
           ctx.fill();
 
           ctx.strokeStyle = accent;
-          ctx.lineWidth = 1.75;
+          ctx.lineWidth = 1.75 + 0.4 * e.lockBlend;
           ctx.lineJoin = 'round';
           ctx.beginPath();
           traceMonotoneSpline(ctx, sf.xs, sf.ys, count);
@@ -1766,7 +1696,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               const px = tL + tW - secAgo * (tW / (CPC_TREND_LEN - 1));
               const py = tTop + tH - (clamp(v, 0, 100) / 100) * tH;
               ctx.save();
-              ctx.strokeStyle = pal.gridStrong;
+              ctx.strokeStyle = c.gridStrong;
               ctx.setLineDash([2, 2]);
               ctx.beginPath();
               ctx.moveTo(px, tTop);
@@ -1779,25 +1709,26 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               ctx.fill();
 
               const lbl = `-${secAgo}s · ${Math.round(v)}%`;
-              ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+              setChartFont(ctx, 10, 'number', 500);
               const tw = ctx.measureText(lbl).width + 10;
               const bx = clamp(px + 6, tL + 2, tL + tW - tw - 2);
               const by = tTop + 3;
-              ctx.fillStyle = pal.probeBg;
-              ctx.strokeStyle = pal.probeBorder;
-              ctx.fillRect(bx, by, tw, 15);
-              ctx.strokeRect(bx, by, tw, 15);
-              ctx.fillStyle = pal.textStrong;
-              ctx.fillText(lbl, bx + 5, by + 10);
+              ctx.fillStyle = c.tipBg;
+              ctx.strokeStyle = c.tipBorder;
+              ctx.fillRect(bx, by, tw, 16);
+              ctx.strokeRect(bx, by, tw, 16);
+              ctx.fillStyle = c.ink;
+              ctx.fillText(lbl, bx + 5, by + 11);
               ctx.restore();
             }
           }
         }
 
-        ctx.fillStyle = pal.muted;
-        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.fillText('100', 4, tTop + 8);
         ctx.fillText('0', 14, tTop + tH);
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           live.plain ? 'Sync · last 2 minutes' : `CPC · last 2 min (lock >= ${live.lockThreshold}%)`,
@@ -1807,7 +1738,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.textAlign = 'left';
       }
     },
-    [pal]
+    []
   );
 
   // -------------------------------------------------------------------------
@@ -1882,13 +1813,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       : null);
 
   const locked = ui.locked;
-  const accent = locked
-    ? isDarkMode
-      ? '#fbbf24'
-      : '#d97706'
-    : isDarkMode
-      ? '#22d3ee'
-      : '#0891b2';
+  const accent = chart.heartText;
   const cpcText = ui.cpc === null ? '--' : ui.cpc;
 
   const primaryProvenance =
@@ -1913,8 +1838,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   const confTextClass =
     ui.confidence === 'HIGH'
       ? isDarkMode
-        ? 'text-emerald-400'
-        : 'text-emerald-700'
+        ? 'text-teal-400'
+        : 'text-teal-700'
       : ui.confidence === 'MEDIUM'
         ? isDarkMode
           ? 'text-amber-300'
@@ -2069,8 +1994,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         <HeaderStatusReadout
           label={plain ? 'Sync' : 'CPC'}
           value={ui.isWarmingUp ? `${Math.round(ui.warmupPct)}` : cpcText}
-          unit={ui.isWarmingUp ? '% cal' : ui.cpc === null ? '' : '%'}
-          accentColor={ui.isWarmingUp ? '#94a3b8' : accent}
+          unit={ui.isWarmingUp ? (plain ? '% ready' : '% cal') : ui.cpc === null ? '' : '%'}
+          accentColor={ui.isWarmingUp ? chart.muted : accent}
         />
       }
       coachingPrefix={
@@ -2082,7 +2007,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               ? 'Phase locked'
               : 'Aligning'
       }
-      coachingAccentColor={ui.signalNoisy ? (isDarkMode ? '#fbbf24' : '#d97706') : accent}
+      coachingAccentColor={ui.signalNoisy ? chart.attentionText : accent}
       coachingCue={plain ? undefined : coachingCue}
     >
       {plain ? (
@@ -2231,7 +2156,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                       ? 'Stop the unified central Breath Pacer'
                       : 'Start the unified central Breath Pacer at 6.0 breaths/min (0.10 Hz)'
                   }
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                 />
               )}
@@ -2243,7 +2168,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                 step={5}
                 valueLabel={`${lockThreshold}%`}
                 onChange={setLockThreshold}
-                accent="amber"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
@@ -2256,7 +2181,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                     ? 'Soft chime when you get in sync (off by default)'
                     : 'Soft harmonic chime on 5 s confirmed lock (off by default)'
                 }
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
@@ -2273,7 +2198,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
         {/* Provenance, Confidence, & ARX Status Strip (Zero Truncation) */}
         <div
-          className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0 ${
+          className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] min-w-0 ${
             isDarkMode ? 'text-slate-400' : 'text-slate-600'
           }`}
         >
@@ -2309,8 +2234,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             <>
               <span aria-hidden="true">·</span>
               <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
-                {plain ? 'Breath-linked' : 'Resp-Coherent'} {Math.round(arx.respSharePct)}% (LF{' '}
-                {Math.round(arx.lfRespSharePct)}%)
+                {plain ? 'Breath-linked' : 'Resp-Coherent'}{' '}
+                <span className="font-mono tabular-nums">{Math.round(arx.respSharePct)}%</span> (LF{' '}
+                <span className="font-mono tabular-nums">{Math.round(arx.lfRespSharePct)}%</span>)
               </span>
               {arx.slowBreathMasqueradeFlag && (
                 <>
@@ -2325,7 +2251,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               {arx.gatingWindow === 'EARLY_EXPIRATION_PEAK' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                  <span className={isDarkMode ? 'text-teal-400' : 'text-teal-700'}>
                     {plain ? 'Exhale calming peak' : 'Early-Expiration Baroreflex Peak'}
                   </span>
                 </>
@@ -2338,7 +2264,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         {ui.isWarmingUp && (
           <div className="flex flex-col gap-1 min-w-0">
             <div
-              className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+              className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${
                 isDarkMode ? 'text-slate-400' : 'text-slate-600'
               }`}
             >
@@ -2347,7 +2273,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                   ? `Gathering smooth breathing cycles (${Math.round(ui.warmupSec)}s of 32s)...`
                   : `Welch MSC warmup: ${Math.round(ui.warmupSec)} / 32 s (requires >= 3 segments)`}
               </span>
-              <span>{Math.round(ui.warmupPct)}%</span>
+              <span className="font-mono tabular-nums">{Math.round(ui.warmupPct)}%</span>
             </div>
             <div
               className={`w-full h-1.5 rounded-full overflow-hidden ${
@@ -2369,7 +2295,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           onPointerMove={handleCanvasPointerMove}
           onPointerLeave={handleCanvasPointerLeave}
           className={`w-full h-60 rounded-xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+            isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
         >
           <CanvasStage
@@ -2379,6 +2305,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             isMinimized={isHidden}
             isPowered={isPowered}
             ariaLabel="Cardio-pulmonary ARX respiratory split, breath and RR phase orbit, coupling spectrum and phase gauge"
+            themed
           />
         </div>
 
@@ -2396,7 +2323,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                   : `Warming up (${Math.max(1, Math.ceil(32 - ui.warmupSec))} s)`
                 : copy.cpcSub
             }
-            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+            accentColor={chart.heartText}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -2441,7 +2368,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                       ? 'waiting for heartbeats'
                       : 'Awaiting live RR'
             }
-            accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+            accentColor={chart.breathText}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -2449,7 +2376,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         {/* Track 4: Galletly-Larsen n:1 Locking + Dornhorst Pulmonary Hydraulic Capacitance Lag */}
         {cpTrack4 && (
           <div
-            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums min-w-0 ${
+            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
               isDarkMode
                 ? 'bg-slate-900/45 border-slate-800 text-slate-300'
                 : 'bg-slate-50 border-slate-200 text-slate-700'
@@ -2462,13 +2389,15 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                   : `Galletly-Larsen ${cpTrack4.lockingRatioLabel} Lock`}
                 :
               </strong>{' '}
-              {cpTrack4.ready
-                ? plain
-                  ? `${cpTrack4.integerN} beats per breath (${Math.round(cpTrack4.phaseLockIndex * 100)}% steady)`
-                  : `${Math.round(cpTrack4.phaseLockIndex * 100)}% (n = ${cpTrack4.integerN}:1)`
-                : 'Warming up...'}{' '}
+              <span className="font-mono tabular-nums">
+                {cpTrack4.ready
+                  ? plain
+                    ? `${cpTrack4.integerN} beats per breath (${Math.round(cpTrack4.phaseLockIndex * 100)}% steady)`
+                    : `${Math.round(cpTrack4.phaseLockIndex * 100)}% (n = ${cpTrack4.integerN}:1)`
+                  : 'Warming up...'}
+              </span>{' '}
               <span
-                className={`text-[9px] uppercase tracking-wider ${
+                className={`text-[10px] uppercase tracking-wider ${
                   isDarkMode ? 'text-amber-400/80' : 'text-amber-700'
                 }`}
               >
@@ -2480,15 +2409,15 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               {hasRealRespForTrack4 ? (
                 <>
                   <strong
-                    className={
+                    className={`font-mono tabular-nums ${
                       cpTrack4.dornhorstLagBeats >= 1.8 && cpTrack4.dornhorstLagBeats <= 3.5
                         ? isDarkMode
-                          ? 'text-emerald-400'
-                          : 'text-emerald-700'
+                          ? 'text-teal-400'
+                          : 'text-teal-700'
                         : isDarkMode
                           ? 'text-amber-400'
                           : 'text-amber-700'
-                    }
+                    }`}
                   >
                     {cpTrack4.dornhorstLagBeats.toFixed(1)} beats (
                     {cpTrack4.dornhorstLagSec.toFixed(1)} s)
@@ -2503,7 +2432,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                       : 'shifted transit lag'}
                   ){' '}
                   <span
-                    className={`text-[9px] uppercase tracking-wider ${
+                    className={`text-[10px] uppercase tracking-wider ${
                       isDarkMode ? 'text-cyan-400/80' : 'text-cyan-700'
                     }`}
                   >
@@ -2512,7 +2441,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                 </>
               ) : (
                 <>
-                  <strong className={isDarkMode ? 'text-slate-500' : 'text-slate-500'}>--</strong> (
+                  <strong className={`font-mono ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>--</strong> (
                   {plain ? 'Needs live breathing input' : 'No live breath sensor'})
                 </>
               )}
@@ -2523,7 +2452,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         {/* Hardware-Only Coherence Memory Logging Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           <span
-            className={`text-[10px] font-mono leading-snug break-words ${
+            className={`text-[10px] leading-snug break-words ${
               isDarkMode ? 'text-slate-500' : 'text-slate-600'
             }`}
           >
@@ -2556,7 +2485,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                   : 'Log to Coherence Memory'
             }
             title={logDisabledReason}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
           />
         </div>

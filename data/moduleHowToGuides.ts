@@ -349,7 +349,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     steps: [
       'Start a gentle 10-second breath cycle (~5 s inhale, ~5 s exhale, 6 breaths/min).',
       'Watch the dominant spectral peak slide into the highlighted 0.10 Hz Mayer corridor.',
-      'Adjust your breath slightly slower (5.5 BPM) or faster (6.5 BPM) until the Baroreflex Lock indicator turns green.'
+      'Adjust your breath slightly slower (5.5 BPM) or faster (6.5 BPM) until the Baroreflex Lock indicator says Locked.'
     ]
   },
 
