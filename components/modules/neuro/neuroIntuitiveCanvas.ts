@@ -132,7 +132,7 @@ export function buildNeuroIntuitiveCoachingLine(params: {
   }
   if (deltaCap !== null && baselineAnchor !== null) {
     return {
-      tone: deltaCap >= -4 ? 'teal' : 'amber',
+      tone: deltaCap >= -4 ? 'teal' : 'sky',
       text:
         deltaCap >= 5
           ? `Battery is +${deltaCap} points above your saved mark (${Math.round(baselineAnchor)}) — plenty of calm focus available.`
@@ -215,9 +215,11 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
   const labelColor =
     isOffline || calibrating
       ? c.muted
-      : sqiGated || isLow
+      : sqiGated
         ? c.attentionText
-        : c.heartText;
+        : isLow
+          ? c.heartSoftText
+          : c.heartText;
 
   const safeDt = clamp(safeNum(dt, 0.016), 0.001, 0.1);
   displayCapRef.current = glide(displayCapRef.current, calibrating ? 0 : cap, 2.6, safeDt);
@@ -283,7 +285,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
       const arcCol = sqiGated
         ? c.attention
         : isLow
-          ? c.attention
+          ? c.heartSoft
           : atGoal ? c.goal : c.heart;
       const grad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
       grad.addColorStop(0, fade(arcCol, 0.55));
@@ -380,7 +382,7 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
   const c = getChartColors();
   const latestVal = trace.length > 0 ? trace[trace.length - 1] : reserveGate;
   const isLow = !calibrating && !isOffline && classifyCapacitanceTier(latestVal, reserveGate) === 'LOW';
-  const lineCol = isOffline || calibrating ? c.muted : sqiGated || isLow ? c.attention : c.heart;
+  const lineCol = isOffline || calibrating ? c.muted : sqiGated ? c.attention : isLow ? c.heartSoft : c.heart;
 
   const left = 32;
   const right = width - 12;

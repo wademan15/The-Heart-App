@@ -608,8 +608,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
                         : 'text-teal-700'
                       : trendDir === 'down'
                         ? isDarkMode
-                          ? 'text-amber-300'
-                          : 'text-amber-700'
+                          ? 'text-sky-300'
+                          : 'text-sky-700'
                         : subtleText
                   }`}
                 >

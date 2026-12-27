@@ -664,7 +664,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Harmonic Drone',
     shortTitle: 'Harmonic Drone',
     howTo: {
-      summary: 'Pairs a Harmonic Alignment dial with heart-paced Resonance Rings and a 60-second drift path tuned to calm mood soundscapes.',
+      summary: 'Pairs a Harmonic Alignment dial with a heart Tuning Line and a 60-second drift path tuned to calm mood soundscapes.',
       target: 'In Tune alignment with slow, steady breathing and stereo headphones',
       steps: [
         'Put on stereo headphones, choose Earth Calm, Warm Fifths, Golden Flow, or Bright Air, and tap Start Harmonic Drone.',

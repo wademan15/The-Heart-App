@@ -80,9 +80,7 @@ export function computeLorenzIntuitiveSummary(
         : 'slate'
       : state === 'ORBIT'
         ? 'teal'
-        : state === 'STRUCTURED'
-          ? 'sky'
-          : 'amber';
+        : 'sky';
 
   const shapeCharacter = !ready
     ? 'Gathering Beats'
@@ -189,7 +187,7 @@ export function buildLorenzIntuitiveCoaching(args: {
     };
   }
   return {
-    tone: summary.shapeCharacter === 'Open Loose Cloud' ? 'amber' : 'sky',
+    tone: 'sky',
     text: 'Slow 6-breaths-per-minute breathing gently gathers the scattered cloud into one smooth looping ring.'
   };
 }

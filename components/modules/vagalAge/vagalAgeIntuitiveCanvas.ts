@@ -162,7 +162,7 @@ export function drawVagalAgeHeroDialCanvas({
   } else if (hasLatest) {
     // Shift left/right around 0.62: younger delta fills more of the recovery ring
     fillFrac = Math.max(0.18, Math.min(0.96, 0.62 - ageDelta * 0.025));
-    arcColor = ageDelta <= 2 ? c.heart : ageDelta <= 8 ? c.heartSoft : c.attention;
+    arcColor = ageDelta <= 2 ? c.heart : c.heartSoft;
   } else if (hasLiveSignal) {
     fillFrac = Math.max(0.08, Math.min(0.95, warmupProgress));
     arcColor = c.muted;

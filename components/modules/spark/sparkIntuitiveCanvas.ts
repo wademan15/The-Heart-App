@@ -71,7 +71,7 @@ export function computeSparkIntuitiveSummary(args: {
     } else {
       // Quick for whom? Only a saved rest can say that
       tierLabel = activeBaseline ? 'Quicker Than Rest' : 'Short Gap';
-      tierTone = activeBaseline ? 'amber' : 'sky';
+      tierTone = 'sky';
     }
   } else if (sensorUnsupported) {
     tierLabel = 'Dual Stream Needed';
@@ -107,7 +107,7 @@ export function computeSparkIntuitiveSummary(args: {
       directionTone = 'teal';
     } else if (slope < -0.8) {
       directionValue = 'Speeding Up';
-      directionTone = 'amber';
+      directionTone = 'sky';
     } else {
       directionValue = 'Holding Steady';
       directionTone = 'sky';
@@ -262,7 +262,9 @@ export function drawSparkRelaxedDialCanvas(
       ? c.muted
       : tierTone === 'amber'
         ? c.attention
-        : c.heart;
+        : tierTone === 'sky'
+          ? c.heartSoft
+          : c.heart;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
   grad.addColorStop(0, fade(arcColor, 0.55));
   grad.addColorStop(1, arcColor);

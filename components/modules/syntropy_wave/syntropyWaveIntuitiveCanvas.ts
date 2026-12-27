@@ -58,11 +58,11 @@ export function computeSyntropyWaveIntuitiveSummary(args: {
         break;
       case 'ENTROPIC_DISPERSION':
         regimeBadge = 'Scattered Drift';
-        tierTone = 'amber';
+        tierTone = 'sky';
         break;
       case 'RIGID_LOCK':
         regimeBadge = 'Too Rigid';
-        tierTone = 'amber';
+        tierTone = 'sky';
         break;
       default:
         regimeBadge = 'Warming Up';
@@ -160,7 +160,7 @@ export function buildSyntropyWaveIntuitiveCoaching(args: {
     };
   }
   return {
-    tone: summary.regimeBadge === 'Scattered Drift' ? 'amber' : 'sky',
+    tone: 'sky',
     text: 'Try the 6/min Breath Guide to balance your heartbeat between rigid lock and scattered chaos.'
   };
 }

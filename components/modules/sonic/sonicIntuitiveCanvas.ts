@@ -137,7 +137,7 @@ export function computeSonicIntuitiveSummary(
       tierTone = 'sky';
     } else {
       tierLabel = 'Wobbly / Breathy';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   }
 

@@ -212,7 +212,7 @@ export function drawBreathHeartSyncDial(params: {
         ? c.goal
         : syncPct >= 50
           ? c.heart
-          : c.attention;
+          : c.heartSoft;
 
   // Outer sync track
   ctx.lineWidth = 6.5;

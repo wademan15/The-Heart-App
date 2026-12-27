@@ -37,6 +37,7 @@ import {
   ActionToggleButton,
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
+import { useChartColors } from '../../../hooks/useChartColors';
 import type { TelemetryEventRow } from './TelemetryIntuitiveBento';
 
 export type TelemetryViewMode = 'FOCUS' | 'LAB';
@@ -229,6 +230,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
   mutedText,
   strongText
 }) => {
+  const chart = useChartColors();
   return (
       <div className="flex flex-col gap-3.5 min-w-0">
         {/* SQI Protection Gate Banner (Pillar 3 — connected hardware strap only) */}
@@ -238,8 +240,8 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
               sqiEval.contactPoor
                 ? isDarkMode
-                  ? 'border-rose-500/45 bg-rose-950/35 text-rose-200'
-                  : 'border-rose-400 bg-rose-50 text-rose-900'
+                  ? 'border-amber-500/45 bg-amber-950/35 text-amber-200'
+                  : 'border-amber-400 bg-amber-50 text-amber-900'
                 : isDarkMode
                 ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
                 : 'border-amber-400 bg-amber-50 text-amber-900'
@@ -279,7 +281,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -350,7 +352,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                     ? 'Copy report'
                     : 'Copy JSON'
                 }
-                accent={copyState === 'failed' ? 'rose' : 'emerald'}
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Copy structured telemetry snapshot with explicit real-vs-simulated provenance"
               />
@@ -378,7 +380,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                     onClick={silenceAllAudio}
                     icon={<VolumeX size={11} />}
                     label="Silence All"
-                    accent="rose"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                   />
                 )}
@@ -424,7 +426,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                   type="button"
                   disabled={masterMuted}
                   onClick={onPreviewTone}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-mono shrink-0 disabled:opacity-45 ${
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] shrink-0 disabled:opacity-45 ${
                     isDarkMode
                       ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                       : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -466,7 +468,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                   type="button"
                   disabled={masterMuted}
                   onClick={handleSpeakCheck}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-mono shrink-0 disabled:opacity-45 ${
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] shrink-0 disabled:opacity-45 ${
                     isDarkMode
                       ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                       : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -488,12 +490,12 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 className={`shrink-0 mt-0.5 ${
                   provenance.isRealHardware
                     ? isDarkMode
-                      ? 'text-emerald-400'
-                      : 'text-emerald-700'
+                      ? 'text-teal-400'
+                      : 'text-teal-700'
                     : provenance.sourceKind === 'SIMULATOR'
                     ? isDarkMode
-                      ? 'text-violet-400'
-                      : 'text-violet-700'
+                      ? 'text-sky-400'
+                      : 'text-sky-700'
                     : provenance.sourceKind === 'OPTICAL_PPG'
                     ? isDarkMode
                       ? 'text-amber-400'
@@ -509,7 +511,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                     {copy.pipelineLabel}
                   </span>
                   <span
-                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9px] font-mono font-semibold tracking-wider ${sourceBadge.cls}`}
+                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider ${sourceBadge.cls}`}
                   >
                     {sourceBadge.label}
                   </span>
@@ -520,7 +522,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] min-w-0">
               <span
                 className="flex items-center gap-1"
                 title={
@@ -571,8 +573,8 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                   className={
                     hasWebBluetooth
                       ? isDarkMode
-                        ? 'text-emerald-400'
-                        : 'text-emerald-700'
+                        ? 'text-teal-400'
+                        : 'text-teal-700'
                       : isDarkMode
                       ? 'text-amber-400'
                       : 'text-amber-700'
@@ -593,13 +595,13 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
           {/* Explicit Warmup Progress Bar (never shows misleading 0% or 100% before initial beats) */}
           {sqiEval.isWarmingUp && (
             <div className="flex flex-col gap-1 pt-1">
-              <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${mutedText}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${mutedText}`}>
                 <span>
                   {isIntuitive
                     ? 'Warming up sensor readout — waiting for first steady heartbeats'
                     : 'Warming up beat buffer before unlocking SQI & artifact gating'}
                 </span>
-                <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
+                <span className={`font-mono tabular-nums ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
                   {sqiEval.warmupBeats} / {sqiEval.warmupTargetBeats} beats
                 </span>
               </div>
@@ -617,14 +619,14 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
         <div className={`p-3 rounded-xl border flex flex-col gap-2 min-w-0 ${surfaceClass}`}>
           <div className="flex flex-wrap items-center justify-between text-[11px] gap-2 min-w-0">
             <span className={`flex items-center gap-1.5 font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-              <ShieldCheck size={13} className={isDarkMode ? 'text-emerald-400' : 'text-emerald-600'} />
+              <ShieldCheck size={13} className={isDarkMode ? 'text-teal-400' : 'text-teal-600'} />
               <span>{copy.stripTitle}</span>
             </span>
-            <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] ${mutedText}`}>
+            <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] ${mutedText}`}>
               <span className="flex items-center gap-1">
                 <span
                   className="inline-block w-3 h-0.5 rounded"
-                  style={{ background: isDarkMode ? '#34d399' : '#059669' }}
+                  style={{ background: chart.heart }}
                 />
                 {isIntuitive ? 'Quality' : 'SQI %'}
               </span>
@@ -632,7 +634,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 <span className="flex items-center gap-1">
                   <span
                     className="inline-block w-3 h-0.5 rounded"
-                    style={{ background: isDarkMode ? '#a78bfa' : '#6d28d9' }}
+                    style={{ background: chart.neutral }}
                   />
                   {isIntuitive ? 'data rate' : 'pkt/s'}
                 </span>
@@ -640,7 +642,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               <span className="flex items-center gap-1">
                 <span
                   className="inline-block w-3 border-t border-dashed"
-                  style={{ borderColor: isDarkMode ? '#34d399' : '#059669' }}
+                  style={{ borderColor: chart.zoneText }}
                 />
                 {isIntuitive ? 'good line (80%)' : '80% HRV floor'}
               </span>
@@ -658,6 +660,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               maxFps={60}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel={
                 isIntuitive
                   ? 'Signal quality over the last minute'
@@ -667,30 +670,30 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
           </div>
 
           {/* Cached 60 s Aggregate Strip (computed outside 60 fps canvas loop) */}
-          <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1 border-t text-[10px] font-mono tabular-nums ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'} ${mutedText}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1 border-t text-[10px] ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'} ${mutedText}`}>
             <span>
               {isIntuitive ? '60s avg:' : 'Mean SQI:'}{' '}
-              <strong className={strongText}>
+              <strong className={`font-mono tabular-nums ${strongText}`}>
                 {historySummary.meanSqi !== null ? `${Math.round(historySummary.meanSqi)}%` : '--'}
               </strong>
               {historySummary.minSqi !== null && (
-                <span> (min {Math.round(historySummary.minSqi)}%)</span>
+                <span className="font-mono tabular-nums"> (min {Math.round(historySummary.minSqi)}%)</span>
               )}
             </span>
             <span>
               {isIntuitive ? 'Clean time:' : '>=80% share:'}{' '}
-              <strong className={strongText}>
+              <strong className={`font-mono tabular-nums ${strongText}`}>
                 {historySummary.goodSharePct !== null ? `${Math.round(historySummary.goodSharePct)}%` : '--'}
               </strong>
             </span>
             {provenance.isRealHardware ? (
               <span>
                 {isIntuitive ? 'Avg packets:' : 'Mean link:'}{' '}
-                <strong className={strongText}>
+                <strong className={`font-mono tabular-nums ${strongText}`}>
                   {historySummary.meanPps !== null ? `${historySummary.meanPps.toFixed(1)} pkt/s` : '--'}
                 </strong>
                 {historySummary.dropoutSeconds > 0 && (
-                  <span className={isDarkMode ? 'text-rose-400' : 'text-rose-700'}>
+                  <span className={`font-mono tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
                     {' '}· {historySummary.dropoutSeconds}s drop
                   </span>
                 )}
@@ -724,25 +727,13 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             sublabel={sqiSub}
             provenance={sqiProv}
             accentColor={
-              sqiEval.grade === 'CRITICAL'
-                ? isDarkMode
-                  ? '#fb7185'
-                  : '#e11d48'
-                : sqiEval.grade === 'CAUTION' || sqiEval.grade === 'STALE'
-                ? isDarkMode
-                  ? '#fbbf24'
-                  : '#d97706'
+              sqiEval.grade === 'CRITICAL' || sqiEval.grade === 'CAUTION' || sqiEval.grade === 'STALE'
+                ? chart.attention
                 : sqiEval.grade === 'WARMING_UP'
-                ? isDarkMode
-                  ? '#38bdf8'
-                  : '#0284c7'
+                ? chart.heartSoft
                 : sqiEval.grade === 'STANDBY'
-                ? isDarkMode
-                  ? '#94a3b8'
-                  : '#64748b'
-                : isDarkMode
-                ? '#34d399'
-                : '#059669'
+                ? chart.muted
+                : chart.heart
             }
             isDarkMode={isDarkMode}
             tooltip={
@@ -771,12 +762,8 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             provenance={batteryProv}
             accentColor={
               provenance.batteryPctMeasured !== null && provenance.batteryPctMeasured <= 20
-                ? isDarkMode
-                  ? '#fb7185'
-                  : '#e11d48'
-                : isDarkMode
-                ? '#34d399'
-                : '#059669'
+                ? chart.attention
+                : chart.neutral
             }
             isDarkMode={isDarkMode}
           />
@@ -791,7 +778,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 ? 'How many raw heart-signal samples arrive each second.'
                 : 'Raw ECG sample rate. Measured means counted from live PMD frames; Model indicates synthetic simulator rate.'
             }
-            accentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -800,7 +787,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             unit={accUnit}
             sublabel={accSub}
             provenance={accProv}
-            accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+            accentColor={chart.heartSoft}
             isDarkMode={isDarkMode}
           />
 
@@ -822,7 +809,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                     : 'No BLE transport'
                 }
                 provenance={transportProv}
-                accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+                accentColor={chart.neutral}
                 isDarkMode={isDarkMode}
               />
               <MetricReadout
@@ -830,7 +817,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 value={provenance.hasStream ? `${beatCount}` : '--'}
                 sublabel={beatSub}
                 provenance={beatProv}
-                accentColor={isDarkMode ? '#fb7185' : '#e11d48'}
+                accentColor={chart.heart}
                 isDarkMode={isDarkMode}
               />
             </>
@@ -846,11 +833,11 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 <span>{copy.clockTitle}</span>
               </span>
               <span
-                className={`text-[10px] font-mono uppercase tracking-wider ${
+                className={`text-[10px] uppercase tracking-wider ${
                   clockHealth.grade === 'LOCKED_LOW_JITTER'
                     ? isDarkMode
-                      ? 'text-emerald-400'
-                      : 'text-emerald-700'
+                      ? 'text-teal-400'
+                      : 'text-teal-700'
                     : clockHealth.grade === 'CLIPPING_WARNING' || clockHealth.grade === 'ELEVATED_JITTER'
                     ? isDarkMode
                       ? 'text-amber-400'
@@ -866,7 +853,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className={`min-w-0 break-words ${mutedText}`}>
                 Crystal Lock:{' '}
                 <strong className={strongText}>
@@ -875,20 +862,20 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               </div>
               <div className={`min-w-0 break-words ${mutedText}`}>
                 BLE Latency:{' '}
-                <strong className={strongText}>
+                <strong className={`font-mono tabular-nums ${strongText}`}>
                   {clockHealth.bleLatencyMs !== null ? `${clockHealth.bleLatencyMs.toFixed(1)} ms` : '--'}
                 </strong>
               </div>
               <div className={`min-w-0 break-words ${mutedText}`}>
                 BLE Jitter:{' '}
                 <strong
-                  className={
+                  className={`font-mono tabular-nums ${
                     (clockHealth.bleJitterMs ?? 0) > 25
                       ? isDarkMode
                         ? 'text-amber-400'
                         : 'text-amber-700'
                       : strongText
-                  }
+                  }`}
                 >
                   {clockHealth.bleJitterMs !== null ? `${clockHealth.bleJitterMs.toFixed(1)} ms` : '--'}
                 </strong>
@@ -896,18 +883,18 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               <div className={`min-w-0 break-words ${mutedText}`}>
                 ACC Range:{' '}
                 <strong
-                  className={
+                  className={`font-mono tabular-nums ${
                     clockHealth.accClippedSamples > 0
                       ? isDarkMode
                         ? 'text-amber-400'
                         : 'text-amber-700'
                       : strongText
-                  }
+                  }`}
                 >
                   {clockHealth.accRangeG !== null ? `±${clockHealth.accRangeG}G` : '--'}
                 </strong>
                 {clockHealth.accClippedSamples > 0 && (
-                  <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>
+                  <span className={`font-mono tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
                     {' '}({clockHealth.accClippedSamples} clip)
                   </span>
                 )}
@@ -915,8 +902,12 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             </div>
 
             {(clockHealth.firmware || clockHealth.pmdMessage) && (
-              <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono pt-1 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'} ${mutedText}`}>
-                {clockHealth.firmware && <span>Firmware: {clockHealth.firmware}</span>}
+              <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] pt-1 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'} ${mutedText}`}>
+                {clockHealth.firmware && (
+                  <span>
+                    Firmware: <span className="font-mono">{clockHealth.firmware}</span>
+                  </span>
+                )}
                 {clockHealth.pmdMessage && <span className="break-words">{clockHealth.pmdMessage}</span>}
               </div>
             )}
@@ -934,11 +925,11 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 className={`text-[10px] font-mono tabular-nums ${
                   sanitizerReport.epochRejected
                     ? isDarkMode
-                      ? 'text-rose-400'
-                      : 'text-rose-700'
+                      ? 'text-amber-400'
+                      : 'text-amber-700'
                     : isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
+                    ? 'text-teal-400'
+                    : 'text-teal-700'
                 }`}
               >
                 {sanitizerReport.epochRejected
@@ -947,18 +938,18 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className={`min-w-0 break-words ${mutedText}`}>
                 Type A/B:{' '}
-                <strong className={strongText}>
+                <strong className={`font-mono tabular-nums ${strongText}`}>
                   {sanitizerReport.typeACount}A / {sanitizerReport.typeBCount}B
                 </strong>
               </div>
               <div className={`min-w-0 break-words ${mutedText}`}>
                 Spline &lt;=4:{' '}
-                <strong className={strongText}>{sanitizerReport.splineRepairedCount}</strong>
+                <strong className={`font-mono tabular-nums ${strongText}`}>{sanitizerReport.splineRepairedCount}</strong>
                 {sanitizerReport.maxConsecutiveEctopic > 4 && (
-                  <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>
+                  <span className={`font-mono tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
                     {' '}(run {sanitizerReport.maxConsecutiveEctopic})
                   </span>
                 )}
@@ -980,18 +971,18 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
               <div className={`min-w-0 break-words ${mutedText}`}>
                 PVC Tap:{' '}
                 <strong
-                  className={
+                  className={`font-mono tabular-nums ${
                     sanitizerReport.pvcCount > 0
                       ? isDarkMode
                         ? 'text-amber-400'
                         : 'text-amber-700'
                       : strongText
-                  }
+                  }`}
                 >
                   {sanitizerReport.pvcCount}
                 </strong>
                 {sanitizerReport.pvcCount > 0 && (
-                  <span>
+                  <span className="font-mono tabular-nums">
                     {' '}· TO {sanitizerReport.turbulenceOnset.toFixed(1)}% · TS{' '}
                     {sanitizerReport.turbulenceSlope.toFixed(1)}
                   </span>
@@ -1001,7 +992,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
 
             {sanitizerReport.prvDivergenceFlag && (
               <div
-                className={`text-[10px] font-mono rounded-lg border px-2 py-1 break-words ${
+                className={`text-[10px] rounded-lg border px-2 py-1 break-words ${
                   isDarkMode
                     ? 'border-amber-500/35 bg-amber-950/25 text-amber-200'
                     : 'border-amber-300 bg-amber-50 text-amber-900'
@@ -1025,8 +1016,8 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 <span
                   className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded border ${
                     isDarkMode
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                      ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
+                      : 'border-teal-400 bg-teal-50 text-teal-800'
                   }`}
                   title={`Last real-hardware verified pass on ${savedHardwareCheck.deviceName}`}
                 >
@@ -1041,7 +1032,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                   onClick={handleClearSavedCheck}
                   icon={<Trash2 size={11} />}
                   label="Clear Saved"
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title="Clear persisted real-hardware verification record"
                 />
@@ -1050,7 +1041,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 <ActionToggleButton
                   onClick={cancelCheck}
                   label="Cancel"
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                 />
               ) : (
@@ -1113,7 +1104,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
             <div className="flex flex-col gap-1 min-w-0">
               <div
                 className="text-xs font-bold leading-snug break-words"
-                style={{ color: checkResult.pass ? '#10b981' : '#f59e0b' }}
+                style={{ color: checkResult.pass ? chart.heartText : chart.attentionText }}
               >
                 {checkResult.pass
                   ? isIntuitive
@@ -1153,7 +1144,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
           )}
 
           {!canPersistHardware && provenance.hasStream && (
-            <div className={`text-[10px] font-mono leading-snug break-words ${mutedText}`}>
+            <div className={`text-[10px] leading-snug break-words ${mutedText}`}>
               Persistence policy: verification records only save from clean, live BLE hardware (never simulator or gated epochs).
             </div>
           )}
@@ -1167,7 +1158,7 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                   : 'Polar H10 exposes Battery (0x180F), HRM (0x2A37), ECG & ACC PMD via Web Bluetooth.'}
               </span>
             </span>
-            <span className="flex items-center gap-1 shrink-0 font-mono">
+            <span className="flex items-center gap-1 shrink-0">
               <Activity size={11} />
               <span>{isIntuitive ? 'high-detail heart signal' : '24-bit µV ECG frames'}</span>
             </span>
@@ -1203,19 +1194,19 @@ export const TelemetryEmpiricalBento: React.FC<TelemetryEmpiricalBentoProps> = (
                 events.map((e, idx) => (
                   <div
                     key={`${e.t}-${e.kind}-${idx}`}
-                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums min-w-0"
+                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10px] min-w-0"
                   >
-                    <span className={`shrink-0 ${mutedText}`}>{fmtClock(e.t)}</span>
+                    <span className={`shrink-0 font-mono tabular-nums ${mutedText}`}>{fmtClock(e.t)}</span>
                     <span
                       className={`leading-snug break-words min-w-0 flex-1 ${
                         e.kind === 'connect' || (e.kind === 'contact' && e.text.includes('restored'))
                           ? isDarkMode
-                            ? 'text-emerald-400'
-                            : 'text-emerald-700'
+                            ? 'text-teal-400'
+                            : 'text-teal-700'
                           : e.kind === 'disconnect' || e.kind === 'contact'
                           ? isDarkMode
-                            ? 'text-rose-400'
-                            : 'text-rose-700'
+                            ? 'text-amber-400'
+                            : 'text-amber-700'
                           : isDarkMode
                           ? 'text-amber-300'
                           : 'text-amber-700'

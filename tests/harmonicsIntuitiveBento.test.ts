@@ -116,7 +116,7 @@ test('Heart Music summary rewards natural swing and enforces flat-RR rigidity ca
   });
   assert.ok(rigid.musicSweetnessPct !== null && rigid.musicSweetnessPct <= 42, `expected <=42, got ${rigid.musicSweetnessPct}`);
   assert.equal(rigid.tierLabel, 'Needs Breath Swing');
-  assert.equal(rigid.tierTone, 'amber');
+  assert.equal(rigid.tierTone, 'sky');
 
   const standby = computeHarmonicsIntuitiveSummary({
     isSettled: false,

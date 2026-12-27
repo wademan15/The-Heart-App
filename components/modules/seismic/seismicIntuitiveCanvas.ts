@@ -91,7 +91,7 @@ export function computeSeismicIntuitiveSummary(args: {
       tierTone = 'sky';
     } else {
       tierLabel = 'Soft / Moving';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   } else if (sensorMissing) {
     tierLabel = 'Needs Motion Strap';
@@ -222,7 +222,7 @@ export function buildSeismicIntuitiveCoaching(args: {
     };
   }
   return {
-    tone: (summary.valveClarityPct ?? 0) < 48 ? 'amber' : 'sky',
+    tone: 'sky',
     text: 'Rest your back and soften your exhale to bring both chest taps into clearer focus.'
   };
 }
@@ -269,7 +269,9 @@ export function drawSeismicValveClarityDialCanvas(
         ? c.goal
         : tierTone === 'amber'
           ? c.attention
-          : c.heart;
+          : tierTone === 'sky'
+            ? c.heartSoft
+            : c.heart;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
   grad.addColorStop(0, fade(arcColor, 0.55));
   grad.addColorStop(1, arcColor);

@@ -79,7 +79,7 @@ export function computeVascularIntuitiveSummary(args: {
       tierTone = 'sky';
     } else {
       tierLabel = 'Tense / Faster';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   } else if (gate.thermalCooling) {
     tierLabel = 'Cooling Flash';

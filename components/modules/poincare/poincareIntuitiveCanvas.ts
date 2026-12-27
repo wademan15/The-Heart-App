@@ -92,7 +92,7 @@ export function translateCloudShapeIntuitive(
       return {
         label: 'Tight Cluster · Focused',
         summary: 'Compact beat spacing typical of high concentration or tension.',
-        tone: 'amber'
+        tone: 'sky'
       };
     case 'SIDE_LOBE':
     case 'ISLAND':

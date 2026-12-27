@@ -9,7 +9,7 @@ import type { TunerOperationalEval } from '../../../services/tunerDsp.ts';
 import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type PlanetaryMoodFamily = 'EARTH' | 'COSMIC' | 'FLOW' | 'INSIGHT';
-export type PlanetaryIntuitiveStageMode = 'rings' | 'drift';
+export type PlanetaryIntuitiveStageMode = 'line' | 'drift';
 export type PlanetaryCoachingTone = 'teal' | 'amber' | 'slate' | 'sky' | 'rose' | 'neutral';
 
 export interface PlanetaryLiveCoaching {
@@ -120,7 +120,7 @@ export function computePlanetaryIntuitiveSummary(
       tierTone = 'sky';
     } else {
       tierLabel = 'Gentle Drift';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   }
 
@@ -203,7 +203,7 @@ export function buildPlanetaryIntuitiveCoaching(
   }
   if (input.nearestTargetBpm !== null && input.nearestDeltaBpm !== null) {
     return {
-      text: `Easy exhales gently guide your heart rate toward the ${moodLabel} ring (${input.nearestTargetBpm.toFixed(0)} beats/min).`,
+      text: `Easy exhales gently guide your heart rate toward the ${moodLabel} note (${input.nearestTargetBpm.toFixed(0)} beats/min).`,
       tone: 'sky'
     };
   }

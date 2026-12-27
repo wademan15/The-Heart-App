@@ -64,7 +64,7 @@ test('Voice Mirror summary scores wobbly breathy hum in amber tier and handles i
 
   assert.ok(wobbly.humCalmPct !== null && wobbly.humCalmPct < 48);
   assert.equal(wobbly.tierLabel, 'Wobbly / Breathy');
-  assert.equal(wobbly.tierTone, 'amber');
+  assert.equal(wobbly.tierTone, 'sky');
   assert.equal(wobbly.heartSyncDisplay, '84% in step');
 
   const idle = computeSonicIntuitiveSummary({

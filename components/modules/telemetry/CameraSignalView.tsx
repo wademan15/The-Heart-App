@@ -10,7 +10,7 @@ export const CameraSignalView: React.FC<{
 }> = ({ wrapper, isIntuitive }) => {
   const { camera, source } = usePhoneSensor();
   const muted = wrapper.isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const tile = `rounded-xl border p-3 ${wrapper.isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-white'}`;
+  const tile = `rounded-xl border p-3 heart-bento-card ${wrapper.isDarkMode ? 'border-slate-800' : 'border-slate-200'}`;
   const pct = (x: number | undefined) => (x === undefined ? '--' : `${Math.round(x * 100)}%`);
   const rows: [string, string][] = [
     [isIntuitive ? 'Pulse clarity' : 'Pulse quality, 10 s', pct(camera?.quality)],

@@ -103,12 +103,7 @@ function getTierBadgeClasses(tone: TelemetryIntuitiveSummary['tierTone'], isDark
       ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
       : 'border-sky-500/45 bg-sky-50 text-sky-800';
   }
-  if (tone === 'rose') {
-    return isDarkMode
-      ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-      : 'border-rose-500/45 bg-rose-50 text-rose-800';
-  }
-  if (tone === 'amber') {
+  if (tone === 'rose' || tone === 'amber') {
     return isDarkMode
       ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
       : 'border-amber-500/45 bg-amber-50 text-amber-800';
@@ -195,26 +190,21 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
     onStartCheck();
   };
 
-  const pillBtn = (active: boolean, accent: 'cyan' | 'emerald' | 'amber' | 'rose' = 'cyan') => {
+  const pillBtn = (active: boolean, accent: 'cyan' | 'teal' | 'amber' = 'cyan') => {
     if (!active) {
       return isDarkMode
         ? 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-600'
         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
     }
-    if (accent === 'emerald') {
+    if (accent === 'teal') {
       return isDarkMode
-        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-        : 'border-emerald-500 bg-emerald-50 text-emerald-900';
+        ? 'border-teal-500/50 bg-teal-500/15 text-teal-200'
+        : 'border-teal-500 bg-teal-50 text-teal-900';
     }
     if (accent === 'amber') {
       return isDarkMode
         ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
         : 'border-amber-500 bg-amber-50 text-amber-900';
-    }
-    if (accent === 'rose') {
-      return isDarkMode
-        ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
-        : 'border-rose-500 bg-rose-50 text-rose-900';
     }
     return isDarkMode
       ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
@@ -222,13 +212,11 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
   };
 
   const barFill =
-    summary.tierTone === 'rose'
-      ? isDarkMode ? 'bg-rose-400' : 'bg-rose-600'
-      : summary.tierTone === 'amber'
-        ? isDarkMode ? 'bg-amber-400' : 'bg-amber-500'
-        : summary.tierTone === 'sky'
-          ? isDarkMode ? 'bg-sky-400' : 'bg-sky-600'
-          : isDarkMode ? 'bg-teal-400' : 'bg-teal-600';
+    summary.tierTone === 'rose' || summary.tierTone === 'amber'
+      ? isDarkMode ? 'bg-amber-400' : 'bg-amber-500'
+      : summary.tierTone === 'sky'
+        ? isDarkMode ? 'bg-sky-400' : 'bg-sky-600'
+        : isDarkMode ? 'bg-teal-400' : 'bg-teal-600';
 
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
@@ -242,8 +230,8 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                 onClick={onCancelCheck}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   isDarkMode
-                    ? 'border-rose-500/60 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
-                    : 'border-rose-500 bg-rose-600 text-white hover:bg-rose-700'
+                    ? 'border-amber-500/60 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+                    : 'border-amber-500 bg-amber-600 text-white hover:bg-amber-700'
                 }`}
               >
                 <ClipboardCheck size={13} />
@@ -265,8 +253,8 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
                   isDarkMode
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                    : 'bg-teal-600 hover:bg-teal-700 text-white'
                 }`}
               >
                 <ClipboardCheck size={13} />
@@ -342,7 +330,7 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
             <button
               type="button"
               onClick={onCopyJson}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copyState === 'copied', copyState === 'failed' ? 'rose' : 'emerald')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copyState === 'copied', copyState === 'failed' ? 'amber' : 'teal')}`}
             >
               {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
               {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy Failed' : 'Copy Summary'}
@@ -371,7 +359,7 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                 <button
                   type="button"
                   onClick={onSilenceAllAudio}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${pillBtn(true, 'rose')}`}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${pillBtn(true, 'amber')}`}
                 >
                   Silence All
                 </button>
@@ -465,6 +453,7 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
               maxFps={30}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel={`Strap signal clarity dial: ${summary.clarityPct !== null ? `${summary.clarityPct}%` : 'waiting'} ${summary.dialCaption}`}
             />
           </div>
@@ -508,11 +497,11 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
           {stageView === 'wave60s' ? (
             <IntuitiveBentoCard
               title="Last 60 Seconds of Signal"
-              caption="Smooth green line above the dashed 80% good line means trustworthy heartbeats."
+              caption="A steady signal line above the dashed 80% line means trustworthy heartbeats."
               isDarkMode={isDarkMode}
               className="flex-1"
               rightHeader={
-                <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
+                <span className={`text-[11px] tabular-nums ${subtleText}`}>
                   {stageCaption}
                 </span>
               }
@@ -528,26 +517,32 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                   maxFps={60}
                   isMinimized={isHidden}
                   isPowered={isPowered}
+                  themed
                   ariaLabel="Last 60 seconds of strap signal clarity"
                 />
               </div>
-              <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums pt-0.5 ${subtleText}`}>
+              <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5 ${subtleText}`}>
                 <span>
                   60s avg:{' '}
-                  <strong className={headingText}>
+                  <strong className={`font-mono tabular-nums ${headingText}`}>
                     {historySummary.meanSqi !== null ? `${Math.round(historySummary.meanSqi)}%` : '--'}
                   </strong>
                 </span>
                 <span>
                   Clean time:{' '}
-                  <strong className={headingText}>
+                  <strong className={`font-mono tabular-nums ${headingText}`}>
                     {historySummary.goodSharePct !== null ? `${Math.round(historySummary.goodSharePct)}%` : '--'}
                   </strong>
                 </span>
                 <span>
-                  {provenance.isRealHardware
-                    ? `Avg flow: ${historySummary.meanPps !== null ? `${historySummary.meanPps.toFixed(1)} updates/s` : '--'}`
-                    : provenance.sourceKind === 'SIMULATOR'
+                  {provenance.isRealHardware ? (
+                    <>
+                      Avg flow:{' '}
+                      <span className="font-mono tabular-nums">
+                        {historySummary.meanPps !== null ? `${historySummary.meanPps.toFixed(1)} updates/s` : '--'}
+                      </span>
+                    </>
+                  ) : provenance.sourceKind === 'SIMULATOR'
                       ? 'Demo stream (no wireless packets)'
                       : provenance.sourceKind === 'OPTICAL_PPG'
                         ? 'Camera pulse stream'
@@ -658,8 +653,8 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                   <div className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] ${
                     isDarkMode ? 'border-slate-800/80 text-slate-300' : 'border-slate-200 text-slate-700'
                   }`}>
-                    <span className="font-mono tabular-nums">
-                      Last Verified Strap Pass: <strong>{savedHardwareCheck.meanSqi}%</strong> · {savedHardwareCheck.deviceName} · {fmtShortDateTime(savedHardwareCheck.timestamp)}
+                    <span>
+                      Last Verified Strap Pass: <strong className="font-mono tabular-nums">{savedHardwareCheck.meanSqi}%</strong> · {savedHardwareCheck.deviceName} · <span className="font-mono tabular-nums">{fmtShortDateTime(savedHardwareCheck.timestamp)}</span>
                     </span>
                     <button
                       type="button"
@@ -735,9 +730,9 @@ export const TelemetryIntuitiveBento: React.FC<TelemetryIntuitiveBentoProps> = (
                 {events.map((e, idx) => (
                   <div
                     key={`${e.t}-${e.kind}-${idx}`}
-                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums"
+                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]"
                   >
-                    <span className={subtleText}>{fmtClock(e.t)}</span>
+                    <span className={`font-mono tabular-nums ${subtleText}`}>{fmtClock(e.t)}</span>
                     <span className={`leading-snug break-words min-w-0 flex-1 ${headingText}`}>
                       {plainEventText(e.text)}
                     </span>

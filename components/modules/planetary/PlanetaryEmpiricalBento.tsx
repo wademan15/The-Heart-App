@@ -26,7 +26,6 @@ import {
   MAX_LOCK_HARMONIC,
   TUNER_WARMUP_BEATS,
   harmonicOrder,
-  octaveFoldCarrier,
   type TunerLockRecords,
   type TunerOperationalEval,
   type TunerProvenance
@@ -108,7 +107,6 @@ export interface PlanetaryEmpiricalBentoProps {
   lockQualityPct: number;
   activeChannel: HarmonicChannel | null;
   qualityChannel: HarmonicChannel | null;
-  selectedRing: HarmonicChannel | null;
   schumannRef: { score: number; bestLockType: string; targetFreq: number; deviationHz: number } | null;
   coachText: string;
   labChannelRows: PlanetaryLabRow[];
@@ -125,12 +123,9 @@ export interface PlanetaryEmpiricalBentoProps {
   records: TunerLockRecords;
   mostLockedChannel: HarmonicChannel | null;
   onResetRecords: () => void;
-  drawLattice: (ctx: CanvasDrawContext) => void;
+  drawTuningLine: (ctx: CanvasDrawContext) => void;
   drawExciterTrace: (ctx: CanvasDrawContext) => void;
   drawLabSpectrum: (ctx: CanvasDrawContext) => void;
-  handleStageClick: (e: React.MouseEvent<HTMLDivElement>) => void;
-  handleStageMove: (e: React.PointerEvent<HTMLDivElement>) => void;
-  handleStageLeave: () => void;
   handleTraceMove: (e: React.PointerEvent<HTMLDivElement>) => void;
   handleTraceLeave: () => void;
   handleSpecMove: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -234,7 +229,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           </div>
           <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
             <div
-              className="h-full bg-cyan-500 transition-all duration-300"
+              className="h-full bg-teal-500 transition-all duration-300"
               style={{ width: `${Math.max(8, Math.round(opEval.warmupProgress * 100))}%` }}
             />
           </div>
@@ -446,20 +441,17 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
       {props.viewMode === 'FOCUS' && (
         <div className="space-y-3 min-w-0">
           <div
-            className={`h-64 w-full rounded-lg border overflow-hidden cursor-pointer ${
+            className={`h-64 w-full rounded-lg border overflow-hidden ${
               isDarkMode ? 'border-slate-800' : 'border-slate-200'
             }`}
-            onClick={props.handleStageClick}
-            onPointerMove={props.handleStageMove}
-            onPointerLeave={props.handleStageLeave}
           >
             <CanvasStage
               themed
-              onDraw={props.drawLattice}
+              onDraw={props.drawTuningLine}
               isMinimized={isHidden}
               isPowered={isPowered}
               maxFps={60}
-              ariaLabel="Concentric log-frequency harmonic lattice with cardiac integer harmonics n=1 to 8"
+              ariaLabel="Heart rate against the nearest harmonic lock target, in BPM"
             />
           </div>
 
@@ -654,7 +646,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
         </div>
         <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
           <div
-            className="h-full bg-cyan-500 transition-[width] duration-500 ease-out"
+            className="h-full bg-teal-500 transition-[width] duration-500 ease-out"
             style={{ width: `${opEval.canLock ? props.lockQualityPct : 0}%` }}
           />
         </div>
@@ -662,24 +654,6 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
         <p className={`text-xs leading-relaxed break-words ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
           {props.coachText}
         </p>
-
-        {props.selectedRing && (
-          <p className={`text-[11px] leading-snug break-words ${heading}`}>
-            {props.selectedRing.name} · {props.selectedRing.freq.toFixed(2)} Hz ·{' '}
-            {LATTICE_META[props.selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
-            {opEval.canLock &&
-            props.exciterHz > 0.3 &&
-            harmonicOrder(props.selectedRing.freq, props.exciterHz) >= 1 &&
-            harmonicOrder(props.selectedRing.freq, props.exciterHz) <= MAX_LOCK_HARMONIC
-              ? ` · ratio ${(props.selectedRing.freq / props.exciterHz).toFixed(2)} · nearest lock at ${(
-                  (props.selectedRing.freq * 60) /
-                  Math.max(1, harmonicOrder(props.selectedRing.freq, props.exciterHz))
-                ).toFixed(1)} BPM · carrier ${octaveFoldCarrier(props.selectedRing.freq).toFixed(0)} Hz`
-              : opEval.canLock && props.exciterHz > 0.3
-                ? ` · harmonic order n=${harmonicOrder(props.selectedRing.freq, props.exciterHz)} exceeds cap (n <= ${MAX_LOCK_HARMONIC})`
-                : ` · carrier ${octaveFoldCarrier(props.selectedRing.freq).toFixed(0)} Hz`}
-          </p>
-        )}
 
         <div
           className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${

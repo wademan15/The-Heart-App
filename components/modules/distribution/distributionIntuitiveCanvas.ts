@@ -67,9 +67,7 @@ export function computeDistributionIntuitiveSummary(args: {
         : 'slate'
       : calmComfortPct >= 72
         ? 'teal'
-        : calmComfortPct >= 48
-          ? 'sky'
-          : 'amber';
+        : 'sky';
 
   const roomValue = ready ? `${Math.round(stats.robustRangeMs)} ms spread` : '--';
   let roomSub = 'Waiting for clean beats';
@@ -176,7 +174,7 @@ export function buildDistributionIntuitiveCoaching(args: {
     };
   }
   return {
-    tone: (summary.calmComfortPct ?? 0) < 35 ? 'amber' : 'sky',
+    tone: 'sky',
     text: 'Try the 6/min Breath Guide to widen your heartbeat room and soften a narrow peak.'
   };
 }

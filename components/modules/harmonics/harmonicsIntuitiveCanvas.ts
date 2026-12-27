@@ -143,7 +143,7 @@ export function computeHarmonicsIntuitiveSummary(
   if (ready && musicSweetnessPct !== null) {
     if (input.stats.isRigidFlatRr) {
       tierLabel = 'Needs Breath Swing';
-      tierTone = 'amber';
+      tierTone = 'sky';
     } else if (musicSweetnessPct >= 72) {
       tierLabel = 'Sweet Chord';
       tierTone = 'teal';
@@ -152,7 +152,7 @@ export function computeHarmonicsIntuitiveSummary(
       tierTone = 'sky';
     } else {
       tierLabel = 'Shifting Notes';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   }
 

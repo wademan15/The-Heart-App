@@ -80,7 +80,7 @@ export function computeRecurrenceIntuitiveSummary(args: {
     if (enrichment.trappingIndex >= 0.34) {
       textureLabel = 'Lingering / Rigid';
       textureSub = 'Watch for rigid pauses';
-      tierTone = 'amber';
+      tierTone = 'sky';
     } else if ((echoHarmonyPct ?? 0) >= 72 && result.det >= 65) {
       textureLabel = 'Flowing Breath Stripes';
       textureSub = 'Balanced variety';
@@ -92,7 +92,7 @@ export function computeRecurrenceIntuitiveSummary(args: {
     } else {
       textureLabel = 'Scattered';
       textureSub = 'Few repeating breath stripes';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   }
 

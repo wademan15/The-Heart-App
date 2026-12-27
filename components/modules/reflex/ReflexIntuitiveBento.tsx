@@ -264,8 +264,8 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
                           ? 'text-teal-400'
                           : 'text-teal-600'
                         : isDarkMode
-                          ? 'text-amber-400'
-                          : 'text-amber-600'
+                          ? 'text-sky-400'
+                          : 'text-sky-600'
                     }
                   />
                 ) : (
@@ -404,8 +404,8 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
                             ? 'bg-teal-950/60 text-teal-300'
                             : 'bg-teal-50 text-teal-700'
                           : isDarkMode
-                            ? 'bg-amber-950/60 text-amber-300'
-                            : 'bg-amber-50 text-amber-800'
+                            ? 'bg-sky-950/60 text-sky-300'
+                            : 'bg-sky-50 text-sky-800'
                       }`}
                     >
                       {tr.statusLabel}

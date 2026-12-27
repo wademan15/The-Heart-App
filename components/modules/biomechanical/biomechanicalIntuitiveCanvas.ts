@@ -67,7 +67,7 @@ export function computeBiomechanicalIntuitiveSummary(args: {
       tierTone = 'sky';
     } else {
       tierLabel = 'Drifting / Moving';
-      tierTone = 'amber';
+      tierTone = 'sky';
     }
   } else if (sensorMissing) {
     tierLabel = 'Needs Motion Strap';
