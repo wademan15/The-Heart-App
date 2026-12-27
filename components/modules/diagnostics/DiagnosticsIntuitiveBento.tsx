@@ -225,16 +225,11 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
     });
   }, []);
 
-  const pillBtn = (active: boolean, accent: 'cyan' | 'teal' | 'amber' = 'cyan') => {
+  const pillBtn = (active: boolean, accent: 'teal' | 'amber' = 'teal') => {
     if (!active) {
       return isDarkMode
         ? 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-600'
         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
-    }
-    if (accent === 'teal') {
-      return isDarkMode
-        ? 'border-teal-500/50 bg-teal-500/15 text-teal-200'
-        : 'border-teal-500 bg-teal-50 text-teal-900';
     }
     if (accent === 'amber') {
       return isDarkMode
@@ -242,8 +237,8 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
         : 'border-amber-500 bg-amber-50 text-amber-900';
     }
     return isDarkMode
-      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-      : 'border-cyan-500 bg-cyan-50 text-cyan-900';
+      ? 'border-teal-500/50 bg-teal-500/15 text-teal-200'
+      : 'border-teal-500 bg-teal-50 text-teal-900';
   };
 
   const barFill =
@@ -309,8 +304,8 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                       active
                         ? isDarkMode
-                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/45'
-                          : 'bg-white text-cyan-900 border border-cyan-400 shadow-xs'
+                          ? 'bg-teal-500/20 text-teal-200 border border-teal-500/45'
+                          : 'bg-white text-teal-900 border border-teal-400 shadow-xs'
                         : isDarkMode
                           ? 'text-slate-400 hover:text-slate-200 border border-transparent'
                           : 'text-slate-600 hover:text-slate-900 border border-transparent'
@@ -361,7 +356,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
               type="button"
               aria-expanded={showRecordDrawer}
               onClick={() => setShowRecordDrawer(v => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(showRecordDrawer || isRecording, 'cyan')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(showRecordDrawer || isRecording)}`}
             >
               {isRecording ? <Square size={11} /> : <Circle size={11} />}
               {isRecording ? `Recording (${recordCount})` : 'Record Session'}
@@ -369,7 +364,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             <button
               type="button"
               onClick={onCopyJson}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copiedJson, 'teal')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(copiedJson)}`}
             >
               {copiedJson ? <Check size={12} /> : <Copy size={12} />}
               {copiedJson ? 'Copied' : 'Copy Data'}
@@ -377,7 +372,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             <button
               type="button"
               onClick={onSpeakSummary}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(isSpeaking, masterMuted ? 'amber' : 'cyan')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${pillBtn(isSpeaking, masterMuted ? 'amber' : 'teal')}`}
             >
               {masterMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
               {isSpeaking ? 'Stop Voice' : masterMuted ? 'Muted' : 'Read Summary'}
@@ -396,7 +391,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
             <button
               type="button"
               onClick={onToggleRecording}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap ${pillBtn(isRecording, 'cyan')}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap ${pillBtn(isRecording)}`}
             >
               {isRecording ? <Square size={11} /> : <Circle size={11} />}
               {isRecording ? 'Stop Recording' : 'Start Recording'}
@@ -418,8 +413,8 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                   className={`rounded-lg px-2 py-0.5 text-[11px] tabular-nums ${
                     recordEverySec === sec
                       ? isDarkMode
-                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/45'
-                        : 'bg-white text-cyan-900 border border-cyan-400'
+                        ? 'bg-teal-500/20 text-teal-200 border border-teal-500/45'
+                        : 'bg-white text-teal-900 border border-teal-400'
                       : isDarkMode
                         ? 'text-slate-400 border border-transparent'
                         : 'text-slate-600 border border-transparent'
@@ -683,7 +678,7 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
                 <button
                   type="button"
                   onClick={onToggleShowInactive}
-                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-medium ${pillBtn(showInactive, 'cyan')}`}
+                  className={`rounded-xl border px-2.5 py-1 text-[11px] font-medium ${pillBtn(showInactive)}`}
                 >
                   {showInactive ? `Showing Inactive (${inactiveCount})` : `Show Inactive (${inactiveCount})`}
                 </button>

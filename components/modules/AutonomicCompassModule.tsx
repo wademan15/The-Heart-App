@@ -106,11 +106,12 @@ interface AutonomicCompassModuleProps {
 }
 
 // ---------- Theme-Driven State Color Mapping ----------
+// From calm to drive: heart, softer heart, ink. Being revved up is a state, not a fault, so it is never the attention color.
 
 const classicColorsFrom = (c: ChartColors, forText = false): Record<AutonomicState, string> => ({
   VENTRAL: forText ? c.heartText : c.heart,
   PLAY: forText ? c.heartSoftText : c.heartSoft,
-  SYMPATHETIC: forText ? c.attentionText : c.attention,
+  SYMPATHETIC: c.ink,
   DORSAL: c.neutral,
   CALIBRATING: c.muted
 });
@@ -118,7 +119,7 @@ const classicColorsFrom = (c: ChartColors, forText = false): Record<AutonomicSta
 const berntsonColorsFrom = (c: ChartColors, forText = false): Record<BerntsonQuadrant, string> => ({
   RECIPROCAL_VAGAL: forText ? c.heartText : c.heart,
   COACTIVATION: forText ? c.heartSoftText : c.heartSoft,
-  RECIPROCAL_SYMPATHETIC: forText ? c.attentionText : c.attention,
+  RECIPROCAL_SYMPATHETIC: c.ink,
   COINHIBITION: c.neutral,
   CALIBRATING: c.muted
 });

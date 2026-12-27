@@ -364,8 +364,8 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
   const calmTextCol = c.heartText;
   const driveCol = c.heartSoft;
   const driveTextCol = c.heartSoftText;
-  const attentionCol = c.attention;
-  const attentionTextCol = c.attentionText;
+  // Being revved up is a state, not a fault, so it is never the attention color
+  const revvedCol = c.ink;
   const lowToneCol = c.neutral;
   const muted = c.muted;
   const borderCol = c.gridStrong;
@@ -451,7 +451,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     drawQuadrant(padL, padT, midX - padL, midY - padT, 'Calm & Restorative', calmCol, calmTextCol, bivState === 'RECIPROCAL_VAGAL', false, true);
     drawQuadrant(midX, padT, right - midX, midY - padT, 'Brake + Gas', driveCol, driveTextCol, bivState === 'COACTIVATION', true, true);
     drawQuadrant(padL, midY, midX - padL, bottom - midY, 'Low Tone', lowToneCol, lowToneCol, bivState === 'COINHIBITION', false, false);
-    drawQuadrant(midX, midY, right - midX, bottom - midY, 'Revved Up', attentionCol, attentionTextCol, bivState === 'RECIPROCAL_SYMPATHETIC', true, false);
+    drawQuadrant(midX, midY, right - midX, bottom - midY, 'Revved Up', revvedCol, revvedCol, bivState === 'RECIPROCAL_SYMPATHETIC', true, false);
 
     ctx.strokeStyle = borderCol;
     ctx.lineWidth = 1;
@@ -473,7 +473,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
         : bivState === 'COACTIVATION'
           ? driveCol
           : bivState === 'RECIPROCAL_SYMPATHETIC'
-            ? attentionCol
+            ? revvedCol
             : bivState === 'COINHIBITION'
               ? lowToneCol
               : muted;
@@ -484,7 +484,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
         : bivPending === 'COACTIVATION'
           ? driveCol
           : bivPending === 'RECIPROCAL_SYMPATHETIC'
-            ? attentionCol
+            ? revvedCol
             : bivPending === 'COINHIBITION'
               ? lowToneCol
               : null;
@@ -552,7 +552,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
   drawQuadrant(padL, padT, midX - padL, slowY - padT, 'Calm & Connected', calmCol, calmTextCol, classicState === 'VENTRAL', false, true);
   drawQuadrant(midX, padT, right - midX, fastY - padT, 'Energized & Steady', driveCol, driveTextCol, classicState === 'PLAY', true, true);
   drawQuadrant(padL, slowY, midX - padL, bottom - slowY, 'Low Battery', lowToneCol, lowToneCol, classicState === 'DORSAL', false, false);
-  drawQuadrant(midX, fastY, right - midX, bottom - fastY, 'Revved Up', attentionCol, attentionTextCol, classicState === 'SYMPATHETIC', true, false);
+  drawQuadrant(midX, fastY, right - midX, bottom - fastY, 'Revved Up', revvedCol, revvedCol, classicState === 'SYMPATHETIC', true, false);
 
   ctx.strokeStyle = borderCol;
   ctx.lineWidth = 1;
@@ -608,7 +608,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
       : classicState === 'PLAY'
         ? driveCol
         : classicState === 'SYMPATHETIC'
-          ? attentionCol
+          ? revvedCol
           : classicState === 'DORSAL'
             ? lowToneCol
             : muted;
@@ -618,7 +618,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
       : classicPending === 'PLAY'
         ? driveCol
         : classicPending === 'SYMPATHETIC'
-          ? attentionCol
+          ? revvedCol
           : classicPending === 'DORSAL'
             ? lowToneCol
             : null;

@@ -60,7 +60,7 @@ const berntsonColor = (c: ChartColors, q: BerntsonQuadrant, forText = false): st
     case 'COACTIVATION':
       return forText ? c.heartSoftText : c.heartSoft;
     case 'RECIPROCAL_SYMPATHETIC':
-      return forText ? c.attentionText : c.attention;
+      return c.ink;
     case 'COINHIBITION':
       return c.neutral;
     case 'CALIBRATING':
@@ -75,7 +75,7 @@ const classicColor = (c: ChartColors, st: AutonomicState, forText = false): stri
     case 'PLAY':
       return forText ? c.heartSoftText : c.heartSoft;
     case 'SYMPATHETIC':
-      return forText ? c.attentionText : c.attention;
+      return c.ink;
     case 'DORSAL':
       return c.neutral;
     case 'CALIBRATING':
