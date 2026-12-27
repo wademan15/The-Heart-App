@@ -1486,11 +1486,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.fillText(tip, bx + 5, padT + 13);
     }
 
-    ctx.textAlign = 'left';
+    // On the quiet side of the beat, clear of the valves
+    ctx.textAlign = 'right';
     ctx.fillStyle = textMuted;
     ctx.fillText(
       cfg.isIntuitive ? `${s.beats} beats averaged` : `${s.beats} beats · ms from AO`,
-      padL + 2,
+      padL + plotW - 2,
       padT + plotH - 4
     );
   }, []);

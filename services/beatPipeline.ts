@@ -8,6 +8,7 @@
  * single-source-of-truth across clinical and vagal views.
  */
 
+import { TYPICAL_QRS_LEAD_MS } from './beatAverage.ts';
 import { turnsAreBreaths } from './rhythmSmoothness.ts';
 import {
   analyzeHRV,
@@ -233,8 +234,6 @@ export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): b
 }
 
 const ECG_READING_WINDOW_MS = 15_000;
-/** Start of the QRS to the R peak where the ECG has not shown it yet. */
-const TYPICAL_QRS_LEAD_MS = 40;
 
 /** Middle one of the readings that could be measured, or 0 when there are none. */
 function medianReading(values: (number | null)[]): number {

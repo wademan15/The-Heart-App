@@ -6,6 +6,9 @@
  * Shared by every engine that times the heart's mechanical beat.
  */
 
+/** Start of the QRS to the R peak where the ECG has not shown it yet. A pre-ejection period starts there, not at the R peak. */
+export const TYPICAL_QRS_LEAD_MS = 40;
+
 /** Standard errors a deflection must reach. Noise gets there about once in a million averages. */
 export const BEAT_STANDS_OUT_SE = 5;
 /**

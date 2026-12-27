@@ -34,7 +34,7 @@ import {
   type SeismicProvenance,
   type SeismicRawSnapshot
 } from '../../../services/seismicDsp';
-import { BEAT_STANDS_OUT_SE } from '../../../services/beatAverage';
+import { BEAT_STANDS_OUT_SE, TYPICAL_QRS_LEAD_MS } from '../../../services/beatAverage';
 
 export type SeismicGainZoom = 1 | 2 | 4;
 export type SeismicViewMode = 'FOCUS' | 'LAB';
@@ -641,7 +641,9 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
               ? effectiveSnap.pepLvetRatio.toFixed(2)
               : '--'}
           </span>
-          <span className={`text-[10px] ${faintText}`}>(norm 0.28-0.40)</span>
+          <span className={`text-[10px] ${faintText}`}>
+            {effectiveSnap.detectionMode === 'ECG_GATED' ? `(PEP = R-AO + ${TYPICAL_QRS_LEAD_MS} ms, norm 0.28-0.40)` : '(norm 0.28-0.40)'}
+          </span>
         </div>
       </div>
 

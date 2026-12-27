@@ -525,8 +525,12 @@ test('a steady heart keeps steady readings, wherever in the beat and the breath 
 test('the mitral valve is timed at its own tap, not at the edge of the search', () => {
   // The demo hearts close it 34 ms after the QRS starts and open the aortic valve one PEP after it
   for (const preset of Object.keys(SIM_PRESET_PROFILES) as (keyof typeof SIM_PRESET_PROFILES)[]) {
-    const found = demoReadings(preset, 4).flatMap(s => (s.ivctMs === null ? [] : [s.ivctMs]));
+    const snaps = demoReadings(preset, 4);
+    const found = snaps.flatMap(s => (s.ivctMs === null ? [] : [s.ivctMs]));
     const real = SIM_PRESET_PROFILES[preset].pepMs - 34;
+    // A healthy heart lands in the norm: the ratio counts from the start of the QRS, not from the R peak
+    const ratio = middle(snaps.flatMap(s => (s.pepLvetRatio === null ? [] : [s.pepLvetRatio])));
+    assert.ok(ratio >= 0.28 && ratio <= 0.4, `${preset}: PEP/LVET ${ratio}`);
     assert.ok(found.length > 35, `${preset}: found ${found.length} times`);
     assert.ok(Math.abs(middle(found) - real) <= 4, `${preset}: ${middle(found)} ms, really ${real}`);
   }

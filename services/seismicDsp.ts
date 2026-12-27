@@ -19,7 +19,8 @@ import {
   parabolicOffset,
   standsOut,
   BEAT_STANDS_OUT_SE,
-  BEAT_STAYS_SE
+  BEAT_STAYS_SE,
+  TYPICAL_QRS_LEAD_MS
 } from './beatAverage.ts';
 
 export interface AccSample {
@@ -550,9 +551,11 @@ export function detectScgFiducials(
     pepMs = ivctMs !== null ? Math.round(ivctMs + SEISMIC_MODEL_EMD_MS) : null;
   }
 
+  // The norm of this ratio counts from the start of the QRS; with the ECG `pepMs` runs from the R peak
+  const fromQrsStartMs = pepMs !== null && mode === 'ECG_GATED' ? pepMs + TYPICAL_QRS_LEAD_MS : pepMs;
   const pepLvetRatio =
-    pepMs !== null && lvetMs !== null && lvetMs > 120
-      ? Number((pepMs / lvetMs).toFixed(3))
+    fromQrsStartMs !== null && lvetMs !== null && lvetMs > 120
+      ? Number((fromQrsStartMs / lvetMs).toFixed(3))
       : null;
 
   return { markers, ivctMs, lvetMs, pepMs, pepLvetRatio };
