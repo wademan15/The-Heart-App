@@ -6,20 +6,23 @@
 import * as THREE from 'three';
 import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from './alienTypes.ts';
 import { createGlassTextures, createLivingAir, createLivingTracker, disposeScene, type GlassTextures } from './livingGlassKit.ts';
-import { buildEdge, buildHeartOrbit, buildIris, buildSandPlate, buildTree } from './scenes/cymaticScenes.ts';
-import { buildFourWaves, buildGyroscope, buildStillPool } from './scenes/vesselScenes.ts';
-import { buildLotus, buildMindSphere, buildRatioHarp, buildTimeAperture, buildVoiceHalos } from './scenes/mindScenes.ts';
-import { buildGalaxy, buildPlanetHorizon, buildRippleDome, buildTwinTorus, buildTwoHearts } from './scenes/peaceScenes.ts';
+import { buildSandPlate, buildTree } from './scenes/cymaticScenes.ts';
+import { buildFlock, buildGreatEye, buildSea } from './scenes/cymaticWorlds.ts';
+import { buildStillPool } from './scenes/vesselScenes.ts';
+import { buildBodyOfLight, buildDustFigure } from './scenes/bodyScenes.ts';
+import { buildLotus, buildMindSphere } from './scenes/mindScenes.ts';
+import { buildEclipse, buildRoseWindow, buildWaterSong } from './scenes/mindWorlds.ts';
+import { buildEarth, buildGalaxy, buildSunrise, buildTwoHearts, buildTwoSuns } from './scenes/peaceScenes.ts';
 import type { GlassScene } from './scenes/sceneTypes.ts';
 
 type Builder = (tex: GlassTextures) => GlassScene;
 
 const BUILDERS: Record<Exclude<AlienChamberId, 'horizon'>, (Builder | null)[]> = {
-  cymatic: [buildSandPlate, buildTree, buildHeartOrbit, buildIris, buildEdge],
+  cymatic: [buildSandPlate, buildTree, buildFlock, buildGreatEye, buildSea],
   // III-A and III-E are the full 3D heart, which has a stage of its own
-  vessel: [null, buildStillPool, buildFourWaves, buildGyroscope, null],
-  mind: [buildMindSphere, buildRatioHarp, buildTimeAperture, buildVoiceHalos, buildLotus],
-  peace: [buildTwinTorus, buildGalaxy, buildTwoHearts, buildPlanetHorizon, buildRippleDome]
+  vessel: [null, buildStillPool, buildBodyOfLight, buildDustFigure, null],
+  mind: [buildMindSphere, buildRoseWindow, buildEclipse, buildWaterSong, buildLotus],
+  peace: [buildTwoSuns, buildGalaxy, buildTwoHearts, buildSunrise, buildEarth]
 };
 
 export const hasGlassScene = (chamber: AlienChamberId, look: AlienLookIndex): boolean =>
@@ -72,14 +75,14 @@ export class TempleGlassController {
     this.camera.position.set(pointerX * 0.45, (s.camera.y ?? 0) + pointerY * 0.35, z - (L.breath - 0.5) * 0.18);
     this.camera.lookAt(0, s.camera.lookY ?? 0, 0);
     const visHalfW = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * z * safe;
-    s.update(frame, L, visHalfW);
-    this.air.update(L, s.center[0], s.center[1], s.beatReach);
+    s.update(frame, L, visHalfW, safe);
+    this.air.update(L, s.center[0], s.center[1], s.dust ?? 1);
   }
 
   public dispose() {
     disposeScene(this.scene);
     this.tex.star.dispose();
-    this.tex.gold.dispose();
+    this.tex.glow.dispose();
     this.tex.cyan.dispose();
   }
 }

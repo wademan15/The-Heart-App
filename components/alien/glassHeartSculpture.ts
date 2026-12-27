@@ -12,7 +12,6 @@ import {
 } from '../modules/hvmb/hvmbAnatomy.ts';
 import type { AlienRenderFrame } from './alienTypes.ts';
 import {
-  create3DDoubleTorusField,
   createCoronaryFiligree,
   createMoltenAorticGlow,
   createMoltenBuckbergHelix,
@@ -22,8 +21,9 @@ import {
   updateMoltenAorticGlow,
   updateMoltenBuckbergHelix
 } from './glassHeartAnatomy.ts';
+import { createHeartLight } from './heartLight.ts';
 import {
-  TAU, clamp, createGlassTextures, createLivingAir, createLivingTracker, glassTube, goldTint, grains, hairline, lightGrains
+  TAU, clamp, createGlassTextures, createLivingAir, createLivingTracker, goldTint, grains, lightGrains
 } from './livingGlassKit.ts';
 import { buildSeamlessConceptCHeartMesh } from './smokedHeartSdf.ts';
 
@@ -43,11 +43,10 @@ export function systolicEnvelope(phase: number): number {
 /** The heart's field as light that streams along a double torus, up through the heart and around it. */
 function fieldStream() {
   return grains(
-    15000, { uStill: { value: 0 } }, 'uniform float uStill;',
+    30000, { uStill: { value: 0 } }, 'uniform float uStill;',
     /* glsl */ `
-      float strand = floor(aRnd.x * 96.0);
-      float phi = strand / 96.0 * 6.28318;
-      float shell = 0.62 + fract(strand * 0.618) * 0.46;
+      float phi = aRnd.x * 6.28318;
+      float shell = 0.60 + sqrt(aRnd.z) * 0.50;
       float u = (aRnd.y + uT * 0.022) * 6.28318;
       float rough = (1.0 - uStill) * 0.22;
       float tube = 1.52 * shell * (0.94 + uBreath * 0.12) + sin(u * 3.0 + phi * 5.0 + uT * 0.5) * rough;
@@ -58,9 +57,9 @@ function fieldStream() {
       float surge = 0.0;
       for (int i = 0; i < 5; i++) { float d = length(p) - uAges[i] * 1.7; surge += exp(-d * d * 4.0) * exp(-uAges[i] * 0.55); }
       float inner = exp(-max(0.0, rad - 0.45) * 0.9);
-      size = 0.42 + aRnd.w * aRnd.w * 0.75 + surge * 0.25;
+      size = 0.44 + aRnd.w * aRnd.w * 0.85 + surge * 0.3;
       vColor = mix(mix(SAPPHIRE, ICE, inner), mix(MOLTEN, CHAMPAGNE, inner), clamp(uGold * 1.25 - aRnd.z * 0.25, 0.0, 1.0));
-      vAlpha = 0.20 + inner * 0.34 + surge * 0.55;
+      vAlpha = 0.13 + inner * 0.34 + surge * 0.42;
     `
   );
 }
@@ -90,28 +89,15 @@ export function createGlassHeartSculpture(resolution = 74, coarse = false) {
   front.renderOrder = 5;
   const collars = createVesselRimCollars();
   const coronaries = createCoronaryFiligree();
-  heart.add(back, helix.mesh, helix.auraMesh, aortic.group, front, collars.group, coronaries.group);
+  const light = createHeartLight(26000, 1);
+  heart.add(back, light.points, helix.mesh, helix.auraMesh, aortic.group, front, collars.group, coronaries.group);
 
   const tex = createGlassTextures();
   const air = createLivingAir(tex);
   root.add(air.group);
   const track = createLivingTracker();
 
-  // The person's own heart rate, wrapped around the heart as a ring of glass
-  const rhythm = glassTube(200, true, { comet: true, floor: 0.34, sharpness: 1.2, radial: 18 });
-  root.add(rhythm.group);
-  const lines = [0.22, 0.44].map((d, i) => {
-    const h = hairline(1, 0.2 - i * 0.07);
-    h.rotation.x = -Math.PI / 2;
-    root.add(h);
-    return { h, d };
-  });
-
   let field: ReturnType<typeof fieldStream> | null = null;
-  const loom = create3DDoubleTorusField();
-  loom.equatorialRing.visible = loom.equatorialHalo.visible = loom.polarLeft.visible = loom.polarRight.visible = false;
-  root.add(loom.group);
-  const loomMat = loom.lines.material as THREE.LineBasicMaterial;
 
   let fibers: { tracts: ReturnType<typeof createDtMriTractographyGeometry>; mat: THREE.LineBasicMaterial; lines: THREE.LineSegments; bi: ReturnType<typeof createBiventricularStructures> } | null = null;
   const ensureFibers = () => {
@@ -147,6 +133,9 @@ export function createGlassHeartSculpture(resolution = 74, coarse = false) {
     updateMoltenBuckbergHelix(helix, unfold, twist, env, f.beatPhase, f.beatPulse, f.nowSec, L.gold);
 
     const shell = clamp(1 - unfold * 1.45, 0, 1);
+    // Unfolding turns the streams of light into one solid ribbon, so its path can be followed
+    helix.mesh.visible = helix.auraMesh.visible = unfold > 0.05;
+    light.update(f, L, env, twist, L.gold, shell);
     const shown = shell > 0.02;
     for (const part of [front, back, collars.group, aortic.group, coronaries.group]) part.visible = shown;
     if (shown) {
@@ -157,7 +146,7 @@ export function createGlassHeartSculpture(resolution = 74, coarse = false) {
         m.uniforms.uSystolicEnv.value = env;
       }
       collars.lipMats.forEach((m) => { m.uniforms.uOpacity.value = shell; });
-      updateMoltenAorticGlow(aortic, f.beatPhase, f.beatPulse, shell, L.gold);
+      updateMoltenAorticGlow(aortic, f.beatPhase, f.beatPulse, shell * 0.22, L.gold);
       coronaries.material.uniforms.uOpacity.value = 0.95 * shell;
       coronaries.material.uniforms.uPulse.value = f.beatPulse;
       coronaries.material.uniforms.uGoldBlend.value = L.gold;
@@ -176,47 +165,26 @@ export function createGlassHeartSculpture(resolution = 74, coarse = false) {
     }
 
     const narrow = opts.aspect < 0.85;
-    const size = (torus ? 0.92 : 0.95) * (1 - unfold * (narrow ? 0.32 : 0.14)) * (1 + (L.breath - 0.5) * 0.05);
+    const size = (torus ? 0.98 : 1.06) * (1 - unfold * (narrow ? 0.32 : 0.14)) * (1 + (L.breath - 0.5) * 0.05);
     heart.scale.setScalar(size);
-    heart.position.y = torus ? -0.10 : 0.12;
+    heart.position.y = torus ? -0.05 : 0.06;
     warm.intensity = 2.6 + f.beatPulse * 2.4;
     goldTint(warm.color, L.gold);
 
-    loom.group.visible = torus;
     if (torus) {
       field ??= fieldStream();
       if (!field.points.parent) root.add(field.points);
       lightGrains(field.uniforms, L);
       field.uniforms.uStill.value = still;
-      loom.lines.rotation.y = f.nowSec * 0.05;
-      loom.lines.scale.setScalar(0.94 + L.breath * 0.05);
-      goldTint(loomMat.color, L.gold);
-      loomMat.opacity = 0.016 + L.gold * 0.012;
     }
     if (field) field.points.visible = torus;
 
-    const R = torus ? 3.75 : 1.62;
-    const y0 = torus ? 0 : -1.36;
-    const flat = 1 + (L.breath - 0.5) * 0.08;
-    rhythm.shape(
-      (u, o) => {
-        const a = u * TAU + 0.9;
-        o.set(Math.cos(a) * R * flat, y0 + L.loopWave(u) * (torus ? 0.16 : 0.13), Math.sin(a) * R * flat);
-      },
-      () => (torus ? 0.10 : 0.075), () => (torus ? 0.042 : 0.032)
-    );
-    rhythm.light(L, { head: 0.9 });
-    for (const { h, d } of lines) {
-      h.position.y = y0;
-      h.scale.setScalar((R + d) * flat);
-      goldTint(h.material.color, L.gold);
-    }
-    air.update(L, 0, 0, 0);
+    air.update(L, 0, 0);
   };
 
   return {
     root, update,
-    dispose: () => { tex.star.dispose(); tex.gold.dispose(); tex.cyan.dispose(); }
+    dispose: () => { tex.star.dispose(); tex.glow.dispose(); tex.cyan.dispose(); }
   };
 }
 
@@ -228,5 +196,5 @@ export function heartCamera(mode: GlassHeartMode, width: number, height: number)
     return { pos: new THREE.Vector3(0.35, 2.7, d), target: new THREE.Vector3(0, 0.02, 0) };
   }
   const d = aspect < 0.85 ? 7.6 / Math.max(0.56, aspect * 1.15) : 7.0;
-  return { pos: new THREE.Vector3(0.14, 0.72, d), target: new THREE.Vector3(0.02, 0.16, 0) };
+  return { pos: new THREE.Vector3(0.14, 0.40, d), target: new THREE.Vector3(0.02, 0.12, 0) };
 }

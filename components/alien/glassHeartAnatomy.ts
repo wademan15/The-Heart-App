@@ -429,7 +429,7 @@ export interface MoltenHelixBundle {
   auraMaterial: THREE.ShaderMaterial;
 }
 
-function sampleConceptCHelix(
+export function sampleConceptCHelix(
   u: number,
   explode: number,
   netTwistRad: number,

@@ -569,6 +569,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const rLine = new THREE.Line(rGeo, rMat);
     rLine.position.z = 0.08;
     crestGroup.add(rLine);
+    rLine.visible = false;
     launchedRings.push({ line: rLine, mat: rMat, phaseOff: k / RING_COUNT });
   }
 
@@ -885,6 +886,7 @@ function buildLook1BAstrolabe(
   const haloOpacities = [0.38, 0.31, 0.25, 0.20, 0.16, 0.12, 0.09, 0.06, 0.04];
   const outerHairlines = createConcentricHairlineRings(haloRadii, 0xd4a448, haloOpacities, 160);
   outerHairlines.position.z = -0.25;
+  outerHairlines.visible = false;
   group.add(outerHairlines);
   const outerHaloMats = outerHairlines.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
   const trackResonance = createResonanceTracker();
@@ -1254,6 +1256,7 @@ function buildLook1CSpectralHarp(
   }
   const acousticRings = createConcentricHairlineRings(rippleRadii, 0xd4a448, rippleAlphas, 160, 2.08);
   acousticRings.position.set(0, 0, -0.35);
+  acousticRings.visible = false;
   group.add(acousticRings);
   const acousticRingMats = acousticRings.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
   const trackResonance = createResonanceTracker();
@@ -1916,6 +1919,7 @@ function buildLook1ELissajousKnot(
     ghostLines.push({ geo, mat, scale, phaseOff: frac * 0.055, isGold });
   }
   ghostGroup.position.z = -0.75;
+  ghostGroup.visible = false;
   group.add(ghostGroup);
 
   // 2. Hero Seamless Closed 3D Smoked Blown-Glass Figure-8 Torus Knot (Crystal-Clear Jet Obsidian!)
@@ -1983,6 +1987,7 @@ function buildLook1ELissajousKnot(
   // 5. Central Crossover Harmonic Resonance Halo (blooms into crisp golden rings when figure-8 locks clean!)
   const crossRings = createConcentricHairlineRings([0.48, 0.78, 1.12, 1.50], 0xf5b942, [0.46, 0.34, 0.22, 0.12], 128);
   crossRings.position.set(0, 0, -0.18);
+  crossRings.visible = false;
   group.add(crossRings);
   const crossRingMats = crossRings.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
 

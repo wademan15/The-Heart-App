@@ -1,6 +1,6 @@
 /**
  * What makes the five Horizon sculptures breathe: the shared living air, a faint wake of the last
- * breaths behind each one, and light that leaves on every beat.
+ * breaths behind each one, and dust stirred by every beat.
  */
 
 import * as THREE from 'three';
@@ -59,8 +59,8 @@ export function createHorizonLivingLayer() {
       // The canyon has its own depth, so its air stays at the horizon line
       air.group.visible = true;
       air.group.position.set(0, look === 3 ? 1.2 : 0, look === 3 ? -6 : 0);
-      air.update(L, 0, 0, look === 1 ? 3.6 : look === 2 ? 4.4 : 0);
+      air.update(L, 0, 0);
     },
-    dispose: () => { disposeScene(group); tex.star.dispose(); tex.gold.dispose(); tex.cyan.dispose(); }
+    dispose: () => { disposeScene(group); tex.star.dispose(); tex.glow.dispose(); tex.cyan.dispose(); }
   };
 }

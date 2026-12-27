@@ -7,7 +7,7 @@ export interface GlassScene {
   camera: { z: number; y?: number; lookY?: number; fov?: number };
   /** Where the heart sits, for the light that leaves it */
   center: [number, number];
-  /** How far a beat's ring of light travels; 0 when the scene shows its beats another way */
-  beatReach: number;
-  update: (f: AlienRenderFrame, L: Living, visHalfW: number) => void;
+  /** How much dust hangs in the air, 0 to 1. Places with a sky of their own have none. */
+  dust?: number;
+  update: (f: AlienRenderFrame, L: Living, visHalfW: number, aspect: number) => void;
 }
