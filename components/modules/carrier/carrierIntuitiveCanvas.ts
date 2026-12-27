@@ -130,11 +130,12 @@ export function drawCarrierClarityDialCanvas(args: {
   height: number;
   elapsed: number;
   clarityPct: number | null;
-  isLocked: boolean;
+  /** The person's own Steady signal wave goal is reached right now. */
+  atGoal: boolean;
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, clarityPct, isLocked } = args;
+  const { ctx, width, height, clarityPct, atGoal } = args;
   ctx.clearRect(0, 0, width, height);
 
   const c = getChartColors();
@@ -149,7 +150,7 @@ export function drawCarrierClarityDialCanvas(args: {
   ctx.stroke();
 
   if (clarityPct !== null && clarityPct > 0) {
-    const ringColor = isLocked || clarityPct >= 82 ? c.goal : clarityPct >= 60 ? c.heart : c.attention;
+    const ringColor = atGoal ? c.goal : clarityPct >= 60 ? c.heart : c.attention;
     ctx.strokeStyle = ringColor;
     ctx.lineCap = 'round';
     ctx.beginPath();

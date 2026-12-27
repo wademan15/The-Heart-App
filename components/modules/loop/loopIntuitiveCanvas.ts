@@ -148,12 +148,14 @@ export function drawLoopOverlapDialCanvas(args: {
   height: number;
   elapsed: number;
   loopMatchPct: number | null;
+  /** The person's own Loop steadiness goal is reached right now. */
+  atGoal: boolean;
   warmupPct: number;
   isWarmingUp: boolean;
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, loopMatchPct, warmupPct, isWarmingUp } = args;
+  const { ctx, width, height, loopMatchPct, atGoal, warmupPct, isWarmingUp } = args;
   ctx.clearRect(0, 0, width, height);
 
   const c = getChartColors();
@@ -165,7 +167,7 @@ export function drawLoopOverlapDialCanvas(args: {
   const ringColor =
     loopMatchPct === null
       ? c.muted
-      : loopMatchPct >= 88
+      : atGoal
         ? c.goal
         : loopMatchPct >= 72
           ? c.heart

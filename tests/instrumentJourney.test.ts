@@ -104,11 +104,14 @@ test('The goal sounds once on arrival, not while it is held', () => {
   service.report('spectral', 0.5);
   run(service, clock, 10, 'hardware');
   assert.equal(reached.length, 0);
+  assert.equal(service.isAtGoal('spectral'), false);
   service.report('spectral', 1.4);
   run(service, clock, 120, 'hardware');
   assert.deepEqual(reached, ['spectral']);
   assert.equal(service.goalProgress('spectral'), 1);
   assert.equal(service.goalProgress('mayer'), null);
+  assert.equal(service.isAtGoal('spectral'), true);
+  assert.equal(service.isAtGoal('mayer'), false);
 });
 
 test('A test instrument saves a new result, not the one it opened with', () => {

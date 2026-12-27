@@ -120,19 +120,15 @@ export function drawPulseSwingDialCanvas(params: {
   const accentColor =
     breathSwingPct === null
       ? c.muted
-      : breathSwingPct >= 65
-        ? c.goal
-        : breathSwingPct >= 30
-          ? c.heart
-          : c.heartSoft;
+      : breathSwingPct >= 30
+        ? c.heart
+        : c.heartSoft;
   const accentText =
     breathSwingPct === null
       ? c.muted
-      : breathSwingPct >= 65
-        ? c.goalText
-        : breathSwingPct >= 30
-          ? c.heartText
-          : c.heartSoftText;
+      : breathSwingPct >= 30
+        ? c.heartText
+        : c.heartSoftText;
 
   const baseLineW = Math.max(8, radius * 0.15);
   const pulse = isFrozen ? 0 : beatGlow();

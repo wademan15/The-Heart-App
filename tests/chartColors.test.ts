@@ -41,6 +41,8 @@ test('Converted instruments hold no fixed colors or fonts', () => {
     const src = fs.readFileSync(path.join(MODULES, f), 'utf8');
     assert.deepEqual(src.match(/#[0-9a-f]{6}\b|rgba?\(\s*\d*[1-9]\d*\s*,/gi) ?? [], [], `${f}: use getChartColors() instead`);
     assert.doesNotMatch(src, /ctx\.font\s*=/, `${f}: use setChartFont() instead`);
+    // Gold only through the person's own goal (instrumentJourney.isAtGoal), never at a fixed score
+    assert.doesNotMatch(src, /(?<!\batGoal\s*\?\s*)\b(c|chart|colors)\.goal/, `${f}: gold needs atGoal`);
     for (const tag of src.match(/<CanvasStage\b[\s\S]*?\/>/g) ?? []) assert.match(tag, /\bthemed\b/, `${f}: CanvasStage needs themed`);
   }
 });

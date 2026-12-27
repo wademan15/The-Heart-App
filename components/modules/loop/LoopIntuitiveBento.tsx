@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   computeLoopIntuitiveSummary,
   drawLoopOverlapDialCanvas
@@ -132,6 +133,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
       height,
       elapsed,
       loopMatchPct: d.loopMatchPct,
+      atGoal: instrumentJourney.isAtGoal('loop'),
       warmupPct: d.warmupPct,
       isWarmingUp: d.isWarmingUp,
       isDarkMode: d.isDarkMode,

@@ -211,11 +211,9 @@ export function drawStrataPurityDialCanvas(args: {
   const color =
     purityPct === null
       ? c.muted
-      : purityPct >= 70
-        ? c.goal
-        : purityPct >= 45
-          ? c.heart
-          : c.attention;
+      : purityPct >= 45
+        ? c.heart
+        : c.attention;
 
   ctx.lineWidth = 9.5;
   ctx.strokeStyle = c.track;
