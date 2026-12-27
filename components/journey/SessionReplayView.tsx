@@ -22,7 +22,7 @@ function useReplayInk(isAlien: boolean) {
   const palette = useSyncExternalStore(subscribeActiveTheme, getActiveThemeCanvasPalette);
   return isAlien
     ? ALIEN_INK
-    : { heart: palette.waveCore, breath: palette.breathLine, zone: palette.primaryHex, grid: palette.gridLine };
+    : { heart: palette.waveCore, breath: palette.breathLine, zone: palette.textMuted, grid: palette.gridLine };
 }
 
 interface Drawing {
