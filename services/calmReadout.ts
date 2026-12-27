@@ -6,8 +6,9 @@
  * most once per tick, and all on the same tick, which also means that two places showing the
  * same number always agree. Words (a state, a warning, an instruction) are news and change at
  * once; only a state that hovers on a boundary, and wants to go back to the wording it just
- * left, has to stand for a moment first. While a person is touching the app everything is
- * immediate, so no control ever feels late.
+ * left, has to stand for a moment first. Once a state was caught doing that, it has to last before
+ * it is shown again, so a short look over the limit no longer turns words and colours. While a
+ * person is touching the app everything is immediate, so no control ever feels late.
  *
  * Pure (no React, no DOM) so it can be unit-tested; the hook lives in hooks/useCalmReadout.ts.
  */
@@ -18,6 +19,10 @@ export const CALM_TICK_MS = 2000;
 export const WORDS_DWELL_MS = 2000;
 /** A line of advice stands long enough to be read before the one it replaced may come back. */
 export const ADVICE_DWELL_MS = 6000;
+/** A state caught hovering has to last this long before its wording comes back. */
+export const HOVER_LASTS_MS = 4000;
+/** After this long without another look over the limit it counts as settled. */
+export const HOVER_FORGET_MS = 30_000;
 /** For this long after a touch or key press every change is shown at once. */
 export const TOUCH_LIVE_MS = 1200;
 
@@ -84,6 +89,10 @@ export class CalmReadout<T> {
   private left: { value: T } | null = null;
   private shownTick = -Infinity;
   private wordsAtMs = -Infinity;
+  private hovering = false;
+  /** Since when the wording that was left is back, and when it last was. */
+  private backSinceMs: number | null = null;
+  private backLastMs = -Infinity;
   private dueAtMs: number | null = null;
   private readonly compare: (shown: unknown, next: unknown) => ReadoutChange;
   private readonly dwellMs: number;
@@ -114,20 +123,32 @@ export class CalmReadout<T> {
     }
 
     const change = this.compare(held.value, next);
-    if (change === 'same') return held.value;
     const touched = sinceTouchMs < TOUCH_LIVE_MS;
 
-    if (change === 'digits') {
+    if (change !== 'words') {
+      this.backSinceMs = null;
+      if (change === 'same') return held.value;
       if (!touched && tick <= this.shownTick) {
         this.dueAtMs = (this.shownTick + 1) * CALM_TICK_MS;
         return held.value;
       }
     } else {
       const goingBack = this.left !== null && this.compare(this.left.value, next) !== 'words';
-      if (!touched && goingBack && nowMs - this.wordsAtMs < this.dwellMs) {
-        this.dueAtMs = this.wordsAtMs + this.dwellMs;
-        return held.value;
+      if (goingBack && !touched) {
+        if (nowMs - Math.max(this.backLastMs, this.wordsAtMs) > HOVER_FORGET_MS) this.hovering = false;
+        // A state that takes its turns (in, out, in) is never back this soon, so it is never late
+        const standsUntil = this.wordsAtMs + this.dwellMs;
+        if (nowMs < standsUntil) this.hovering = true;
+        this.backSinceMs ??= nowMs;
+        this.backLastMs = nowMs;
+        const due = this.hovering ? Math.max(standsUntil, this.backSinceMs + HOVER_LASTS_MS) : nowMs;
+        if (nowMs < due) {
+          this.dueAtMs = due;
+          return held.value;
+        }
       }
+      if (!goingBack) this.hovering = false;
+      this.backSinceMs = null;
       this.left = held;
       this.wordsAtMs = nowMs;
     }
@@ -135,6 +156,58 @@ export class CalmReadout<T> {
     this.shown = { value: next };
     this.shownTick = tick;
     return next;
+  }
+}
+
+/**
+ * Holds a set of numbers and words, each one for itself, so that a state hovering in one place
+ * neither turns the rest over early nor hides behind it. The set itself is replaced only when
+ * something in it changes.
+ */
+export class CalmGroup<T> {
+  private readonly held = new Map<string, CalmReadout<unknown>>();
+  private single: CalmReadout<T> | null = null;
+  private shown: Record<string, unknown> | null = null;
+  private readonly dwellMs: number;
+
+  constructor(dwellMs = WORDS_DWELL_MS) {
+    this.dwellMs = dwellMs;
+  }
+
+  /** When the next change that is being held back may be shown, or null when nothing waits. */
+  get dueAt(): number | null {
+    if (!this.shown) return this.single?.dueAt ?? null;
+    let due: number | null = null;
+    for (const readout of this.held.values()) {
+      if (readout.dueAt !== null && (due === null || readout.dueAt < due)) due = readout.dueAt;
+    }
+    return due;
+  }
+
+  update(next: T, nowMs: number, sinceTouchMs = Infinity): T {
+    if (!isPlain(next)) {
+      this.shown = null;
+      this.held.clear();
+      this.single ??= new CalmReadout<T>(readoutChange, this.dwellMs);
+      return this.single.update(next, nowMs, sinceTouchMs);
+    }
+    this.single = null;
+    const before = this.shown;
+    const now: Record<string, unknown> = {};
+    const keys = Object.keys(next);
+    let changed = before === null || Object.keys(before).length !== keys.length;
+    for (const key of keys) {
+      let readout = this.held.get(key);
+      if (!readout) {
+        readout = new CalmReadout<unknown>(readoutChange, this.dwellMs);
+        this.held.set(key, readout);
+      }
+      now[key] = readout.update(next[key], nowMs, sinceTouchMs);
+      changed ||= before === null || !(key in before) || !Object.is(before[key], now[key]);
+    }
+    for (const key of this.held.keys()) if (!(key in next)) this.held.delete(key);
+    if (changed) this.shown = now;
+    return this.shown as T;
   }
 }
 

@@ -361,7 +361,7 @@ export const SyntropyWaveEmpiricalBento: React.FC<SyntropyWaveEmpiricalBentoProp
 
       {takensInfoFlow?.ready && display.regime !== 'CALIBRATING' && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <MetricReadout label="Markov Net Info Flow" value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`} unit="bits" sublabel={takensInfoFlow.netInfoFlow >= 0 ? 'perturbation dominant' : 'relaxation dominant'} provenance="MODEL" isDarkMode={isDarkMode} />
+          <MetricReadout label="Markov Net Info Flow" value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`} unit="bits" sublabel={takensInfoFlow.netInfoFlow > 0.05 ? 'perturbation dominant' : takensInfoFlow.netInfoFlow < -0.05 ? 'relaxation dominant' : 'in balance (within 0.05)'} provenance="MODEL" isDarkMode={isDarkMode} />
           <MetricReadout label="Creation Flow" value={`+${takensInfoFlow.creationFlow.toFixed(2)}`} unit="bits" sublabel="active divergence" provenance="MODEL" isDarkMode={isDarkMode} />
           <MetricReadout label="Dissipation Flow" value={`-${takensInfoFlow.dissipationFlow.toFixed(2)}`} unit="bits" sublabel="return-to-attractor" provenance="MODEL" isDarkMode={isDarkMode} />
           <MetricReadout label="Alpha Spread" value={takensInfoFlow.deltaAlpha.toFixed(2)} sublabel={`mean alpha ${takensInfoFlow.meanAlpha.toFixed(2)} · ${takensInfoFlow.occupiedCells} cells`} provenance="MODEL" isDarkMode={isDarkMode} />

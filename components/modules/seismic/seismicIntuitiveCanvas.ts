@@ -316,7 +316,7 @@ export function drawSeismicSingleBeatCanvas(
     isDarkMode: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h } = frame;
+  const { ctx, width: w, height: h, calm } = frame;
   const { snap, activeBaseline, isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
@@ -385,7 +385,7 @@ export function drawSeismicSingleBeatCanvas(
       ctx.fillStyle = isDarkMode ? '#cbd5e1' : '#334155';
       ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${Math.round(snap.lvetMs)} ms squeeze`, (x1 + x2) / 2, padT + plotH - 8, Math.max(40, x2 - x1 + 40));
+      ctx.fillText(calm('squeeze', `${Math.round(snap.lvetMs)} ms squeeze`), (x1 + x2) / 2, padT + plotH - 8, Math.max(40, x2 - x1 + 40));
     }
   }
 
@@ -474,7 +474,7 @@ export function drawSeismicSingleBeatCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
   ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(`${snap.beats} clean beats averaged`, padL, h - 8);
+  ctx.fillText(calm('beats', `${snap.beats} clean beats averaged`), padL, h - 8);
 
   // Axis time anchor at 0 ms
   const zeroK = SEISMIC_ENS_PRE_MS / SEISMIC_ENS_STEP_MS;

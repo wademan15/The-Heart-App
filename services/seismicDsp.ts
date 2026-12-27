@@ -60,6 +60,14 @@ export const SEISMIC_MODEL_EMD_MS = 34;
 
 export const SEISMIC_HISTORY_COLS = 180;
 export const SEISMIC_MAX_BINS = 64;
+/** Tap sharpness is averaged over this long: a dozen beats, and at least one whole breath. */
+const SHARPNESS_SPAN_SEC = 12;
+/** Stillness is the usual second of the last few, looked at twice a second. */
+const STILLNESS_SPAN_SEC = 4;
+/** A chest that moves by this much (G) or less is still. */
+const STILL_CHEST_G = 0.012;
+/** From here on it does nothing but move. */
+const MOVING_CHEST_G = 0.15;
 export const SEISMIC_LIVE_WINDOW_SEC = 4.5;
 export const SEISMIC_LIVE_TRACE_COLS = 451; // 10 ms step -> 100 Hz effective grid (Nyquist 50 Hz > 45 Hz valve band)
 
@@ -486,7 +494,8 @@ export function detectScgFiducials(
   const height = (i: number) => (i >= 0 ? Math.abs(ensemble[i]) : 0);
   const clear = (i: number) => evidence === null || standsOut(ensemble, evidence.standardError, i);
 
-  // Prefer outward positive +a_DV AO extremum whenever >= 60% of |IM| magnitude
+  // Each valve is timed at its outward (+a_DV) peak whenever that has 60% of the largest deflection. Both the
+  // same way: the closing burst has a trough of nearly its size 15 ms earlier, and noise must not pick between them.
   const ao = largestDeflection(ensemble, idx(-35), idx(35), 0.6);
   if (ao < 0 || height(ao) <= 1e-9 || !clear(ao)) return empty;
 
@@ -504,7 +513,7 @@ export function detectScgFiducials(
 
   const lvetWin = computeWeisslerLvetWindow(bpm);
   const mc = largestDeflection(ensemble, idx(aoMs - 85), idx(aoMs - 20));
-  const ac = largestDeflection(ensemble, idx(aoMs + lvetWin.loMs), idx(aoMs + lvetWin.hiMs));
+  const ac = largestDeflection(ensemble, idx(aoMs + lvetWin.loMs), idx(aoMs + lvetWin.hiMs), 0.6);
 
   const markers: SeismicMarkers = {
     ao,
@@ -720,6 +729,40 @@ export function evaluateSeismicState(
 // Stateful SeismicAnalyzer (Real-Time Live Trace + STFT + Ensemble Engine)
 // ---------------------------------------------------------------------------
 
+/** The straight line through `m` samples from `from` on: the level, and the slow tilt of a breath or a lean. */
+function straightLine(axis: ArrayLike<number>, from: number, m: number): { level: number; slope: number } {
+  const mid = (m - 1) / 2;
+  let sum = 0;
+  let lean = 0;
+  for (let i = 0; i < m; i++) {
+    sum += axis[from + i];
+    lean += (i - mid) * axis[from + i];
+  }
+  return { level: sum / m, slope: m > 1 ? (12 * lean) / (m * (m * m - 1)) : 0 };
+}
+
+/** Mean square of what moves in `m` samples besides that line. */
+function motionPower(axis: ArrayLike<number>, from: number, m: number): number {
+  const { level, slope } = straightLine(axis, from, m);
+  const mid = (m - 1) / 2;
+  let ss = 0;
+  for (let i = 0; i < m; i++) {
+    const d = axis[from + i] - level - slope * (i - mid);
+    ss += d * d;
+  }
+  return ss / m;
+}
+
+/** 100 for a still chest, 0 for one that does nothing but move, in even steps of loudness between. */
+function stillnessOf(rmsG: number): number {
+  const louder = Math.log(Math.max(rmsG, 1e-5) / STILL_CHEST_G) / Math.log(MOVING_CHEST_G / STILL_CHEST_G);
+  return Math.round(100 * clamp01(1 - louder));
+}
+
+/** What a movement right at the stillness gate (62 mG) adds up to in one column of the spectrum: a Hann window keeps 3/8. */
+const MOVING_COLUMN_POWER =
+  0.375 * (STILL_CHEST_G * (MOVING_CHEST_G / STILL_CHEST_G) ** (1 - SEISMIC_STILLNESS_GATE / 100)) ** 2;
+
 /** Each axis averaged from 20 to 220 ms after the R peaks, when the valves open and the chest is pushed. */
 function averageAxesOverBeats(
   t: ArrayLike<number>,
@@ -747,7 +790,6 @@ function averageAxesOverBeats(
 
 export class SeismicAnalyzer {
   private t: number[] = [];
-  private z: number[] = [];
   private ax: number[] = [];
   private ay: number[] = [];
   private az: number[] = [];
@@ -802,8 +844,9 @@ export class SeismicAnalyzer {
   private topLog = -Infinity;
   private floorLog = Infinity;
 
-  private valvePowerEma = 0;
-  private lowPowerEma = 0;
+  /** Power of the valve band and of the slow band in each column, in the ring of `cols`. */
+  private readonly valvePowers = new Float64Array(SEISMIC_HISTORY_COLS);
+  private readonly slowPowers = new Float64Array(SEISMIC_HISTORY_COLS);
   private valveCols = 0;
   private latestPsdFreqs = new Float32Array(0);
   private latestPsdNorm = new Float32Array(0);
@@ -812,7 +855,6 @@ export class SeismicAnalyzer {
 
   reset(): void {
     this.t = [];
-    this.z = [];
     this.ax = [];
     this.ay = [];
     this.az = [];
@@ -850,8 +892,6 @@ export class SeismicAnalyzer {
     this.floorLog = Infinity;
     this.prevCol.fill(0);
     for (let i = 0; i < SEISMIC_HISTORY_COLS; i++) this.cols[i].fill(0);
-    this.valvePowerEma = 0;
-    this.lowPowerEma = 0;
     this.valveCols = 0;
     this.latestPsdFreqs = new Float32Array(0);
     this.latestPsdNorm = new Float32Array(0);
@@ -909,7 +949,6 @@ export class SeismicAnalyzer {
     this.ax.push(xG);
     this.ay.push(yG);
     this.az.push(zG);
-    this.z.push(projG);
     this.liveHpMg.push(bp * 1000);
     this.liveValveEnvMg.push(this.valveEnvState);
     this.lastT = tMs;
@@ -1016,7 +1055,6 @@ export class SeismicAnalyzer {
     while (k < n && this.t[k] < cutoff) k++;
     if (k > 256) {
       this.t.splice(0, k);
-      this.z.splice(0, k);
       this.ax.splice(0, k);
       this.ay.splice(0, k);
       this.az.splice(0, k);
@@ -1048,6 +1086,7 @@ export class SeismicAnalyzer {
       this.fftN = wantFft;
       this.colCount = 0;
       this.colHead = 0;
+      this.valveCols = 0;
       this.prevCol.fill(0);
       this.colSeq += 1;
     }
@@ -1069,8 +1108,8 @@ export class SeismicAnalyzer {
     const W = this.winN;
     const N = this.fftN;
     const hop = Math.max(4, W >> 2); // 75% overlap -> 80 ms hop at 200 Hz
-    const end = this.base + this.z.length;
-    if (this.fs <= 0 || this.z.length < W) return 0;
+    const end = this.base + this.az.length;
+    if (this.fs <= 0 || this.az.length < W) return 0;
     if (this.nextWinStart < this.base) {
       this.nextWinStart = Math.max(this.base, end - W * 4);
     }
@@ -1078,18 +1117,21 @@ export class SeismicAnalyzer {
     this.colBins = bins;
     const nyq = this.fs / 2;
     const hzPerBin = nyq / bins;
-    const { re, im, hann } = this;
+    const { re, im, hann, ax, ay, az } = this;
+    const [dirX, dirY, dirZ] = this.dvVec;
+    const push = new Float64Array(W);
 
     let addedCols = 0;
     let guard = 0;
     while (this.nextWinStart + W <= end && guard++ < 96) {
       const off = this.nextWinStart - this.base;
-      let mean = 0;
-      for (let i = 0; i < W; i++) mean += this.z[off + i];
-      mean /= W;
+      // All of a column is seen from one direction, so that turning towards the heartbeat (which also
+      // turns gravity) is not a push. Without its slow tilt either: a breath is not movement.
+      for (let i = 0; i < W; i++) push[i] = dirX * ax[off + i] + dirY * ay[off + i] + dirZ * az[off + i];
+      const { level, slope } = straightLine(push, 0, W);
 
       for (let i = 0; i < W; i++) {
-        re[i] = (this.z[off + i] - mean) * hann[i];
+        re[i] = (push[i] - level - slope * (i - (W - 1) / 2)) * hann[i];
         im[i] = 0;
       }
       for (let i = W; i < N; i++) {
@@ -1137,19 +1179,9 @@ export class SeismicAnalyzer {
       }
       for (let k = bins; k < SEISMIC_MAX_BINS; k++) col[k] = 0;
 
-      if (this.fs >= SEISMIC_MIN_ACC_FS_HZ) {
-        // Integrate band powers via EMA across cardiac cycles before dividing
-        // so quiet diastolic frames do not distort the systolic valve-band share.
-        if (this.valveCols === 0) {
-          this.valvePowerEma = valveP;
-          this.lowPowerEma = lowP;
-        } else {
-          const alpha = 0.08; // ~1.0 s tau at 12.5 cols/s -> smooth across full cardiac cycle
-          this.valvePowerEma = this.valvePowerEma * (1 - alpha) + valveP * alpha;
-          this.lowPowerEma = this.lowPowerEma * (1 - alpha) + lowP * alpha;
-        }
-        this.valveCols++;
-      }
+      this.valvePowers[this.colHead] = valveP;
+      this.slowPowers[this.colHead] = lowP;
+      if (this.fs >= SEISMIC_MIN_ACC_FS_HZ) this.valveCols = Math.min(this.valveCols + 1, SEISMIC_HISTORY_COLS);
 
       this.colHead = (this.colHead + 1) % SEISMIC_HISTORY_COLS;
       if (this.colCount < SEISMIC_HISTORY_COLS) this.colCount++;
@@ -1172,6 +1204,49 @@ export class SeismicAnalyzer {
     }
 
     return addedCols;
+  }
+
+  /**
+   * Share of the chest's movement that lies in the valve band, 0 to 1. Both bands are averaged over
+   * several beats and a breath before they are divided, so a steady heart keeps one number. In the
+   * valve band only what rises above its usual level counts: taps come and go with the beat, the
+   * hiss of the sensor is always there. Moments of real movement are left out.
+   */
+  private valveShare(): number {
+    const hopSec = Math.max(4, this.winN >> 2) / this.fs;
+    const cols = Math.min(this.valveCols, Math.round(SHARPNESS_SPAN_SEC / hopSec));
+    const all: number[] = [];
+    for (let i = 1; i <= cols; i++) all.push((this.colHead - i + SEISMIC_HISTORY_COLS) % SEISMIC_HISTORY_COLS);
+    const quiet = all.filter(at => this.slowPowers[at] < MOVING_COLUMN_POWER);
+    const used = quiet.length >= cols / 4 ? quiet : all;
+
+    const valve = used.map(at => this.valvePowers[at]).sort((p, q) => p - q);
+    const hiss = valve[valve.length >> 1] ?? 0;
+    let taps = 0;
+    let slow = 0;
+    for (const p of valve) taps += p - hiss;
+    for (const at of used) slow += this.slowPowers[at];
+    return taps + slow > 1e-18 ? clamp01(taps / (taps + slow)) : 0;
+  }
+
+  /**
+   * How much the chest moves, in G: the usual second of the last few, without the slow tilt of the
+   * breath. A real movement counts from the second it happens, and a short one is over a second later.
+   */
+  private chestMotionG(axes: readonly (readonly number[])[]): number {
+    const n = this.az.length;
+    const m = Math.min(n, Math.max(10, Math.round(this.fs)));
+    const hop = Math.max(1, m >> 1);
+    const seconds: number[] = [];
+    for (let end = n; end >= m && n - end <= (STILLNESS_SPAN_SEC - 1) * this.fs; end -= hop) {
+      let power = 0;
+      for (const axis of axes) power += motionPower(axis, end - m, m);
+      seconds.push(power);
+    }
+    const latest = Math.sqrt(seconds[0]);
+    if (stillnessOf(latest) < SEISMIC_STILLNESS_GATE) return latest;
+    seconds.sort((a, b) => a - b);
+    return Math.sqrt(seconds[seconds.length >> 1]);
   }
 
   /** Iterate spectrogram columns oldest -> newest. */
@@ -1278,17 +1353,13 @@ export class SeismicAnalyzer {
     ecgRPeaksMs: readonly number[] | null = null
   ): SeismicRawSnapshot {
     const prev = this.snapshot;
-    const n = this.z.length;
+    const n = this.az.length;
     const fs = this.fs;
     const nyq = fs / 2;
     const bandSupported = fs >= SEISMIC_MIN_ACC_FS_HZ;
     const spanSec = n >= 2 ? Math.max(0, (this.t[n - 1] - this.t[0]) / 1000) : 0;
 
-    const totalBandPower = this.valvePowerEma + this.lowPowerEma;
-    const valveIndex =
-      bandSupported && this.valveCols >= 3 && totalBandPower > 1e-18
-        ? clamp01(this.valvePowerEma / totalBandPower)
-        : 0;
+    const valveIndex = bandSupported && this.valveCols >= 3 ? this.valveShare() : 0;
 
     const snap: SeismicRawSnapshot = {
       ...emptySeismicSnapshot(),
@@ -1314,10 +1385,9 @@ export class SeismicAnalyzer {
     snap.hasData = true;
 
     const t = this.t;
-    const z = this.z;
+    const z = this.az;
 
-    // 1. Chest stillness from trailing ~1.0 s motion RMS (3D high-passed when 3-axis active)
-    const m = Math.min(n, Math.max(10, Math.round(fs)));
+    // 1. Chest stillness (all three axes when they are there)
     let hasXyVar = false;
     const x0 = this.ax[0] ?? 0;
     const y0 = this.ay[0] ?? 0;
@@ -1327,37 +1397,9 @@ export class SeismicAnalyzer {
         break;
       }
     }
-    let ss = 0;
-    if (!hasXyVar) {
-      let mu = 0;
-      for (let i = n - m; i < n; i++) mu += z[i];
-      mu /= m;
-      for (let i = n - m; i < n; i++) {
-        const d = z[i] - mu;
-        ss += d * d;
-      }
-    } else {
-      let mux = 0, muy = 0, muz = 0;
-      for (let i = n - m; i < n; i++) {
-        mux += this.ax[i];
-        muy += this.ay[i];
-        muz += this.az[i];
-      }
-      mux /= m; muy /= m; muz /= m;
-      for (let i = n - m; i < n; i++) {
-        const dx = this.ax[i] - mux;
-        const dy = this.ay[i] - muy;
-        const dz = this.az[i] - muz;
-        ss += dx * dx + dy * dy + dz * dz;
-      }
-    }
-    const rms = Math.sqrt(ss / m);
+    const rms = this.chestMotionG(hasXyVar ? [this.ax, this.ay, this.az] : [z]);
     snap.motionRmsMg = rms * 1000;
-    const loLog = Math.log10(0.012);
-    const hiLog = Math.log10(0.15);
-    snap.stillness = Math.round(
-      100 * clamp01(1 - (Math.log10(Math.max(rms, 1e-5)) - loLog) / (hiLog - loLog))
-    );
+    snap.stillness = stillnessOf(rms);
 
     // 2. Zero-phase bandpass over rolling window (5-45 Hz at >=100 Hz; scaled below Nyquist otherwise)
     // Use dynamic 3D precordial dorsoventral principal axis when 3-axis ACC is active (preserves 1D Z tests identically)

@@ -60,6 +60,29 @@ const cleanProv: HarmonicsProvenance = {
   consonanceProvenance: 'EXPLORATORY'
 };
 
+test('Heart Music says what most steps did, not what the last one did', () => {
+  const degree = { step: 7, cents: 702, name: 'Perfect 5th', short: 'P5', weight: 0.95 };
+  const says = (deviations: number[]) =>
+    computeHarmonicsIntuitiveSummary({
+      isSettled: true,
+      stats: makeStats({
+        beats: deviations.map(deviation => ({ signedCents: 702 + deviation, degree, deviation, consonance: 80, isArtifact: false }))
+      }),
+      provenance: cleanProv,
+      opState: 'PURE_LOCK',
+      tuning: 'JUST_INTONATION',
+      rootNote: 'C4',
+      rootReady: true,
+      records: EMPTY_HARMONICS_RECORDS,
+      isAveragedHrOnly: false
+    }).noteChordSub;
+  assert.equal(says([2, -4, 30, 6, -8, 1]), 'Mostly in tune on Pure Harmony');
+  assert.equal(says([2, -4, 30, 6, -8, 40]), 'Mostly in tune on Pure Harmony', 'one step out of tune changes no words');
+  assert.equal(says([30, 25, -20, 18, 3, 41]), 'Mostly a little sharp on Pure Harmony');
+  assert.equal(says([-30, -25, 20, -18, 3, -41]), 'Mostly a little flat on Pure Harmony');
+  assert.equal(says([-30, 25, 20, -18, 3, -41]), 'In and out of tune on Pure Harmony');
+});
+
 test('Heart Music summary rewards natural swing and enforces flat-RR rigidity cap <= 42%', () => {
   const sweet = computeHarmonicsIntuitiveSummary({
     isSettled: true,
@@ -75,8 +98,9 @@ test('Heart Music summary rewards natural swing and enforces flat-RR rigidity ca
   assert.equal(sweet.ready, true);
   assert.equal(sweet.tierLabel, 'Sweet Chord');
   assert.ok(sweet.musicSweetnessPct !== null && sweet.musicSweetnessPct >= 72);
-  assert.equal(sweet.tuningLabel, 'Right in Tune');
-  assert.equal(sweet.noteChordDisplay, 'C4 · Perfect 5th');
+  assert.equal(sweet.tuningLabel, 'Listening', 'no steps yet');
+  assert.equal(sweet.noteDisplay, 'C4');
+  assert.equal(sweet.chordDisplay, 'Perfect 5th');
 
   // Rigid flat-RR paradox guard: even at 98% consonance and 95% lockPct, sweetness MUST cap <= 42%
   const rigid = computeHarmonicsIntuitiveSummary({

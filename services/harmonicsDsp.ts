@@ -309,8 +309,23 @@ export function snapToTemperamentSafe(hz: number, system: TuningSystem): { hz: n
   return { hz: snapped, note: micro ? `${name} (${best.step}\\19)` : name };
 }
 
+/** The root note is the mean heart rate of this long: several breaths, so it does not turn with each of them. */
+const ROOT_SPAN_MS = 30_000;
+
+/** Heart rate in Hz over the last 30 s of beat intervals (ms, oldest first), or null without a beat. */
+export function rootRateHz(rrMs: readonly number[]): number | null {
+  let span = 0;
+  let beats = 0;
+  for (let i = rrMs.length - 1; i >= 0 && span < ROOT_SPAN_MS; i--) {
+    if (!(rrMs[i] >= HARMONICS_MIN_RR_MS && rrMs[i] <= HARMONICS_MAX_RR_MS)) continue;
+    span += rrMs[i];
+    beats++;
+  }
+  return beats > 0 ? (1000 * beats) / span : null;
+}
+
 /** How much nearer another note has to be before it takes over from the one that is sounding. */
-const NOTE_HOLD_CENTS = 15;
+const NOTE_HOLD_CENTS = 40;
 
 /** The nearest note of the scale, held while the pitch wanders around the middle between two notes. */
 export function snapToTemperamentHeld(
@@ -464,6 +479,32 @@ export function diffNewRrBeats(
   return { added: Math.min(maxBeats, n - 1), shouldReset: true };
 }
 
+/** An interval keeps the lead until another one has this many more of the last beats. */
+const LEAD_MARGIN_BEATS = 2;
+
+/**
+ * The interval most of the last 16 steps land on. It is followed from the first beat on and handed
+ * over with a margin: two intervals that are about as frequent would otherwise swap the name, the
+ * tone and the orbit every few beats.
+ */
+function leadingDegree(valid: readonly BeatClassification[]): BeatClassification['degree'] | null {
+  let lead: BeatClassification['degree'] | null = null;
+  const counts = new Map<string, number>();
+  const count = (name: string) => counts.get(name) ?? 0;
+  for (let i = 0; i < valid.length; i++) {
+    counts.set(valid[i].degree.name, count(valid[i].degree.name) + 1);
+    if (i >= HARMONICS_SMOOTH_BEATS) {
+      const gone = valid[i - HARMONICS_SMOOTH_BEATS].degree.name;
+      counts.set(gone, count(gone) - 1);
+    }
+    for (let k = i; k >= 0 && k > i - HARMONICS_SMOOTH_BEATS; k--) {
+      const rival = valid[k].degree;
+      if (!lead || count(rival.name) >= count(lead.name) + LEAD_MARGIN_BEATS) lead = rival;
+    }
+  }
+  return lead;
+}
+
 /**
  * Computes full harmonic interval statistics, 16-beat consonance EMA, occupancy,
  * lock streaks, and the psychophysiological consonance paradox guard (rigid flat RR).
@@ -509,23 +550,9 @@ export function computeHarmonicStats(
   }
   const localArtifactRate = recentAll.length >= HARMONICS_WARMUP_BEATS ? recentArtifacts / recentAll.length : 0;
 
-  // Dominant interval over recent 16 valid beats
-  const recentValid = valid.slice(-HARMONICS_SMOOTH_BEATS);
-  const recentCounts = new Map<string, number>();
-  for (let i = 0; i < recentValid.length; i++) {
-    const name = recentValid[i].degree.name;
-    recentCounts.set(name, (recentCounts.get(name) || 0) + 1);
-  }
-  let dominant: DominantIntervalInfo | null = null;
-  let domCount = 0;
-  for (let i = 0; i < recentValid.length; i++) {
-    const deg = recentValid[i].degree;
-    const c = recentCounts.get(deg.name) || 0;
-    if (c > domCount) {
-      domCount = c;
-      dominant = { name: deg.name, cents: deg.cents, ratioPair: lissajousPair(deg.cents) };
-    }
-  }
+  const lead = leadingDegree(valid);
+  const dominant: DominantIntervalInfo | null =
+    lead && { name: lead.name, cents: lead.cents, ratioPair: lissajousPair(lead.cents) };
 
   // Session occupancy across valid beats
   const occupancy = new Map<string, { count: number; cents: number }>();

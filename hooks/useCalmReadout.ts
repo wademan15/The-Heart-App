@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ADVICE_DWELL_MS,
+  CalmGroup,
   CalmLabels,
   CalmReadout,
   newerSet,
-  ReadoutChange,
-  readoutChange,
   wordingOf,
   WORDS_DWELL_MS
 } from '../services/calmReadout';
@@ -37,12 +36,12 @@ function listenForTouch(): void {
  * Give it what is printed, not what feeds a live trace, a countdown to act on, or a breathing cue.
  */
 export function useCalmReadout<T>(value: T): T {
-  return useHeld(value, readoutChange);
+  return useHeld(value, () => new CalmGroup<T>(WORDS_DWELL_MS));
 }
 
 /** The same for a line of advice, which stays long enough to be read. */
 export function useCalmAdvice<T>(advice: T): T {
-  return useHeld(advice, readoutChange, ADVICE_DWELL_MS);
+  return useHeld(advice, () => new CalmGroup<T>(ADVICE_DWELL_MS));
 }
 
 /**
@@ -50,17 +49,13 @@ export function useCalmAdvice<T>(advice: T): T {
  * the set is compared, so its words wait for the tick as well (two seconds at most).
  */
 export function useCalmSnapshot<T>(measurements: T): T {
-  return useHeld(measurements, newerSet);
+  return useHeld(measurements, () => new CalmReadout<T>(newerSet));
 }
 
-function useHeld<T>(
-  value: T,
-  compare: (shown: unknown, next: unknown) => ReadoutChange,
-  dwellMs = WORDS_DWELL_MS
-): T {
-  const calm = useRef<CalmReadout<T> | null>(null);
+function useHeld<T>(value: T, create: () => Pick<CalmGroup<T>, 'update' | 'dueAt'>): T {
+  const calm = useRef<ReturnType<typeof create> | null>(null);
   if (!calm.current) {
-    calm.current = new CalmReadout<T>(compare, dwellMs);
+    calm.current = create();
     listenForTouch();
   }
   const [looks, lookAgain] = useState(0);

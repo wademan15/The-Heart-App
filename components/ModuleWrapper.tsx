@@ -19,6 +19,7 @@ import { StyleContext, DEFAULT_UI_CONFIG } from './system/StyleEditor';
 import { moduleAudioEngine, ModuleAudioState } from '../services/moduleAudioEngine';
 import { sensoryCueEngine, SensoryCueConfig } from '../services/sensoryCueEngine';
 import { CoachingCueBar } from './shared/ModuleTemplatePrimitives';
+import { CalmText } from './shared/CalmText';
 import { VoiceCustomizerPanel } from './shared/VoiceCustomizerPanel';
 import { ModuleHowToDrawer } from './shared/ModuleHowToDrawer';
 import { getModuleHowToGuide, ModuleHowToGuide } from '../data/moduleHowToGuides';
@@ -421,7 +422,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                     isDarkMode ? 'text-slate-400' : 'text-slate-500'
                                 }`}
                             >
-                                {subtitle}
+                                <CalmText>{subtitle}</CalmText>
                             </span>
                         )}
                     </div>

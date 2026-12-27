@@ -5,8 +5,11 @@ import path from 'node:path';
 import {
   ADVICE_DWELL_MS,
   CALM_TICK_MS,
+  CalmGroup,
   CalmLabels,
   CalmReadout,
+  HOVER_FORGET_MS,
+  HOVER_LASTS_MS,
   readoutChange,
   TOUCH_LIVE_MS,
   WORDS_DWELL_MS,
@@ -70,15 +73,62 @@ test('words are shown at once, and a state on a boundary cannot flash back and f
   r.update('Steady (61%)', 0);
   assert.equal(r.update('Smooth (62%)', 300), 'Smooth (62%)', 'news is not delayed');
   assert.equal(r.update('Steady (60%)', 600), 'Smooth (62%)', 'going straight back waits');
-  assert.equal(r.dueAt, 300 + WORDS_DWELL_MS);
+  assert.equal(r.dueAt, 600 + HOVER_LASTS_MS);
   assert.equal(r.update('No signal', 700), 'No signal', 'something new does not');
   assert.equal(r.update('Smooth (63%)', 700 + WORDS_DWELL_MS), 'Smooth (63%)');
+});
+
+/** The moments at which the shown wording changes while `raw` is fed in twenty times a second. */
+function turnsOf(raw: (t: number) => string, untilMs: number): number[] {
+  const r = new CalmReadout<string>();
+  const turns: number[] = [];
+  let last = r.update(raw(0), 0);
+  for (let t = 50; t < untilMs; t += 50) {
+    const now = r.update(raw(t), t);
+    if (now !== last) turns.push(t);
+    last = now;
+  }
+  return turns;
+}
+
+test('a state that sits on a limit keeps one wording', () => {
+  // A value that crosses the limit every 700 ms, and one that looks over it for 1.5 s in every breath
+  assert.deepEqual(turnsOf(t => (Math.floor(t / 700) % 2 ? 'Crisp' : 'Steady'), 60_000), [700]);
+  const looks = turnsOf(t => (t % 10_000 >= 8500 ? 'Close' : 'Drifting'), 60_000);
+  assert.deepEqual(looks, [8500, 10_000 + HOVER_LASTS_MS]);
+  // A real change after that is still shown, once it lasts
+  const real = turnsOf(t => (t > 30_000 || (t > 8000 && t < 9000) ? 'Close' : 'Drifting'), 60_000);
+  assert.deepEqual(real, [8050, 9000 + HOVER_LASTS_MS, 30_050 + HOVER_LASTS_MS]);
+  // And at once when the state had long settled
+  const settled = turnsOf(t => (t > 50_000 || (t > 8000 && t < 9000) ? 'Close' : 'Drifting'), 60_000);
+  assert.ok(50_050 - 13_000 > HOVER_FORGET_MS);
+  assert.deepEqual(settled, [8050, 13_000, 50_050]);
+});
+
+test('words that take turns are shown the moment they are true', () => {
+  const phases = turnsOf(t => (t % 10_000 < 4000 ? 'In' : 'Out'), 60_000);
+  assert.deepEqual(phases, [4000, 10_000, 14_000, 20_000, 24_000, 30_000, 34_000, 40_000, 44_000, 50_000, 54_000]);
+});
+
+test('in a set of readouts each one is held for itself', () => {
+  const g = new CalmGroup<{ pct: number; tier: string; note: string }>();
+  const first = g.update({ pct: 71, tier: 'Steady', note: 'C4' }, 100);
+  assert.equal(g.update({ pct: 71, tier: 'Steady', note: 'C4' }, 200), first, 'nothing changed, the same set comes back');
+  // A word is news, but it does not turn the numbers next to it over early
+  assert.deepEqual(g.update({ pct: 76, tier: 'Crisp', note: 'C4' }, 700), { pct: 71, tier: 'Crisp', note: 'C4' });
+  assert.equal(g.dueAt, CALM_TICK_MS);
+  // Two states that hover at different moments are each held back
+  assert.deepEqual(g.update({ pct: 74, tier: 'Steady', note: 'D4' }, CALM_TICK_MS), { pct: 74, tier: 'Crisp', note: 'D4' });
+  assert.deepEqual(g.update({ pct: 74, tier: 'Steady', note: 'C4' }, 2100), { pct: 74, tier: 'Crisp', note: 'D4' });
+  assert.equal(g.dueAt, CALM_TICK_MS + HOVER_LASTS_MS);
+  assert.deepEqual(g.update({ pct: 74, tier: 'Steady', note: 'D4' }, 6000), { pct: 74, tier: 'Steady', note: 'D4' });
 });
 
 test('a line of advice stands long enough to be read', () => {
   const r = new CalmReadout<string>(readoutChange, ADVICE_DWELL_MS);
   r.update('Breathe a little slower.', 0);
   r.update('Your rhythm is smooth.', 1000);
+  assert.equal(r.update('Breathe a little slower.', 1500), 'Your rhythm is smooth.');
   assert.equal(r.update('Breathe a little slower.', 1000 + ADVICE_DWELL_MS - 1), 'Your rhythm is smooth.');
   assert.equal(r.update('Breathe a little slower.', 1000 + ADVICE_DWELL_MS), 'Breathe a little slower.');
 });

@@ -27,7 +27,7 @@ import {
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
 import { CgsaSeparationPanel } from '../research/ResearchTelemetryStrips';
-import { CalmText } from '../../shared/CalmText';
+import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
 
 export interface HarmonicsEmpiricalCopy {
   temperamentLabel: string;
@@ -96,8 +96,6 @@ export interface HarmonicsEmpiricalBentoProps {
   provenance: HarmonicsProvenance;
   opState: HarmonicsOperationalState;
   isSettled: boolean;
-  dev: number;
-  devPct: number;
   accentColor: string;
   tier: 0 | 1 | 2;
   rootInfo: { ready: boolean; hz: number; note: string; raw: number };
@@ -118,7 +116,9 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
   const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strongText = isDarkMode ? 'text-slate-200' : 'text-slate-800';
   const cardSurface = isDarkMode ? 'bg-slate-900/45 border-slate-800' : 'bg-slate-50/90 border-slate-200';
-  const last = stats.last;
+  // One beat with its name, its cents and its marker, all taken over on the tick
+  const last = useCalmSnapshot(stats.last);
+  const dev = last && !last.isArtifact ? last.deviation : 0;
 
   return (
     <div className="space-y-4 min-w-0">
@@ -314,15 +314,15 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
       <div className={`rounded-lg border p-3 ${cardSurface}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-mono mb-2 min-w-0">
           <span className={`leading-snug break-words ${subtleText}`}>
-            <CalmText>{`${copy.devPrefix} ${last && !last.isArtifact ? last.degree.name : copy.devFallback}`}</CalmText>
+            {`${copy.devPrefix} ${last && !last.isArtifact ? last.degree.name : copy.devFallback}`}
           </span>
           <span className={`font-semibold tabular-nums shrink-0 ${strongText}`}>
             {!last || !provenance.isFresh
               ? '--'
               : last.isArtifact
                 ? copy.artifactTag
-                : `${props.dev >= 0 ? '+' : ''}${props.dev.toFixed(1)} c`}
-            {last && !last.isArtifact && provenance.isFresh && Math.abs(props.dev) <= HARMONICS_LOCK_CENTS ? ` · ${copy.inTuneBadge}` : ''}
+                : `${dev >= 0 ? '+' : ''}${dev.toFixed(1)} c`}
+            {last && !last.isArtifact && provenance.isFresh && Math.abs(dev) <= HARMONICS_LOCK_CENTS ? ` · ${copy.inTuneBadge}` : ''}
           </span>
         </div>
         <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -334,7 +334,7 @@ export const HarmonicsEmpiricalBento: React.FC<HarmonicsEmpiricalBentoProps> = (
                 isDarkMode ? 'border-white' : 'border-slate-900'
               }`}
               style={{
-                left: `${props.devPct}%`,
+                left: `${50 + Math.max(-50, Math.min(50, dev))}%`,
                 backgroundColor: props.accentColor,
                 transition: 'left 550ms ease-out, background-color 800ms ease'
               }}

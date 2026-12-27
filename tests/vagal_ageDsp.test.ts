@@ -119,6 +119,18 @@ test('non-stationary post-movement HR ramp is caught as SETTLING and lowers qual
   assert.equal(readiness.code, 'SETTLING');
 });
 
+test('a slow, steady breath is not a drifting heart, whenever it is read', () => {
+  // Six breaths a minute that swing the rate from 54 to 70, read at every moment of the breath
+  for (let phase = 0; phase < 24; phase++) {
+    const hrs = Array.from({ length: 31 }, (_, beat) => 62 + 8 * Math.sin((2 * Math.PI * beat) / 10.3 + (phase * Math.PI) / 12));
+    const drift = computeLinearHrDriftBpm(hrs);
+    assert.ok(drift < 2, `drift ${drift.toFixed(1)} bpm at phase ${phase}`);
+    // A real drift under the same breath is still read, to within the same margin
+    const ramp = computeLinearHrDriftBpm(hrs.map((hr, i) => hr - (12 * i) / 30));
+    assert.ok(Math.abs(ramp - 12) < 2, `ramp of 12 read as ${ramp.toFixed(1)}`);
+  }
+});
+
 test('ectopic spikes are rejected without creating artificial successive-difference jumps', () => {
   // Clean baseline with exact ~30 ms alternating beat diffs, plus two large ectopic spikes
   const cleanPattern: number[] = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? 840 : 870));

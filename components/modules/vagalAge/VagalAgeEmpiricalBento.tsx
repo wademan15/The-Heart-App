@@ -14,6 +14,7 @@ import {
   Wind,
   X
 } from 'lucide-react';
+import { CalmText } from '../../shared/CalmText';
 import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../../shared/DualLensCard';
 import { ActionSegmentedControl, ActionToggleButton } from '../../shared/ModuleTemplatePrimitives';
@@ -329,7 +330,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
               }}
               aria-hidden="true"
             />
-            <span className={`text-xs leading-snug break-words ${textSubtle}`}>{readinessText}</span>
+            <span className={`text-xs leading-snug break-words ${textSubtle}`}><CalmText>{readinessText}</CalmText></span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">

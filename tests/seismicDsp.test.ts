@@ -6,6 +6,7 @@ import {
   SEISMIC_LIVE_WINDOW_SEC,
   SEISMIC_MODEL_EMD_MS,
   SeismicAnalyzer,
+  type SeismicRawSnapshot,
   buildSeismicLut,
   computeEnsembleConsistency,
   computeWeisslerLvetWindow,
@@ -16,6 +17,7 @@ import {
   zeroPhaseBandpass,
   type AccSample
 } from '../services/seismicDsp.ts';
+import { BioSimEngine } from '../services/simulationEngine.ts';
 
 interface SynthScgOptions {
   fsHz: number;
@@ -449,4 +451,86 @@ test('fillLiveWindow, LUTs, record merging guard, and CSV export behave cleanly'
     'ECG_GATED'
   );
   assert.ok(csv.includes('LIVE_POLAR_H10_ACC,ECG_GATED,74,88,92,44,292,96,0.329,61'));
+});
+
+/** Feeds `sampleAt` through the analyzer like the screen does and returns every reading after the first 25 s. */
+function readingsOver(
+  seconds: number,
+  sampleAt: (tMs: number) => { x: number; y: number; z: number; rPeak: boolean }
+): SeismicRawSnapshot[] {
+  const start = 1_730_000_000_000;
+  const an = new SeismicAnalyzer();
+  const rPeaks: number[] = [];
+  const out: SeismicRawSnapshot[] = [];
+  let batch: AccSample[] = [];
+  for (let i = 0; i < seconds * 200; i++) {
+    const tMs = i * 5;
+    const { x, y, z, rPeak } = sampleAt(tMs);
+    if (rPeak) rPeaks.push(start + tMs);
+    batch.push({ t: start + tMs, x, y, z });
+    if (batch.length < 100) continue;
+    an.ingest(batch);
+    an.updateSpectrogram(1);
+    const snap = an.updateEnsemble('ECG_GATED', rPeaks.filter(r => r > start + tMs - 32_000));
+    if (tMs > 25_000) out.push(snap);
+    batch = [];
+  }
+  return out;
+}
+
+const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+const middle = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1];
+
+test('a steady heart keeps steady readings, wherever in the beat and the breath they are taken', () => {
+  for (const preset of ['RESONANCE_FLOW', 'VAGAL_RECOVERY', 'SYMPATHETIC_SURGE'] as const) {
+    const heart = new BioSimEngine(200, preset);
+    let phase = 0;
+    const snaps = readingsOver(60, () => {
+      const s = heart.nextSample(1 / 200);
+      const rPeak = phase < 0 && s.phase >= 0 && phase > -1.5;
+      phase = s.phase;
+      return { ...s.acc, rPeak };
+    });
+    const sharp = snaps.map(s => 100 * s.valveIndex);
+    const still = snaps.map(s => s.stillness);
+    // Left out while the closing tap does not stand out of the tremor
+    const timed = snaps.filter(s => s.lvetMs !== null && s.bpm !== null);
+    const squeeze = timed.map(s => s.lvetMs as number);
+    const real = timed.map(s => 413 - 1.7 * (s.bpm as number));
+    assert.ok(spread(sharp) < 25, `${preset}: tap sharpness moves by ${spread(sharp).toFixed(0)}`);
+    assert.ok(spread(still) <= 10 && middle(still) >= 88, `${preset}: stillness ${Math.min(...still)}..${Math.max(...still)}`);
+    assert.ok(timed.length > snaps.length * 0.6, `${preset}: squeeze timed in ${timed.length} of ${snaps.length}`);
+    // The closing tap has a trough of nearly its height 15 ms before the peak: never swap one for the other
+    assert.ok(spread(squeeze) < 10, `${preset}: squeeze time moves by ${spread(squeeze)} ms`);
+    assert.ok(Math.abs(middle(squeeze) - middle(real)) <= 6, `${preset}: squeeze ${middle(squeeze)} ms, really ${middle(real)}`);
+  }
+});
+
+test('sensor noise makes the taps read less sharp, and a deep breath is not movement', () => {
+  const taps = (noiseMg: number, breathG: number) => {
+    let seed = 11;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const noise = () => (noiseMg / 1000) * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    const tap = (d: number, hz: number, widthMs: number) =>
+      Math.exp(-(d * d) / (2 * widthMs * widthMs)) * Math.cos((2 * Math.PI * hz * d) / 1000);
+    return readingsOver(45, tMs => {
+      const a = tMs % 960;
+      const breath = Math.sin((2 * Math.PI * tMs) / 4000);
+      return {
+        x: 0.02 + breathG * breath + noise(),
+        y: 0.99 + noise(),
+        z: 0.024 * (tap(a - 95, 28, 9) + 0.4 * tap(a - 390, 34, 8)) + 0.4 * breathG * breath + noise(),
+        rPeak: a === 0
+      };
+    });
+  };
+  const clean = taps(0.5, 0);
+  const noisy = taps(6, 0);
+  const sharpness = (snaps: SeismicRawSnapshot[]) => middle(snaps.map(s => 100 * s.valveIndex));
+  assert.ok(sharpness(noisy) < sharpness(clean) - 10, `clean ${sharpness(clean)}, noisy ${sharpness(noisy)}`);
+
+  // Fifteen breaths a minute that tilt the strap by five degrees
+  const breathing = taps(0.5, 0.09);
+  assert.ok(Math.min(...breathing.map(s => s.stillness)) >= 95, `stillness ${breathing.map(s => s.stillness)}`);
+  assert.ok(Math.abs(sharpness(breathing) - sharpness(clean)) < 12, `${sharpness(breathing)} against ${sharpness(clean)}`);
 });

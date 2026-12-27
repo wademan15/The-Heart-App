@@ -1506,7 +1506,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     if (plain) {
       return `Each dot compares one heartbeat to the next · ${stats.validCount} clean beats${modeTag}${frozenTag}`;
     }
-    return `RR_n vs RR_{n+1} · ${stats.validCount} clean pairs${stats.rejectedCount ? ` · ${stats.rejectedCount} rejected` : ''}${modeTag}${frozenTag}`;
+    return `RR_n vs RR_{n+1} · ${stats.validCount} clean pairs · ${stats.rejectedCount} rejected${modeTag}${frozenTag}`;
   })();
 
   const targetWarmupCount = viewMode === 'MULTILAG_HRVF' ? POINCARE_MIN_EXTENDED_PAIRS : POINCARE_MIN_ELLIPSE_PAIRS;
