@@ -1767,7 +1767,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             <div className="flex-1 min-w-0 space-y-3">
               <div className="grid grid-cols-3 gap-3 sm:gap-6 font-mono tabular-nums">
                 <div>
-                  <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                  <div className="font-sans text-[11px] text-slate-500 flex items-center gap-1">
                     <Heart size={10} className="text-rose-700 dark:text-rose-400" />
                     <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                   </div>
@@ -1788,7 +1788,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
 
                 <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-                  <div className="text-[11px] text-slate-500 flex items-center justify-between gap-1">
+                  <div className="font-sans text-[11px] text-slate-500 flex items-center justify-between gap-1">
                     <span>{isIntuitive ? 'Calm HRV' : useHrCorrected ? 'cRMSSD' : 'RMSSD'}</span>
                     {!isIntuitive && hrc?.ready && (
                       <button
@@ -1808,7 +1808,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
 
                 <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-                  <div className="text-[11px] text-slate-500">{isIntuitive ? (pacerActive ? 'You breathe' : 'Breaths') : 'Resp'}</div>
+                  <div className="font-sans text-[11px] text-slate-500">{isIntuitive ? (pacerActive ? 'You breathe' : 'Breaths') : 'Resp'}</div>
                   <div className="text-lg sm:text-xl font-bold text-teal-700 dark:text-teal-400 mt-0.5">
                     {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
                     <span className="text-xs font-normal text-slate-500 ml-0.5">/m</span>

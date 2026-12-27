@@ -79,6 +79,12 @@ export interface TypographyStack {
   display: string;
   body: string;
   mono: string;
+  /** Letter spacing that suits this title face at the app's title sizes. */
+  titleTracking: string;
+  /** Title weight. Cormorant's hairlines need the heavier cut at 14 to 24 px. */
+  titleWeight: number;
+  /** Extra space between words, for faces whose own space is too narrow to read at small sizes. */
+  wordGap: string;
   uiFontTheme: 'SCIENTIFIC' | 'SPIRITUAL' | 'CYBER';
 }
 
@@ -109,6 +115,8 @@ export interface ThemeCanvasPalette {
   textPrimary: string;
   textMuted: string;
   wellStyle: ThemeCanvasWellStyle;
+  /** Gold that reads on this theme's charts. Only for a goal that has been reached. */
+  goal: string;
   isDark: boolean;
 }
 
@@ -255,6 +263,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Fraunces', 'Cormorant Garamond', Georgia, serif",
     body: "'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '-0.012em',
+    titleWeight: 600,
+    wordGap: '0.06em',
     uiFontTheme: 'SCIENTIFIC'
   },
   sacred_serif: {
@@ -263,6 +274,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Cormorant Garamond', Georgia, serif",
     body: "'DM Sans', 'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '0',
+    titleWeight: 700,
+    wordGap: '0',
     uiFontTheme: 'SCIENTIFIC'
   },
   literary_serif: {
@@ -271,6 +285,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Lora', Georgia, serif",
     body: "'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '-0.005em',
+    titleWeight: 600,
+    wordGap: '0.06em',
     uiFontTheme: 'SCIENTIFIC'
   },
   modern_humanist: {
@@ -279,6 +296,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Plus Jakarta Sans', system-ui, sans-serif",
     body: "'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '-0.015em',
+    titleWeight: 600,
+    wordGap: '0.06em',
     uiFontTheme: 'SCIENTIFIC'
   },
   geometric_luxe: {
@@ -287,6 +307,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif",
     body: "'DM Sans', 'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '0',
+    titleWeight: 600,
+    wordGap: '0',
     uiFontTheme: 'SCIENTIFIC'
   },
   architectural_grotesk: {
@@ -295,6 +318,9 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
     display: "'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif",
     body: "'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    titleTracking: '-0.015em',
+    titleWeight: 600,
+    wordGap: '0.06em',
     uiFontTheme: 'SCIENTIFIC'
   }
 };
@@ -409,6 +435,11 @@ export function readableOn(hex: string, surfaceHex: string, ratio = 4.5): string
   return out;
 }
 
+/** The one gold used for a reached goal, bright on dark charts and deep on light ones. */
+export function goalGoldOn(canvasBgHex: string): string {
+  return readableOn(relativeLuminance(canvasBgHex) > 0.18 ? '#a8740f' : '#f6c453', canvasBgHex);
+}
+
 /** The surface that small text has the hardest time on: the darkest one in Day. White in Night, for button words. */
 export function hardestPaper(mode: 'dark' | 'light', surfaces: string[]): string {
   return mode === 'dark'
@@ -483,7 +514,7 @@ export function buildNeutralScale(
   if (mode === 'dark') {
     const deep = mixHex(bgHex, '#000000', 0.24);
     const borderStrong = mixHex(borderHex, textHex, 0.14);
-    const midMuted = mixHex(borderStrong, textHex, 0.26);
+    const midMuted = readableOn(mixHex(borderStrong, textHex, 0.26), cardHex);
     const muted = mixHex(borderStrong, textHex, 0.42);
     const secondary = mixHex(borderStrong, textHex, 0.62);
     const soft = mixHex(borderStrong, textHex, 0.8);
@@ -535,9 +566,10 @@ export function buildNeutralScale(
 /**
  * Generates an 11-stop (50 lightest -> 950 darkest) RGB-triplet accent scale
  * with fixed saturation so luminance decreases strictly monotonically. From 600 down
- * every stop reads on `paperHex` as text, and carries white text as a button.
+ * every stop reads on `paperHex` as text, and carries white text as a button. In Day, pass the
+ * card as `washHex` so the two palest stops are a wash of the accent over the theme's own paper.
  */
-export function buildAccentScale(anchorHex: string, paperHex = '#ffffff'): ColorScale {
+export function buildAccentScale(anchorHex: string, paperHex = '#ffffff', washHex?: string): ColorScale {
   const { r, g, b } = hexToRgb(anchorHex);
   const { h, s } = rgbToHsl(r, g, b);
   const clampedSat = Math.max(0.18, Math.min(0.82, s));
@@ -559,6 +591,10 @@ export function buildAccentScale(anchorHex: string, paperHex = '#ffffff'): Color
     const rgb = hslToRgb(h, clampedSat, lightnessStops[stop]);
     const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
     out[stop] = hexToRgbTriplet(stop >= 600 ? readableOn(hex, paperHex) : hex);
+  }
+  if (washHex) {
+    out[50] = hexToRgbTriplet(mixHex(washHex, anchorHex, 0.07));
+    out[100] = hexToRgbTriplet(mixHex(washHex, anchorHex, 0.14));
   }
   return enforceMonotonicScale(out);
 }
@@ -634,10 +670,11 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
   const slate = enforceMonotonicScale(
     buildNeutralScale(spec.bg, spec.card, spec.border, spec.text, spec.mode, paper)
   );
-  const cyan = buildAccentScale(spec.primary, paper);
-  const teal = buildAccentScale(spec.harmony, paper);
-  const amber = buildAccentScale(spec.warmth, paper);
-  const sky = buildAccentScale(spec.breath, paper);
+  const wash = isDark ? undefined : spec.card;
+  const cyan = buildAccentScale(spec.primary, paper, wash);
+  const teal = buildAccentScale(spec.harmony, paper, wash);
+  const amber = buildAccentScale(spec.warmth, paper, wash);
+  const sky = buildAccentScale(spec.breath, paper, wash);
 
   const textMuted = isDark ? spec.textMuted : readableOn(spec.textMuted, paper);
   const borderRgbObj = hexToRgb(spec.border);
@@ -666,7 +703,7 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
 
   const waveSparkHex = canvasIsDark
     ? mixHex(spec.waveStops[2], '#ffffff', 0.45)
-    : mixHex(spec.waveStops[0], spec.text, 0.15);
+    : mixHex(spec.waveStops[2], spec.text, 0.4);
 
   const canvas: ThemeCanvasPalette = {
     canvasBg: spec.canvasBg,
@@ -701,6 +738,7 @@ function createHeartTheme(spec: HeartThemeSpec): HeartTheme {
     textPrimary: canvasTextPrimary,
     textMuted: canvasTextMuted,
     wellStyle: spec.wellStyle,
+    goal: goalGoldOn(spec.canvasBg),
     isDark: canvasIsDark
   };
 

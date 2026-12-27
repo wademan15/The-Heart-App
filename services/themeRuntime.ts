@@ -13,6 +13,7 @@ import {
   buildNeutralScale,
   getHeartThemeById,
   getTypographyStack,
+  goalGoldOn,
   hardestPaper,
   hexToRgbTriplet,
   mixHex,
@@ -80,6 +81,15 @@ export function getActiveHeartTheme(): HeartTheme {
 /** Zero-allocation read for 60 FPS canvas render loops. */
 export function getActiveThemeCanvasPalette(): ThemeCanvasPalette {
   return activeCanvasPalette;
+}
+
+/**
+ * The active theme's font for canvas text, ready for `ctx.font`: `canvasFont(11)` for words,
+ * `canvasFont(11, 'number')` for readouts and axis ticks.
+ */
+export function canvasFont(sizePx: number, role: 'body' | 'number' = 'body', weight = 500): string {
+  const typo = getTypographyStack(activeTheme.typography);
+  return `${weight} ${sizePx}px ${role === 'number' ? typo.mono : typo.body}`;
 }
 
 const inkCache = new Map<string, string>();
@@ -169,14 +179,16 @@ export function applyHeartThemeToDocument(
       ? buildNeutralScale(effectiveBg, effectiveCard, effectiveBorder, effectiveText, effectiveMode, paper)
       : theme.scales.slate;
 
-  const cyanScale = primaryChanged ? buildAccentScale(effectivePrimary, paper) : theme.scales.cyan;
-  const amberScale = warmthChanged ? buildAccentScale(effectiveWarmth, paper) : theme.scales.amber;
+  const wash = effectiveMode === 'dark' ? undefined : effectiveCard;
+  const cyanScale = primaryChanged ? buildAccentScale(effectivePrimary, paper, wash) : theme.scales.cyan;
+  const amberScale = warmthChanged ? buildAccentScale(effectiveWarmth, paper, wash) : theme.scales.amber;
 
   const effectiveCanvas: ThemeCanvasPalette =
     bgChanged || primaryChanged || warmthChanged || textChanged
       ? {
           ...theme.canvas,
           canvasBg: effectiveCanvasBg,
+          goal: goalGoldOn(effectiveCanvasBg),
           primaryHex: effectivePrimary,
           primaryRgb: hexToRgbTriplet(effectivePrimary).replace(/ /g, ', '),
           warmthHex: effectiveWarmth,
@@ -305,6 +317,9 @@ export function applyHeartThemeToDocument(
     style.setProperty('--ht-font-display', displayFont);
     style.setProperty('--ht-font-body', typo.body);
     style.setProperty('--ht-font-mono', typo.mono);
+    style.setProperty('--ht-title-tracking', typo.titleTracking);
+    style.setProperty('--ht-title-weight', String(typo.titleWeight));
+    style.setProperty('--ht-word-gap', typo.wordGap);
 
     style.backgroundColor = effectiveBg;
     style.color = effectiveText;
