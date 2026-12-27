@@ -1625,7 +1625,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       index={index}
       title={{ intuitive: 'Breath Envelope', empirical: 'ECG Envelope Carrier Wave' }}
       subtitle={isIntuitive ? 'How your breathing gently shapes each heartbeat.' : `R-Peak AM Envelope · EDR · ${stateLabel}${frozenMetrics ? ' · Frozen' : ''}`}
-      icon={<Waves className="w-4 h-4 text-teal-400" />}
+      icon={<Waves className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
           label={isIntuitive ? 'SIGNAL' : 'CARRIER'}

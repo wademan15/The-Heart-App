@@ -283,7 +283,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
               : 'text-rose-900 bg-rose-50 border-rose-300'
           }`}
         >
-          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-400" />
+          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-700 dark:text-rose-400" />
           <span>{copy.clippingBanner}</span>
         </div>
       )}
@@ -296,7 +296,7 @@ export const SonicEmpiricalBento: React.FC<SonicEmpiricalBentoProps> = ({
               : 'text-amber-900 bg-amber-50 border-amber-300'
           }`}
         >
-          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
+          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
           <span>{copy.cardiacSqiBanner(Math.round(sqi.effectiveArtifactRate * 100))}</span>
         </div>
       )}

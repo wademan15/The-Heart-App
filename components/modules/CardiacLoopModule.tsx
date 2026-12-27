@@ -70,6 +70,7 @@ import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
 import { LoopEmpiricalBento } from './loop/LoopEmpiricalBento';
 import { LoopIntuitiveBento } from './loop/LoopIntuitiveBento';
 import { CalmText } from '../shared/CalmText';
+import { readableInk } from '../../services/themeRuntime';
 
 interface CardiacLoopModuleProps {
   id: string;
@@ -1603,7 +1604,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           )}
           <span
             className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono"
-            style={{ color: qBadgeColor }}
+            style={{ color: readableInk(qBadgeColor) }}
           >
             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qBadgeColor }} />
             {qBadge.label}

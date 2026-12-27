@@ -1250,7 +1250,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       index={index}
       title={copy.title}
       subtitle={copy.subtitle}
-      icon={<Heart className="w-4 h-4 text-rose-500" />}
+      icon={<Heart className="w-4 h-4 text-rose-700 dark:text-rose-500" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

@@ -2335,7 +2335,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
       index={index}
       title={copy.title}
       subtitle={copy.subtitle}
-      icon={<HeartPulse className="w-4 h-4 text-rose-400" />}
+      icon={<HeartPulse className="w-4 h-4 text-rose-700 dark:text-rose-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

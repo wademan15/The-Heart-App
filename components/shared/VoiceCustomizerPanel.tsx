@@ -95,7 +95,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
           <div className="flex items-center gap-1.5">
             <span className={`text-xs font-semibold ${valueCls}`}>Voice Studio</span>
             {cfg.voicePreset === 'custom' && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                 Custom
               </span>
             )}
@@ -131,7 +131,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
             aria-label={isSpeaking ? 'Stop voice preview' : 'Test voice'}
             className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-40 ${
               isSpeaking
-                ? 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                ? 'border-rose-500/45 bg-rose-500/15 text-rose-800 dark:text-rose-300 hover:bg-rose-500/25'
                 : isDarkMode
                   ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
                   : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
@@ -232,7 +232,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
                 onClick={() => setLangFilter('all')}
                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
                   langFilter === 'all'
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                    ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40'
                     : 'text-slate-500 hover:text-slate-300'
                 }`}
               >
@@ -245,7 +245,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
                   onClick={() => setLangFilter(code)}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase transition-colors ${
                     langFilter === code
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40'
                       : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >

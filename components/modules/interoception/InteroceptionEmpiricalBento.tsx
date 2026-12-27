@@ -497,7 +497,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
           {liveRespRateLabel && <span className="opacity-75">· {liveRespRateLabel}</span>}
           {exhaleGatedFocus && !respGate.hasBreathSource && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={onStartLinkedPacer} className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+              <button type="button" onClick={onStartLinkedPacer} className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 text-[10px] font-semibold">
                 Start Breath Pacer (6.0/m)
               </button>
               {onOpenBreathPacer && (
@@ -567,7 +567,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
                   type="button"
                   disabled={!canStartSchandry}
                   onClick={onStartSchandry}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs disabled:opacity-40"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs disabled:opacity-40"
                 >
                   <Play size={14} fill="currentColor" />
                   <span>{!hasLiveSignal ? 'Awaiting Live Heartbeats' : exhaleGateBlocked ? 'Start Breath Pacer for Exhale Gate' : `Begin ${windowSec}s Blind Count`}</span>
@@ -620,7 +620,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
               <span>Use wired headphones or built-in speakers — Bluetooth audio adds 150-250 ms output latency and shifts R+200 ms tones into diastole.</span>
             </div>
             {hasHighHrWarning && (
-              <div className="text-[10px] font-mono text-amber-400">
+              <div className="text-[10px] font-mono text-amber-700 dark:text-amber-400">
                 Elevated HR ({Math.round(bpm)} BPM) — delayed tone auto-clamped to R+{delayPlan.delayedMs} ms mid-diastole.
               </div>
             )}
@@ -629,7 +629,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
                 type="button"
                 disabled={!canStartWhitehead}
                 onClick={onStartWhitehead}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs disabled:opacity-40"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs disabled:opacity-40"
               >
                 <Play size={14} fill="currentColor" />
                 <span>{!whiteheadTimingValid ? 'Requires Polar H10 PMD ECG' : isMasterMuted ? 'Unmute App Audio' : !hasLiveSignal ? 'Awaiting Live Heartbeats' : 'Start Whitehead Trial (8 Tones)'}</span>
@@ -637,7 +637,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
             )}
             {whPhase === 'LISTENING' && (
               <div className="flex flex-col items-center gap-2">
-                <div className="text-xl font-mono font-semibold tabular-nums text-amber-400">
+                <div className="text-xl font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-400">
                   {whAwaitingSpeech ? 'Preparing tones...' : `Tone ${whTonesPlayed} / 8`}
                 </div>
                 <button type="button" onClick={onCancelActiveProtocol} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs">
@@ -739,7 +739,7 @@ export const InteroceptionEmpiricalBento: React.FC<InteroceptionEmpiricalBentoPr
           <div className="text-[10px]">{maiaCalib.alignment}</div>
         </div>
       </div>
-      {maiaSessionOnlyNote && <div className="text-[10px] font-mono text-amber-300">Session preview only — connect real heart hardware to save your MAIA-lite baseline.</div>}
+      {maiaSessionOnlyNote && <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">Session preview only — connect real heart hardware to save your MAIA-lite baseline.</div>}
     </div>
 
     <DualLensPanel

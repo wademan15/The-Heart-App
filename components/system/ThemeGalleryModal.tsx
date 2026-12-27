@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { Check, Moon, Palette, Sliders, Sun, X } from 'lucide-react';
 import {
   HEART_THEMES,
@@ -299,6 +300,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
   onOpenFineTune,
   isDarkMode
 }) => {
+  const popup = useDialogFocus();
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
 
@@ -349,6 +351,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
       data-heart-chrome="true"
       className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-md"
       onClick={onClose}
+      ref={popup}
       role="dialog"
       aria-modal="true"
       aria-label="Atmosphere and Themes Gallery"

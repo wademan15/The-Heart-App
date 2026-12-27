@@ -165,7 +165,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
       {quality.sqiDegraded && (
         <div role="status" className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${isDarkMode ? 'border-amber-500/45 bg-amber-950/30 text-amber-200' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>
           <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
             <span className="break-words">
               SQI gate active ({Math.round(quality.effectiveArtifactRate * 100)}% artifacts{epochRejected ? ' · epoch rejected' : ''}). Stillness session scoring and baseline writes are paused.
             </span>

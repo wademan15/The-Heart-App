@@ -2038,7 +2038,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         intuitive: `Does your heartbeat follow your breathing? · ${locked ? 'In sync' : 'Settling in'}`,
         empirical: `Baselli ARX · Welch CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`
       }}
-      icon={<InfinityIcon className="w-4 h-4 text-cyan-400" />}
+      icon={<InfinityIcon className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

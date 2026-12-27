@@ -164,7 +164,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                 <button
                   type="button"
                   onClick={() => setFocusedModuleId(null)}
-                  className="px-3 py-1 rounded-lg border border-cyan-500/50 text-cyan-500 hover:bg-cyan-500/10"
+                  className="px-3 py-1 rounded-lg border border-cyan-500/50 text-cyan-700 dark:text-cyan-500 hover:bg-cyan-500/10"
                 >
                   Return to Suite Deck
                 </button>

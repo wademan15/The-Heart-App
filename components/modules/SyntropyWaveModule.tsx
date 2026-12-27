@@ -85,6 +85,7 @@ import {
 import { SyntropyWaveIntuitiveBento } from './syntropy_wave/SyntropyWaveIntuitiveBento';
 import { SyntropyWaveEmpiricalBento } from './syntropy_wave/SyntropyWaveEmpiricalBento';
 import { computeSyntropyWaveIntuitiveSummary } from './syntropy_wave/syntropyWaveIntuitiveCanvas';
+import { readableInk } from '../../services/themeRuntime';
 
 interface SyntropyWaveModuleProps {
   id: string;
@@ -1771,7 +1772,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 <span className={isDarkMode ? 'text-slate-600' : 'text-slate-400'} aria-hidden="true">
                   ·
                 </span>
-                <span style={{ color: regimeColor }} className="font-semibold whitespace-nowrap">
+                <span style={{ color: readableInk(regimeColor) }} className="font-semibold whitespace-nowrap">
                   {regimeLabels[display.regime]}
                 </span>
               </>

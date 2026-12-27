@@ -1066,7 +1066,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
           ? `Earth's magnetic weather: ${stateLabel} · ${sourceLabel}`
           : `NOAA SWPC · ${kp !== null ? `Kp ${kp.toFixed(1)} (${stateLabel})` : stateLabel} · ${sourceLabel}`
       }
-      icon={<Globe className="w-4 h-4 text-cyan-400" />}
+      icon={<Globe className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

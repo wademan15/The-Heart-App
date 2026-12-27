@@ -31,6 +31,7 @@ export interface DyadicMetrics {
   staleStream?: boolean;    // true when A/B wall-clock skew exceeds MAX_ALIGN_SKEW_SEC (6 s)
   skewSec?: number;         // absolute wall-clock skew in seconds when staleStream is true
   syncMode?: 'SHARED_PACE_ZERO_LAG' | 'LEADER_FOLLOWER' | 'ANTI_PHASE' | 'UNCOUPLED';
+  sharedRateBpm?: number;   // swings per minute when both hearts' strongest rhythm is the same one
 }
 
 export interface DyadicTiming {
@@ -286,6 +287,23 @@ function bestLag(a: Float64Array, b: Float64Array, fs: number): { lagSec: number
   return { lagSec: best / fs, r: bestR };
 }
 
+/** How many times a minute the heart's strongest rhythm swings, read between the spectrum's bins. */
+function strongestRate(x: Float64Array, fs: number, band: [number, number]): number {
+  const N = x.length;
+  const re = x.map((v, i) => v * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (N - 1))));
+  const im = new Float64Array(N);
+  fftRadix2(re, im, false);
+  const power = (k: number) => Math.log(re[k] * re[k] + im[k] * im[k] + 1e-12);
+  let top = Math.max(1, Math.ceil((band[0] * N) / fs));
+  for (let k = top; k <= (band[1] * N) / fs; k++) if (power(k) > power(top)) top = k;
+  const [a, b, c] = [power(top - 1), power(top), power(top + 1)];
+  const between = a + c < 2 * b ? (0.5 * (a - c)) / (a - 2 * b + c) : 0;
+  return ((top + Math.max(-0.5, Math.min(0.5, between))) * fs * 60) / N;
+}
+
+/** Two rates this close (a minute) are one rhythm: the window cannot tell them apart. */
+export const SAME_RATE_BPM = 0.8;
+
 export function classifyDyadicState(plv: number, crossCoherence: number): DyadicState {
   if (plv >= 0.75 && crossCoherence >= 70) return 'DEEP_SYNC';
   if (plv >= 0.55 && crossCoherence >= 45) return 'ENTRAINING';
@@ -432,6 +450,8 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ) * driftAtten * pairSmooth;
   const crossCoherence = Math.round(coh * 100);
 
+  const [rateA, rateB] = [sigA, sigB].map(sig => strongestRate(sig, fs, DYADIC_BAND_HZ));
+
   const traceLen = 64;
   const antiPhase = lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120;
   // Locked but inverted (one heart speeds up while the other slows) is its own state, not "deep sync"
@@ -456,6 +476,7 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
     phaseDiffDeg: +phaseDiffDeg.toFixed(1),
     state,
     syncMode,
+    ...(Math.abs(rateA - rateB) <= SAME_RATE_BPM ? { sharedRateBpm: +((rateA + rateB) / 2).toFixed(1) } : {}),
     traceA: Array.from(anA.re.subarray(N - traceLen)).map(v => +v.toFixed(2)),
     traceB: Array.from(anB.re.subarray(N - traceLen)).map(v => +v.toFixed(2))
   };

@@ -1,5 +1,6 @@
 import { spreadLabelCenters } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { BookOpen, Database, X } from 'lucide-react';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import {
@@ -1304,6 +1305,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
   const [spectralView, setSpectralView] = useState<SpectralViewMode>('LIVE_PSD');
   const [selectedMetricId, setSelectedMetricId] = useState<string | null>(null);
+  const definitionPopup = useDialogFocus();
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
   const [provenanceFilter, setProvenanceFilter] = useState<ProvenanceFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -2508,6 +2510,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
             onClick={() => setSelectedMetricId(null)}
+            ref={definitionPopup}
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedDef.name}
           >
             <div
               onClick={(e) => e.stopPropagation()}

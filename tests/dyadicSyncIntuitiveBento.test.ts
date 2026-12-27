@@ -70,3 +70,18 @@ test('buildTwoHeartSyncIntuitiveCoaching normalizes turn-taking anti-phase in co
   assert.match(c.text, /normal|speaking/i);
   assert.equal(/\p{Extended_Pictographic}/u.test(c.text), false);
 });
+
+test('two hearts in step on one breathing guide hear that the guide is moving them', () => {
+  const ready = {
+    readinessStatus: 'READY',
+    warmupRemainingSec: 0,
+    signalNoisy: false,
+    state: 'DEEP_SYNC',
+    antiPhase: false,
+    bleStatus: 'CONNECTED',
+    partnerSource: 'BLE_HRM_B',
+    dyadicContext: 'CO_BREATHING'
+  } as const;
+  assert.match(buildTwoHeartSyncIntuitiveCoaching({ ...ready, byGuide: true }).text, /guide is moving both hearts/);
+  assert.doesNotMatch(buildTwoHeartSyncIntuitiveCoaching(ready).text, /guide is moving/);
+});

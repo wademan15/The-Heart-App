@@ -922,7 +922,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             </span>
             <span
               className={`text-[10px] font-mono tabular-nums ${
-                locked ? 'text-emerald-500 font-semibold' : subtle
+                locked ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle
               }`}
             >
               {hasData ? `${locked ? '● Locked' : '○ Open'} · ${lock.toFixed(0)}%` : '○ Waiting'}
@@ -946,7 +946,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
               {isWarmingUp ? ` · ${warmupLeftSec}s cal` : ` · ${welchSegments} seg`}
             </span>
             <span>
-              Phase <strong className={phaseDeg !== null && Math.abs(phaseDeg) <= 30 ? 'text-emerald-500' : heading}>{phaseReadout}</strong>
+              Phase <strong className={phaseDeg !== null && Math.abs(phaseDeg) <= 30 ? 'text-emerald-700 dark:text-emerald-500' : heading}>{phaseReadout}</strong>
             </span>
           </div>
         </div>
@@ -960,7 +960,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             >
               {plain ? 'Resonance Tuning Gauge' : 'Resonance Detuning Vernier'}
             </span>
-            <span className={`text-[10px] font-mono tabular-nums ${isPeakInBand ? 'text-emerald-500 font-semibold' : subtle}`}>
+            <span className={`text-[10px] font-mono tabular-nums ${isPeakInBand ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
               {detuneHeaderLabel}
             </span>
           </div>
@@ -988,7 +988,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
           <div className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
-              <span className={isPeakInBand ? 'text-emerald-500' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>● Heart</span>
+              <span className={isPeakInBand ? 'text-emerald-700 dark:text-emerald-500' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>● Heart</span>
               {' · '}
               <span className={isDarkMode ? 'text-violet-400' : 'text-violet-700'}>
                 ◆ {breathBpm > 0 ? `${breathBpm.toFixed(1)}/m${breathSource === 'CHEST_ACC' ? ' (chest)' : ''}` : 'Free'}

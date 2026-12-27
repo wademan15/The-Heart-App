@@ -155,8 +155,8 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
       {/* Inline Thermal Vasomotor Context Tag (<0.1 Hz sauna/cold contrast) */}
       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/40">
         <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <Flame className="w-3.5 h-3.5 text-amber-500" />
-          <Snowflake className="w-3.5 h-3.5 text-cyan-500" />
+          <Flame className="w-3.5 h-3.5 text-amber-700 dark:text-amber-500" />
+          <Snowflake className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-500" />
           <span className="font-medium">Thermal Vasomotor Context (&lt;0.1 Hz):</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -381,8 +381,8 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
               </div>
               <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
                 <span>00h NREM</span>
-                <span className="text-amber-500">06–12h Morning Surge</span>
-                <span className="text-rose-400">13–15h Postprandial</span>
+                <span className="text-amber-700 dark:text-amber-500">06–12h Morning Surge</span>
+                <span className="text-rose-700 dark:text-rose-400">13–15h Postprandial</span>
                 <span>23h</span>
               </div>
             </div>
@@ -445,13 +445,13 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating
                   <>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean PRSA DC</div>
-                      <div className={meanDc !== null && meanDc <= 4.5 ? 'text-rose-500 font-semibold' : 'text-emerald-500 font-semibold'}>
+                      <div className={meanDc !== null && meanDc <= 4.5 ? 'text-rose-700 dark:text-rose-500 font-semibold' : 'text-emerald-700 dark:text-emerald-500 font-semibold'}>
                         {meanDc === null ? '--' : `${meanDc.toFixed(2)} ms`}
                       </div>
                     </div>
                     <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                       <div className="text-[10px] text-slate-500">24h Mean QTVI</div>
-                      <div className={meanQtvi !== null && meanQtvi >= -0.47 ? 'text-rose-500 font-semibold' : 'text-cyan-500 font-semibold'}>
+                      <div className={meanQtvi !== null && meanQtvi >= -0.47 ? 'text-rose-700 dark:text-rose-500 font-semibold' : 'text-cyan-700 dark:text-cyan-500 font-semibold'}>
                         {meanQtvi === null ? '--' : meanQtvi.toFixed(2)}
                       </div>
                     </div>

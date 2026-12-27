@@ -14,6 +14,7 @@ import {
   contrastRatio,
   getHeartThemeById,
   perceivedBrightness255,
+  readableOn,
   relativeLuminance,
   resolveThemeId,
   rgbTripletToHex
@@ -150,4 +151,32 @@ test('StyleEditor FACTORY_PRESETS maps directly from all 20 HEART_THEMES', () =>
   assert.match(styleEditorSrc, /DEFAULT_DARK_THEME_ID/);
   assert.match(styleEditorSrc, /DEFAULT_LIGHT_THEME_ID/);
   assert.match(styleEditorSrc, /Browse All 20 Themes/);
+});
+
+test('Small gray words, colored words and white button words read on all 20 themes', () => {
+  for (const t of HEART_THEMES) {
+    const paper = [t.surfaces.bg, t.surfaces.bgElevated, t.surfaces.card, t.surfaces.cardInner];
+    const reads = (what: string, hex: string, on: string) =>
+      assert.ok(contrastRatio(hex, on) >= 4.5, `${t.id}: ${what} ${hex} on ${on} is ${contrastRatio(hex, on).toFixed(2)}`);
+    for (const [name, scale] of Object.entries(t.scales)) {
+      if (name === 'slate') continue;
+      reads(`white on ${name}-600`, '#ffffff', rgbTripletToHex(scale[600]));
+      if (t.mode === 'light') for (const on of paper) for (const stop of [600, 700] as const) reads(`${name}-${stop}`, rgbTripletToHex(scale[stop]), on);
+    }
+    if (t.mode === 'light') {
+      for (const on of paper) {
+        reads('muted text', t.ink.textMuted, on);
+        for (const stop of [400, 500, 600] as const) reads(`slate-${stop}`, rgbTripletToHex(t.scales.slate[stop]), on);
+      }
+    }
+  }
+});
+
+test('An accent color used as small text is deepened in Day, lightened in Night, and left alone when it already reads', () => {
+  const [paper, night] = ['#efe7d9', '#101820'];
+  for (const accent of ['#10b981', '#0284c7', '#22d3ee', '#ea580c', '#94a3b8']) {
+    assert.ok(contrastRatio(readableOn(accent, paper), paper) >= 4.5, accent);
+    assert.ok(contrastRatio(readableOn(accent, night), night) >= 4.5, accent);
+  }
+  assert.equal(readableOn('#0f3d38', paper), '#0f3d38');
 });

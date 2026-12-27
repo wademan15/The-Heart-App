@@ -35,6 +35,7 @@ import {
 } from './pacerIntuitiveCanvas';
 import type { BellType, BreathAudioConfig, NoiseColor } from '../../../types';
 import { NOISE_PROFILES } from '../../../services/breathAudioEngine';
+import { readableInk } from '../../../services/themeRuntime';
 
 interface PacerIntuitivePreset {
   id: string;
@@ -598,7 +599,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                     <div key={item.key} className={`p-2.5 rounded-xl border min-w-0 ${innerSurface}`}>
                       <div className="flex justify-between text-[11px] mb-1.5">
                         <span className={subtleText}>{item.label}</span>
-                        <span className="font-mono tabular-nums font-semibold" style={{ color: item.color }}>
+                        <span className="font-mono tabular-nums font-semibold" style={{ color: readableInk(item.color) }}>
                           {breathConfig[item.key].toFixed(2).replace(/\.00$/, '.0')}s
                         </span>
                       </div>
@@ -609,6 +610,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                         step={0.5}
                         value={breathConfig[item.key]}
                         onChange={e => onUpdateBreathConfig({ [item.key]: parseFloat(e.target.value) })}
+                        aria-label={`${item.label} seconds`}
                         className="w-full h-1.5 rounded-lg cursor-pointer"
                         style={{ accentColor: item.color }}
                       />

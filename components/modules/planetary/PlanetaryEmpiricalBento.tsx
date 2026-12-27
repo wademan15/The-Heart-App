@@ -681,7 +681,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           }`}
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <Wind size={12} className={`shrink-0 ${props.linkedPacerRunning ? 'text-violet-400' : subtle}`} />
+            <Wind size={12} className={`shrink-0 ${props.linkedPacerRunning ? 'text-violet-700 dark:text-violet-400' : subtle}`} />
             {props.linkedPacerRunning ? (
               <span className={`font-mono leading-snug break-words ${isDarkMode ? 'text-violet-300' : 'text-violet-800'}`}>
                 Linked Breath Pacer

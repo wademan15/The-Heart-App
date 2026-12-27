@@ -156,27 +156,27 @@ export const DdfaThresholdStrip: React.FC<{
       case 'RESTING':
         return {
           label: plain ? 'At rest' : 'Resting (zones need effort)',
-          cls: 'text-teal-400 border-teal-500/40 bg-teal-500/10'
+          cls: 'text-teal-700 dark:text-teal-400 border-teal-500/40 bg-teal-500/10'
         };
       case 'RIGID_OVERLOAD':
         return {
           label: plain ? 'Over-controlled' : 'Rigid (>1.15)',
-          cls: 'text-amber-400 border-amber-500/40 bg-amber-500/10'
+          cls: 'text-amber-700 dark:text-amber-400 border-amber-500/40 bg-amber-500/10'
         };
       case 'AEROBIC_BELOW_VT1':
         return {
           label: plain ? 'Easy / Aerobic (<VT1)' : 'Aerobic <VT1 (>=0.75)',
-          cls: 'text-teal-400 border-teal-500/40 bg-teal-500/10'
+          cls: 'text-teal-700 dark:text-teal-400 border-teal-500/40 bg-teal-500/10'
         };
       case 'TRANSITION_VT1_VT2':
         return {
           label: plain ? 'Moderate Load (VT1-VT2)' : 'Transition VT1-VT2',
-          cls: 'text-amber-400 border-amber-500/40 bg-amber-500/10'
+          cls: 'text-amber-700 dark:text-amber-400 border-amber-500/40 bg-amber-500/10'
         };
       case 'ANAEROBIC_ABOVE_VT2':
         return {
           label: plain ? 'High Strain (>VT2)' : 'Anaerobic >VT2 (<0.50)',
-          cls: 'text-rose-400 border-rose-500/40 bg-rose-500/10'
+          cls: 'text-rose-700 dark:text-rose-400 border-rose-500/40 bg-rose-500/10'
         };
       default:
         return {
@@ -219,7 +219,7 @@ export const DdfaThresholdStrip: React.FC<{
             </span>
           )}
           {ddfa?.zoneSuppressedByPacing && (
-            <span className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 text-[10px] font-mono text-cyan-400">
+            <span className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 text-[10px] font-mono text-cyan-700 dark:text-cyan-400">
               Slow-Breath Entrained
             </span>
           )}
@@ -235,7 +235,7 @@ export const DdfaThresholdStrip: React.FC<{
             <span className="block text-[10px] text-slate-500">
               {plain ? 'Live Scaling' : 'DDFA alpha(t)'}
             </span>
-            <span className="font-semibold text-cyan-400">
+            <span className="font-semibold text-cyan-700 dark:text-cyan-400">
               {ddfa?.ready ? ddfa.alphaT.toFixed(2) : '--'}
             </span>
           </div>
@@ -245,7 +245,7 @@ export const DdfaThresholdStrip: React.FC<{
             </span>
             <span
               className={`font-semibold ${
-                (ddfa?.alphaSlopePerMin ?? 0) >= 0 ? 'text-teal-400' : 'text-amber-400'
+                (ddfa?.alphaSlopePerMin ?? 0) >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-amber-700 dark:text-amber-400'
               }`}
             >
               {ddfa?.ready
@@ -260,7 +260,7 @@ export const DdfaThresholdStrip: React.FC<{
             <span
               className={`font-semibold ${
                 ddfa?.pemOverexertionRisk
-                  ? 'text-rose-500'
+                  ? 'text-rose-700 dark:text-rose-500'
                   : isDarkMode
                     ? 'text-slate-300'
                     : 'text-slate-700'
@@ -288,7 +288,7 @@ export const DdfaThresholdStrip: React.FC<{
       </div>
 
       {ddfa?.pemOverexertionRisk && (
-        <div className="text-[10px] font-mono text-rose-400">
+        <div className="text-[10px] font-mono text-rose-700 dark:text-rose-400">
           Sustained alpha(t) &lt; 0.75 (VT1 exceeded): pace exertion to prevent delayed recovery / PEM lag.
         </div>
       )}
@@ -326,11 +326,11 @@ export const DistEntropyComplexityStrip: React.FC<{
             </span>
           )}
           {distEntropy?.quantizationFloorWarning && (
-            <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-500">
+            <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-500">
               130 Hz Quantization Floor (&lt;10 RR levels)
             </span>
           )}
-          <span className="text-violet-400">{quadLabel}</span>
+          <span className="text-violet-700 dark:text-violet-400">{quadLabel}</span>
         </div>
       </div>
 
@@ -339,7 +339,7 @@ export const DistEntropyComplexityStrip: React.FC<{
           <span className="block text-[10px] text-slate-500">
             {plain ? 'System Complexity' : 'DistEn (tau 1)'}
           </span>
-          <span className="font-semibold text-teal-400">
+          <span className="font-semibold text-teal-700 dark:text-teal-400">
             {distEntropy?.ready ? distEntropy.distEn.toFixed(3) : '--'}
           </span>
         </div>
@@ -347,7 +347,7 @@ export const DistEntropyComplexityStrip: React.FC<{
           <span className="block text-[10px] text-slate-500">
             {plain ? 'Beat Randomness' : 'SampEn'}
           </span>
-          <span className="font-semibold text-cyan-400">
+          <span className="font-semibold text-cyan-700 dark:text-cyan-400">
             {sampEn > 0 ? sampEn.toFixed(2) : '--'}
           </span>
         </div>
@@ -355,7 +355,7 @@ export const DistEntropyComplexityStrip: React.FC<{
           <span className="block text-[10px] text-slate-500">
             {plain ? 'Scale Decay Rate' : 'h Decay Slope'}
           </span>
-          <span className="font-semibold text-violet-400">
+          <span className="font-semibold text-violet-700 dark:text-violet-400">
             {distEntropy?.ready ? distEntropy.entropyRateDecaySlope.toFixed(3) : '--'}
           </span>
         </div>
@@ -456,9 +456,9 @@ export const HighOrderNetworkStrip: React.FC<{
           <span
             className={`px-1.5 py-0.5 rounded border ${
               trivariateLive
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                 : bivariateLive
-                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-400'
+                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-400'
                   : 'border-slate-600/40 text-slate-400'
             }`}
           >
@@ -472,9 +472,9 @@ export const HighOrderNetworkStrip: React.FC<{
             <span
               className={`px-1.5 py-0.5 rounded border ${
                 info?.regime === 'REDUNDANCY_DOMINANT'
-                  ? 'border-teal-500/40 text-teal-400 bg-teal-500/10'
+                  ? 'border-teal-500/40 text-teal-700 dark:text-teal-400 bg-teal-500/10'
                   : info?.regime === 'SYNERGY_DOMINANT'
-                    ? 'border-violet-500/40 text-violet-400 bg-violet-500/10'
+                    ? 'border-violet-500/40 text-violet-700 dark:text-violet-400 bg-violet-500/10'
                     : 'border-slate-600/40 text-slate-400'
               }`}
             >
@@ -511,7 +511,7 @@ export const HighOrderNetworkStrip: React.FC<{
             <span className="block text-[10px] text-slate-500">O-Info (Omega)</span>
             <span
               className={`font-semibold ${
-                (info?.oInfoNats ?? 0) >= 0 ? 'text-teal-400' : 'text-violet-400'
+                (info?.oInfoNats ?? 0) >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-violet-700 dark:text-violet-400'
               }`}
             >
               {info ? `${info.oInfoNats >= 0 ? '+' : ''}${info.oInfoNats.toFixed(3)} nats` : '--'}
@@ -519,13 +519,13 @@ export const HighOrderNetworkStrip: React.FC<{
           </div>
           <div>
             <span className="block text-[10px] text-slate-500">PID Redundancy</span>
-            <span className="font-semibold text-teal-400">
+            <span className="font-semibold text-teal-700 dark:text-teal-400">
               {info ? info.pidRedundancy.toFixed(3) : '--'}
             </span>
           </div>
           <div>
             <span className="block text-[10px] text-slate-500">PID Synergy</span>
-            <span className="font-semibold text-violet-400">
+            <span className="font-semibold text-violet-700 dark:text-violet-400">
               {info ? info.pidSynergy.toFixed(3) : '--'}
             </span>
           </div>

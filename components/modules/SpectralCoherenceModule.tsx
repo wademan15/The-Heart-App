@@ -2465,7 +2465,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             }`}
           >
             <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
               <span className="font-medium leading-snug break-words">
                 {isIntuitive
                   ? 'Signal noise detected — adjust your chest strap and sit still briefly. Smoothness streaks and bests are paused until beats settle.'

@@ -181,7 +181,7 @@ export const McgEmpiricalBento: React.FC<McgEmpiricalBentoProps> = ({
           }`}
         >
           <span className="inline-flex items-center gap-2 min-w-0">
-            <AlertTriangle size={13} className="shrink-0 text-amber-400" aria-hidden="true" />
+            <AlertTriangle size={13} className="shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
             <span className="leading-snug break-words">{copy.sqiText}</span>
           </span>
           <span className="font-mono text-[10px] shrink-0">

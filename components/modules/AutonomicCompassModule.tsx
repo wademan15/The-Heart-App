@@ -2052,7 +2052,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         empirical: 'Autonomic Space & Berntson Plane'
       }}
       subtitle={subtitleText}
-      icon={<Compass className="w-4 h-4 text-teal-400" />}
+      icon={<Compass className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

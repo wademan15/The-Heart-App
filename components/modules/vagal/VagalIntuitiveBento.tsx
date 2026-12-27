@@ -606,6 +606,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 className={`relative h-2.5 w-full rounded-full overflow-hidden ${
                   isDarkMode ? 'bg-slate-800/85' : 'bg-slate-200'
                 }`}
+                role="img"
                 aria-label={`Exhale drop ${gate.hasFreshSignal ? Math.round(dropBpm) : 0} bpm out of 30 bpm scale`}
               >
                 <div
@@ -738,7 +739,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               </div>
 
               {/* 10 Segmented Sky-to-Teal Reserve Bars */}
-              <div className="grid grid-cols-10 gap-1.5" aria-label="Calm reserve gauge">
+              <div className="grid grid-cols-10 gap-1.5" role="img" aria-label="Calm reserve gauge">
                 {Array.from({ length: 10 }, (_, idx) => {
                   const lit = idx < filledReserveSegs;
                   return (
@@ -791,7 +792,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5" aria-label="Deep breath streak dots">
+                  <div className="flex items-center gap-1.5" role="img" aria-label="Deep breath streak dots">
                     {Array.from({ length: 8 }, (_, idx) => {
                       const active = gate.hasFreshSignal && idx < litDots;
                       return (

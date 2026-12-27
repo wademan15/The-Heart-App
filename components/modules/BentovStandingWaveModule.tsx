@@ -1949,7 +1949,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
           ? `7-Pulse Chest Echo · ${stageSubtitle}`
           : `${BENTOV_TARGET_MIN_HZ}-${BENTOV_TARGET_MAX_HZ} Hz Thoracic ACC Narrowband FFT · ${stageSubtitle}`
       }
-      icon={<Waves className="w-4 h-4 text-amber-400" />}
+      icon={<Waves className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

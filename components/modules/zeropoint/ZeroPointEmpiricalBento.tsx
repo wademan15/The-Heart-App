@@ -34,6 +34,7 @@ import {
   type ZeroPointSessionSummary
 } from '../../../services/zeropointDsp';
 import type { ZeroPointAudioPrefs } from './ZeroPointIntuitiveBento';
+import { readableInk } from '../../../services/themeRuntime';
 
 export type ZeroPointViewMode = 'FOCUS' | 'LAB';
 
@@ -329,8 +330,8 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
         <span className={`font-medium ${pal.heading}`}>Diastolic Stillness &amp; TP Floor History (90 s)</span>
         <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
-          <span style={{ color: pal.gold }}>Composite</span>
-          <span style={{ color: pal.teal }}>TP Quiet</span>
+          <span style={{ color: readableInk(pal.gold) }}>Composite</span>
+          <span style={{ color: readableInk(pal.teal) }}>TP Quiet</span>
           {mechStats.hasAcc && <span className={pal.muted}>ACC</span>}
           {sessionSummary.validCount > 0 && <span className={pal.muted}>Lock {Math.round(sessionSummary.timeInLockPct)}%</span>}
           {isFrozen && <span style={{ color: pal.gold }}>Frozen</span>}

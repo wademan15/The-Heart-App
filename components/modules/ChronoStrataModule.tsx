@@ -1557,7 +1557,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       index={index}
       title={plain ? 'Signal Layers & Body Clock' : copy.title}
       subtitle={plain ? 'Your heartbeat peeled into calm layers and daily rhythm.' : subtitleText}
-      icon={<Layers className="w-4 h-4 text-sky-400" />}
+      icon={<Layers className="w-4 h-4 text-sky-700 dark:text-sky-400" />}
       headerContent={
         <HeaderStatusReadout
           label={plain ? 'PURE' : copy.headerLabel}
@@ -1701,7 +1701,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 }`}
               >
                 <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
                   <span className="leading-snug break-words">
                     <strong className="font-semibold">{copy.sqiPrefix}: </strong>
                     {plain
@@ -1924,9 +1924,9 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                   <span
                     className={`font-semibold ${
                       gate.sqiGated
-                        ? 'text-amber-500'
+                        ? 'text-amber-700 dark:text-amber-500'
                         : cleanStreakSec >= 30
-                          ? 'text-emerald-500'
+                          ? 'text-emerald-700 dark:text-emerald-500'
                           : heading
                     }`}
                   >
@@ -2044,16 +2044,16 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                     : `vs Saved Polar H10 Baseline (${new Date(activeReference.savedAt).toLocaleDateString()})`}
                 </span>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span className={baselineDelta.qrsDeltaPct >= 0 ? 'text-emerald-500' : 'text-amber-500'}>
+                  <span className={baselineDelta.qrsDeltaPct >= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
                     {labels.QRS} {baselineDelta.qrsDeltaPct >= 0 ? '+' : ''}
                     {baselineDelta.qrsDeltaPct.toFixed(1)}%
                   </span>
-                  <span className={baselineDelta.surfaceDeltaPct <= 0 ? 'text-emerald-500' : 'text-amber-500'}>
+                  <span className={baselineDelta.surfaceDeltaPct <= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
                     {labels.SURFACE} {baselineDelta.surfaceDeltaPct >= 0 ? '+' : ''}
                     {baselineDelta.surfaceDeltaPct.toFixed(1)}%
                   </span>
                   {baselineDelta.emgDelta !== null && (
-                    <span className={baselineDelta.emgDelta <= 0 ? 'text-emerald-500' : 'text-amber-500'}>
+                    <span className={baselineDelta.emgDelta <= 0 ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}>
                       EMG {baselineDelta.emgDelta >= 0 ? '+' : ''}
                       {baselineDelta.emgDelta.toFixed(0)}
                     </span>

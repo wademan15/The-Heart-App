@@ -1568,7 +1568,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           ? 'Explore the faint magnetic bubble around your heart and how fast it fades with distance'
           : copy.subtitle
       }
-      icon={<Magnet className="w-4 h-4 text-cyan-400" />}
+      icon={<Magnet className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

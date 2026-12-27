@@ -527,7 +527,7 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
           : `${completedCount}/5 checks complete · live heart response`,
         empirical: `Ewing & Bellavere Challenge Protocol · ${completedCount}/5 scored`
       }}
-      icon={<Activity className="w-4 h-4 text-teal-400" />}
+      icon={<Activity className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
           label={isIntuitive ? 'CHECK' : 'DONE'}

@@ -24,6 +24,7 @@ import {
   drawNeuroBatteryHeroCanvas,
   drawNeuroReserveWaveCanvas
 } from './neuroIntuitiveCanvas';
+import { readableInk } from '../../../services/themeRuntime';
 
 interface NeuroIntuitiveBentoProps {
   cap: number;
@@ -419,7 +420,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
             <span
               className="text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
               style={{
-                color: accentColor,
+                color: readableInk(accentColor),
                 borderColor: `${accentColor}55`,
                 backgroundColor: `${accentColor}16`
               }}

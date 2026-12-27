@@ -26,7 +26,9 @@ export default {
         cyan: htScale('p'),
         teal: htScale('t'),
         amber: htScale('a'),
-        sky: htScale('k')
+        sky: htScale('k'),
+        // White button words read on it, and it reads as words on Day's paper
+        emerald: { 600: '#047857', 700: '#065f46' }
       },
       opacity: {
         ...Object.fromEntries(Array.from({ length: 101 }, (_, i) => [String(i), (i / 100).toString()])),

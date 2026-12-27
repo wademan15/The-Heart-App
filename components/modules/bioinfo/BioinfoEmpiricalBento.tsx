@@ -21,6 +21,7 @@ import type {
   SourceMode
 } from '../../../services/bioinfo_carrierDsp';
 import type { BioinfoChannelChip, BioinfoTimelineMarkView } from './BioinfoIntuitiveBento';
+import { readableInk } from '../../../services/themeRuntime';
 
 export type BioinfoMatrixCellView =
   | { kind: 'diag' }
@@ -213,7 +214,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
           }`}
         >
           <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
+            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
             <span className="font-medium leading-snug break-words">{copy.sqiBanner}</span>
           </div>
           <span className="font-mono text-[10px] shrink-0">
@@ -486,7 +487,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
                     }`}
                     style={{
                       left: `${m.pctPos}%`,
-                      color: m.color,
+                      color: readableInk(m.color),
                       transition: 'left 0.6s ease'
                     }}
                   >
@@ -595,7 +596,7 @@ export const BioinfoEmpiricalBento: React.FC<BioinfoEmpiricalBentoProps> = ({
               <div
                 key={c.id}
                 className="leading-tight break-words py-1 font-medium"
-                style={{ color: c.enabled ? c.color : '#64748b' }}
+                style={{ color: readableInk(c.enabled ? c.color : '#64748b') }}
               >
                 {c.label}
               </div>

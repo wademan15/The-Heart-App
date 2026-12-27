@@ -230,7 +230,7 @@ export const DyadicSyncEmpiricalBento: React.FC<DyadicSyncEmpiricalBentoProps> =
             }`}
           >
             <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700 dark:text-amber-500" />
               <span className="font-medium leading-snug">
                 {isIntuitive
                   ? 'Signal noise detected — adjust your chest straps and stay still briefly. Sync streaks and logs are paused until beats settle.'

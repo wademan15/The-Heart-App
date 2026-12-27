@@ -423,7 +423,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
               right: hoverReadout.xPct > 65 ? `calc(${100 - hoverReadout.xPct}% + 12px)` : undefined
             }}
           >
-            <div className="text-amber-400 font-semibold">{hoverReadout.hz.toFixed(2)} Hz</div>
+            <div className="text-amber-700 dark:text-amber-400 font-semibold">{hoverReadout.hz.toFixed(2)} Hz</div>
             <div className="text-[10px] opacity-85">
               {valueLabel}: {hoverReadout.val.toFixed(2)} {unit}
             </div>

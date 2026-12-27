@@ -589,7 +589,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                 </button>
                 <button
                   type="button"
-                  className={`${btn} ${confirmClear ? '!border-rose-500 !text-rose-400' : ''}`}
+                  className={`${btn} ${confirmClear ? '!border-rose-500 !text-rose-700 dark:!text-rose-400' : ''}`}
                   onClick={onClearEpisodes}
                   disabled={hardwarePersistAllowed ? !episodes.length : !sessionEpisodeCount}
                 >

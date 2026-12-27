@@ -5,6 +5,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { ALIEN_CHAMBERS, type AlienChamberId, type AlienLookIndex } from './alienTypes';
 import { ALIEN_CODEX } from './alienCodexData';
 import {
@@ -108,6 +109,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
   onOpenModuleInTheater,
   onStartTutorial
 }) => {
+  const popup = useDialogFocus();
   const [viewChamber, setViewChamber] = useState<AlienChamberId>(activeChamber);
   const [viewLook, setViewLook] = useState<AlienLookIndex>(activeLook);
   const [alienScriptOnly, setAlienScriptOnly] = useState(false);
@@ -171,6 +173,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80"
       onClick={onClose}
+      ref={popup}
       role="dialog"
       aria-modal="true"
       aria-label="Alien Biofeedback Codex"

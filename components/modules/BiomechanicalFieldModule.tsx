@@ -1842,7 +1842,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         intuitive: 'How upright you sit, how your chest moves as you breathe, and how still you are',
         empirical: 'Posture level · Chest-wall respiration · Slow sway & Hann PSD'
       }}
-      icon={<Move className="w-4 h-4 text-cyan-400" />}
+      icon={<Move className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
       headerContent={
         isIntuitive ? (
           <HeaderStatusReadout

@@ -57,7 +57,12 @@ export interface TwoHeartCoachingInput {
   bleStatus: 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'LOST';
   partnerSource: 'SIM_COUPLED' | 'BLE_HRM_B' | 'REMOTE_PEER';
   dyadicContext: 'CO_BREATHING' | 'CONVERSATION' | 'NOVEL_TASK' | 'HIGH_SOCIAL_LOAD';
+  /** True while both hearts swing at the running breathing guide's pace. */
+  byGuide?: boolean;
 }
+
+export const IN_STEP_WITH_GUIDE =
+  'The breathing guide is moving both hearts together. Pause it and see if they stay in step on their own.';
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
@@ -223,6 +228,7 @@ export function buildTwoHeartSyncIntuitiveCoaching(
       tone: 'amber'
     };
   }
+  if (input.state === 'DEEP_SYNC' && input.byGuide) return { text: IN_STEP_WITH_GUIDE, tone: 'teal' };
   if (input.state === 'DEEP_SYNC') {
     return {
       text: 'Both heart rhythms are rising and falling in step. Keep your shared out-breath soft and unhurried.',

@@ -162,7 +162,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                       style={isHereSuite ? { boxShadow: `inset 2px 0 0 ${primaryColor}` } : undefined}
                     >
                       <span className="min-w-0 break-words">{suiteTitle}</span>
-                      {suiteAudio && <Headphones size={12} className="text-amber-400 shrink-0" aria-label="Sound is on here" />}
+                      {suiteAudio && <Headphones size={12} className="text-amber-700 dark:text-amber-400 shrink-0" aria-label="Sound is on here" />}
                     </button>
                     <button
                       type="button"
@@ -196,7 +196,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                               <span className="min-w-0 break-words">
                                 {isIntuitive ? inst.intuitiveTitle : inst.title}
                               </span>
-                              {hasAudio && <Headphones size={11} className="text-amber-400 shrink-0" aria-label="Sound is on here" />}
+                              {hasAudio && <Headphones size={11} className="text-amber-700 dark:text-amber-400 shrink-0" aria-label="Sound is on here" />}
                             </button>
                           </li>
                         );

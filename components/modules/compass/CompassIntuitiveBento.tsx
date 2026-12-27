@@ -27,6 +27,7 @@ import {
   type CompassIntuitivePhysics,
   type CompassWaveCache
 } from './compassIntuitiveCanvas';
+import { readableInk } from '../../../services/themeRuntime';
 
 const fmtDuration = (sec: number): string => {
   const s = Math.max(0, Math.round(sec));
@@ -389,7 +390,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
             <span
               className="text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
               style={{
-                color: zoneColor,
+                color: readableInk(zoneColor),
                 borderColor: `${zoneColor}55`,
                 backgroundColor: `${zoneColor}18`
               }}
@@ -423,6 +424,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
 
             <div
               className={`h-2.5 w-full rounded-full overflow-hidden flex ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}
+              role="img"
               aria-label="Calm versus drive balance bar"
             >
               {balance && (
