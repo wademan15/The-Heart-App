@@ -66,6 +66,8 @@ import {
 import { MayerResonanceDeck } from './mayer/MayerResonanceDeck';
 import { MayerIntuitiveBento } from './mayer/MayerIntuitiveBento';
 import { MayerEmpiricalBento } from './mayer/MayerEmpiricalBento';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface Props {
   metrics: MayerWaveMetrics;
@@ -499,6 +501,7 @@ export const MayerModule: React.FC<Props> = ({
   isDarkMode = true,
   ...props
 }) => {
+  const chart = useChartColors();
   const isSimulatingRef = useRef(isSimulating);
   isSimulatingRef.current = isSimulating;
   const isConnectedRef = useRef(isConnected);
@@ -1698,55 +1701,11 @@ export const MayerModule: React.FC<Props> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // ---- palette ----
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            axis: '#64748b',
-            grid: 'rgba(148,163,184,0.12)',
-            text: '#94a3b8',
-            textStrong: '#e2e8f0',
-            wave: '#38bdf8',
-            ref: 'rgba(251,191,36,0.48)',
-            psd: '#fbbf24',
-            psdFill: 'rgba(251,191,36,0.16)',
-            band: 'rgba(251,191,36,0.10)',
-            breath: '#a78bfa',
-            breathFill: 'rgba(16,185,129,0.15)',
-            ghostPb: 'rgba(16,185,129,0.34)',
-            lock: '#10b981',
-            open: '#f59e0b',
-            empty: 'rgba(148,163,184,0.10)',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.28)'
-          }
-        : {
-            axis: '#94a3b8',
-            grid: 'rgba(71,85,105,0.12)',
-            text: '#475569',
-            textStrong: '#0f172a',
-            wave: '#0284c7',
-            ref: 'rgba(217,119,6,0.55)',
-            psd: '#d97706',
-            psdFill: 'rgba(217,119,6,0.14)',
-            band: 'rgba(217,119,6,0.10)',
-            breath: '#7c3aed',
-            breathFill: 'rgba(5,150,105,0.13)',
-            ghostPb: 'rgba(5,150,105,0.38)',
-            lock: '#059669',
-            open: '#d97706',
-            empty: 'rgba(71,85,105,0.10)',
-            probeBg: 'rgba(255,255,255,0.95)',
-            probeBorder: 'rgba(100,116,139,0.28)'
-          },
-    [isDarkMode]
-  );
-
   // ---- canvas draws ----
   const drawTrace = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const padL = 38;
       const padR = 10;
       const padT = 12;
@@ -1756,9 +1715,9 @@ export const MayerModule: React.FC<Props> = ({
       const n = TRACE_SEC * FS;
       const rawRr = waveRef.current.slice(-n);
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = pal.text;
-      ctx.strokeStyle = pal.grid;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = c.muted;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
 
       for (let s = 0; s <= TRACE_SEC; s += 10) {
@@ -1774,6 +1733,7 @@ export const MayerModule: React.FC<Props> = ({
       }
 
       if (rawRr.length < 16) {
+        setChartFont(ctx, 11, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(plainRef.current ? 'Waiting for your heartbeat...' : 'Awaiting RR oscillation…', padL + w / 2, padT + h / 2);
         return;
@@ -1914,13 +1874,14 @@ export const MayerModule: React.FC<Props> = ({
       const yOf = (v: number) => padT + h / 2 - (v / scale) * (h / 2);
       const xOfAge = (ageSec: number) => padL + w - (ageSec / TRACE_SEC) * w;
 
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.beginPath();
       ctx.moveTo(padL, yOf(0));
       ctx.lineTo(padL + w, yOf(0));
       ctx.stroke();
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
-      ctx.fillStyle = pal.text;
+      ctx.fillStyle = c.muted;
       ctx.fillText(`+${isBpm ? scale.toFixed(1) : scale.toFixed(0)}`, padL - 5, padT + 9);
       ctx.fillText(`-${isBpm ? scale.toFixed(1) : scale.toFixed(0)}`, padL - 5, padT + h);
       ctx.fillText(isBpm ? (plainRef.current ? 'bpm' : 'Δbpm') : 'ms', padL - 5, yOf(0) + 3);
@@ -1930,9 +1891,10 @@ export const MayerModule: React.FC<Props> = ({
       if (isBpm && pbSwing >= 4 && pbSwing / 2 < scale * 0.96) {
         const yHi = yOf(pbSwing / 2);
         const yLo = yOf(-pbSwing / 2);
+        const ghostPb = fade(c.breath, c.isDark ? 0.36 : 0.42);
         ctx.save();
         ctx.setLineDash([2, 4]);
-        ctx.strokeStyle = pal.ghostPb;
+        ctx.strokeStyle = ghostPb;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padL, yHi);
@@ -1940,7 +1902,8 @@ export const MayerModule: React.FC<Props> = ({
         ctx.moveTo(padL, yLo);
         ctx.lineTo(padL + w, yLo);
         ctx.stroke();
-        ctx.fillStyle = pal.ghostPb;
+        ctx.fillStyle = c.breathText;
+        ctx.globalAlpha = 0.72;
         ctx.textAlign = 'left';
         ctx.fillText(`PB ${pbSwing.toFixed(1)} bpm`, padL + 4, Math.max(padT + 9, yHi - 3));
         ctx.restore();
@@ -1993,14 +1956,9 @@ export const MayerModule: React.FC<Props> = ({
         return b0.v + (b1.v - b0.v) * frac;
       };
 
-      const heartColor = stUi.locked || coupling > 0.55 ? pal.lock : pal.wave;
-      const breathGlowColor =
-        coupling > 0.45
-          ? isDarkMode
-            ? '#2dd4bf'
-            : '#0d9488'
-          : pal.breath;
-      const coreFilamentColor = isDarkMode ? '#ecfdf5' : '#ffffff';
+      const heartColor = c.heart;
+      const breathColor = c.breath;
+      const specularDotColor = c.isDark ? c.ink : c.surface;
 
       // Collect coupled Breath points aligned to every visible Heart column (for ribbon, nodes & tether)
       const bXs = traceBreathXsRef.current;
@@ -2030,23 +1988,27 @@ export const MayerModule: React.FC<Props> = ({
       const xHead = xOfAge(heartLagSec);
       if (hasBreathSource && heartLagSec > 0.15) {
         ctx.save();
+        const horizonColor = coupling > 0.35 ? c.heart : c.breath;
         const horizonGrad = ctx.createLinearGradient(xHead, 0, padL + w, 0);
         horizonGrad.addColorStop(
           0,
-          coupling > 0.35
-            ? isDarkMode
-              ? `rgba(16,185,129,${0.03 + 0.05 * coupling})`
-              : `rgba(5,150,105,${0.02 + 0.04 * coupling})`
-            : isDarkMode
-            ? 'rgba(167,139,250,0.035)'
-            : 'rgba(124,58,237,0.03)'
+          fade(
+            horizonColor,
+            coupling > 0.35
+              ? c.isDark
+                ? 0.03 + 0.05 * coupling
+                : 0.02 + 0.04 * coupling
+              : c.isDark
+              ? 0.035
+              : 0.03
+          )
         );
-        horizonGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        horizonGrad.addColorStop(1, fade(horizonColor, 0));
         ctx.fillStyle = horizonGrad;
         ctx.fillRect(xHead, padT, padL + w - xHead, h);
 
         // Soft vertical horizon hairline marking the real-time Heart head
-        ctx.strokeStyle = coupling > 0.35 ? pal.lock : pal.grid;
+        ctx.strokeStyle = coupling > 0.35 ? c.heart : c.grid;
         ctx.globalAlpha = coupling > 0.35 ? 0.25 + 0.2 * coupling : 0.45;
         ctx.setLineDash([2, 4]);
         ctx.lineWidth = 1;
@@ -2057,20 +2019,15 @@ export const MayerModule: React.FC<Props> = ({
         ctx.restore();
       }
 
-      // IDEA 2: Bioluminescent Coupling Ribbon (continuous phase-tinted plasma gradient between Heart & Breath)
+      // IDEA 2: Coupling Ribbon (one hue per gradient: c.heart when coupled, c.breath when not)
       if (bCnt >= 4) {
-        const ribbonAlpha = (isDarkMode ? 0.07 : 0.05) + (isDarkMode ? 0.24 : 0.16) * coupling;
+        const ribbonAlpha = (c.isDark ? 0.07 : 0.05) + (c.isDark ? 0.22 : 0.15) * coupling;
+        const ribbonColor = coupling >= 0.28 ? c.heart : c.breath;
         ctx.save();
         const ribGrad = ctx.createLinearGradient(0, padT, 0, padT + h);
-        if (coupling >= 0.28) {
-          ribGrad.addColorStop(0, `rgba(16,185,129,${ribbonAlpha.toFixed(3)})`);
-          ribGrad.addColorStop(0.5, `rgba(34,211,238,${(ribbonAlpha * 0.72).toFixed(3)})`);
-          ribGrad.addColorStop(1, `rgba(16,185,129,${ribbonAlpha.toFixed(3)})`);
-        } else {
-          ribGrad.addColorStop(0, `rgba(167,139,250,${(ribbonAlpha * 0.85).toFixed(3)})`);
-          ribGrad.addColorStop(0.5, `rgba(56,189,248,${(ribbonAlpha * 0.45).toFixed(3)})`);
-          ribGrad.addColorStop(1, `rgba(167,139,250,${(ribbonAlpha * 0.85).toFixed(3)})`);
-        }
+        ribGrad.addColorStop(0, fade(ribbonColor, ribbonAlpha));
+        ribGrad.addColorStop(0.5, fade(ribbonColor, ribbonAlpha * 0.55));
+        ribGrad.addColorStop(1, fade(ribbonColor, ribbonAlpha));
         ctx.fillStyle = ribGrad;
         ctx.beginPath();
         traceMonotoneSpline(ctx, bXs, bWaveYs, bCnt);
@@ -2097,7 +2054,7 @@ export const MayerModule: React.FC<Props> = ({
         if (rCnt >= 2) {
           ctx.save();
           ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = pal.ref;
+          ctx.strokeStyle = fade(c.neutral, 0.65);
           ctx.lineWidth = 1.15;
           ctx.beginPath();
           traceMonotoneSpline(ctx, rXs, rYs, rCnt);
@@ -2106,37 +2063,17 @@ export const MayerModule: React.FC<Props> = ({
         }
       }
 
-      // IDEA 1 (Breath Curve): Coupled Breath Spline with Continuous Harmonic Bloom + Inner Filament
+      // IDEA 1 (Breath Curve): c.breath, dashed, thinner than the heart wave
       if (bCnt >= 2) {
-        if (coupling > 0.08) {
-          ctx.save();
-          ctx.strokeStyle = breathGlowColor;
-          ctx.shadowColor = breathGlowColor;
-          ctx.shadowBlur = 7 + 12 * coupling;
-          ctx.globalAlpha = 0.14 + 0.22 * coupling;
-          ctx.lineWidth = 3.8 + 3.4 * coupling;
-          ctx.lineJoin = 'round';
-          ctx.beginPath();
-          traceMonotoneSpline(ctx, bXs, bYs, bCnt);
-          ctx.stroke();
-          ctx.restore();
-        }
         ctx.save();
-        ctx.strokeStyle = coupling > 0.45 ? breathGlowColor : pal.breath;
-        ctx.globalAlpha = 0.76 + 0.2 * coupling;
-        ctx.lineWidth = 1.7 + 0.35 * coupling;
+        ctx.strokeStyle = breathColor;
+        ctx.globalAlpha = 0.74 + 0.2 * coupling;
+        ctx.lineWidth = 1.45;
+        ctx.setLineDash([5, 4]);
         ctx.lineJoin = 'round';
         ctx.beginPath();
         traceMonotoneSpline(ctx, bXs, bYs, bCnt);
         ctx.stroke();
-        if (coupling > 0.35) {
-          ctx.strokeStyle = coreFilamentColor;
-          ctx.globalAlpha = (coupling - 0.35) * 0.72;
-          ctx.lineWidth = 0.75;
-          ctx.beginPath();
-          traceMonotoneSpline(ctx, bXs, bYs, bCnt);
-          ctx.stroke();
-        }
         ctx.restore();
       }
 
@@ -2157,12 +2094,10 @@ export const MayerModule: React.FC<Props> = ({
         }
         if (lCnt >= 2) {
           ctx.save();
-          ctx.strokeStyle = coupling > 0.45 ? breathGlowColor : pal.breath;
-          ctx.shadowColor = coupling > 0.45 ? breathGlowColor : pal.breath;
-          ctx.shadowBlur = 4 + 8 * coupling;
-          ctx.globalAlpha = 0.55 + 0.25 * coupling;
+          ctx.strokeStyle = breathColor;
+          ctx.globalAlpha = 0.58 + 0.24 * coupling;
           ctx.setLineDash([4, 3]);
-          ctx.lineWidth = 1.65;
+          ctx.lineWidth = 1.35;
           ctx.lineJoin = 'round';
           ctx.beginPath();
           traceMonotoneSpline(ctx, leadXs, leadYs, lCnt);
@@ -2172,28 +2107,28 @@ export const MayerModule: React.FC<Props> = ({
           // Live Breath horizon orb-sync dot right at "now"
           const tipX = leadXs[lCnt - 1];
           const tipY = leadYs[lCnt - 1];
-          ctx.fillStyle = coupling > 0.45 ? breathGlowColor : pal.breath;
-          ctx.globalAlpha = 0.28 + 0.22 * coupling;
+          ctx.fillStyle = breathColor;
+          ctx.globalAlpha = 0.24 + 0.20 * coupling;
           ctx.beginPath();
-          ctx.arc(tipX, tipY, 5.2 + 1.4 * Math.sin(elapsed * 3.6), 0, Math.PI * 2);
+          ctx.arc(tipX, tipY, 5.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 0.95;
           ctx.beginPath();
-          ctx.arc(tipX, tipY, 2.7, 0, Math.PI * 2);
+          ctx.arc(tipX, tipY, 2.6, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
       }
 
-      // IDEA 1 (Heart Curve): Primary HR / RR Superfluid Spline with Continuous Harmonic Bloom + White-Hot Core Filament
+      // IDEA 1 (Heart Curve): Primary HR / RR Superfluid Spline — c.heart, solid, stronger alpha & thickness in step
       if (cnt >= 2) {
         if (coupling > 0.08) {
           ctx.save();
           ctx.strokeStyle = heartColor;
           ctx.shadowColor = heartColor;
-          ctx.shadowBlur = 8 + 16 * coupling;
+          ctx.shadowBlur = 8 + 14 * coupling;
           ctx.globalAlpha = 0.16 + 0.24 * coupling;
-          ctx.lineWidth = 4.4 + 4.4 * coupling;
+          ctx.lineWidth = 4.2 + 4.0 * coupling;
           ctx.lineJoin = 'round';
           ctx.beginPath();
           traceMonotoneSpline(ctx, xs, ys, cnt);
@@ -2203,19 +2138,12 @@ export const MayerModule: React.FC<Props> = ({
 
         ctx.save();
         ctx.strokeStyle = heartColor;
-        ctx.lineWidth = 2.05 + 0.4 * coupling;
+        ctx.globalAlpha = stUi.locked || coupling > 0.45 ? 1 : 0.78 + 0.22 * coupling;
+        ctx.lineWidth = 2.15 + 0.6 * coupling;
         ctx.lineJoin = 'round';
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, cnt);
         ctx.stroke();
-        if (coupling > 0.32) {
-          ctx.strokeStyle = coreFilamentColor;
-          ctx.globalAlpha = (coupling - 0.32) * 0.92;
-          ctx.lineWidth = 0.85;
-          ctx.beginPath();
-          traceMonotoneSpline(ctx, xs, ys, cnt);
-          ctx.stroke();
-        }
         ctx.restore();
 
         // IDEA 3: Glowing Resonance Crest & Trough Nodes drifting across the 90 s history trail
@@ -2259,16 +2187,15 @@ export const MayerModule: React.FC<Props> = ({
               const rHalo = 8.5 + 5.5 * nodeStrength;
               ctx.save();
               const ng = ctx.createRadialGradient(nx, ny, 0.8, nx, ny, rHalo);
-              const rgb = isPeak ? '16,185,129' : '34,211,238';
-              ng.addColorStop(0, `rgba(${rgb},${(0.45 * nodeStrength).toFixed(3)})`);
-              ng.addColorStop(0.55, `rgba(${rgb},${(0.16 * nodeStrength).toFixed(3)})`);
-              ng.addColorStop(1, `rgba(${rgb},0)`);
+              ng.addColorStop(0, fade(c.heart, 0.45 * nodeStrength));
+              ng.addColorStop(0.55, fade(c.heart, 0.16 * nodeStrength));
+              ng.addColorStop(1, fade(c.heart, 0));
               ctx.fillStyle = ng;
               ctx.beginPath();
               ctx.arc(nx, ny, rHalo, 0, Math.PI * 2);
               ctx.fill();
 
-              ctx.fillStyle = coreFilamentColor;
+              ctx.fillStyle = specularDotColor;
               ctx.globalAlpha = 0.55 + 0.4 * nodeStrength;
               ctx.beginPath();
               ctx.arc(nx, ny, 2.0, 0, Math.PI * 2);
@@ -2288,10 +2215,7 @@ export const MayerModule: React.FC<Props> = ({
 
           if (gapPx > 5) {
             ctx.save();
-            const tg = ctx.createLinearGradient(lastX, lastY, lastX, yBreathAtHead);
-            tg.addColorStop(0, heartColor);
-            tg.addColorStop(1, coupling > 0.45 ? breathGlowColor : pal.breath);
-            ctx.strokeStyle = tg;
+            ctx.strokeStyle = coupling >= 0.45 ? c.heart : c.breath;
             ctx.globalAlpha = 0.26 + 0.54 * proximity;
             ctx.lineWidth = 1.25 + 1.3 * proximity;
             if (proximity < 0.45) ctx.setLineDash([2, 3]);
@@ -2304,12 +2228,12 @@ export const MayerModule: React.FC<Props> = ({
 
           if (sparkPower > 0.25 && !isStalled) {
             const midY = 0.5 * (lastY + yBreathAtHead);
-            const rSpark = 9 + 11 * sparkPower + 2 * Math.sin(elapsed * 3.8);
+            const rSpark = 9 + 11 * sparkPower;
             ctx.save();
             const sg = ctx.createRadialGradient(lastX, midY, 1, lastX, midY, rSpark);
-            sg.addColorStop(0, isDarkMode ? `rgba(236,253,245,${(0.75 * sparkPower).toFixed(3)})` : `rgba(16,185,129,${(0.55 * sparkPower).toFixed(3)})`);
-            sg.addColorStop(0.45, `rgba(16,185,129,${(0.32 * sparkPower).toFixed(3)})`);
-            sg.addColorStop(1, 'rgba(16,185,129,0)');
+            sg.addColorStop(0, fade(c.heart, (c.isDark ? 0.68 : 0.52) * sparkPower));
+            sg.addColorStop(0.45, fade(c.heart, 0.30 * sparkPower));
+            sg.addColorStop(1, fade(c.heart, 0));
             ctx.fillStyle = sg;
             ctx.beginPath();
             ctx.arc(lastX, midY, rSpark, 0, Math.PI * 2);
@@ -2324,7 +2248,7 @@ export const MayerModule: React.FC<Props> = ({
           ctx.fillStyle = heartColor;
           ctx.globalAlpha = 0.18 + 0.16 * coupling;
           ctx.beginPath();
-          ctx.arc(lastX, lastY, 5.5 + 2.0 * coupling + 1.4 * Math.sin(elapsed * 3.6), 0, Math.PI * 2);
+          ctx.arc(lastX, lastY, 5.5 + 2.0 * coupling, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -2334,7 +2258,7 @@ export const MayerModule: React.FC<Props> = ({
         ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
         ctx.fill();
         if (coupling > 0.35 && !isStalled) {
-          ctx.fillStyle = coreFilamentColor;
+          ctx.fillStyle = specularDotColor;
           ctx.globalAlpha = (coupling - 0.35) * 1.1;
           ctx.beginPath();
           ctx.arc(lastX, lastY, 1.4, 0, Math.PI * 2);
@@ -2353,7 +2277,7 @@ export const MayerModule: React.FC<Props> = ({
         if (val !== null) {
           const py = yOf(val);
           ctx.save();
-          ctx.strokeStyle = pal.axis;
+          ctx.strokeStyle = c.cursor;
           ctx.setLineDash([2, 2]);
           ctx.beginPath();
           ctx.moveTo(px, padT);
@@ -2365,27 +2289,29 @@ export const MayerModule: React.FC<Props> = ({
           ctx.arc(px, py, 3.5, 0, Math.PI * 2);
           ctx.fill();
 
+          setChartFont(ctx, 10, 'number', 500);
           const label = `-${secAgo.toFixed(0)}s · ${val >= 0 ? '+' : ''}${isBpm ? val.toFixed(1) : val.toFixed(0)} ${isBpm ? 'bpm' : 'ms'}`;
           const tw = ctx.measureText(label).width + 12;
           const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
           const by = padT + 4;
-          ctx.fillStyle = pal.probeBg;
-          ctx.strokeStyle = pal.probeBorder;
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
           ctx.fillRect(bx, by, tw, 18);
           ctx.strokeRect(bx, by, tw, 18);
-          ctx.fillStyle = pal.textStrong;
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, bx + 6, by + 12);
           ctx.restore();
         }
       }
     },
-    [pal, showRefSine, readLinkedPacer, isDarkMode]
+    [showRefSine, readLinkedPacer]
   );
 
   const drawPsd = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const padL = 10;
       const padR = 10;
       const padT = 12;
@@ -2397,11 +2323,11 @@ export const MayerModule: React.FC<Props> = ({
       const xOf = (f: number) => padL + ((f - fMin) / (fMax - fMin)) * w;
       const band = bandRef.current;
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = pal.band;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = c.zoneFill;
       ctx.fillRect(xOf(band[0]), padT, xOf(band[1]) - xOf(band[0]), h);
 
-      ctx.fillStyle = pal.text;
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       [0.05, 0.1, 0.15, 0.2, 0.25].forEach(f =>
         ctx.fillText(plainRef.current ? `${(1 / f).toFixed(0)}s` : f.toFixed(2), xOf(f), height - 4)
@@ -2410,7 +2336,7 @@ export const MayerModule: React.FC<Props> = ({
       const centerHz = Math.max(fMin, Math.min(fMax, targetHzRef.current || 0.1));
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = pal.psd;
+      ctx.strokeStyle = c.zoneText;
       ctx.globalAlpha = 0.65;
       ctx.beginPath();
       ctx.moveTo(xOf(centerHz), padT);
@@ -2425,7 +2351,8 @@ export const MayerModule: React.FC<Props> = ({
         psd = specPsdRef.current;
       }
       if (freqs.length < 8) {
-        ctx.fillStyle = pal.text;
+        setChartFont(ctx, 11, 'body', 500);
+        ctx.fillStyle = c.muted;
         ctx.fillText(
           plainRef.current ? 'Collecting heartbeats for your wave spectrum…' : 'Computing Welch baroreflex spectrum…',
           padL + w / 2,
@@ -2457,10 +2384,10 @@ export const MayerModule: React.FC<Props> = ({
         traceMonotoneSpline(ctx, xs, ys, cnt, true);
         ctx.lineTo(xs[cnt - 1], padT + h);
         ctx.closePath();
-        ctx.fillStyle = pal.psdFill;
+        ctx.fillStyle = fade(c.heart, c.isDark ? 0.18 : 0.14);
         ctx.fill();
 
-        ctx.strokeStyle = pal.psd;
+        ctx.strokeStyle = c.heart;
         ctx.lineWidth = 1.75;
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -2473,13 +2400,14 @@ export const MayerModule: React.FC<Props> = ({
         breathGlideRef.current = breathGlideRef.current > 0 ? glide(breathGlideRef.current, bBpm / 60, 5, dt) : bBpm / 60;
         const bf = breathGlideRef.current;
         if (bf >= fMin && bf <= fMax) {
-          ctx.strokeStyle = pal.breath;
+          ctx.strokeStyle = c.breath;
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.moveTo(xOf(bf), padT + h);
           ctx.lineTo(xOf(bf), padT + h - 12);
           ctx.stroke();
-          ctx.fillStyle = pal.breath;
+          setChartFont(ctx, 10, plainRef.current ? 'body' : 'number', 500);
+          ctx.fillStyle = c.breathText;
           ctx.textAlign = 'center';
           ctx.fillText(plainRef.current ? 'breath' : `${bf.toFixed(2)}`, xOf(bf), padT + h - 15);
         }
@@ -2494,10 +2422,12 @@ export const MayerModule: React.FC<Props> = ({
         const pd = fluid.sampleAt(pk);
         const px = xOf(pk);
         const py = yOf(pd);
-        ctx.fillStyle = uiRef.current.locked ? pal.lock : pal.psd;
+        ctx.fillStyle = c.heart;
         ctx.beginPath();
         ctx.arc(px, py, 3.8, 0, Math.PI * 2);
         ctx.fill();
+        setChartFont(ctx, 10, 'number', 500);
+        ctx.fillStyle = c.heartText;
         ctx.textAlign = px > padL + w - 70 ? 'right' : 'left';
         ctx.fillText(
           plainRef.current ? `every ${(1 / Math.max(0.01, pkTarget)).toFixed(1)} s` : `${pkTarget.toFixed(3)} Hz`,
@@ -2515,18 +2445,19 @@ export const MayerModule: React.FC<Props> = ({
         const pd = fluid.sampleAt(f);
         const py = yOf(pd);
         ctx.save();
-        ctx.strokeStyle = pal.axis;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, padT);
         ctx.lineTo(px, padT + h);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.beginPath();
         ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fill();
 
+        setChartFont(ctx, 10, 'number', 500);
         const bpmEq = (f * 60).toFixed(1);
         const label = plainRef.current
           ? `${(1 / f).toFixed(1)}s (${bpmEq}/min)`
@@ -2534,27 +2465,28 @@ export const MayerModule: React.FC<Props> = ({
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
         const by = padT + 2;
-        ctx.fillStyle = pal.probeBg;
-        ctx.strokeStyle = pal.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 18);
         ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = pal.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 12);
         ctx.restore();
       }
     },
-    [pal]
+    []
   );
 
   const drawRibbon = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const hist = historyRef.current;
       const slotW = width / HISTORY_SLOTS;
 
       const yThresh = height * (1 - LOCK_ENTER / 100);
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, yThresh);
@@ -2566,24 +2498,25 @@ export const MayerModule: React.FC<Props> = ({
         const x = i * slotW;
         const bw = Math.max(1, slotW - 0.6);
         if (!sample) {
-          ctx.fillStyle = pal.empty;
+          ctx.fillStyle = c.track;
           ctx.fillRect(x, height - 3, bw, 3);
         } else {
           const barH = Math.max(3, (Math.min(100, sample.score) / 100) * height);
-          ctx.fillStyle = sample.locked ? pal.lock : pal.open;
+          ctx.fillStyle = sample.locked ? c.heart : c.muted;
           ctx.globalAlpha = sample.locked ? 0.85 : 0.48;
           ctx.fillRect(x, height - barH, bw, barH);
           ctx.globalAlpha = 1;
         }
       }
     },
-    [pal]
+    []
   );
 
   // Linked Breath Pacer Mirror Orb (mirrors the app's unified Breath Pacer — never runs a duplicate clock)
   const drawHeroOrb = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
+      const c = getChartColors();
       const now = performance.now();
       const f = finderRef.current;
       const cx = width / 2;
@@ -2592,13 +2525,14 @@ export const MayerModule: React.FC<Props> = ({
       const rBreathMax = rOuter - 10;
 
       // Outer subtle track
-      ctx.strokeStyle = pal.grid;
+      ctx.strokeStyle = c.track;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
       ctx.stroke();
 
       const linked = readLinkedPacer();
+      const orbTone = uiRef.current.locked ? c.heart : c.heartSoft;
 
       if (!linked) {
         // Serene idle state when the central Breath Pacer is stopped
@@ -2607,9 +2541,12 @@ export const MayerModule: React.FC<Props> = ({
         const ambientCycleSec = hasChest ? 60 / chestBpm : 10;
         const idleVol = 0.5 - 0.5 * Math.cos((now / 1000) * ((2 * Math.PI) / ambientCycleSec));
         const r = rBreathMax * (0.48 + 0.24 * idleVol);
-        ctx.fillStyle = isDarkMode ? 'rgba(56,189,248,0.08)' : 'rgba(2,132,199,0.07)';
-        ctx.strokeStyle = uiRef.current.locked ? pal.lock : pal.wave;
-        ctx.globalAlpha = 0.65;
+        const idleGrad = ctx.createRadialGradient(cx, cy - r * 0.2, r * 0.1, cx, cy, r);
+        idleGrad.addColorStop(0, fade(orbTone, c.isDark ? 0.22 : 0.14));
+        idleGrad.addColorStop(1, fade(c.surface, c.isDark ? 0.35 : 0.28));
+        ctx.fillStyle = idleGrad;
+        ctx.strokeStyle = orbTone;
+        ctx.globalAlpha = 0.75;
         ctx.lineWidth = 1.75;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -2617,12 +2554,12 @@ export const MayerModule: React.FC<Props> = ({
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        ctx.fillStyle = pal.textStrong;
-        ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 12, 'body', 600);
         ctx.textAlign = 'center';
         ctx.fillText(uiRef.current.locked ? 'Locked' : 'Free Observe', cx, cy - 2);
-        ctx.fillStyle = pal.text;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, hasChest || profileRef.current ? 'number' : 'body', 500);
         const rateShow = hasChest
           ? `Chest ${chestBpm.toFixed(1)}/m`
           : profileRef.current
@@ -2642,7 +2579,7 @@ export const MayerModule: React.FC<Props> = ({
         subLabel = fmtDuration(Math.max(0, FINDER_STEP_SEC - elapsedSec));
         const progress = Math.min(1, elapsedSec / FINDER_STEP_SEC);
         const isScoring = elapsedSec >= FINDER_SETTLE_SEC;
-        ctx.strokeStyle = isScoring ? pal.lock : pal.open;
+        ctx.strokeStyle = isScoring ? c.heart : c.heartSoft;
         ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.arc(cx, cy, rOuter, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
@@ -2653,7 +2590,7 @@ export const MayerModule: React.FC<Props> = ({
           ringOpacity = Math.max(0.12, 1 - (over / 15) * 0.88);
         }
         const lockFrac = Math.min(1, uiRef.current.lock / 100);
-        ctx.strokeStyle = uiRef.current.locked ? pal.lock : pal.breath;
+        ctx.strokeStyle = orbTone;
         ctx.lineWidth = 2.8;
         ctx.globalAlpha = Math.max(0.25, ringOpacity);
         ctx.beginPath();
@@ -2665,8 +2602,8 @@ export const MayerModule: React.FC<Props> = ({
       // Soft resonance aura when locked
       if (uiRef.current.locked) {
         const auraGrad = ctx.createRadialGradient(cx, cy, rBreathMax * 0.25, cx, cy, rOuter);
-        auraGrad.addColorStop(0, isDarkMode ? 'rgba(16,185,129,0.20)' : 'rgba(5,150,105,0.14)');
-        auraGrad.addColorStop(1, 'rgba(16,185,129,0)');
+        auraGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.20 : 0.14));
+        auraGrad.addColorStop(1, fade(c.heart, 0));
         ctx.fillStyle = auraGrad;
         ctx.beginPath();
         ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
@@ -2676,37 +2613,34 @@ export const MayerModule: React.FC<Props> = ({
       const r = rBreathMax * (0.38 + 0.62 * vol);
       ctx.save();
       ctx.globalAlpha = ringOpacity;
-      ctx.fillStyle = uiRef.current.locked
-        ? isDarkMode
-          ? 'rgba(16,185,129,0.16)'
-          : 'rgba(5,150,105,0.12)'
-        : isDarkMode
-        ? 'rgba(167,139,250,0.15)'
-        : 'rgba(124,58,237,0.10)';
-      ctx.strokeStyle = uiRef.current.locked ? pal.lock : pal.breath;
+      const orbGrad = ctx.createRadialGradient(cx, cy - r * 0.2, r * 0.1, cx, cy, r);
+      orbGrad.addColorStop(0, fade(orbTone, c.isDark ? 0.24 : 0.16));
+      orbGrad.addColorStop(1, fade(c.surface, c.isDark ? 0.35 : 0.28));
+      ctx.fillStyle = orbGrad;
+      ctx.strokeStyle = orbTone;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = pal.textStrong;
-      ctx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 13, 'body', 600);
       ctx.textAlign = 'center';
       ctx.fillText(phaseLabel, cx, cy);
-      ctx.fillStyle = pal.text;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.fillText(subLabel, cx, cy + 16);
       ctx.restore();
 
       if (!f.active && ringOpacity < 0.3) {
-        ctx.fillStyle = pal.lock;
-        ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.heartText;
+        setChartFont(ctx, 11, 'body', 600);
         ctx.textAlign = 'center';
         ctx.fillText('Blind Flight', cx, cy + 4);
       }
     },
-    [pal, isDarkMode, readLinkedPacer]
+    [readLinkedPacer]
   );
 
   // ---- hover handlers ----
@@ -2741,7 +2675,7 @@ export const MayerModule: React.FC<Props> = ({
 
   // ---- derived display ----
   const bandLabel = `${bandBounds[0].toFixed(2)}–${bandBounds[1].toFixed(2)}`;
-  const accent = ui.locked ? '#10b981' : '#fbbf24';
+  const accent = ui.locked ? chart.heart : chart.muted;
   const finderStepRate = finderView.rates[finderView.stepIdx] ?? 0;
   const finderIsScoring = ui.finderElapsedSec >= FINDER_SETTLE_SEC;
   const finderRemSec = Math.max(0, FINDER_STEP_SEC - ui.finderElapsedSec);
@@ -2799,7 +2733,7 @@ export const MayerModule: React.FC<Props> = ({
     if (trainerView.active || ui.breathSource === 'PACER') {
       return ui.lock >= 42
         ? 'Waves are aligning — keep the exhale slightly longer and unforced.'
-        : 'Surf the violet breath line with your heart wave — relax your shoulders and breathe softly.';
+        : 'Follow the dashed breath line with your heart wave, relax your shoulders, and breathe softly.';
     }
     return plain
       ? `Start Practice (${(profile?.rateBpm ?? 6.0).toFixed(1)}/min) to overlay your breathing guide onto your heart wave.`
@@ -2852,7 +2786,7 @@ export const MayerModule: React.FC<Props> = ({
 
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-500';
   const heading = isDarkMode ? 'text-slate-200' : 'text-slate-800';
-  const panelClass = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
+  const panelClass = isDarkMode ? 'border-slate-800 heart-bento-card' : 'border-slate-200 heart-bento-card';
   const btnClass = `inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
     isDarkMode
       ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
@@ -2860,8 +2794,8 @@ export const MayerModule: React.FC<Props> = ({
   }`;
   const primaryBtnClass = `inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
     isDarkMode
-      ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-300 hover:border-emerald-400 hover:bg-emerald-900/60'
-      : 'border-emerald-600/60 bg-emerald-50 text-emerald-800 hover:border-emerald-600 hover:bg-emerald-100/70'
+      ? 'border-teal-500/60 bg-teal-950/60 text-teal-300 hover:border-teal-400 hover:bg-teal-900/60'
+      : 'border-teal-600/60 bg-teal-50 text-teal-800 hover:border-teal-600 hover:bg-teal-100/70'
   }`;
 
   const corridorOptions: { value: MayerBandMode; label: string }[] = profile
@@ -2895,8 +2829,8 @@ export const MayerModule: React.FC<Props> = ({
                 : ui.peakHz.toFixed(3)
               : '--'
           }
-          unit={isWarmingUp ? '% cal' : plain ? 's' : 'Hz'}
-          accentColor={isWarmingUp ? '#94a3b8' : accent}
+          unit={isWarmingUp ? (plain ? '% ready' : '% cal') : plain ? 's' : 'Hz'}
+          accentColor={isWarmingUp ? chart.muted : accent}
         />
       }
       coachingPrefix={plain ? undefined : ui.locked ? copy.prefixOn : copy.prefixOff}
@@ -3034,7 +2968,7 @@ export const MayerModule: React.FC<Props> = ({
               ariaLabel="Mayer instrument view mode"
               value={viewMode}
               onChange={setViewMode}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               options={[
                 { value: 'FOCUS', label: plain ? 'Focus View' : 'Focus' },
@@ -3049,7 +2983,7 @@ export const MayerModule: React.FC<Props> = ({
                 onClick={() => setShowAudioDrawer(v => !v)}
                 icon={activeAudioCount > 0 ? <Volume2 size={11} /> : <VolumeX size={11} />}
                 label={audioButtonLabel}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Choose optional audio layers — everything stays silent until you explicitly turn it on"
               />
@@ -3144,8 +3078,8 @@ export const MayerModule: React.FC<Props> = ({
                   className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 ${
                     audioPrefs[item.key]
                       ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-950/20'
-                        : 'border-emerald-600/35 bg-emerald-50/40'
+                        ? 'border-teal-500/40 bg-teal-950/20'
+                        : 'border-teal-600/35 bg-teal-50/40'
                       : isDarkMode
                       ? 'border-slate-800 bg-slate-950/50'
                       : 'border-slate-200 bg-slate-50/70'
@@ -3156,7 +3090,7 @@ export const MayerModule: React.FC<Props> = ({
                       type="checkbox"
                       checked={audioPrefs[item.key]}
                       onChange={e => updateAudioPrefs({ [item.key]: e.target.checked })}
-                      className="mt-0.5 accent-emerald-500"
+                      className="mt-0.5 accent-teal-500"
                     />
                     <span className="flex flex-col min-w-0">
                       <span className={`font-semibold ${heading}`}>
@@ -3168,7 +3102,7 @@ export const MayerModule: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={item.preview}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 transition-colors ${
                       isDarkMode
                         ? 'border-slate-700 text-slate-300 hover:border-slate-500'
                         : 'border-slate-300 text-slate-700 hover:border-slate-400'
@@ -3187,8 +3121,8 @@ export const MayerModule: React.FC<Props> = ({
           className={`rounded-xl border p-3.5 flex flex-col gap-3 transition-colors duration-500 order-[-20] ${
             ui.locked
               ? isDarkMode
-                ? 'border-emerald-500/45 bg-slate-950/75'
-                : 'border-emerald-500/50 bg-emerald-50/25'
+                ? 'border-teal-500/45 heart-bento-card'
+                : 'border-teal-500/50 bg-teal-50/25'
               : panelClass
           }`}
         >
@@ -3218,12 +3152,13 @@ export const MayerModule: React.FC<Props> = ({
           <div className="grid grid-cols-1 md:grid-cols-[204px_1fr] gap-3.5 items-stretch order-[-20]">
             {/* Left Anchor: Breathing Orb & Clear Session Controls */}
             <div
-              className={`rounded-lg border p-2.5 flex flex-col items-center justify-between gap-2 ${
-                isDarkMode ? 'border-slate-800/80 bg-slate-900/40' : 'border-slate-200/90 bg-white/80'
+              className={`rounded-lg border p-2.5 flex flex-col items-center justify-between gap-2 heart-bento-card ${
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'
               }`}
             >
               <div className="h-40 w-40 shrink-0">
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={drawHeroOrb}
@@ -3237,16 +3172,16 @@ export const MayerModule: React.FC<Props> = ({
               <div className="w-full flex flex-col gap-1.5">
                 {finderView.active ? (
                   <>
-                    <div className="flex items-center justify-between text-[10px] font-mono tabular-nums px-0.5">
-                      <span className={finderIsScoring ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : 'text-amber-700 dark:text-amber-500 font-semibold'}>
+                    <div className="flex items-center justify-between text-[10px] px-0.5">
+                      <span className={finderIsScoring ? 'text-teal-700 dark:text-teal-500 font-semibold' : 'text-amber-700 dark:text-amber-500 font-semibold'}>
                         {finderIsScoring ? '● Scoring' : '○ Settling'}
                       </span>
-                      <span className={subtle}>
+                      <span className={`font-mono tabular-nums ${subtle}`}>
                         {finderView.stepIdx + 1}/{finderView.rates.length} · {fmtDuration(finderRemSec)}
                       </span>
                     </div>
-                    <span className={`text-[10px] text-center font-mono ${subtle}`}>
-                      Driving Breath Pacer · {finderStepRate.toFixed(1)}/m
+                    <span className={`text-[10px] text-center ${subtle}`}>
+                      Driving Breath Pacer · <span className="font-mono tabular-nums">{finderStepRate.toFixed(1)}/m</span>
                     </span>
                     <button type="button" className={`${btnClass} w-full`} onClick={stopFinder}>
                       <Square size={11} /> End Sweep
@@ -3282,8 +3217,8 @@ export const MayerModule: React.FC<Props> = ({
                   </>
                 ) : (
                   <>
-                    <span className="text-[10px] text-center font-mono text-violet-700 dark:text-violet-400">
-                      Linked · Breath Pacer{ui.breathBpm > 0 ? ` (${ui.breathBpm.toFixed(1)}/m)` : ''}
+                    <span className="text-[10px] text-center text-sky-700 dark:text-sky-400">
+                      Linked · Breath Pacer{ui.breathBpm > 0 ? <span className="font-mono tabular-nums"> ({ui.breathBpm.toFixed(1)}/m)</span> : ''}
                     </span>
                     <div className="flex items-center gap-1.5 w-full">
                       <button
@@ -3328,20 +3263,20 @@ export const MayerModule: React.FC<Props> = ({
                       : 'Instantaneous Heart Rate & Breath Coupling · last 90 s'
                     : 'Detrended RR Interval & Breath Coupling · last 90 s'}
                 </span>
-                <span className={`text-[10px] font-mono tabular-nums ${subtle}`}>
-                  <span className={ui.locked ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
+                <span className={`text-[10px] ${subtle}`}>
+                  <span className={ui.locked ? 'text-teal-700 dark:text-teal-500 font-semibold' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>
                     {traceUnits === 'BPM' ? 'Heart' : 'RR'}
                   </span>
                   {showBreathOverlay && (
                     <>
                       {' · '}
-                      <span className={isDarkMode ? 'text-violet-400' : 'text-violet-700'}>Breath</span>
+                      <span className={isDarkMode ? 'text-sky-400' : 'text-sky-700'}>Breath</span>
                     </>
                   )}
                   {showRefSine && (
                     <>
                       {' · '}
-                      <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>{targetHz.toFixed(2)} Hz</span>
+                      <span className={`font-mono tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>{targetHz.toFixed(2)} Hz</span>
                     </>
                   )}
                 </span>
@@ -3355,6 +3290,7 @@ export const MayerModule: React.FC<Props> = ({
                 }}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={drawTrace}
@@ -3367,8 +3303,8 @@ export const MayerModule: React.FC<Props> = ({
               {/* Live Whisper Guidance + Live Cue Explanation */}
               <div className="flex flex-col gap-1 px-0.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className={ui.locked ? 'text-emerald-700 dark:text-emerald-500 font-medium' : subtle}>{heroWhisper}</span>
-                  {isFrozen && <span className="text-[10px] font-mono text-amber-700 dark:text-amber-500 shrink-0">Paused</span>}
+                  <span className={ui.locked ? 'text-teal-700 dark:text-teal-500 font-medium' : subtle}>{heroWhisper}</span>
+                  {isFrozen && <span className="text-[10px] text-amber-700 dark:text-amber-500 shrink-0">Paused</span>}
                 </div>
                 {cueNotice && (
                   <div
@@ -3385,7 +3321,7 @@ export const MayerModule: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setCueNotice(null)}
-                      className={`text-[10px] font-mono shrink-0 hover:underline ${subtle}`}
+                      className={`text-[10px] shrink-0 hover:underline ${subtle}`}
                     >
                       Dismiss
                     </button>
@@ -3442,7 +3378,7 @@ export const MayerModule: React.FC<Props> = ({
                   <span className={`w-14 shrink-0 ${subtle}`}>{r.rateBpm.toFixed(1)}/m</span>
                   <div className={`flex-1 min-w-[80px] h-2 rounded ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                     <div
-                      className={`h-2 rounded ${isDarkMode ? 'bg-violet-400/75' : 'bg-violet-500/75'}`}
+                      className={`h-2 rounded ${isDarkMode ? 'bg-sky-400/75' : 'bg-sky-500/75'}`}
                       style={{ width: `${Math.max(3, (r.composite / maxComposite) * 100)}%` }}
                     />
                   </div>
@@ -3452,12 +3388,12 @@ export const MayerModule: React.FC<Props> = ({
                 </div>
               ))}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                <span className={`w-14 shrink-0 font-semibold ${finderIsScoring ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}`}>
+                <span className={`w-14 shrink-0 font-semibold ${finderIsScoring ? 'text-teal-700 dark:text-teal-500' : 'text-amber-700 dark:text-amber-500'}`}>
                   {finderStepRate.toFixed(1)}/m
                 </span>
                 <div className={`flex-1 min-w-[80px] h-2 rounded overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                   <div
-                    className={`h-2 rounded transition-all duration-500 ${finderIsScoring ? 'bg-emerald-500/80' : 'bg-amber-500/60'}`}
+                    className={`h-2 rounded transition-all duration-500 ${finderIsScoring ? 'bg-teal-500/80' : 'bg-amber-500/60'}`}
                     style={{
                       width: `${Math.max(
                         4,
@@ -3466,7 +3402,7 @@ export const MayerModule: React.FC<Props> = ({
                     }}
                   />
                 </div>
-                <span className={`shrink-0 text-right ${finderIsScoring ? 'text-emerald-700 dark:text-emerald-500' : 'text-amber-700 dark:text-amber-500'}`}>
+                <span className={`shrink-0 text-right ${finderIsScoring ? 'text-teal-700 dark:text-teal-500' : 'text-amber-700 dark:text-amber-500'}`}>
                   {ui.finderLiveSwing.toFixed(1)} bpm · {finderIsScoring ? 'scoring' : 'settling'}
                 </span>
               </div>
@@ -3479,10 +3415,10 @@ export const MayerModule: React.FC<Props> = ({
               <div className="flex flex-col min-w-0">
                 <span className={`text-[10px] font-medium ${subtle}`}>{copy.lock}</span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.locked ? 'text-teal-700 dark:text-teal-500' : heading}`}>
                     {ui.hasData && ui.lock > 0 ? `${ui.lock.toFixed(0)}%` : '--'}
                   </span>
-                  <span className={`text-[10px] ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : subtle}`}>
+                  <span className={`text-[10px] font-sans ${ui.locked ? 'text-teal-700 dark:text-teal-500' : subtle}`}>
                     {ui.signalNoisy
                       ? 'signal noise'
                       : ui.locked
@@ -3497,7 +3433,7 @@ export const MayerModule: React.FC<Props> = ({
               <div className="flex flex-col min-w-0">
                 <span className={`text-[10px] font-medium ${subtle}`}>{copy.swing}</span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.newBestFlags.swing ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.newBestFlags.swing ? 'text-teal-700 dark:text-teal-500' : heading}`}>
                     {ui.swing > 0 ? ui.swing.toFixed(1) : '--'}
                   </span>
                   <span className={`text-[10px] ${subtle}`}>
@@ -3511,7 +3447,7 @@ export const MayerModule: React.FC<Props> = ({
                   {plain ? mastery.current.plainLabel : mastery.current.label}
                 </span>
                 <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
-                  <span className={`text-lg font-semibold ${ui.locked ? 'text-emerald-700 dark:text-emerald-500' : heading}`}>
+                  <span className={`text-lg font-semibold ${ui.locked ? 'text-teal-700 dark:text-teal-500' : heading}`}>
                     {fmtDuration(ui.currentStreakSec)}
                   </span>
                   <span className={`text-[10px] leading-snug break-words ${subtle}`}>
@@ -3524,7 +3460,7 @@ export const MayerModule: React.FC<Props> = ({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <div className={`flex-1 min-w-[120px] h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
-                  className={`h-full transition-all duration-500 ${ui.locked ? 'bg-emerald-500' : isDarkMode ? 'bg-amber-400/70' : 'bg-amber-500/80'}`}
+                  className={`h-full transition-all duration-500 ${ui.locked ? 'bg-teal-500' : isDarkMode ? 'bg-amber-400/70' : 'bg-amber-500/80'}`}
                   style={{ width: `${Math.max(ui.locked ? 4 : 0, mastery.pct)}%` }}
                 />
               </div>
@@ -3540,12 +3476,12 @@ export const MayerModule: React.FC<Props> = ({
         {recap && (
           <div
             className={`rounded-xl border p-3 flex flex-col gap-2.5 ${
-              isDarkMode ? 'border-emerald-500/40 bg-emerald-950/20' : 'border-emerald-600/35 bg-emerald-50/50'
+              isDarkMode ? 'border-teal-500/40 bg-teal-950/20' : 'border-teal-600/35 bg-teal-50/50'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Award size={14} className="text-emerald-700 dark:text-emerald-500 shrink-0" />
+                <Award size={14} className="text-teal-700 dark:text-teal-500 shrink-0" />
                 <span className={`text-[12px] font-semibold ${heading}`}>
                   {recap.kind === 'SWEEP'
                     ? recap.discoveredRateBpm
@@ -3554,16 +3490,16 @@ export const MayerModule: React.FC<Props> = ({
                     : `Practice Complete · ${fmtDuration(recap.durationSec)}`}
                 </span>
                 {recap.earnedNewBest && (
-                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-500">· New Personal Best</span>
+                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-500">· New Personal Best</span>
                 )}
                 {recap.demoUnsaved && (
-                  <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400">· Demo mode (profile not saved)</span>
+                  <span className="text-[11px] text-amber-700 dark:text-amber-400">· Demo mode (profile not saved)</span>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setRecap(null)}
-                className={`text-[10px] font-mono hover:underline ${subtle}`}
+                className={`text-[10px] hover:underline ${subtle}`}
               >
                 Dismiss
               </button>
@@ -3594,16 +3530,16 @@ export const MayerModule: React.FC<Props> = ({
                   const topComp = recap.sweepSteps!.reduce((m, s) => Math.max(m, s.composite), 0) || 1;
                   return (
                     <div key={r.rateBpm} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                      <span className={`w-14 shrink-0 ${isWinner ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
+                      <span className={`w-14 shrink-0 ${isWinner ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle}`}>
                         {r.rateBpm.toFixed(1)}/m
                       </span>
                       <div className={`flex-1 min-w-[80px] h-2 rounded ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                         <div
-                          className={`h-2 rounded ${isWinner ? 'bg-emerald-500' : isDarkMode ? 'bg-violet-400/70' : 'bg-violet-500/70'}`}
+                          className={`h-2 rounded ${isWinner ? 'bg-teal-500' : isDarkMode ? 'bg-sky-400/70' : 'bg-sky-500/70'}`}
                           style={{ width: `${Math.max(3, (r.composite / topComp) * 100)}%` }}
                         />
                       </div>
-                      <span className={`shrink-0 text-right ${isWinner ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
+                      <span className={`shrink-0 text-right ${isWinner ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle}`}>
                         {r.swingBpm.toFixed(1)} bpm · lock {r.lockScore.toFixed(0)}%{isWinner ? ' ★' : ''}
                       </span>
                     </div>
@@ -3628,7 +3564,7 @@ export const MayerModule: React.FC<Props> = ({
               <button type="button" className={btnClass} onClick={exportCsv}>
                 <Download size={12} /> Export CSV
               </button>
-              {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
+              {savedNote && <span className="text-[11px] text-teal-700 dark:text-teal-500 font-medium">{savedNote}</span>}
             </div>
           </div>
         )}
@@ -3643,7 +3579,7 @@ export const MayerModule: React.FC<Props> = ({
               <button type="button" className={btnClass} onClick={resetSession}>
                 <RotateCcw size={12} /> Reset
               </button>
-              {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
+              {savedNote && <span className="text-[11px] text-teal-700 dark:text-teal-500 font-medium">{savedNote}</span>}
             </div>
             <button
               type="button"
@@ -3673,7 +3609,7 @@ export const MayerModule: React.FC<Props> = ({
                   ariaLabel="Telemetry visualization mode"
                   value={telemetryDisplay}
                   onChange={setTelemetryDisplay}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   options={[
                     { value: 'VISUAL', label: 'Visual Dials' },
@@ -3752,7 +3688,7 @@ export const MayerModule: React.FC<Props> = ({
                       ? 'strength of your slow wave'
                       : `${bandLabel} Hz · ${ui.welchSegments > 0 ? `${ui.welchSegments} Welch segs` : 'warming up'}`
                   }
-                  accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
+                  accentColor={chart.heart}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -3767,7 +3703,7 @@ export const MayerModule: React.FC<Props> = ({
                         : `○ Outside ${bandLabel} Hz`
                       : `Target: ${(1 / targetHz).toFixed(1)} s`
                   }
-                  accentColor={ui.isPeakInBand ? '#10b981' : isDarkMode ? '#22d3ee' : '#0e7490'}
+                  accentColor={chart.heart}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -3777,7 +3713,7 @@ export const MayerModule: React.FC<Props> = ({
                   provenance="MODEL"
                   sublabel={`${ui.locked ? '●' : '○'} ${ui.locked ? copy.stateOn : copy.stateOff} · Q ${ui.q.toFixed(1)}${isWarmingUp ? ' · prelim' : ''}`}
                   tooltip="50% Mayer band fraction + 25% Hann-resolution sharpness (0.0225 / FWHM) + 25% prominence, gated on true dominant peak falling inside the target corridor. Locks at 60%, releases below 45%."
-                  accentColor={ui.locked ? '#10b981' : '#94a3b8'}
+                  accentColor={ui.locked ? chart.heart : chart.muted}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -3786,7 +3722,7 @@ export const MayerModule: React.FC<Props> = ({
                   unit="bpm"
                   provenance="MEASURED"
                   sublabel={records.bestSwingBpm > 0 ? `Best ${records.bestSwingBpm.toFixed(1)} bpm · cycle-adaptive` : 'Cycle-adaptive peak–trough'}
-                  accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
+                  accentColor={chart.heart}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -3805,7 +3741,7 @@ export const MayerModule: React.FC<Props> = ({
                       ? `${isSimulating ? 'Simulated Chest ACC' : 'Polar H10 Chest ACC'} · ${(ui.breathBpm / 60).toFixed(3)} Hz`
                       : 'Free Observe (no pacer)'
                   }
-                  accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
+                  accentColor={chart.breath}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -3815,22 +3751,22 @@ export const MayerModule: React.FC<Props> = ({
                   provenance="MEASURED"
                   sublabel={phaseSub}
                   tooltip="Lag-compensated phase of instantaneous HR relative to breathing volume at the breathing frequency. Near 0° indicates peak baroreflex resonance."
-                  accentColor={ui.phaseDeg !== null && Math.abs(ui.phaseDeg) <= 30 ? '#10b981' : '#94a3b8'}
+                  accentColor={ui.phaseDeg !== null && Math.abs(ui.phaseDeg) <= 30 ? chart.heart : chart.muted}
                   isDarkMode={isDarkMode}
                 />
               </div>
             )}
 
             {/* DeBoer-Karemaker-Saul Closed-Loop Delay & Early-Expiration Baroreflex Gating + TV-AR Pole Strip */}
-            <div className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${panelClass}`}>
+            <div className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${panelClass}`}>
               {plain ? (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-sans">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className={`font-semibold ${heading}`}>Why ~6 breaths/min works</span>
                   <span className="text-cyan-700 dark:text-cyan-400">Fast vagal brake (&lt;0.5 s)</span>
                   <span className={subtle} aria-hidden="true">·</span>
                   <span className="text-amber-700 dark:text-amber-400">Vessel reflex (~3 s delay → 10 s wave)</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-emerald-700 dark:text-emerald-400">Strongest calming at start of exhale</span>
+                  <span className="text-teal-700 dark:text-teal-400">Strongest calming at start of exhale</span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -3839,13 +3775,13 @@ export const MayerModule: React.FC<Props> = ({
                   <span className={subtle} aria-hidden="true">·</span>
                   <span className="text-amber-700 dark:text-amber-400">Vascular delay ~3.0 s → 10 s Mayer resonance</span>
                   <span className={subtle} aria-hidden="true">·</span>
-                  <span className="text-emerald-700 dark:text-emerald-400">Peak baroreflex gating: Early Expiration</span>
+                  <span className="text-teal-700 dark:text-teal-400">Peak baroreflex gating: Early Expiration</span>
                 </div>
               )}
               {tvArPoles?.dominantPole && (
                 <div className="flex items-center gap-2">
                   <span className={subtle}>{plain ? 'Wave sharpness' : 'TV-AR Pole'}</span>
-                  <span className={tvArPoles.dampingLossFlag ? 'text-rose-700 dark:text-rose-400 font-semibold' : 'text-cyan-800 dark:text-cyan-300 font-semibold'}>
+                  <span className={`font-mono tabular-nums font-semibold ${tvArPoles.dampingLossFlag ? 'text-amber-700 dark:text-amber-400' : 'text-cyan-800 dark:text-cyan-300'}`}>
                     {plain
                       ? `${Math.round(tvArPoles.dominantPole.radius * 100)}% focus · ${(1 / Math.max(0.02, tvArPoles.dominantPole.freqHz)).toFixed(1)} s`
                       : `|z|=${tvArPoles.dominantPole.radius.toFixed(3)} · ${tvArPoles.dominantPole.freqHz.toFixed(3)} Hz`}
@@ -3872,6 +3808,7 @@ export const MayerModule: React.FC<Props> = ({
                 }}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={drawPsd}
@@ -3910,6 +3847,7 @@ export const MayerModule: React.FC<Props> = ({
                 onPointerLeave={() => setHoveredHistory(null)}
               >
                 <CanvasStage
+                  themed
                   mode="ondemand"
                   redrawKey={`${Math.floor(ui.tick / HISTORY_EVERY_TICKS)}-${isDarkMode}`}
                   onDraw={drawRibbon}
@@ -3928,7 +3866,7 @@ export const MayerModule: React.FC<Props> = ({
                 <button type="button" className={btnClass} onClick={resetSession}>
                   <RotateCcw size={12} /> Reset Session
                 </button>
-                {savedNote && <span className="text-[11px] text-emerald-700 dark:text-emerald-500 font-medium">{savedNote}</span>}
+                {savedNote && <span className="text-[11px] text-teal-700 dark:text-teal-500 font-medium">{savedNote}</span>}
               </div>
             </div>
 
@@ -3949,16 +3887,16 @@ export const MayerModule: React.FC<Props> = ({
                     const topComp = profile.steps.reduce((m, s) => Math.max(m, s.composite), 0) || 1;
                     return (
                       <div key={r.rateBpm} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-                        <span className={`w-14 shrink-0 ${best ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
+                        <span className={`w-14 shrink-0 ${best ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle}`}>
                           {r.rateBpm.toFixed(1)}/m
                         </span>
                         <div className={`flex-1 min-w-[80px] h-2 rounded ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                           <div
-                            className={`h-2 rounded ${best ? 'bg-emerald-500' : isDarkMode ? 'bg-violet-400/70' : 'bg-violet-500/70'}`}
+                            className={`h-2 rounded ${best ? 'bg-teal-500' : isDarkMode ? 'bg-sky-400/70' : 'bg-sky-500/70'}`}
                             style={{ width: `${Math.max(3, (r.composite / topComp) * 100)}%` }}
                           />
                         </div>
-                        <span className={`shrink-0 text-right ${best ? 'text-emerald-700 dark:text-emerald-500 font-semibold' : subtle}`}>
+                        <span className={`shrink-0 text-right ${best ? 'text-teal-700 dark:text-teal-500 font-semibold' : subtle}`}>
                           {r.swingBpm.toFixed(1)} bpm · lock {r.lockScore.toFixed(0)}%{best ? ' ★' : ''}
                         </span>
                       </div>

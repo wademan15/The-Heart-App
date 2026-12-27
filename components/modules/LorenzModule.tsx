@@ -889,7 +889,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const trajMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.55,
+      opacity: initC.isDark ? 0.55 : 0.85,
       blending: initBlending
     });
     const traj = new THREE.Line(trajGeo, trajMat);
@@ -898,7 +898,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
     const cloudGeo = makeGeo();
     const cloudMat = new THREE.PointsMaterial({
-      size: 0.075,
+      size: 0.11,
       vertexColors: true,
       transparent: true,
       opacity: 0.95,
@@ -969,6 +969,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       setThreeColor(headMat.color, c.ink);
       setThreeColor(headMat.emissive, c.heart);
       headMat.emissiveIntensity = c.isDark ? 0.55 : 0.2;
+      trajMat.opacity = c.isDark ? 0.55 : 0.85;
       const blending = c.isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
       if (trajMat.blending !== blending) {
         trajMat.blending = blending;

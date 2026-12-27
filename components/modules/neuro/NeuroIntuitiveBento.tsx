@@ -20,6 +20,7 @@ import {
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import { useChartColors } from '../../../hooks/useChartColors';
 import { fade } from '../../../services/chartColors';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildNeuroIntuitiveCoachingLine,
   computeCalmFocusSyncPct,
@@ -243,7 +244,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
         displayWarmupRef,
         displayBandMeanRef,
         displayBandSdRef,
-        calm
+        calm,
+        atGoal: instrumentJourney.isAtGoal('neuro')
       });
     },
     [displayCapRef, displayWarmupRef, displayBandMeanRef, displayBandSdRef]

@@ -149,7 +149,7 @@ interface ResilienceModuleProps {
 function getResilienceStatusColor(level: number, c: ChartColors): string {
   switch (level) {
     case 1:
-      return c.attention;
+      return c.neutral;
     case 2:
       return c.heartSoft;
     case 3:

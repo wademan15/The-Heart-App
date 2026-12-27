@@ -6,6 +6,7 @@
  */
 
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives.tsx';
 
 export type PacerStudioModeLike = 'STANDARD' | 'COMPOSER' | 'CADUCEUS' | 'RETENTION';
@@ -189,21 +190,17 @@ export function drawIntuitivePacerHeartWave(params: {
   signalNoisy: boolean;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, dt, anim, rrIntervals, targetBpm, isAnyRunning, signalNoisy, isDarkMode } = params;
+  const { ctx, width, height, dt, anim, rrIntervals, targetBpm, isAnyRunning, signalNoisy, isDarkMode: _isDarkMode } = params;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padX = 8;
   const padY = 10;
   const plotW = Math.max(40, width - padX * 2);
   const plotH = Math.max(28, height - padY * 2);
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const inkSub = isDarkMode ? '#94a3b8' : '#475569';
-  const gridCol = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.09)';
-
   // Subtle midline
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(padX, padY + plotH * 0.5);
@@ -225,8 +222,7 @@ export function drawIntuitivePacerHeartWave(params: {
     by[i] = padY + plotH * (0.82 - 0.64 * w);
   }
   ctx.save();
-  ctx.strokeStyle = sky;
-  ctx.globalAlpha = isAnyRunning ? 0.55 : 0.25;
+  ctx.strokeStyle = fade(c.breath, isAnyRunning ? 0.65 : 0.30);
   ctx.setLineDash([3, 3]);
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -245,8 +241,8 @@ export function drawIntuitivePacerHeartWave(params: {
   }
 
   if (validHr.length < 4 || signalNoisy) {
-    ctx.fillStyle = inkSub;
-    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
@@ -286,8 +282,8 @@ export function drawIntuitivePacerHeartWave(params: {
   }
 
   const grad = ctx.createLinearGradient(0, padY, 0, padY + plotH);
-  grad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.30)' : 'rgba(13,148,136,0.22)');
-  grad.addColorStop(1, 'rgba(45,212,191,0.01)');
+  grad.addColorStop(0, fade(c.heart, c.isDark ? 0.30 : 0.22));
+  grad.addColorStop(1, fade(c.heart, 0));
 
   ctx.beginPath();
   ctx.moveTo(xs[0], padY + plotH);
@@ -299,11 +295,11 @@ export function drawIntuitivePacerHeartWave(params: {
 
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, ys, validHr.length);
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = teal;
+  ctx.fillStyle = c.heart;
   ctx.beginPath();
   ctx.arc(xs[validHr.length - 1], ys[validHr.length - 1], 3.2, 0, Math.PI * 2);
   ctx.fill();

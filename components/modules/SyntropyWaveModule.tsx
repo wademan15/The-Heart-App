@@ -1137,34 +1137,29 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.lineTo(cx, height - 16);
       ctx.stroke();
 
-      // Entropic (retarded / diverging) concentric rings drifting outward
-      const retRings = 5;
+      // Soft shells of light: diverging ones drift outward, converging ones draw in toward the core
       const outDrift = (v.travelPhase / (Math.PI * 2)) % 1;
-      for (let i = 0; i < retRings; i++) {
-        const p = (i + outDrift) / retRings;
+      const drawShell = (r: number, color: string, alpha: number) => {
+        const shell = ctx.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
+        shell.addColorStop(0, fade(color, 0));
+        shell.addColorStop(0.82, fade(color, alpha));
+        shell.addColorStop(1, fade(color, 0));
+        ctx.fillStyle = shell;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      const shells = 3;
+      const dim = noisy ? 0.45 : 1;
+      for (let i = 0; i < shells; i++) {
+        const p = (i + outDrift) / shells;
         const r = (0.22 + p * 0.78) * maxR * (1 + 0.025 * breath);
-        const alpha = (1 - p) * (0.08 + retNorm * (c.isDark ? 0.34 : 0.38)) * (noisy ? 0.45 : 1);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = fade(retColor, alpha);
-        ctx.lineWidth = 1;
-        ctx.setLineDash([2 + retNorm * 5, 4 + retNorm * 7]);
-        ctx.stroke();
+        drawShell(r, retColor, Math.sin(Math.PI * p) * (0.05 + retNorm * 0.24) * dim);
       }
-      ctx.setLineDash([]);
-
-      // Syntropic (advanced / converging) rings drawing gently inward toward core
-      const convRings = 5;
-      const inDrift = (1 - outDrift) % 1;
-      for (let i = 0; i < convRings; i++) {
-        const p = (i + inDrift) / convRings;
+      for (let i = 0; i < shells; i++) {
+        const p = (i + ((1 - outDrift) % 1)) / shells;
         const r = Math.max(5, (0.18 + p * 0.82) * maxR * (1 - 0.05 * breath * convNorm));
-        const alpha = (0.1 + convNorm * (c.isDark ? 0.44 : 0.48)) * (1 - p * 0.55) * (noisy ? 0.45 : 1);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = fade(convColor, alpha);
-        ctx.lineWidth = 1.15 + convNorm * 0.85;
-        ctx.stroke();
+        drawShell(r, convColor, Math.sin(Math.PI * p) * (0.08 + convNorm * 0.34) * dim);
       }
 
       // Live equatorial standing dual-wave interference ribbon (zero allocations, monotone spline)

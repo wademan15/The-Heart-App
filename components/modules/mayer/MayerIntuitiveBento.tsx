@@ -568,12 +568,12 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
                 </span>
               )}
               {recap.demoUnsaved && (
-                <span className={`text-[11px] font-mono ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+                <span className={`text-[11px] ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                   Demo mode (not saved)
                 </span>
               )}
             </div>
-            <button type="button" onClick={onDismissRecap} className={`text-[11px] font-mono hover:underline ${subtleText}`}>
+            <button type="button" onClick={onDismissRecap} className={`text-[11px] hover:underline ${subtleText}`}>
               Dismiss
             </button>
           </div>
@@ -644,6 +644,7 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[216px] sm:h-[232px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawOrb}
@@ -658,7 +659,7 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
               <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                 10-Second Wave Sync
               </span>
-              <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+              <span className={`text-xs font-semibold ${progress.syncPct !== null ? 'font-mono tabular-nums' : ''} ${headingText}`}>
                 {progress.syncPct !== null ? `${progress.syncPct}%` : progress.statusLabel}
               </span>
             </div>
@@ -667,9 +668,9 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
 
             {isWarmingUp && hasData && !signalNoisy && (
               <div className="space-y-1 pt-1">
-                <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleText}`}>
+                <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
                   <span>Warming up reading</span>
-                  <span>
+                  <span className="font-mono tabular-nums">
                     {Math.min(warmupSec, Math.floor(dataSec))} / {warmupSec}s
                   </span>
                 </div>
@@ -696,8 +697,8 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
                     <span className={`shrink-0 ${subtleText}`}>{r.swingBpm.toFixed(1)} bpm</span>
                   </div>
                 ))}
-                <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums">
-                  <span className={`w-12 shrink-0 font-semibold ${finderIsScoring ? (isDarkMode ? 'text-teal-300' : 'text-teal-700') : (isDarkMode ? 'text-sky-300' : 'text-sky-700')}`}>
+                <div className="flex items-center gap-2 text-[10px]">
+                  <span className={`w-12 shrink-0 font-mono tabular-nums font-semibold ${finderIsScoring ? (isDarkMode ? 'text-teal-300' : 'text-teal-700') : (isDarkMode ? 'text-sky-300' : 'text-sky-700')}`}>
                     {finderStepRate.toFixed(1)}/m
                   </span>
                   <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -722,10 +723,10 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
         <div className="flex flex-col gap-3.5 min-w-0">
           <IntuitiveBentoCard
             title="Live Heart & Breath Wave - Last 90 Seconds"
-            caption="Sky line = your heart rhythm · Violet line = your breathing guide."
+            caption="Solid line = your heart rhythm · Dashed line = your breathing guide."
             rightHeader={
               isFrozen ? (
-                <span className={`text-[10px] font-mono font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+                <span className={`text-[10px] font-semibold ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                   Paused
                 </span>
               ) : null
@@ -738,6 +739,7 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
               onPointerLeave={onTracePointerLeave}
             >
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={onDrawTrace}

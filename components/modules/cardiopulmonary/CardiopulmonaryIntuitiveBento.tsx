@@ -9,6 +9,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildCardiopulmonaryIntuitiveCoachingLine,
   computeBreathHeartSyncSummary,
@@ -138,6 +139,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
 
   const handleDrawDial = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
     const d = drawRef.current;
+    const atGoal = instrumentJourney.isAtGoal('cardiopulmonary');
     drawBreathHeartSyncDial({
       ctx,
       width,
@@ -151,7 +153,8 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
       breathBpm: d.breathBpm,
       signalNoisy: d.signalNoisy,
       isFrozen: d.isFrozen,
-      isDarkMode: d.isDarkMode
+      isDarkMode: d.isDarkMode,
+      atGoal
     });
   }, []);
 
@@ -261,7 +264,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
         {/* Left Hero Card: Breath-Heart Sync */}
         <IntuitiveBentoCard
           title="Breath-Heart Sync"
-          caption="Twin dots line up as your heartbeat follows your breathing."
+          caption="Shows how closely your heartbeat follows your breathing."
           rightHeader={
             <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${pillCls}`}>
               {summary.statusLabel}
@@ -278,6 +281,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
               isMinimized={isHidden}
               isPowered={isPowered}
               ariaLabel="Breath and heart sync dial"
+              themed
             />
           </div>
 
@@ -286,7 +290,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
               <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                 Sync Strength (Goal {lockThreshold}%)
               </span>
-              <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+              <span className={`text-xs font-semibold ${summary.syncPct !== null ? 'font-mono tabular-nums' : ''} ${headingText}`}>
                 {summary.syncPct !== null ? `${summary.syncPct}%` : summary.statusLabel}
               </span>
             </div>
@@ -295,9 +299,9 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
 
             {isWarmingUp && rrFresh && !signalNoisy && (
               <div className="space-y-1 pt-1">
-                <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleText}`}>
+                <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
                   <span>Warming up</span>
-                  <span>{Math.round(warmupSec)} / 32s</span>
+                  <span className="font-mono tabular-nums">{Math.round(warmupSec)} / 32s</span>
                 </div>
                 <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                   <div
@@ -316,7 +320,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
             title="Live Breath-vs-Heart Loop"
             caption="A smooth, repeating oval shows your heart and lungs moving in step."
             rightHeader={
-              <span className={`text-[10px] font-mono whitespace-nowrap ${subtleText}`}>
+              <span className={`text-[10px] whitespace-nowrap ${subtleText}`}>
                 {isFrozen ? 'Paused' : sourceLabel}
               </span>
             }
@@ -330,6 +334,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
                 isMinimized={isHidden}
                 isPowered={isPowered}
                 ariaLabel="Live breath versus heart loop"
+                themed
               />
             </div>
           </IntuitiveBentoCard>
@@ -341,7 +346,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
                 <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                   Loop Steadiness
                 </span>
-                <span className={`text-[11px] font-mono ${subtleText}`}>Consistency</span>
+                <span className={`text-[11px] ${subtleText}`}>Consistency</span>
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className={`text-2xl font-mono font-bold tabular-nums ${headingText}`}>

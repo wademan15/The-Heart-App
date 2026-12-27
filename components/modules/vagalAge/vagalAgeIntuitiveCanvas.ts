@@ -4,6 +4,7 @@
  */
 
 import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
+import { aboutAge, personOfAge } from './ageText.ts';
 
 export interface VagalAgeCoachInput {
   isOffline: boolean;
@@ -81,20 +82,20 @@ export function buildVagalAgeIntuitiveCoachingLine(input: VagalAgeCoachInput): {
   if (input.ageDelta <= -2) {
     return {
       title: `Reads ${Math.abs(input.ageDelta)} yrs younger`,
-      detail: `Your nervous system matches a typical ${input.ageStr}-year-old. Morning readings give the cleanest comparison.`,
+      detail: `Your nervous system matches a typical ${personOfAge(input.ageStr)}. Morning readings give the cleanest comparison.`,
       tone: 'teal'
     };
   }
   if (input.ageDelta <= 2) {
     return {
       title: 'Right on your calendar age',
-      detail: `Your calm reading matches a typical ${input.ageStr}-year-old. Weekly mornings show steady trends best.`,
+      detail: `Your calm reading matches a typical ${personOfAge(input.ageStr)}. Weekly mornings show steady trends best.`,
       tone: 'sky'
     };
   }
   return {
     title: 'Recovery is working harder today',
-    detail: `Reads near age ${input.ageStr} today. Sleep, stress, and caffeine shift this quickly; watch your 7-day curve.`,
+    detail: `Reads like a typical ${personOfAge(input.ageStr)} today. Sleep, stress, and caffeine shift this quickly; watch your 7-day curve.`,
     tone: 'amber'
   };
 }
@@ -197,7 +198,7 @@ export function drawVagalAgeHeroDialCanvas({
     ctx.fillText('capturing calm', cx, cy + 23);
   } else if (hasLatest) {
     ctx.fillStyle = c.ink;
-    setChartFont(ctx, 32, 'number', 700);
+    setChartFont(ctx, ageStr.length > 3 ? 19 : 32, 'number', 700);
     ctx.fillText(ageStr, cx, cy + 4);
     ctx.fillStyle = c.muted;
     setChartFont(ctx, 11, 'body', 600);
@@ -210,8 +211,8 @@ export function drawVagalAgeHeroDialCanvas({
     ctx.fillText(sub, cx, cy + 23);
   } else if (ghostAgeStr && hasLiveSignal && !signalNoisy) {
     ctx.fillStyle = c.ink;
-    setChartFont(ctx, 26, 'number', 700);
-    ctx.fillText(`~${ghostAgeStr}`, cx, cy + 4);
+    setChartFont(ctx, ghostAgeStr.length > 3 ? 19 : 26, 'number', 700);
+    ctx.fillText(aboutAge(ghostAgeStr, ''), cx, cy + 4);
     ctx.fillStyle = c.muted;
     setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('live preview yrs', cx, cy + 23);

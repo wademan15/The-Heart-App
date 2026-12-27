@@ -294,6 +294,7 @@ export const RetentionPanels: React.FC<RetentionPanelsProps> = ({ lab, isIntuiti
                   isMinimized={isHidden}
                   isPowered={isPowered}
                   ariaLabel="Heart rate across the session with breath holds shaded and each lowest point marked"
+                  themed
                 />
               </div>
               <p className={`text-[10px] ${subtleText}`}>
@@ -353,6 +354,7 @@ export const RetentionPanels: React.FC<RetentionPanelsProps> = ({ lab, isIntuiti
                   isMinimized={isHidden}
                   isPowered={isPowered}
                   ariaLabel="Longest hold and heart slowing for each session"
+                  themed
                 />
               </div>
               <p className={`text-[10px] ${subtleText}`}>

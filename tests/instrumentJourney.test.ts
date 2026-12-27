@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { INSTRUMENT_JOURNEYS } from '../config/instrumentJourneys.ts';
 import { INSTRUMENT_MAP } from '../config/instrumentMap.ts';
 import { computeRhythmPath, toDateKey } from '../services/calmSessionJournal.ts';
-import { InstrumentJourneyService, viewJourney, type JourneyVisit } from '../services/instrumentJourney.ts';
+import { aboutAge, formatAge, personOfAge } from '../components/modules/vagalAge/ageText.ts';
+import { InstrumentJourneyService, JOURNEY_STORAGE_KEY, parseJourneyStore, viewJourney, type JourneyVisit } from '../services/instrumentJourney.ts';
 import { publishLiveHeart } from '../services/liveHeart.ts';
 import { moduleAudioFocus } from '../services/moduleAudioFocus.ts';
 
@@ -67,6 +68,29 @@ test('Lower is better where it should be, and a range has no goal', () => {
   assert.equal(ecg.goal, null);
   assert.equal(ecg.normal, 410);
   assert.equal(ecg.current, 2);
+});
+
+test('Visits that followed a replaced number stay saved but no longer count', () => {
+  const clock = { ms: T0 };
+  const storage = memoryStorage();
+  const old = { at: T0 - DAY, sec: 300, value: 95, holdSec: 300 };
+  storage.setItem(JOURNEY_STORAGE_KEY, JSON.stringify({ visits: { neuro: [old] } }));
+  const service = new InstrumentJourneyService({ now: () => clock.ms, storage });
+  assert.deepEqual(service.visitsOf('neuro'), []);
+  service.open('neuro');
+  service.report('neuro', 71);
+  run(service, clock, 200, 'hardware');
+  service.close('neuro');
+  assert.deepEqual(service.visitsOf('neuro').map(v => v.value), [71]);
+  const stored = parseJourneyStore(storage.getItem(JOURNEY_STORAGE_KEY)).neuro;
+  assert.deepEqual(stored.map(v => v.value), [95, 71]);
+  assert.deepEqual(stored[0], old);
+});
+
+test('An age outside the table is put in words', () => {
+  assert.equal(aboutAge(formatAge(18, 'below'), ' yrs'), 'under 18');
+  assert.equal(aboutAge(formatAge(42.3, null), ' yrs'), '~42 yrs');
+  assert.equal(personOfAge(formatAge(18, 'below')), 'person under 18');
 });
 
 test('A real two minute visit is saved once and grows; a demo never is', () => {

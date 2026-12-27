@@ -23,6 +23,8 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
+import { fade } from '../../../services/chartColors';
 import {
   buildResonanceIntuitiveCoachingLine,
   computePaceFinderSummary,
@@ -173,6 +175,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
   onDismissNotice
 }) => {
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const chart = useChartColors();
 
   const summary = useCalmReadout(computePaceFinderSummary({
     status,
@@ -245,7 +248,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
         primary={
           <>
             {status === 'SCANNING' ? (
-              <button type="button" onClick={onStopSweep} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0">
+              <button type="button" onClick={onStopSweep} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0">
                 <Square size={11} fill="currentColor" /> Stop Sweep
               </button>
             ) : (
@@ -422,6 +425,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
               isMinimized={isHidden}
               isPowered={isPowered}
               ariaLabel="Synchronized breathing pace coach orb"
+              themed
             />
           </div>
 
@@ -430,7 +434,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
               <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                 {status === 'COMPLETE' ? 'Pace Confidence' : 'Pace Match Strength'}
               </span>
-              <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+              <span className={`text-xs font-semibold ${summary.matchScorePct !== null ? 'font-mono tabular-nums' : ''} ${headingText}`}>
                 {summary.matchScorePct !== null ? `${summary.matchScorePct}%` : summary.statusLabel}
               </span>
             </div>
@@ -439,8 +443,8 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
 
             {status === 'SCANNING' && (
               <div className="space-y-1 pt-1">
-                <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleText}`}>
-                  <span>
+                <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
+                  <span className="tabular-nums">
                     Step {stepNumber} of {plannedSteps} ({activeStepRateBpm.toFixed(1)}/min)
                   </span>
                   <span>{settling ? 'settling' : 'scoring'}</span>
@@ -461,7 +465,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
           <IntuitiveBentoCard
             title={showingSavedProfile ? 'Your Saved Pace Response Curve' : 'Pace Response Curve'}
             caption="Taller peak = bigger, smoother calming wave at that breathing speed."
-            rightHeader={<span className={`text-[10px] font-mono ${subtleText}`}>breaths/min</span>}
+            rightHeader={<span className={`text-[10px] ${subtleText}`}>breaths/min</span>}
             isDarkMode={isDarkMode}
           >
             <div
@@ -478,19 +482,20 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
                 isMinimized={isHidden}
                 isPowered={isPowered}
                 ariaLabel="Response strength across tested breathing paces"
+                themed
               />
             </div>
             <div className={`flex flex-wrap gap-x-3 gap-y-1 text-[10px] ${subtleText}`}>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-sky-500/75" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: fade(chart.heart, 0.45) }} />
                 Paces tried
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-violet-500/75" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heartSoft }} />
                 Fine-tune
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm bg-teal-500/80" />
+                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heart }} />
                 Best pace
               </span>
             </div>
@@ -594,6 +599,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
                 isMinimized={isHidden}
                 isPowered={isPowered}
                 ariaLabel="Your best breathing pace across past runs"
+                themed
               />
             </div>
             {history.length === 0 ? (
@@ -602,7 +608,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
               </p>
             ) : (
               <div className="max-h-44 overflow-y-auto overflow-x-auto">
-                <table className="w-full text-[11px] font-mono tabular-nums">
+                <table className="w-full text-[11px]">
                   <thead className={subtleText}>
                     <tr className="text-left">
                       <th className="py-1 pr-2 font-medium">Date</th>
@@ -611,7 +617,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
                       <th />
                     </tr>
                   </thead>
-                  <tbody className={headingText}>
+                  <tbody className={`font-mono tabular-nums ${headingText}`}>
                     {history.map(r => (
                       <tr key={r.id} className={`border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
                         <td className="py-1 pr-2 whitespace-nowrap">
@@ -628,7 +634,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
                           <button
                             type="button"
                             onClick={() => onDeleteRun(r.id)}
-                            className={`p-1 hover:text-rose-500 ${subtleText}`}
+                            className={`p-1 hover:text-amber-500 ${subtleText}`}
                             aria-label="Delete this run"
                           >
                             <Trash2 size={12} />
@@ -649,7 +655,7 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
               </button>
               {confirmClear ? (
                 <>
-                  <button type="button" onClick={onClearHistory} className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 text-[11px] font-semibold">
+                  <button type="button" onClick={onClearHistory} className="inline-flex items-center gap-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white px-2.5 py-1.5 text-[11px] font-semibold">
                     <Trash2 size={11} /> Confirm Clear
                   </button>
                   <button type="button" onClick={() => onSetConfirmClear(false)} className={btnCls}>

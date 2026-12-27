@@ -58,6 +58,7 @@ import {
 } from '../../services/resonanceProfileStore';
 import { fade, getChartColors, setChartFont } from '../../services/chartColors';
 import { useChartColors } from '../../hooks/useChartColors';
+import { instrumentJourney } from '../../services/instrumentJourney';
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 
 interface NeuroCapacitanceModuleProps {
@@ -1088,11 +1089,12 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         ctx.stroke();
       } else if (!d.calibrating && shown > 0.5) {
         const endA = angleOf(shown);
+        const atGoal = instrumentJourney.isAtGoal('neuro');
         const gaugeArcCol = d.sqiGated
           ? c.attention
           : d.tier === 'LOW'
             ? c.attention
-            : c.heart;
+            : atGoal ? c.goal : c.heart;
         const arcGrad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
         arcGrad.addColorStop(0, fade(gaugeArcCol, 0.58));
         arcGrad.addColorStop(1, gaugeArcCol);
@@ -1422,6 +1424,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
+      journeyValue={calibrating || quality.sqiGated ? null : cap}
       title={copy.title}
       subtitle={`${copy.subtitleBase} · ${loadLabel}`}
       icon={<Brain className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}

@@ -35,7 +35,7 @@ import {
 } from './pacerIntuitiveCanvas';
 import type { BellType, BreathAudioConfig, NoiseColor } from '../../../types';
 import { NOISE_PROFILES } from '../../../services/breathAudioEngine';
-import { readableInk } from '../../../services/themeRuntime';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 interface PacerIntuitivePreset {
   id: string;
@@ -168,6 +168,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
   });
   const bpm = useShownHeartRate(bpmNow) ?? 0;
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const chart = useChartColors();
   const waveAnimRef = useRef(createPacerIntuitiveWaveState());
 
   const summary = useCalmReadout(computePacerCalmSyncSummary({
@@ -263,7 +264,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                 onClick={onStartStopPrimary}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   isAnyRunning
-                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    ? 'bg-amber-600 hover:bg-amber-500 text-white'
                     : isDarkMode
                       ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
                       : 'bg-teal-600 hover:bg-teal-700 text-white'
@@ -334,7 +335,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                   key={opt.minutes}
                   type="button"
                   onClick={() => onSelectTargetMinutes(opt.minutes)}
-                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
                     targetMinutes === opt.minutes
                       ? isDarkMode
                         ? 'border-teal-500/50 bg-teal-950/40 text-teal-300'
@@ -464,13 +465,14 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
           isDarkMode={isDarkMode}
           className={studioMode === 'RETENTION' ? 'self-start w-full' : 'justify-between'}
         >
-          <div className={`relative w-full h-[204px] sm:h-[220px] rounded-xl border overflow-hidden ${innerSurface}`}>
+          <div className={`relative w-full h-[204px] sm:h-[220px] rounded-xl border overflow-hidden ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
             <CanvasStage
               onDraw={onDrawBreathOrb}
               isMinimized={isHidden}
               isPowered={isPowered}
               maxFps={60}
               ariaLabel="Glowing breathing orb that expands as you inhale and softens as you exhale"
+              themed
             />
             {isAnyRunning && (
               <div className="absolute top-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums pointer-events-none">
@@ -490,7 +492,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
             )}
             {sessionCompletedNotice && !isAnyRunning && (
               <div
-                className={`absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-mono ${
+                className={`absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] ${
                   isDarkMode
                     ? 'bg-teal-950/75 border-teal-500/40 text-teal-200'
                     : 'bg-teal-50 border-teal-300 text-teal-800'
@@ -507,7 +509,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
               <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                 Heart-Breath Calm Sync
               </span>
-              <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+              <span className={`text-xs font-semibold ${summary.calmSyncPct !== null ? 'font-mono tabular-nums' : ''} ${headingText}`}>
                 {summary.calmSyncPct !== null ? `${summary.calmSyncPct}%` : summary.statusLabel}
               </span>
             </div>
@@ -591,16 +593,16 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {(
                     [
-                      { key: 'inhale', label: 'Breathe In', min: 1, max: 12, color: isDarkMode ? '#38bdf8' : '#0284c7' },
-                      { key: 'holdIn', label: 'Full Pause', min: 0, max: 12, color: isDarkMode ? '#fbbf24' : '#b45309' },
-                      { key: 'exhale', label: 'Breathe Out', min: 1, max: 14, color: isDarkMode ? '#2dd4bf' : '#0d9488' },
-                      { key: 'holdOut', label: 'Empty Pause', min: 0, max: 12, color: isDarkMode ? '#a78bfa' : '#7c3aed' }
+                      { key: 'inhale', label: 'Breathe In', min: 1, max: 12, color: chart.breath, textColor: chart.breathText },
+                      { key: 'holdIn', label: 'Full Pause', min: 0, max: 12, color: chart.neutral, textColor: chart.muted },
+                      { key: 'exhale', label: 'Breathe Out', min: 1, max: 14, color: chart.breath, textColor: chart.breathText },
+                      { key: 'holdOut', label: 'Empty Pause', min: 0, max: 12, color: chart.neutral, textColor: chart.muted }
                     ] as const
                   ).map(item => (
                     <div key={item.key} className={`p-2.5 rounded-xl border min-w-0 ${innerSurface}`}>
                       <div className="flex justify-between text-[11px] mb-1.5">
                         <span className={subtleText}>{item.label}</span>
-                        <span className="font-mono tabular-nums font-semibold" style={{ color: readableInk(item.color) }}>
+                        <span className="font-mono tabular-nums font-semibold" style={{ color: item.textColor }}>
                           {breathConfig[item.key].toFixed(2).replace(/\.00$/, '.0')}s
                         </span>
                       </div>
@@ -643,6 +645,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
                   isMinimized={isHidden}
                   isPowered={isPowered}
                   ariaLabel="Live heart rate wave with breathing guide overlay"
+                  themed
                 />
               </div>
               <span className={`text-[11px] ${subtleText}`}>{summary.swingLabel}</span>

@@ -30,6 +30,7 @@ import {
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import { fade } from '../../../services/chartColors';
+import { aboutAge, personOfAge } from './ageText';
 import {
   buildVagalAgeIntuitiveCoachingLine,
   computePeerComparisonPct,
@@ -415,7 +416,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
               : 'border-teal-300 bg-teal-50 text-teal-900'
           }`}
         >
-          Saved. Your nervous system reads about {ageStr} years old this time (reading quality{' '}
+          Saved. Your nervous system reads like that of a {personOfAge(ageStr)} this time (reading quality{' '}
           {Math.round(latest.quality)} out of 100).
         </div>
       )}
@@ -559,7 +560,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
               <div className={`mt-1 text-lg font-bold tabular-nums ${s.headingText}`}>
                 {ghostRmssdMs && hasLiveSignal && !readiness.signalNoisy
                   ? ghostAgeStr
-                    ? `~${ghostAgeStr} yrs`
+                    ? aboutAge(ghostAgeStr, ' yrs')
                     : `${Math.round(ghostRmssdMs)} ms`
                   : '--'}
               </div>
@@ -663,7 +664,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
                       <div className="flex items-center gap-2.5 ml-auto">
                         <span className={s.headingText}>{entry.rmssd.toFixed(0)} ms</span>
                         <span className="font-semibold" style={{ color }}>
-                          ~{str} yr
+                          {aboutAge(str, ' yr')}
                         </span>
                         <button
                           type="button"

@@ -19,6 +19,8 @@ export interface InstrumentJourneySpec {
   mode: 'live' | 'result';
   /** Reads the measure from the shared diagnostics; instruments with their own number hand it in. */
   read?: (d: DiagnosticsMetrics) => number | null | undefined;
+  /** Goes up when the number itself is replaced: older visits stay saved but no longer count. */
+  measure?: number;
   /** The instrument already sounds its own arrival cue. */
   ownCue?: boolean;
   /** Measured by its own sensor (microphone), so no heart sensor is needed. */
@@ -85,9 +87,8 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     mode: 'live',
     read: d => positive(d.vagalPhysioAge)
   },
-  neuro: pct('Focus reserve', 'Cognitive capacitance', 65, {
-    read: d => (d.cognitive && d.cognitive.state !== 'CALIBRATING' ? positive(d.cognitive.capacitance) : null)
-  }),
+  // Measure 2 is the reserve on the instrument's own dial; visits before it followed another number
+  neuro: pct('Focus reserve', 'Cognitive capacitance', 65, { measure: 2 }),
   reflex_battery: {
     label: { plain: 'Deep breath swing', exact: 'E:I heart-rate swing' },
     unit: 'bpm',

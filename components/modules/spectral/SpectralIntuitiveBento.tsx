@@ -293,6 +293,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[212px] sm:h-[228px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawEqualizer}
@@ -325,7 +326,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
                 <span className={`text-[10px] font-semibold tracking-wider uppercase ${subtleText}`}>
                   Single-Wave Calm Share
                 </span>
-                <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+                <span className={`text-xs font-semibold ${eq.coherencePct !== null ? 'font-mono tabular-nums' : ''} ${headingText}`}>
                   {eq.coherencePct !== null ? `${eq.coherencePct}%` : 'Warming up'}
                 </span>
               </div>
@@ -340,7 +341,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
             title="Smooth Coherence Mountain"
             caption="One tall mountain inside the shaded Calm Zone (4.5 to 7.5 breaths/min) means smooth, steady calm."
             rightHeader={
-              <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${subtleText}`}>
+              <span className={`text-[10px] whitespace-nowrap ${isFrozen ? '' : 'font-mono tabular-nums'} ${subtleText}`}>
                 {isFrozen
                   ? 'Paused'
                   : eq.coherencePct === null && hasBeats
@@ -352,6 +353,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
           >
             <div className="w-full h-[192px] sm:h-[208px]">
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawMountain}

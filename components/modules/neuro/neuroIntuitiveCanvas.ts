@@ -181,6 +181,8 @@ export interface NeuroGaugeDrawParams {
   displayBandMeanRef: { current: number | null };
   displayBandSdRef: { current: number | null };
   calm: CanvasDrawContext['calm'];
+  /** The person's own goal is reached: the only reason for gold. */
+  atGoal?: boolean;
 }
 
 export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
@@ -202,7 +204,8 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     displayWarmupRef,
     displayBandMeanRef,
     displayBandSdRef,
-    calm
+    calm,
+    atGoal = false
   } = p;
 
   ctx.clearRect(0, 0, width, height);
@@ -281,7 +284,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
         ? c.attention
         : isLow
           ? c.attention
-          : c.heart;
+          : atGoal ? c.goal : c.heart;
       const grad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
       grad.addColorStop(0, fade(arcCol, 0.55));
       grad.addColorStop(1, arcCol);

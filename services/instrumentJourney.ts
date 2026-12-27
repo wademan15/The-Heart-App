@@ -24,6 +24,8 @@ export interface JourneyVisit {
   replay?: SessionReplay;
   /** A breath session finished during the visit; its journal entry holds the replay, so it is saved once. */
   sessionId?: string;
+  /** Which number was followed, when the instrument's own has been replaced since the first one. */
+  measure?: number;
 }
 
 /** A visit that was just left and saved. */
@@ -377,8 +379,10 @@ export class InstrumentJourneyService {
     if (this.visit && this.visit.closedAt === null) this.visit.sessionId = entryId;
   }
 
+  /** The visits that followed the number the instrument follows today. */
   visitsOf(id: string): JourneyVisit[] {
-    return this.load()[id] ?? [];
+    const measure = INSTRUMENT_JOURNEYS[id]?.measure;
+    return (this.load()[id] ?? []).filter(v => v.measure === measure);
   }
 
   allDayKeys(): string[] {
@@ -548,6 +552,7 @@ export class InstrumentJourneyService {
       value: Number(median(v.values).toFixed(spec.decimals + 1)),
       holdSec: v.holdBest
     };
+    if (spec.measure !== undefined) entry.measure = spec.measure;
     if (v.sessionId !== undefined) entry.sessionId = v.sessionId;
     else if (v.closedAt !== null && spec.mode === 'live') {
       const replay = this.readReplay?.(v.startedAt, v.closedAt);
