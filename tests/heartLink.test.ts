@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HeartLink } from '../services/heartLink.ts';
 import type { HeartLinkOptions, HeartLinkStatus } from '../services/heartLink.ts';
@@ -11,6 +11,22 @@ import {
 } from '../services/polarPmd.ts';
 
 const tick = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
+
+/** Waits for a condition instead of a guessed time, so a busy computer only makes the test slower. */
+async function until(what: string, ready: () => boolean, limitMs = 5000) {
+  const end = Date.now() + limitMs;
+  while (!ready()) {
+    assert.ok(Date.now() < end, `timed out waiting for: ${what}`);
+    await tick(5);
+  }
+}
+
+/** A failed test must not leave its search running: that keeps the whole run from ending. */
+const openLinks = new Set<HeartLink>();
+afterEach(() => {
+  openLinks.forEach(link => link.disconnect());
+  openLinks.clear();
+});
 
 class Emitter {
   listeners: Record<string, Set<(ev: any) => void>> = {};
@@ -223,6 +239,7 @@ function harness(strap: FakeStrap, options: HeartLinkOptions = {}) {
     },
     { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, disconnectSettleMs: 5, rawProbationMs: 200, ...options }
   );
+  openLinks.add(link);
   return {
     link,
     statuses,
@@ -404,13 +421,11 @@ test('the search ends after its time, but not while a recording needs it', async
   await h.link.connect(strap);
   await tick(250);
   const reach = loseStrap(strap);
-  await tick(300);
-  assert.ok(reach.tries > 8);
+  await until('more than 8 tries', () => reach.tries > 8);
   assert.equal(h.last().state, 'reconnecting');
 
   recording = false;
-  await tick(60);
-  assert.equal(h.last().state, 'failed');
+  await until('the search to end', () => h.last().state === 'failed');
   const tries = reach.tries;
   await tick(60);
   assert.equal(reach.tries, tries);
