@@ -292,7 +292,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
           <>
             <button type="button" onClick={onToggleClick} className={clickOn ? primaryBtnCls : btnCls}>
               {clickOn ? <Volume2 size={11} /> : <VolumeX size={11} />}
-              {clickOn ? 'Click On' : 'Beat Click'}
+              {clickOn ? 'Tone On' : 'Beat Tone'}
             </button>
             <button type="button" onClick={onExportPng} disabled={!hasExportData} className={btnCls}>
               <Download size={11} /> Save Picture

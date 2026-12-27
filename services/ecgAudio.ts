@@ -26,7 +26,7 @@ class EcgBeatAudioService {
       () => {
         this.stopInternal();
       },
-      { label: 'ECG QRS Click', moduleId: 'ecg' }
+      { label: 'ECG Beat Tone', moduleId: 'ecg' }
     );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
