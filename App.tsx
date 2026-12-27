@@ -97,6 +97,13 @@ import { ModuleShield } from './components/system/ModuleShield';
 import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, DAY_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
 import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
 import { SessionStrip, type SessionStripProps } from './components/shell/SessionStrip';
+import {
+  formatCompletedSessionMessage,
+  nextCompletedBannerIdOnFinish,
+  scrollElementBelowHeader,
+  shouldShowCompletedSessionStrip
+} from './services/guidedSessionUi';
+import { isMotionCalm } from './services/motionPreference';
 import { formatShellRoute, isShellHash, parseShellRoute, shellRoutePageKey, type ShellRoute } from './services/shellRoute';
 import { INSTRUMENT_MAP } from './config/instrumentMap';
 import { getHeartThemeById, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID } from './config/themes';
@@ -418,6 +425,8 @@ export const App: React.FC = () => {
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => wakeLockManager.isActive());
   const [calmJournal, setCalmJournal] = useState<CalmPracticeEntry[]>(() => loadCalmJournal());
   const [completedEntry, setCompletedEntry] = useState<CalmPracticeEntry | null>(null);
+  const [completedBannerId, setCompletedBannerId] = useState<string | null>(null);
+  const summaryScrollRafRef = useRef<number | null>(null);
   const [sessionDurationSec, setSessionDurationSec] = useState<SessionDurationSec>(120);
   const sessionDurationSecRef = useRef<SessionDurationSec>(sessionDurationSec);
   sessionDurationSecRef.current = sessionDurationSec;
@@ -586,6 +595,7 @@ export const App: React.FC = () => {
     });
     trainingEngine.commit(entry);
     setCompletedEntry(entry);
+    setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
     beforeSnapshotRef.current = null;
     sessionStartMsRef.current = null;
     setSessionElapsedSec(0);
@@ -765,6 +775,30 @@ export const App: React.FC = () => {
     setFocusedModuleId(null);
   }, []);
 
+  // The off-Home completion strip goes away when a new guided session starts, or once Home has shown the summary
+  useEffect(() => {
+    if (isPacerRunning || footerTab === 'home') setCompletedBannerId(null);
+  }, [isPacerRunning, footerTab]);
+
+  useEffect(() => {
+    let prevRunning = Boolean(breathSessionBridge.getSnapshot()?.isRunning);
+    return breathSessionBridge.subscribe(snap => {
+      const running = Boolean(snap?.isRunning);
+      if (running && !prevRunning) {
+        setCompletedBannerId(null);
+      }
+      prevRunning = running;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (summaryScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(summaryScrollRafRef.current);
+      }
+    };
+  }, []);
+
   const handleUpdateEntryMeta = useCallback((id: string, patch: { feeling?: HowIFeelTag; contextTag?: PracticeContextTag }) => {
     updateCalmEntryMeta(id, patch);
     setCompletedEntry(prev => (prev && prev.id === id ? { ...prev, ...patch } : prev));
@@ -773,7 +807,26 @@ export const App: React.FC = () => {
   const handleUndoEntry = useCallback((id: string) => {
     undoCalmEntry(id);
     setCompletedEntry(prev => (prev && prev.id === id ? null : prev));
+    setCompletedBannerId(prev => (prev === id ? null : prev));
   }, []);
+
+  const handleDismissCompletedBanner = useCallback(() => {
+    setCompletedBannerId(null);
+  }, []);
+
+  const handleSeeCompletedSummary = useCallback(() => {
+    setCompletedBannerId(null);
+    handleSelectFooterTab('home');
+    if (typeof window === 'undefined') return;
+    if (summaryScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(summaryScrollRafRef.current);
+    }
+    summaryScrollRafRef.current = window.requestAnimationFrame(() => {
+      summaryScrollRafRef.current = null;
+      const headerEl = document.querySelector<HTMLElement>('[data-shell-header="true"]');
+      scrollElementBelowHeader('session-complete-card', headerEl, isMotionCalm());
+    });
+  }, [handleSelectFooterTab]);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
@@ -2816,7 +2869,21 @@ export const App: React.FC = () => {
       });
   }, []);
 
-  // One strip for everything live and global: recording, replay and short notices.
+  const showCompletedStrip = shouldShowCompletedSessionStrip({
+      completedEntryId: completedEntry?.id ?? null,
+      bannerEntryId: completedBannerId,
+      activeTab: footerTab
+  });
+  const completedSessionMessage =
+      showCompletedStrip && completedEntry
+          ? formatCompletedSessionMessage({
+                durationSec: completedEntry.durationSec,
+                highZoneSec: trainingEngine.summaryFor(completedEntry.id)?.zoneSec.high,
+                isIntuitive: globalLens === 'INTUITIVE'
+            })
+          : null;
+
+  // One strip for everything live and global: recording, replay, finished sessions and short notices.
   const sessionStripProps: SessionStripProps = {
       isDarkMode,
       isRecordingSession,
@@ -2831,6 +2898,9 @@ export const App: React.FC = () => {
       onStopReplay: exitReplay,
       onSeekReplay: handleSeekReplay,
       onToggleReplaySpeed: handleToggleReplaySpeed,
+      completedSessionMessage,
+      onSeeCompletedSummary: handleSeeCompletedSummary,
+      onDismissCompletedSession: handleDismissCompletedBanner,
       notice: sessionNotice,
       onDismissNotice: dismissSessionNotice
   };
@@ -2942,7 +3012,10 @@ export const App: React.FC = () => {
             onFinishSession={finishCurrentSession}
             onUpdateEntryMeta={handleUpdateEntryMeta}
             onUndoEntry={handleUndoEntry}
-            onDismissCompletedEntry={() => setCompletedEntry(null)}
+            onDismissCompletedEntry={() => {
+              setCompletedEntry(null);
+              setCompletedBannerId(null);
+            }}
             onEnterSpotlight={handleEnterSpotlightChamber}
             palmHapticsEnabled={palmHapticsEnabled}
             onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
