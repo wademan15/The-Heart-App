@@ -35,7 +35,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 - **Every sound says "safe".** Jesus's rule: "Don't violate polyvagal theory. No sound should trigger sympathetic activation." It covers music, beats, cues, voices and the arrival:
   - Sounds fade in and out. Nothing starts sharply, cuts off abruptly or jumps in loudness.
   - Tones are warm and mid-range, with the gentle rise and fall of a kind voice. No shrill highs, no deep rumble, and no buzzy sawtooth or square waves unless filtered soft.
-  - Harmony may open or thin out, but it never turns harsh to show that someone is off target.
+  - An unsteady heart sounds unsteady, as an invitation back. Jesus's rule: "A decoherence state should sound accordingly but with the goal obviously to bring people back into coherence not startle them away." Let the music grow sparser, more distant and unresolved, always soft and in key, so a person hears where home is. As the heart settles, the notes gather and resolve, a little at each step. It never turns harsh.
   - Nothing speeds up to push a person. Pace follows the breath or the real heart.
   - No alarms, buzzers or countdown beeps. Losing the goal or the strap is quiet.
 - **Real beats only.** A beat that is seen, heard or felt is a measured beat, never a timer.
