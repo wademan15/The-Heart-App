@@ -1,4 +1,5 @@
 import type { StratumKey, StrataShares } from '../../../services/strataDsp';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import { traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -198,35 +199,26 @@ export function drawStrataPurityDialCanvas(args: {
   isWarmingUp: boolean;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, elapsed, purityPct, warmupProgress, isWarmingUp, isDarkMode } = args;
+  const { ctx, width, height, purityPct, warmupProgress, isWarmingUp } = args;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.5;
   const r = Math.min(width, height) * 0.4;
-  const track = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#b45309';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
 
-  const pulse = 0.5 + 0.5 * Math.sin(elapsed * 1.4);
   const frac = purityPct !== null ? purityPct / 100 : isWarmingUp ? clamp(warmupProgress, 0, 1) : 0;
-  const color = purityPct === null ? sky : purityPct >= 70 ? teal : purityPct >= 45 ? sky : amber;
-
-  if (purityPct !== null && purityPct >= 70) {
-    ctx.strokeStyle = isDarkMode
-      ? `rgba(45,212,191,${0.14 + pulse * 0.14})`
-      : `rgba(13,148,136,${0.10 + pulse * 0.10})`;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 7 + pulse * 2.5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  const color =
+    purityPct === null
+      ? c.muted
+      : purityPct >= 70
+        ? c.goal
+        : purityPct >= 45
+          ? c.heart
+          : c.attention;
 
   ctx.lineWidth = 9.5;
-  ctx.strokeStyle = track;
+  ctx.strokeStyle = c.track;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
@@ -241,12 +233,12 @@ export function drawStrataPurityDialCanvas(args: {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = ink;
-  ctx.font = '700 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 24, 'number', 700);
   ctx.fillText(purityPct !== null ? `${purityPct}%` : '--', cx, cy - 6);
 
-  ctx.fillStyle = muted;
-  ctx.font = '600 9px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(purityPct !== null ? 'SIGNAL PURITY' : isWarmingUp ? 'WARMING UP' : 'WAITING', cx, cy + 13);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -263,31 +255,29 @@ export function drawIntuitiveFourLayerWavesCanvas(args: {
   focus: 'ALL' | StratumKey;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, recon, focus, isDarkMode } = args;
+  const { ctx, width, height, recon, focus } = args;
   ctx.clearRect(0, 0, width, height);
 
-  const lanes: { key: StratumKey; label: string; dark: string; light: string }[] = [
-    { key: 'QRS', label: 'Heart Spark', dark: '#2dd4bf', light: '#0d9488' },
-    { key: 'SLOPE', label: 'Recovery Wave', dark: '#38bdf8', light: '#0284c7' },
-    { key: 'SLOW', label: 'Breathing Tide', dark: '#a78bfa', light: '#7c3aed' },
-    { key: 'SURFACE', label: 'Muscle Static', dark: '#64748b', light: '#475569' }
+  const c = getChartColors();
+  const lanes: { key: StratumKey; label: string; color: string; textColor: string }[] = [
+    { key: 'QRS', label: 'Heart Spark', color: c.heart, textColor: c.heartText },
+    { key: 'SLOPE', label: 'Recovery Wave', color: c.heartSoft, textColor: c.heartSoftText },
+    { key: 'SLOW', label: 'Breathing Tide', color: c.breath, textColor: c.breathText },
+    { key: 'SURFACE', label: 'Muscle Static', color: c.neutral, textColor: c.muted }
   ];
 
   const laneH = height / lanes.length;
   const labelW = 94;
   const padR = 12;
   const plotW = Math.max(20, width - labelW - padR);
-  const sepColor = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
 
   lanes.forEach((lane, idx) => {
     const top = idx * laneH;
     const mid = top + laneH * 0.5;
     const isActive = focus === 'ALL' || focus === lane.key;
-    const stroke = isDarkMode ? lane.dark : lane.light;
 
     if (idx > 0) {
-      ctx.strokeStyle = sepColor;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(8, top);
@@ -298,7 +288,7 @@ export function drawIntuitiveFourLayerWavesCanvas(args: {
     // Center guide
     ctx.save();
     ctx.globalAlpha = isActive ? 0.35 : 0.14;
-    ctx.strokeStyle = sepColor;
+    ctx.strokeStyle = c.grid;
     ctx.beginPath();
     ctx.moveTo(labelW, mid);
     ctx.lineTo(width - padR, mid);
@@ -306,8 +296,8 @@ export function drawIntuitiveFourLayerWavesCanvas(args: {
 
     // Label
     ctx.globalAlpha = isActive ? 1 : 0.38;
-    ctx.fillStyle = isActive ? stroke : muted;
-    ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+    ctx.fillStyle = isActive ? lane.textColor : c.muted;
+    setChartFont(ctx, 10.5, 'body', 600);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(lane.label, 10, mid);
@@ -323,7 +313,7 @@ export function drawIntuitiveFourLayerWavesCanvas(args: {
       const scale = lane.key === 'SURFACE' ? Math.max(maxAbs, 0.08) : Math.max(maxAbs, 0.04);
       const ampPx = laneH * 0.38;
 
-      ctx.strokeStyle = stroke;
+      ctx.strokeStyle = lane.color;
       ctx.lineWidth = isActive ? (focus === lane.key ? 2.1 : 1.6) : 1.0;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -343,8 +333,8 @@ export function drawIntuitiveFourLayerWavesCanvas(args: {
       }
       ctx.stroke();
     } else {
-      ctx.fillStyle = muted;
-      ctx.font = '10px Inter, system-ui, sans-serif';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body');
       ctx.fillText('waiting for live beats...', labelW + 8, mid);
     }
 
@@ -365,36 +355,32 @@ export function drawDailyBodyClockDialCanvas(args: {
   peakHour: number;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, dailyRhythmPct, peakHour, isDarkMode } = args;
+  const { ctx, width, height, dailyRhythmPct, peakHour } = args;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.5;
   const r = Math.min(width, height) * 0.37;
-  const track = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const amber = isDarkMode ? '#fbbf24' : '#b45309';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
 
   const angleForHour = (h: number) => -Math.PI / 2 + ((((h % 24) + 24) % 24) / 24) * Math.PI * 2;
 
   // Base 24h track
   ctx.lineWidth = 10;
-  ctx.strokeStyle = track;
+  ctx.strokeStyle = c.track;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
   // Overnight deep calm arc (centered on peakHour, +-3.5h)
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, r, angleForHour(peakHour - 3.5), angleForHour(peakHour + 3.5));
   ctx.stroke();
 
-  // Daytime warm band (10 AM - 6 PM)
-  ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.45)' : 'rgba(180,83,9,0.35)';
+  // Daytime band marker (10 AM - 6 PM)
+  ctx.strokeStyle = fade(c.neutral, 0.45);
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, r - 12, angleForHour(10), angleForHour(18));
@@ -402,14 +388,14 @@ export function drawDailyBodyClockDialCanvas(args: {
 
   // Peak calm marker dot
   const pAng = angleForHour(peakHour);
-  ctx.fillStyle = teal;
+  ctx.fillStyle = c.heart;
   ctx.beginPath();
   ctx.arc(cx + Math.cos(pAng) * r, cy + Math.sin(pAng) * r, 5, 0, Math.PI * 2);
   ctx.fill();
 
   // Clock cardinal labels (12A, 6A, 12P, 6P)
-  ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = muted;
+  setChartFont(ctx, 10, 'number', 600);
+  ctx.fillStyle = c.neutral;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const lblR = r + 15;
@@ -419,11 +405,11 @@ export function drawDailyBodyClockDialCanvas(args: {
   ctx.fillText('6P', cx - lblR - 2, cy);
 
   // Center readout
-  ctx.fillStyle = ink;
-  ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 26, 'number', 700);
   ctx.fillText(dailyRhythmPct !== null ? `${dailyRhythmPct}%` : '--', cx, cy - 6);
-  ctx.fillStyle = dailyRhythmPct !== null ? (dailyRhythmPct >= 45 ? teal : amber) : muted;
-  ctx.font = '600 9px Inter, system-ui, sans-serif';
+  ctx.fillStyle = dailyRhythmPct !== null ? (dailyRhythmPct >= 45 ? c.heartText : c.attentionText) : c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(dailyRhythmPct !== null ? 'DAILY RHYTHM' : 'LOG CHECK-INS', cx, cy + 13);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -440,9 +426,10 @@ export function drawDailyCalmCurveCanvas(args: {
   hoverX: number | null;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, curve, hoverX, isDarkMode } = args;
+  const { ctx, width, height, curve, hoverX } = args;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padL = 36;
   const padR = 14;
   const padT = 22;
@@ -450,21 +437,15 @@ export function drawDailyCalmCurveCanvas(args: {
   const plotW = Math.max(20, width - padL - padR);
   const plotH = Math.max(20, height - padT - padB);
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const grid = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-
   // Soft night recovery tint (10 PM - 6 AM: 0..6 and 22..24)
-  ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.06)' : 'rgba(13,148,136,0.05)';
+  ctx.fillStyle = c.zoneFill;
   ctx.fillRect(padL, padT, (6 / 24) * plotW, plotH);
   ctx.fillRect(padL + (22 / 24) * plotW, padT, (2 / 24) * plotW, plotH);
 
   // Grid lines
   for (let r = 0; r <= 2; r++) {
     const gy = padT + (plotH * r) / 2;
-    ctx.strokeStyle = grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, gy);
@@ -473,8 +454,8 @@ export function drawDailyCalmCurveCanvas(args: {
   }
 
   // Hour ticks
-  ctx.fillStyle = muted;
-  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'center';
   for (const h of [0, 6, 12, 18, 24]) {
     const tx = padL + (h / 24) * plotW;
@@ -482,8 +463,8 @@ export function drawDailyCalmCurveCanvas(args: {
   }
 
   if (curve.length < 3) {
-    ctx.fillStyle = muted;
-    ctx.font = '11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body');
     ctx.fillText('Save check-ins across the day or switch to Sample Healthy Day.', padL + plotW * 0.5, padT + plotH * 0.52);
     ctx.textAlign = 'left';
     return;
@@ -509,8 +490,8 @@ export function drawDailyCalmCurveCanvas(args: {
 
   // Fill under smooth rhythm curve
   const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  grad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.28)' : 'rgba(13,148,136,0.20)');
-  grad.addColorStop(1, 'rgba(45,212,191,0)');
+  grad.addColorStop(0, fade(c.heart, c.isDark ? 0.28 : 0.20));
+  grad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   ctx.moveTo(xs[0], padT + plotH);
   traceMonotoneSpline(ctx, xs, fYs, xs.length, true);
@@ -521,13 +502,13 @@ export function drawDailyCalmCurveCanvas(args: {
 
   // Smooth curve stroke
   ctx.lineWidth = 2.4;
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, fYs, xs.length, false);
   ctx.stroke();
 
   // Observed check-in dots
-  ctx.fillStyle = sky;
+  ctx.fillStyle = c.heartSoft;
   for (let i = 0; i < sorted.length; i++) {
     ctx.beginPath();
     ctx.arc(xs[i], oYs[i], 3, 0, Math.PI * 2);
@@ -545,7 +526,7 @@ export function drawDailyCalmCurveCanvas(args: {
         best = i;
       }
     }
-    ctx.strokeStyle = isDarkMode ? 'rgba(226,232,240,0.35)' : 'rgba(15,23,42,0.25)';
+    ctx.strokeStyle = c.cursor;
     ctx.setLineDash([2, 2]);
     ctx.beginPath();
     ctx.moveTo(xs[best], padT);
@@ -553,28 +534,28 @@ export function drawDailyCalmCurveCanvas(args: {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = teal;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(xs[best], fYs[best], 4.2, 0, Math.PI * 2);
     ctx.fill();
 
     const tip = `${formatClockHour12(sorted[best].hour)} - ${Math.round(sorted[best].observed)} ms calm`;
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 600);
     const tw = ctx.measureText(tip).width + 12;
     const bx = Math.min(width - padR - tw, Math.max(padL, xs[best] - tw * 0.5));
-    ctx.fillStyle = isDarkMode ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
-    ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.45)' : 'rgba(13,148,136,0.4)';
+    ctx.fillStyle = c.tipBg;
+    ctx.strokeStyle = c.tipBorder;
     ctx.beginPath();
     ctx.roundRect(bx, padT - 1, tw, 18, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = ink;
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'left';
     ctx.fillText(tip, bx + 6, padT + 11.5);
   }
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = muted;
-  ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.zoneText;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText('Night Recovery', padL + 4, 14);
 }

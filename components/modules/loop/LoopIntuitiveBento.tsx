@@ -250,6 +250,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[196px] sm:h-[212px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -292,6 +293,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
             >
               <div className={`w-full h-[224px] sm:h-[244px] rounded-xl border overflow-hidden ${innerSurface}`}>
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={onDrawLoop}

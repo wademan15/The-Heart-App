@@ -338,6 +338,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
         >
           <div className="w-full h-[204px] sm:h-[220px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -382,7 +383,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
               caption={
                 tab === 'WAVES'
                   ? 'Even beats and odd beats overlapped - tighter overlap means calmer recovery.'
-                  : 'Higher readings in the shaded teal zone mean steadier beat-to-beat recovery.'
+                  : 'Higher readings in the shaded steady zone mean steadier beat-to-beat recovery.'
               }
               isDarkMode={isDarkMode}
             >
@@ -405,6 +406,7 @@ export const AlternansIntuitiveBento: React.FC<AlternansIntuitiveBentoProps> = (
                 }
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={handleDrawStage}

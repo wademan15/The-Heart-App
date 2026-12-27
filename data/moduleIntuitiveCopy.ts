@@ -271,7 +271,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       summary: 'Shows each heartbeat spark on a smooth live trace alongside your averaged single beat shape and signal clarity bar.',
       target: 'Clear trace with steady beat spacing',
       steps: [
-        'Check that the clarity gauge sits in the steady teal range.',
+        'Check that the clarity gauge sits in the steady range.',
         'Tap Pause & Measure anytime to drag across two beats and check spacing.',
         'Use Small, Normal, or Big height pills to frame your beat comfortably.'
       ],
@@ -516,7 +516,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       target: 'Strong heart spark with quiet chest and shoulder muscles',
       steps: [
         'Spotlight Heart Spark, Recovery, Breath Tide, or Muscle Static using the top layer pills.',
-        'Relax your shoulders if Muscle Static rises so the purity bar climbs into the teal zone.',
+        'Relax your shoulders if Muscle Static rises so the purity bar climbs into the clear zone.',
         'Switch to Daily Body Clock to explore your 24-hour calm curve and save real-strap check-ins.'
       ]
     }
@@ -568,7 +568,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     shortTitle: 'Heart Loop',
     howTo: {
       summary: 'Folds each heartbeat into a repeating loop with a circular match gauge to show beat-to-beat shape consistency.',
-      target: 'Tightly overlapping teal loops',
+      target: 'Tightly overlapping loops',
       steps: [
         'Switch between Last 8 Loops and Live Ribbon to watch each beat trace its orbit.',
         'Use Color QRS / T to highlight the main spark versus the recovery hill.',

@@ -58,6 +58,8 @@ import { AlternansIntuitiveBento } from './alternans/AlternansIntuitiveBento';
 import { computeAlternansSteadinessSummary } from './alternans/alternansIntuitiveCanvas';
 import { PATTERN_HOLD_BEATS, PATTERN_K } from '../../services/twaAnalyzer';
 import { describeQtSteadiness } from '../../services/qtSteadiness';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface AlternansModuleProps {
   id: string;
@@ -104,15 +106,21 @@ interface AlternansPalette {
   muted: string;
   grid: string;
   zeroLine: string;
+  cursor: string;
   winFill: string;
   winFillSqi: string;
   evenStroke: string;
+  evenText: string;
+  oddStroke: string;
+  oddText: string;
   accent: string;
+  accentText: string;
   accentFill: string;
-  teal: string;
-  amber: string;
-  rose: string;
-  slate: string;
+  steady: string;
+  steadyText: string;
+  attention: string;
+  attentionText: string;
+  waiting: string;
   noiseFill: string;
   noiseStroke: string;
   baselineStroke: string;
@@ -132,54 +140,51 @@ const fmt1 = (v: number | undefined | null): string =>
 const fmt0 = (v: number | undefined | null): string =>
   typeof v === 'number' && Number.isFinite(v) ? v.toFixed(0) : '--';
 
-function hexWithAlpha(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return hex;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
-}
-
-function getPalette(isDarkMode: boolean, verdict: AlternansEffectiveVerdict): AlternansPalette {
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const amber = isDarkMode ? '#fbbf24' : '#b45309';
-  const rose = isDarkMode ? '#fb7185' : '#be123c';
-  const slate = isDarkMode ? '#94a3b8' : '#475569';
-
+function buildAlternansPalette(c: ChartColors, verdict: AlternansEffectiveVerdict): AlternansPalette {
   const accent =
-    verdict === 'SQI_GATED'
-      ? amber
-      : verdict === 'DETECTED'
-        ? amber
-        : verdict === 'BORDERLINE' || verdict === 'WHOLE_BEAT'
-          ? isDarkMode
-            ? '#38bdf8'
-            : '#0284c7'
-          : verdict === 'BELOW_NOISE'
-            ? teal
-            : slate;
+    verdict === 'SQI_GATED' || verdict === 'DETECTED'
+      ? c.attention
+      : verdict === 'BORDERLINE' || verdict === 'WHOLE_BEAT'
+        ? c.heartSoft
+        : verdict === 'BELOW_NOISE'
+          ? c.heart
+          : c.muted;
+
+  const accentText =
+    verdict === 'SQI_GATED' || verdict === 'DETECTED'
+      ? c.attentionText
+      : verdict === 'BORDERLINE' || verdict === 'WHOLE_BEAT'
+        ? c.heartSoftText
+        : verdict === 'BELOW_NOISE'
+          ? c.heartText
+          : c.muted;
 
   return {
-    canvasBg: isDarkMode ? '#070a11' : '#f8fafc',
-    text: isDarkMode ? '#e2e8f0' : '#0f172a',
-    muted: isDarkMode ? '#94a3b8' : '#475569',
-    grid: isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.09)',
-    zeroLine: isDarkMode ? 'rgba(148,163,184,0.42)' : 'rgba(15,23,42,0.34)',
-    winFill: isDarkMode ? 'rgba(148,163,184,0.06)' : 'rgba(15,23,42,0.045)',
-    winFillSqi: isDarkMode ? 'rgba(245,158,11,0.09)' : 'rgba(180,83,9,0.08)',
-    evenStroke: isDarkMode ? '#e2e8f0' : '#0f172a',
+    canvasBg: c.surface,
+    text: c.ink,
+    muted: c.muted,
+    grid: c.grid,
+    zeroLine: c.gridStrong,
+    cursor: c.cursor,
+    winFill: fade(c.muted, c.isDark ? 0.06 : 0.05),
+    winFillSqi: fade(c.attention, c.isDark ? 0.1 : 0.08),
+    evenStroke: c.heart,
+    evenText: c.heartText,
+    oddStroke: c.heartSoft,
+    oddText: c.heartSoftText,
     accent,
-    accentFill: hexWithAlpha(accent, isDarkMode ? 0.24 : 0.20),
-    teal,
-    amber,
-    rose,
-    slate,
-    noiseFill: isDarkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)',
-    noiseStroke: isDarkMode ? 'rgba(148,163,184,0.52)' : 'rgba(71,85,105,0.48)',
-    baselineStroke: isDarkMode ? 'rgba(56,189,248,0.65)' : 'rgba(2,132,199,0.72)',
-    tooltipBg: isDarkMode ? 'rgba(10,15,26,0.94)' : 'rgba(255,255,255,0.96)',
-    tooltipBorder: isDarkMode ? 'rgba(148,163,184,0.35)' : 'rgba(15,23,42,0.2)'
+    accentText,
+    accentFill: fade(accent, c.isDark ? 0.24 : 0.2),
+    steady: c.heart,
+    steadyText: c.heartText,
+    attention: c.attention,
+    attentionText: c.attentionText,
+    waiting: c.muted,
+    noiseFill: fade(c.neutral, c.isDark ? 0.22 : 0.14),
+    noiseStroke: fade(c.neutral, 0.55),
+    baselineStroke: c.neutral,
+    tooltipBg: c.tipBg,
+    tooltipBorder: c.tipBorder
   };
 }
 
@@ -264,6 +269,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
@@ -695,10 +701,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   );
 
   // ---- Tri-Lens Copy, Palette & Provenance ----
-  const palette = useMemo(
-    () => getPalette(isDarkMode, gate.effectiveVerdict),
-    [isDarkMode, gate.effectiveVerdict]
-  );
+  const uiPalette = buildAlternansPalette(chart, gate.effectiveVerdict);
 
   const directProv = resolveAlternansProvenance('DIRECT_ECG', gate.isHardwarePolarPmd);
   const modelProv = resolveAlternansProvenance('ESTIMATOR', gate.isHardwarePolarPmd);
@@ -833,7 +836,6 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     tpl,
     compactVectors,
     trendSummary,
-    palette,
     lens,
     viewMode,
     isDarkMode,
@@ -846,7 +848,6 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     tpl,
     compactVectors,
     trendSummary,
-    palette,
     lens,
     viewMode,
     isDarkMode,
@@ -861,12 +862,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       gate: g,
       tpl: t,
       compactVectors: cv,
-      palette: P,
       lens: activeLens,
       viewMode: modeView,
       isFrozen: frozen
     } = drawStateRef.current;
 
+    const P = buildAlternansPalette(getChartColors(), g.effectiveVerdict);
     const plain = activeLens === 'INTUITIVE';
 
     ctx.fillStyle = P.canvasBg;
@@ -898,12 +899,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       const cx = width / 2;
       const cy = height / 2 - 14;
       const pulse = frozen ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 2.6);
-      const parityColor = s.beatParity === 'EVEN' ? P.teal : P.accent;
+      const parityColor = s.beatParity === 'EVEN' ? P.evenStroke : P.oddStroke;
 
       // Soft breathing acquisition ring
       ctx.beginPath();
       ctx.arc(cx, cy, 18 + pulse * 5, 0, Math.PI * 2);
-      ctx.strokeStyle = hexWithAlpha(parityColor, 0.24 + 0.22 * pulse);
+      ctx.strokeStyle = fade(parityColor, 0.24 + 0.22 * pulse);
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -912,7 +913,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillStyle = parityColor;
       ctx.fill();
 
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 11, 'body');
       ctx.fillStyle = P.text;
       ctx.textAlign = 'center';
       ctx.fillText(
@@ -930,10 +931,10 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       const barY = cy + 48;
       ctx.fillStyle = P.grid;
       ctx.fillRect(barX, barY, barW, barH);
-      ctx.fillStyle = g.sqiGated ? P.amber : P.teal;
+      ctx.fillStyle = g.sqiGated ? P.attention : P.steady;
       ctx.fillRect(barX, barY, barW * acqProgRef.current, barH);
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number');
       ctx.fillStyle = P.muted;
       ctx.fillText(
         `${Math.round(acqProgRef.current * 100)}% · ${s.validBeats ?? 0} clean beats · ${
@@ -970,7 +971,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     const xs = new Float32Array(n);
     for (let i = 0; i < n; i++) xs[i] = xOf(times[i]);
 
-    // ST-T analysis window highlight (subtle amber tint when SQI-gated)
+    // ST-T analysis window highlight (subtle attention tint when SQI-gated)
     const winX0 = Math.max(padL, xOf(t.winStartMs));
     const winX1 = Math.min(width - padR, xOf(t.winEndMs));
     if (winX1 > winX0) {
@@ -978,7 +979,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillRect(winX0, padT, winX1 - winX0, plotH);
     }
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number');
 
     if (modeView === 'OVERLAY') {
       if (!Number.isFinite(overlayLoRef.current) || !Number.isFinite(overlayHiRef.current) || frozen) {
@@ -1051,7 +1052,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       // Odd template spline
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, oddYs, n, false);
-      ctx.strokeStyle = P.accent;
+      ctx.strokeStyle = P.oddStroke;
       ctx.lineWidth = 2.0;
       ctx.stroke();
       ctx.restore();
@@ -1070,7 +1071,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           ctx.lineTo(px, padT + plotH);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = P.accent;
+          ctx.fillStyle = P.accentText;
           const peakLabel = `${plain ? 'Peak gap' : 'ΔV'} ${(s.deltaUv ?? 0).toFixed(1)} µV`;
           const lblW = ctx.measureText(peakLabel).width;
           const flipLeft = px + lblW + 10 > width - padR;
@@ -1085,14 +1086,15 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillStyle = P.muted;
       ctx.fillText('µV', 6, padT - 10);
 
+      setChartFont(ctx, 10, 'body');
       const legEven = `— ${plain ? 'Every 2nd beat' : 'Even'} (${t.nEven})`;
       const legOdd = `— ${plain ? 'Beats between' : 'Odd'} (${t.nOdd})`;
       let legX = padL + 2;
-      ctx.fillStyle = P.evenStroke;
+      ctx.fillStyle = P.evenText;
       ctx.fillText(legEven, legX, padT - 10);
       legX += ctx.measureText(legEven).width + 12;
       if (legX + ctx.measureText(legOdd).width <= width - padR) {
-        ctx.fillStyle = P.accent;
+        ctx.fillStyle = P.oddText;
         ctx.fillText(legOdd, legX, padT - 10);
       }
 
@@ -1114,7 +1116,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         const odVal = oddFluid.values[bestIdx];
         const dv = evVal - odVal;
 
-        ctx.strokeStyle = P.zeroLine;
+        ctx.strokeStyle = P.cursor;
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
@@ -1128,11 +1130,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ctx.arc(hx, evenYs[bestIdx], 3.2, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = P.accent;
+        ctx.fillStyle = P.oddStroke;
         ctx.beginPath();
         ctx.arc(hx, oddYs[bestIdx], 3.2, 0, Math.PI * 2);
         ctx.fill();
 
+        setChartFont(ctx, 10, 'number');
         const tip1 = `R + ${Math.round(times[bestIdx])} ms`;
         const tip2 = `${plain ? 'Even' : 'E'} ${evVal.toFixed(1)} · ${plain ? 'Odd' : 'O'} ${odVal.toFixed(1)} µV`;
         const tip3 = `${plain ? 'Gap' : 'ΔV'} ${Math.abs(dv).toFixed(1)} µV`;
@@ -1154,7 +1157,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ctx.fillText(tip1, bx + 7, by + 13);
         ctx.fillStyle = P.muted;
         ctx.fillText(tip2, bx + 7, by + 26);
-        ctx.fillStyle = P.accent;
+        ctx.fillStyle = P.accentText;
         ctx.fillText(tip3, bx + 7, by + 39);
       }
     } else {
@@ -1231,10 +1234,11 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillStyle = P.muted;
       ctx.fillText('µV', 6, padT - 10);
 
+      setChartFont(ctx, 10, 'body');
       const legDiff = `— ${plain ? 'Even minus Odd' : 'Even - Odd ΔV(t)'}`;
       const legNoise = `± ${plain ? 'Wobble band' : 'Noise floor'} (${noise.toFixed(1)} µV)`;
       let legX = padL + 2;
-      ctx.fillStyle = P.accent;
+      ctx.fillStyle = P.accentText;
       ctx.fillText(legDiff, legX, padT - 10);
       legX += ctx.measureText(legDiff).width + 12;
       if (legX + ctx.measureText(legNoise).width <= width - padR) {
@@ -1258,7 +1262,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         const hx = xs[bestIdx];
         const dv = diffFluid.values[bestIdx];
 
-        ctx.strokeStyle = P.zeroLine;
+        ctx.strokeStyle = P.cursor;
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
@@ -1272,6 +1276,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ctx.arc(hx, diffYs[bestIdx], 3.4, 0, Math.PI * 2);
         ctx.fill();
 
+        setChartFont(ctx, 10, 'number');
         const tip1 = `R + ${Math.round(times[bestIdx])} ms`;
         const tip2 = `ΔV(t) ${dv >= 0 ? '+' : ''}${dv.toFixed(1)} µV`;
         const tip3 = `Noise ±${noise.toFixed(1)} µV`;
@@ -1291,7 +1296,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ctx.textAlign = 'left';
         ctx.fillStyle = P.text;
         ctx.fillText(tip1, bx + 7, by + 13);
-        ctx.fillStyle = P.accent;
+        ctx.fillStyle = P.accentText;
         ctx.fillText(tip2, bx + 7, by + 26);
         ctx.fillStyle = P.muted;
         ctx.fillText(tip3, bx + 7, by + 39);
@@ -1300,31 +1305,35 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
     // SQI / Stale subtle top-right overlay tag inside plot
     if (g.sqiGated || g.isStale) {
+      setChartFont(ctx, 10, 'body', 600);
       const badge = g.sqiGated ? 'SQI GATED' : 'STALE';
       const bw = ctx.measureText(badge).width + 12;
       ctx.fillStyle = P.tooltipBg;
-      ctx.strokeStyle = g.sqiGated ? P.amber : P.muted;
+      ctx.strokeStyle = g.sqiGated ? P.attention : P.muted;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(width - padR - bw - 4, padT + 4, bw, 17, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = g.sqiGated ? P.amber : P.muted;
+      ctx.fillStyle = g.sqiGated ? P.attentionText : P.muted;
       ctx.textAlign = 'center';
       ctx.fillText(badge, width - padR - bw / 2 - 4, padT + 16);
     }
 
     // X-axis ms labels (non-overlapping with right unit caption)
     const xCaption = plain ? 'ms after beat' : 'ms after R';
+    setChartFont(ctx, 10, 'body');
     const captionW = ctx.measureText(xCaption).width + 12;
     ctx.fillStyle = P.muted;
     ctx.textAlign = 'center';
+    setChartFont(ctx, 10, 'number');
     for (let ms = 100; ms <= t.endMs; ms += 100) {
       const lx = xOf(ms);
       if (lx > padL + 8 && lx < width - padR - captionW) {
         ctx.fillText(`${ms}`, lx, height - 7);
       }
     }
+    setChartFont(ctx, 10, 'body');
     ctx.textAlign = 'right';
     ctx.fillText(xCaption, width - padR, height - 7);
     ctx.textAlign = 'left';
@@ -1335,19 +1344,19 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     const {
       gate: g,
       trendSummary: tr,
-      palette: P,
       lens: activeLens,
       isFrozen: frozen,
       activeBaseline: base
     } = drawStateRef.current;
 
+    const P = buildAlternansPalette(getChartColors(), g.effectiveVerdict);
     const plain = activeLens === 'INTUITIVE';
     ctx.fillStyle = P.canvasBg;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
     const pts = tr.points;
     if (pts.length < 2) {
+      setChartFont(ctx, 10, 'body');
       ctx.fillStyle = P.muted;
       fillWrappedCentered(
         ctx,
@@ -1438,7 +1447,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.0);
       ctx.beginPath();
       ctx.arc(lx, ly, 4 + pulse * 3, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha(P.accent, 0.22 * (1 - pulse * 0.5));
+      ctx.fillStyle = fade(P.accent, 0.22 * (1 - pulse * 0.5));
       ctx.fill();
     }
     ctx.beginPath();
@@ -1447,12 +1456,14 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     ctx.fill();
 
     // Y-axis limits
+    setChartFont(ctx, 10, 'number');
     ctx.fillStyle = P.muted;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(top)}`, padL - 6, padT + 5);
     ctx.fillText('0', padL - 6, padT + plotH);
 
     // Non-overlapping top legend measured with ctx.measureText
+    setChartFont(ctx, 10, 'body');
     const rightTag = 'last 6 min';
     const rightTagW = ctx.measureText(rightTag).width + 10;
     const maxLegendX = width - padR - rightTagW;
@@ -1461,7 +1472,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     const l1 = plain ? '— Beat gap' : '— ΔV';
     const l2 = plain ? '■ Wobble' : '■ Noise';
     let curX = padL + 2;
-    ctx.fillStyle = P.accent;
+    ctx.fillStyle = P.accentText;
     ctx.fillText(l1, curX, 11);
     curX += ctx.measureText(l1).width + 10;
     if (curX + ctx.measureText(l2).width <= maxLegendX) {
@@ -1472,7 +1483,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     if (base && curX + 46 <= maxLegendX) {
       const l3 = `--- Ref ${base.deltaUv.toFixed(1)}`;
       if (curX + ctx.measureText(l3).width <= maxLegendX) {
-        ctx.fillStyle = P.baselineStroke;
+        ctx.fillStyle = P.muted;
         ctx.fillText(l3, curX, 11);
       }
     }
@@ -1495,7 +1506,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       }
       const pt = pts[bestIdx];
       const hx = xs[bestIdx];
-      ctx.strokeStyle = P.zeroLine;
+      ctx.strokeStyle = P.cursor;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
@@ -1504,6 +1515,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
+      setChartFont(ctx, 10, 'number');
       const ageTxt = pt.minutesAgo < 0.05 ? 'now' : `-${pt.minutesAgo.toFixed(1)}m`;
       const tip = `${ageTxt} · ΔV ${pt.d.toFixed(1)} · N ${pt.n.toFixed(1)} µV`;
       const bw = ctx.measureText(tip).width + 12;
@@ -1541,11 +1553,14 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   };
 
   // ---- Header & Styling ----
-  const panelClass = `w-full rounded-xl border overflow-hidden ${
-    isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+  const panelClass = `w-full rounded-xl border overflow-hidden heart-bento-card ${
+    isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
   }`;
-  const cardClass = `rounded-xl border ${
-    isDarkMode ? 'bg-[#0c1119] border-slate-800/90' : 'bg-white border-slate-200'
+  const canvasWellClass = `w-full rounded-xl border overflow-hidden ${
+    isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+  }`;
+  const cardClass = `rounded-xl border heart-bento-card ${
+    isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
   }`;
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const headingText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
@@ -1578,6 +1593,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
   const qtvi = diagnostics?.qtvi;
   const qtSteady = describeQtSteadiness(qtvi, isIntuitive);
+  const qtToneColor =
+    qtSteady.tone === 'teal'
+      ? uiPalette.steadyText
+      : qtSteady.tone === 'amber' || qtSteady.tone === 'rose'
+        ? uiPalette.attentionText
+        : undefined;
   const intuitiveSummary = computeAlternansSteadinessSummary({
     gateOpen: gate.gateOpen,
     sourceMode: gate.sourceMode,
@@ -1629,7 +1650,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       index={index}
       title={isIntuitive ? 'Beat Steadiness' : moduleTitle}
       subtitle={isIntuitive ? 'Do your heartbeats recover the same way each time?' : moduleSubtitle}
-      icon={<Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />}
+      icon={<Activity className="w-4 h-4 text-teal-700 dark:text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1647,7 +1668,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           label={effectiveHeaderLabel}
           value={effectiveHeaderValue}
           unit={effectiveHeaderUnit}
-          accentColor={palette.accent}
+          accentColor={uiPalette.accent}
         />
       }
       audioOverride={{
@@ -1671,9 +1692,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               : 'Standby'
       }}
       coachingPrefix={isIntuitive ? undefined : verdictLabel}
-      coachingAccentColor={palette.accent}
+      coachingAccentColor={uiPalette.accent}
       coachingCue={isIntuitive ? undefined : coachingCue}
-      haloAccentHex={palette.accent}
+      haloAccentHex={uiPalette.accent}
     >
       {isIntuitive ? (
         <AlternansIntuitiveBento
@@ -1750,7 +1771,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                     ? 'Sit still, relax your shoulders, and moisten the chest strap until clean beats return.'
                     : 'Microvolt alternans claims, QTVI readouts, and baseline saves are suspended until clean ECG beats return.'}
                   {tpl.topRejectCauses.length > 0 && (
-                    <span className="ml-1 font-mono text-[10px]">
+                    <span className="ml-1 text-[10px]">
                       (Top causes:{' '}
                       {tpl.topRejectCauses
                         .slice(0, 2)
@@ -1783,7 +1804,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                 ? 'No new ECG data received in the last 8 seconds — holding last view until the strap resumes.'
                 : 'ECG stream stalled (> 8 s since last TWA update) — baseline saving suspended.'}
             </span>
-            <span className="font-mono text-[10px] shrink-0">Stale</span>
+            <span className="text-[10px] shrink-0">Stale</span>
           </div>
         )}
 
@@ -1837,7 +1858,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -1861,7 +1882,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                   isDarkMode={isDarkMode}
                 />
               )}
-              <span className={`text-[11px] font-mono leading-snug break-words ${mutedText}`}>
+              <span className={`text-[11px] leading-snug break-words ${mutedText}`}>
                 {!gate.gateOpen
                   ? gate.sourceMode === 'BLE_HRM_RR_ONLY'
                     ? isIntuitive
@@ -1928,7 +1949,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                           ? 'Save Rest Ref'
                           : 'Save Rest Baseline'
                   }
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title={
                     gate.isSimulating
@@ -1947,7 +1968,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                     <button
                       type="button"
                       onClick={handleClearBaseline}
-                      className={`inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                      className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
                         isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                           : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
@@ -1967,10 +1988,10 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                   {linkedPacerRunning ? (
                     <>
                       <span
-                        className={`text-[10px] font-mono tabular-nums px-2 py-1 rounded-md border ${
+                        className={`text-[10px] tabular-nums px-2 py-1 rounded-md border ${
                           isDarkMode
-                            ? 'border-violet-500/40 bg-violet-500/10 text-violet-300'
-                            : 'border-violet-300 bg-violet-50 text-violet-800'
+                            ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                            : 'border-sky-300 bg-sky-50 text-sky-800'
                         }`}
                       >
                         Pacer{linkedRateBpm ? ` ${linkedRateBpm.toFixed(1)}/m` : ''}
@@ -1981,7 +2002,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                         onClick={handleStopLinkedPacer}
                         icon={<Square size={10} />}
                         label="Stop Pacer"
-                        accent="rose"
+                        accent="cyan"
                         isDarkMode={isDarkMode}
                       />
                     </>
@@ -1991,7 +2012,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                       onClick={handleStartCalmBreath}
                       icon={<Wind size={11} />}
                       label={isIntuitive ? 'Calm 6/m Breath' : 'Pacer 6.0/m'}
-                      accent="violet"
+                      accent="cyan"
                       isDarkMode={isDarkMode}
                       title={
                         isIntuitive
@@ -2018,7 +2039,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
             }`}
           >
             <div className="max-w-lg mx-auto text-center space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider border border-current opacity-85">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] uppercase tracking-wider border border-current opacity-85">
                 {gate.sourceMode === 'BLE_HRM_RR_ONLY'
                   ? isIntuitive
                     ? 'RR-Only Strap Connected'
@@ -2058,7 +2079,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
               {hardwareBaseline && (
                 <div
-                  className={`pt-2 text-[11px] font-mono ${
+                  className={`pt-2 text-[11px] ${
                     isDarkMode ? 'text-cyan-300/90' : 'text-cyan-800'
                   }`}
                 >
@@ -2071,11 +2092,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ) : (
           <>
             <div
-              className={`${panelClass} h-60 cursor-crosshair`}
+              className={`${canvasWellClass} h-60 cursor-crosshair`}
               onPointerMove={onPrimaryPointerMove}
               onPointerLeave={onPrimaryPointerLeave}
             >
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawPrimary}
@@ -2091,13 +2113,13 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
             {gate.phase === 'ACQUIRING' && (
               <div className="min-w-0">
-                <div className={`flex flex-wrap justify-between gap-2 text-[11px] font-mono mb-1 ${mutedText}`}>
+                <div className={`flex flex-wrap justify-between gap-2 text-[11px] mb-1 ${mutedText}`}>
                   <span>
                     {isIntuitive
                       ? 'Clean heartbeats collected'
                       : 'Clean 130 Hz beats collected (12 even + 12 odd min)'}
                   </span>
-                  <span className="tabular-nums">
+                  <span className="font-mono tabular-nums">
                     {validBeats} beats · {Math.round((activeMetrics.progress ?? 0) * 100)}%
                   </span>
                 </div>
@@ -2106,7 +2128,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                     className="h-1.5 rounded-full transition-[width] duration-700 ease-out"
                     style={{
                       width: `${Math.round((activeMetrics.progress ?? 0) * 100)}%`,
-                      backgroundColor: gate.sqiGated ? palette.amber : palette.teal
+                      backgroundColor: gate.sqiGated ? uiPalette.attention : uiPalette.steady
                     }}
                   />
                 </div>
@@ -2114,11 +2136,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
             )}
 
             <div
-              className={`${panelClass} h-24 cursor-crosshair`}
+              className={`${canvasWellClass} h-24 cursor-crosshair`}
               onPointerMove={onTrendPointerMove}
               onPointerLeave={onTrendPointerLeave}
             >
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawTrend}
@@ -2143,7 +2166,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                   : verdictLabel
               }
               provenance={directProv}
-              accentColor={palette.accent}
+              accentColor={uiPalette.accent}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -2183,7 +2206,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                     }`
                   : verdictLabel
               }
-              accentColor={palette.accent}
+              accentColor={uiPalette.accent}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -2227,7 +2250,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
         {/* Tri-Lens, PMD-130Hz-Gated & SQI-Gated Berger QTVI Card */}
         {diagnostics && (
-          <div className={`${cardClass} p-3 flex flex-col gap-1.5 min-w-0 font-mono tabular-nums text-xs`}>
+          <div className={`${cardClass} p-3 flex flex-col gap-1.5 min-w-0 text-xs`}>
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${mutedText}`}>
                 {isIntuitive
@@ -2258,7 +2281,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                         : 'Requires raw 130 Hz PMD ECG (Polar H10)'}
                   </span>
                 ) : gate.sqiGated ? (
-                  <span style={{ color: palette.amber }}>
+                  <span style={{ color: uiPalette.attentionText }}>
                     {isIntuitive ? 'Paused while signal is noisy' : 'Suppressed — SQI Gate Active'}
                   </span>
                 ) : gate.isStale ? (
@@ -2268,13 +2291,13 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                 ) : (
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     {qtvi?.ready && (
-                      <span>
+                      <span className="font-mono tabular-nums">
                         {isIntuitive ? `Spread ${Math.sqrt(qtvi.qtVarMs2).toFixed(1)} ms` : `QTVI ${qtvi.qtvi.toFixed(2)}`}
                       </span>
                     )}
                     <span
-                      className={qtSteady.tone === 'none' ? mutedText : 'text-xs'}
-                      style={qtSteady.tone === 'none' ? undefined : { color: palette[qtSteady.tone] }}
+                      className={qtToneColor ? 'text-xs' : mutedText}
+                      style={qtToneColor ? { color: qtToneColor } : undefined}
                     >
                       {qtSteady.text}
                     </span>
@@ -2283,7 +2306,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               </div>
 
               {gate.qtviAllowed && qtvi?.ready && (
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] ${mutedText}`}>
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono tabular-nums ${mutedText}`}>
                   <span>{isIntuitive ? `Avg recharge ${qtvi.qtMeanMs.toFixed(0)} ms` : `QTm ${qtvi.qtMeanMs.toFixed(0)} ms`}</span>
                   {!isIntuitive && <span>QTv {qtvi.qtVarMs2.toFixed(1)} ms²</span>}
                   <span>{qtvi.beatCount} beats</span>

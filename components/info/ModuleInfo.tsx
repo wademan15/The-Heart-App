@@ -2199,7 +2199,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#f97316", 
     concept: {
         description: "A geological survey of your heart's energy. Is the energy on the surface (Noise) or deep in the magma (Rhythm)?",
-        bullet: "We want a quiet grey surface and a strong orange QRS core."
+        bullet: "We want a quiet muscle surface and a strong QRS core."
     },
     system: {
         description: "Orthonormal Haar Discrete Wavelet Transform on ~4 s of raw ECG. Octave bands follow the sample rate and are grouped into Surface (EMG), QRS core, QRS–T slope and slow baseline strata.",
@@ -2216,8 +2216,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         ]
     },
     protocol: {
-        target: "Deep Blue Core",
-        description: "Relaxed muscles shrink the grey surface layer; stillness and a snug strap keep the blue baseline layer from dominating.",
+        target: "Strong QRS Core",
+        description: "Relaxed muscles shrink the surface layer; stillness and a snug strap keep the slow baseline layer from dominating.",
         tips: [
             "Stop all physical movement.",
             "Breathe rhythmically.",

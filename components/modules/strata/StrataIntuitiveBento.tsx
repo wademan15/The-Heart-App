@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 import {
   computeDailyBodyClockSummary,
@@ -127,6 +128,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
     baselineQrsDeltaPct: baselineQrsDeltaPctNow
   });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const chart = useChartColors();
   const isTouch = useCoarsePointer();
 
   // Daily Body Clock state
@@ -282,10 +284,10 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
   const isRrOnlyStrap = sourceMode === 'BLE_HRM_RR_ONLY';
 
   const eqRows: { key: StratumKey; label: string; color: string; pctVal: number }[] = [
-    { key: 'QRS', label: 'Sharp Heart Spark', color: isDarkMode ? '#2dd4bf' : '#0d9488', pctVal: shares ? Math.round(shares.QRS * 100) : 0 },
-    { key: 'SLOPE', label: 'Smooth Recovery Wave', color: isDarkMode ? '#38bdf8' : '#0284c7', pctVal: shares ? Math.round(shares.SLOPE * 100) : 0 },
-    { key: 'SLOW', label: 'Slow Breathing Tide', color: isDarkMode ? '#a78bfa' : '#7c3aed', pctVal: shares ? Math.round(shares.SLOW * 100) : 0 },
-    { key: 'SURFACE', label: 'Chest Muscle Static', color: isDarkMode ? '#64748b' : '#475569', pctVal: shares ? Math.round(shares.SURFACE * 100) : 0 }
+    { key: 'QRS', label: 'Sharp Heart Spark', color: chart.heart, pctVal: shares ? Math.round(shares.QRS * 100) : 0 },
+    { key: 'SLOPE', label: 'Smooth Recovery Wave', color: chart.heartSoft, pctVal: shares ? Math.round(shares.SLOPE * 100) : 0 },
+    { key: 'SLOW', label: 'Slow Breathing Tide', color: chart.breath, pctVal: shares ? Math.round(shares.SLOW * 100) : 0 },
+    { key: 'SURFACE', label: 'Chest Muscle Static', color: chart.neutral, pctVal: shares ? Math.round(shares.SURFACE * 100) : 0 }
   ];
 
   const viewSwitcher = (
@@ -400,7 +402,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
             {/* Left Hero Card: Signal Purity Equalizer */}
             <IntuitiveBentoCard
               title="Signal Purity Equalizer"
-              caption="More teal & sky spark with thin muscle static means a crystal-clear heartbeat."
+              caption="Strong heart spark with thin muscle static means a crystal-clear heartbeat."
               rightHeader={
                 <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${pillCls}`}>
                   {puritySummary.tierLabel}
@@ -412,6 +414,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
               <div className="flex flex-col gap-3">
                 <div className="w-full h-[132px]">
                   <CanvasStage
+                    themed
                     mode="continuous"
                     maxFps={60}
                     onDraw={handleDrawPurityDial}
@@ -472,6 +475,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
                 >
                   <div className={`w-full h-[212px] sm:h-[228px] rounded-xl border overflow-hidden ${innerSurface}`}>
                     <CanvasStage
+                      themed
                       mode="continuous"
                       maxFps={60}
                       onDraw={handleDrawWaves}
@@ -617,7 +621,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
             {/* Left Hero Card: 24-Hour Body Clock */}
             <IntuitiveBentoCard
               title="24-Hour Body Clock"
-              caption="Teal arc highlights your deepest overnight calm recovery window."
+              caption="Highlighted arc marks your deepest overnight calm recovery window."
               rightHeader={
                 <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${pillCls}`}>
                   {clockSummary.tierLabel}
@@ -628,6 +632,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
             >
               <div className="w-full h-[212px] sm:h-[224px]">
                 <CanvasStage
+                  themed
                   mode="ondemand"
                   redrawKey={`${isDarkMode ? 'd' : 'l'}-${clockSource}-${localEpochs.length}-${clockSummary.dailyRhythmPct ?? 'n'}-${cosinor.acrophase24hHours.toFixed(1)}`}
                   onDraw={handleDrawClockDial}
@@ -672,6 +677,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
                   }}
                 >
                   <CanvasStage
+                    themed
                     mode="continuous"
                     maxFps={30}
                     onDraw={handleDrawCalmCurve}

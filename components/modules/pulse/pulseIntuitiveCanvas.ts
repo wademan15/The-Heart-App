@@ -1,5 +1,6 @@
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import { beatGlow } from '../../../services/beatGlow.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export interface PulseIntuitiveSummaryInput {
   bpm: number;
@@ -103,10 +104,11 @@ export function drawPulseSwingDialCanvas(params: {
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, bpm, breathSwingPct, deltaText, isDarkMode, isFrozen } = params;
+  const { ctx, width, height, bpm, breathSwingPct, deltaText, isFrozen } = params;
   ctx.clearRect(0, 0, width, height);
   if (width < 20 || height < 20) return;
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.5;
   const radius = Math.min(width, height) * 0.38;
@@ -114,42 +116,50 @@ export function drawPulseSwingDialCanvas(params: {
   const sweepFull = Math.PI * 1.44;
   const pct01 = breathSwingPct !== null ? Math.max(0, Math.min(1, breathSwingPct / 100)) : 0;
 
-  const trackColor = isDarkMode ? 'rgba(51, 65, 85, 0.55)' : 'rgba(203, 213, 225, 0.85)';
+  const trackColor = c.track;
   const accentColor =
-    breathSwingPct !== null && breathSwingPct >= 50
-      ? isDarkMode
-        ? '#2dd4bf'
-        : '#0d9488'
-      : isDarkMode
-        ? '#38bdf8'
-        : '#0284c7';
+    breathSwingPct === null
+      ? c.muted
+      : breathSwingPct >= 65
+        ? c.goal
+        : breathSwingPct >= 30
+          ? c.heart
+          : c.heartSoft;
+  const accentText =
+    breathSwingPct === null
+      ? c.muted
+      : breathSwingPct >= 65
+        ? c.goal
+        : breathSwingPct >= 30
+          ? c.heartText
+          : c.heartSoftText;
 
-  // Soft outer halo that swells with each beat
-  if (!isFrozen) {
-    const pulse = beatGlow();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius + 5 + pulse * 5, 0, Math.PI * 2);
-    ctx.strokeStyle = isDarkMode
-      ? `rgba(45, 212, 191, ${(0.08 + pulse * 0.12).toFixed(3)})`
-      : `rgba(13, 148, 136, ${(0.07 + pulse * 0.1).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
+  const baseLineW = Math.max(8, radius * 0.15);
+  const pulse = isFrozen ? 0 : beatGlow();
 
   // Track arc
   ctx.beginPath();
   ctx.arc(cx, cy, radius, startAngle, startAngle + sweepFull);
   ctx.strokeStyle = trackColor;
-  ctx.lineWidth = Math.max(8, radius * 0.15);
+  ctx.lineWidth = baseLineW;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Active breath swing arc
+  // Active breath swing arc (real beat glow widens and brightens the arc itself)
   if (pct01 > 0.01) {
+    const endAngle = startAngle + sweepFull * pct01;
+    if (pulse > 0.01) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, startAngle, endAngle);
+      ctx.strokeStyle = fade(accentColor, 0.28 * pulse);
+      ctx.lineWidth = baseLineW + pulse * 5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
     ctx.beginPath();
-    ctx.arc(cx, cy, radius, startAngle, startAngle + sweepFull * pct01);
+    ctx.arc(cx, cy, radius, startAngle, endAngle);
     ctx.strokeStyle = accentColor;
-    ctx.lineWidth = Math.max(8, radius * 0.15);
+    ctx.lineWidth = baseLineW + pulse * 1.6;
     ctx.lineCap = 'round';
     ctx.stroke();
   }
@@ -157,17 +167,17 @@ export function drawPulseSwingDialCanvas(params: {
   // Center readout
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(Math.max(24, radius * 0.56))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(Math.max(24, radius * 0.56)), 'number', 700);
   ctx.fillText(bpm > 0 ? String(Math.round(bpm)) : '--', cx, cy - 6);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.round(Math.max(9, radius * 0.14))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.round(Math.max(10, radius * 0.14)), 'body', 600);
   ctx.fillText('BEATS / MIN', cx, cy + radius * 0.34);
 
   if (deltaText) {
-    ctx.fillStyle = accentColor;
-    ctx.font = `600 ${Math.round(Math.max(9, radius * 0.14))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillStyle = accentText;
+    setChartFont(ctx, Math.round(Math.max(10, radius * 0.14)), 'number', 600);
     ctx.fillText(deltaText, cx, cy + radius * 0.72);
   }
   ctx.textAlign = 'left';

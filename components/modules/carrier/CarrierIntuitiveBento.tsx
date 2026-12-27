@@ -301,6 +301,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[200px] sm:h-[216px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -343,6 +344,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
                 onPointerLeave={onEnvPointerLeave}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={onDrawEnvelope}

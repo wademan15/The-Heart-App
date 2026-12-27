@@ -1,3 +1,5 @@
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
+
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 export interface LoopIntuitiveSummary {
@@ -106,9 +108,9 @@ export function computeLoopIntuitiveSummary(input: LoopIntuitiveInput): LoopIntu
       tierTone: 'teal',
       statusLine: input.hasSavedTemplate
         ? input.isDemoRefActive
-          ? 'Teal loops line up tightly against your demo reference outline.'
-          : 'Teal loops line up tightly against your saved calm loop.'
-        : 'Clean teal loops overlapping tightly mean steady beats and solid strap contact.'
+          ? 'Loops line up tightly against your demo reference outline.'
+          : 'Loops line up tightly against your saved calm loop.'
+        : 'Clean loops overlapping tightly mean steady beats and solid strap contact.'
     };
   }
 
@@ -151,42 +153,27 @@ export function drawLoopOverlapDialCanvas(args: {
   isDarkMode: boolean;
   isFrozen: boolean;
 }): void {
-  const { ctx, width, height, elapsed, loopMatchPct, warmupPct, isWarmingUp, isDarkMode, isFrozen } = args;
+  const { ctx, width, height, loopMatchPct, warmupPct, isWarmingUp } = args;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.5;
   const radius = Math.min(width, height) * 0.39;
-  const track = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#b45309';
-  const ink = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
 
-  const t = isFrozen ? 0 : elapsed;
   const frac = loopMatchPct !== null ? loopMatchPct / 100 : isWarmingUp ? clamp(warmupPct / 100, 0, 1) : 0;
   const ringColor =
-    loopMatchPct === null ? sky : loopMatchPct >= 88 ? teal : loopMatchPct >= 72 ? sky : amber;
-
-  // Gentle breathing orbit ring behind gauge
-  const orbitR = radius + 11 + Math.sin(t * 1.4) * 2.2;
-  ctx.strokeStyle =
-    loopMatchPct !== null && loopMatchPct >= 88
-      ? isDarkMode
-        ? 'rgba(45,212,191,0.18)'
-        : 'rgba(13,148,136,0.14)'
-      : isDarkMode
-        ? 'rgba(56,189,248,0.12)'
-        : 'rgba(2,132,199,0.10)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, orbitR, 0, Math.PI * 2);
-  ctx.stroke();
+    loopMatchPct === null
+      ? c.muted
+      : loopMatchPct >= 88
+        ? c.goal
+        : loopMatchPct >= 72
+          ? c.heart
+          : c.attention;
 
   // Base track
   ctx.lineWidth = 11;
-  ctx.strokeStyle = track;
+  ctx.strokeStyle = c.track;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.stroke();
@@ -202,12 +189,12 @@ export function drawLoopOverlapDialCanvas(args: {
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = ink;
-  ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 32, 'number', 700);
   ctx.fillText(loopMatchPct !== null ? `${loopMatchPct}%` : '--', cx, cy - 8);
 
-  ctx.fillStyle = muted;
-  ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 600);
   ctx.fillText(loopMatchPct !== null ? 'LOOP MATCH' : isWarmingUp ? 'BUILDING' : 'WAITING', cx, cy + 16);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';

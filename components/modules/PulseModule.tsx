@@ -37,6 +37,8 @@ import {
   updateRestingLog
 } from '../../services/pulseDsp';
 import { CalmText } from '../shared/CalmText';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 export type { PulseBeat } from '../../services/pulseDsp';
 export { buildBeats } from '../../services/pulseDsp';
@@ -201,6 +203,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const plain = globalLens === 'INTUITIVE';
@@ -600,60 +603,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
     flashStatusNote(plain ? 'Beat data downloaded (CSV)' : `Exported ${stats.win.length} beats to CSV`);
   }, [stats.win, isRealNativeHardware, isDerivedRr, isSimulating, flashStatusNote, plain]);
 
-  /* ---------------- Palette (Dark & Light calibrated) ---------------- */
-
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148, 163, 184, 0.11)',
-            tick: '#94a3b8',
-            hr: '#f43f5e',
-            hrBright: '#fb7185',
-            hrAreaTop: 'rgba(244, 63, 94, 0.24)',
-            rr: '#22d3ee',
-            rrBright: '#67e8f9',
-            rrAreaTop: 'rgba(34, 211, 238, 0.22)',
-            ectopic: '#fbbf24',
-            baseBand: 'rgba(251, 191, 36, 0.09)',
-            baseLine: 'rgba(251, 191, 36, 0.58)',
-            breath: 'rgba(167, 139, 250, 0.58)',
-            crosshair: 'rgba(226, 232, 240, 0.38)',
-            tipBg: 'rgba(15, 23, 42, 0.94)',
-            tipBorder: 'rgba(148, 163, 184, 0.28)',
-            tipText: '#f1f5f9',
-            diffPos: 'rgba(34, 211, 238, 0.68)',
-            diffNeg: 'rgba(167, 139, 250, 0.68)',
-            mutedText: '#94a3b8'
-          }
-        : {
-            grid: 'rgba(15, 23, 42, 0.08)',
-            tick: '#475569',
-            hr: '#e11d48',
-            hrBright: '#be123c',
-            hrAreaTop: 'rgba(225, 29, 72, 0.18)',
-            rr: '#0891b2',
-            rrBright: '#0e7490',
-            rrAreaTop: 'rgba(8, 145, 178, 0.16)',
-            ectopic: '#b45309',
-            baseBand: 'rgba(217, 119, 6, 0.10)',
-            baseLine: 'rgba(180, 83, 9, 0.62)',
-            breath: 'rgba(124, 58, 237, 0.52)',
-            crosshair: 'rgba(15, 23, 42, 0.34)',
-            tipBg: 'rgba(255, 255, 255, 0.96)',
-            tipBorder: 'rgba(100, 116, 139, 0.32)',
-            tipText: '#0f172a',
-            diffPos: 'rgba(8, 145, 178, 0.75)',
-            diffNeg: 'rgba(124, 58, 237, 0.72)',
-            mutedText: '#64748b'
-          },
-    [isDarkMode]
-  );
-
   // Ref snapshot read inside 60 fps canvas callbacks (zero rAF teardowns on beat arrival)
   const drawDataRef = useRef({
     stats,
-    pal,
     baseline: activeBaseline,
     view,
     plain,
@@ -663,7 +615,6 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
   });
   drawDataRef.current = {
     stats,
-    pal,
     baseline: activeBaseline,
     view,
     plain,
@@ -675,10 +626,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
   /* ---------------- 60 fps Superfluid Tachogram Canvas ---------------- */
 
   const handleDrawTachogram = useCallback(
-    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
       const {
         stats: s,
-        pal: p,
         baseline: base,
         view: v,
         plain: isPlain,
@@ -687,6 +637,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         showBreathOverlay: showBreath
       } = drawDataRef.current;
 
+      const c = getChartColors();
       ctx.clearRect(0, 0, width, height);
 
       const padL = 40;
@@ -698,8 +649,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
       const beats = s.win;
       if (beats.length < 2) {
-        ctx.fillStyle = p.mutedText;
-        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body');
         ctx.textAlign = 'center';
         ctx.fillText(
           isPlain ? 'Waiting for your heartbeat...' : 'Awaiting beat-to-beat RR stream...',
@@ -768,29 +719,29 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       const mapX = (tRel: number) => padL + ((tRel - tMin) / tSpan) * plotW;
       const mapY = (val: number) => padT + plotH - ((val - lo) / span) * plotH;
 
-      // Horizontal grid + dual axis labels (HR left / RR right or vice versa)
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      // Horizontal grid + dual axis labels (shown quantity in heartText, other side in muted)
+      setChartFont(ctx, 10, 'number');
       ctx.lineWidth = 1;
       const yTicks = 4;
       for (let i = 0; i <= yTicks; i++) {
         const val = lo + (span * i) / yTicks;
         const y = mapY(val);
-        ctx.strokeStyle = p.grid;
+        ctx.strokeStyle = c.grid;
         ctx.beginPath();
         ctx.moveTo(padL, y);
         ctx.lineTo(padL + plotW, y);
         ctx.stroke();
 
-        ctx.fillStyle = v === 'HR' ? p.hrBright : p.rrBright;
+        ctx.fillStyle = c.heartText;
         ctx.textAlign = 'right';
         ctx.fillText(`${Math.round(val)}`, padL - 5, y + 3);
 
-        ctx.fillStyle = v === 'HR' ? p.rrBright : p.hrBright;
+        ctx.fillStyle = c.muted;
         ctx.textAlign = 'left';
         ctx.fillText(`${Math.round(60000 / Math.max(1, val))}`, padL + plotW + 5, y + 3);
       }
 
-      ctx.fillStyle = p.tick;
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'right';
       ctx.fillText(v === 'HR' ? 'bpm' : 'ms', padL - 5, 10);
       ctx.textAlign = 'left';
@@ -800,13 +751,13 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       const tickStep = tSpan > 90 ? 30 : tSpan > 40 ? 10 : 5;
       for (let t = 0; t >= tMin; t -= tickStep) {
         const x = mapX(t);
-        ctx.strokeStyle = p.grid;
+        ctx.strokeStyle = c.grid;
         ctx.beginPath();
         ctx.moveTo(x, padT);
         ctx.lineTo(x, padT + plotH);
         ctx.stroke();
         if (t !== 0 && (x - padL < 22 || padL + plotW - x < 24)) continue;
-        ctx.fillStyle = p.tick;
+        ctx.fillStyle = c.muted;
         ctx.textAlign = t === 0 ? 'right' : 'center';
         const timeText = t === 0 ? 'now' : isPlain ? (width < 340 ? `-${-t}s` : `${-t}s ago`) : `${t}s`;
         ctx.fillText(timeText, t === 0 ? padL + plotW : x, padT + plotH + 14);
@@ -822,11 +773,11 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       if (base && v === 'HR') {
         const yTop = mapY(base.meanHr + base.sdHr);
         const yBot = mapY(base.meanHr - base.sdHr);
-        ctx.fillStyle = p.baseBand;
+        ctx.fillStyle = c.zoneFill;
         ctx.fillRect(padL, yTop, plotW, Math.max(1, yBot - yTop));
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = p.baseLine;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1;
         ctx.beginPath();
         const by = mapY(base.meanHr);
@@ -864,7 +815,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         }
         if (bn >= 2) {
           ctx.save();
-          ctx.strokeStyle = p.breath;
+          ctx.strokeStyle = c.breath;
           ctx.lineWidth = 1.4;
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
@@ -876,8 +827,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
       // Clean-beat monotone cubic spline (zero overshoot, bridged cleanly over ectopics)
       const cleanBeats = s.clean;
-      const lineColor = v === 'HR' ? p.hr : p.rr;
-      const brightColor = v === 'HR' ? p.hrBright : p.rrBright;
+      const lineColor = c.heart;
 
       if (cleanBeats.length >= 2) {
         if (xsRef.current.length < cleanBeats.length) {
@@ -899,8 +849,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         if (cnt >= 2) {
           // Soft gradient under-fill bounded by the monotone spline
           const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          grad.addColorStop(0, v === 'HR' ? p.hrAreaTop : p.rrAreaTop);
-          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          grad.addColorStop(0, fade(lineColor, c.isDark ? 0.24 : 0.16));
+          grad.addColorStop(1, fade(lineColor, 0));
           ctx.beginPath();
           ctx.moveTo(xs[0], padT + plotH);
           traceMonotoneSpline(ctx, xs, ys, cnt, true);
@@ -911,8 +861,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
           // Subtle bloom under-stroke
           ctx.save();
-          ctx.strokeStyle = lineColor;
-          ctx.globalAlpha = 0.22;
+          ctx.strokeStyle = fade(lineColor, 0.22);
           ctx.lineWidth = 4.2;
           ctx.lineJoin = 'round';
           ctx.beginPath();
@@ -928,23 +877,23 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           traceMonotoneSpline(ctx, xs, ys, cnt);
           ctx.stroke();
 
-          // Leading clean beat dot + gentle arrival pulse halo
+          // Leading clean beat dot + gentle arrival pulse
           const lx = xs[cnt - 1];
           const ly = ys[cnt - 1];
           if (!frozen && fresh) {
             beatFlashRef.current = Math.max(0, beatFlashRef.current - safeDt * 2.6);
             const flash = beatFlashRef.current;
-            const haloR = 5.5 + flash * 6.5 + Math.sin(elapsed * 3.4) * 1.1;
-            ctx.save();
-            ctx.fillStyle = brightColor;
-            ctx.globalAlpha = 0.14 + flash * 0.28;
-            ctx.beginPath();
-            ctx.arc(lx, ly, haloR, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+            if (flash > 0.01) {
+              ctx.save();
+              ctx.fillStyle = fade(lineColor, 0.14 + flash * 0.28);
+              ctx.beginPath();
+              ctx.arc(lx, ly, 5.2 + flash * 6.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
           }
 
-          ctx.fillStyle = brightColor;
+          ctx.fillStyle = lineColor;
           ctx.globalAlpha = fresh || frozen ? 1 : 0.45;
           ctx.beginPath();
           ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
@@ -953,8 +902,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         }
       }
 
-      // Ectopic / artifact beats as hollow amber rings
-      ctx.strokeStyle = p.ectopic;
+      // Ectopic / artifact beats as hollow attention rings
+      ctx.strokeStyle = c.attention;
       ctx.lineWidth = 1.3;
       for (let i = 0; i < beats.length; i++) {
         const b = beats[i];
@@ -972,15 +921,15 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       // Stale stream notice overlay (non-blocking)
       if (!fresh && !frozen) {
         const msg = isPlain ? 'Signal paused — waiting for next beat' : 'Stream stalled (>8 s since last beat)';
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'body');
         const mw = ctx.measureText(msg).width + 14;
         const mx = padL + (plotW - mw) / 2;
         const my = padT + 4;
-        ctx.fillStyle = p.tipBg;
-        ctx.strokeStyle = p.tipBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(mx, my, mw, 18);
         ctx.strokeRect(mx, my, mw, 18);
-        ctx.fillStyle = p.ectopic;
+        ctx.fillStyle = c.attentionText;
         ctx.textAlign = 'center';
         ctx.fillText(msg, mx + mw / 2, my + 12);
       }
@@ -1002,7 +951,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         const ny = Math.max(padT, Math.min(padT + plotH, mapY(valOf(nearest))));
 
         ctx.save();
-        ctx.strokeStyle = p.crosshair;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1011,7 +960,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.strokeStyle = nearest.ectopic ? p.ectopic : brightColor;
+        ctx.strokeStyle = nearest.ectopic ? c.attention : lineColor;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(nx, ny, 4.5, 0, Math.PI * 2);
@@ -1020,15 +969,15 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         const label = isPlain
           ? `${nearest.hr.toFixed(0)} bpm · ${Math.round(nearest.rr)} ms gap${nearest.ectopic ? ' · skipped glitch' : ''}`
           : `${nearest.hr.toFixed(1)} bpm · ${Math.round(nearest.rr)} ms · ${nearest.t.toFixed(1)}s${nearest.ectopic ? ' · ectopic' : ''}`;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number');
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + plotW - tw, Math.max(padL, nx - tw / 2));
         const by = padT + 2;
-        ctx.fillStyle = p.tipBg;
-        ctx.strokeStyle = p.tipBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 17);
         ctx.strokeRect(bx, by, tw, 17);
-        ctx.fillStyle = p.tipText;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 12);
         ctx.restore();
@@ -1040,13 +989,14 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
   /* ---------------- 60 fps Successive Differences Canvas (Lab) ---------------- */
 
   const handleDrawDiffs = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { stats: s, pal: p, isFrozen: frozen, plain: isPlain } = drawDataRef.current;
+    const { stats: s, isFrozen: frozen, plain: isPlain } = drawDataRef.current;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
 
     const d = s.diffs;
     if (d.length < 2) {
-      ctx.fillStyle = p.mutedText;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body');
       ctx.textAlign = 'center';
       ctx.fillText(
         isPlain ? 'Collecting beat-to-beat changes...' : 'Buffering adjacent clean NN pairs...',
@@ -1069,17 +1019,19 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
     const mid = height / 2;
     const barW = width / d.length;
 
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, mid);
     ctx.lineTo(width, mid);
     ctx.stroke();
 
+    const posFill = fade(c.heart, 0.78);
+    const negFill = fade(c.heartSoft, 0.78);
     for (let i = 0; i < d.length; i++) {
       const val = d[i];
       const h = Math.min(mid - 2, (Math.abs(val) / Math.max(1, scale)) * (mid - 3));
-      ctx.fillStyle = val >= 0 ? p.diffPos : p.diffNeg;
+      ctx.fillStyle = val >= 0 ? posFill : negFill;
       const x = i * barW + barW * 0.14;
       const bw = Math.max(1.2, barW * 0.72);
       ctx.fillRect(x, val >= 0 ? mid - h : mid, bw, h);
@@ -1090,7 +1042,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       const idx = Math.min(d.length - 1, Math.max(0, Math.floor(dhf * d.length)));
       const val = d[idx];
       const x = (idx + 0.5) * barW;
-      ctx.strokeStyle = p.crosshair;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -1100,14 +1052,14 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       const label = `${val >= 0 ? '+' : ''}${Math.round(val)} ms ${
         isPlain ? (val >= 0 ? '(slower)' : '(faster)') : val >= 0 ? '(vagal decel)' : '(accel)'
       }`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number');
       const tw = ctx.measureText(label).width + 10;
       const bx = Math.min(width - tw - 2, Math.max(2, x - tw / 2));
-      ctx.fillStyle = p.tipBg;
-      ctx.strokeStyle = p.tipBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.fillRect(bx, 2, tw, 15);
       ctx.strokeRect(bx, 2, tw, 15);
-      ctx.fillStyle = p.tipText;
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(label, bx + 5, 13);
     }
@@ -1141,8 +1093,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       return {
         label: plain ? 'Live Strap' : 'Polar H10 / Native RR',
         cls: isDarkMode
-          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-          : 'border-emerald-500/50 bg-emerald-50 text-emerald-800'
+          ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+          : 'border-teal-500/50 bg-teal-50 text-teal-800'
       };
     }
     if (isDerivedRr) {
@@ -1232,8 +1184,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
   const headingCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const subtleCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const panelCls = isDarkMode
-    ? 'bg-[#070a11] border-slate-800/80'
-    : 'bg-slate-50 border-slate-200';
+    ? 'heart-bento-card border-slate-800/80'
+    : 'heart-bento-card border-slate-200';
   const subtleBtnCls = `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
     isDarkMode
       ? 'bg-slate-900/80 border-slate-700/90 text-slate-200 hover:border-cyan-500/60 hover:text-white'
@@ -1250,7 +1202,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       index={index}
       title={copy.title}
       subtitle={copy.subtitle}
-      icon={<Heart className="w-4 h-4 text-rose-700 dark:text-rose-500" />}
+      icon={<Heart className="w-4 h-4 text-cyan-700 dark:text-cyan-500" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1267,11 +1219,11 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         <HeaderStatusReadout
           value={effectiveHeroBpm > 0 ? Math.round(effectiveHeroBpm) : '--'}
           unit={plain ? 'bpm' : 'BPM'}
-          accentColor={isDarkMode ? '#fb7185' : '#e11d48'}
+          accentColor={chart.heart}
         />
       }
       coachingPrefix={plain ? undefined : copy.prefix}
-      coachingAccentColor={isDarkMode ? '#fb7185' : '#e11d48'}
+      coachingAccentColor={chart.heart}
       coachingCue={plain ? undefined : coachingCue}
       audioOverride={{
         active: audioActive,
@@ -1367,7 +1319,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         {isDerivedRr && (
           <div
             role="status"
-            className={`rounded-xl border px-3 py-2 text-[11px] font-mono leading-snug break-words ${
+            className={`rounded-xl border px-3 py-2 text-[11px] leading-snug break-words ${
               isDarkMode
                 ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
                 : 'bg-amber-50 border-amber-300 text-amber-900'
@@ -1394,7 +1346,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -1408,7 +1360,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               ariaLabel="Pulse instrument view mode"
               value={viewMode}
               onChange={setViewMode}
-              accent="rose"
+              accent="cyan"
               isDarkMode={isDarkMode}
               options={[
                 { value: 'FOCUS', label: plain ? 'Focus View' : 'Focus' },
@@ -1433,7 +1385,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 ariaLabel="Tachogram beat window"
                 value={windowBeats}
                 onChange={setWindowBeats}
-                accent="rose"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 options={WINDOW_OPTIONS.map(w => ({ value: w, label: `${w}` }))}
               />
@@ -1443,7 +1395,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   onClick={() => setShowBreathOverlay(v => !v)}
                   icon={<Wind size={11} />}
                   label={plain ? 'Breath' : 'Pacer'}
-                  accent="violet"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   title="Overlay the active Breath Pacer phase wave behind the tachogram"
                 />
@@ -1470,15 +1422,15 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   {copy.heroLabel}
                   {isFrozen ? (plain ? ' · Paused' : ' · Frozen') : ''}
                 </span>
-                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${sourceBadge.cls}`}>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded border ${sourceBadge.cls}`}>
                   {sourceBadge.label}
                 </span>
                 {linkedPacerMeta.running && (
                   <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                    className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border ${
                       isDarkMode
-                        ? 'border-violet-500/40 bg-violet-500/10 text-violet-300'
-                        : 'border-violet-400 bg-violet-50 text-violet-800'
+                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                        : 'border-sky-400 bg-sky-50 text-sky-800'
                     }`}
                   >
                     <Wind size={10} />
@@ -1492,7 +1444,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 <span className={`text-4xl sm:text-5xl font-mono font-semibold tabular-nums tracking-tight ${headingCls}`}>
                   {effectiveHeroBpm > 0 ? Math.round(effectiveHeroBpm) : '--'}
                 </span>
-                <span className={`text-sm font-mono ${isDarkMode ? 'text-rose-400' : 'text-rose-600'}`}>
+                <span className={`text-sm font-mono ${isDarkMode ? 'text-cyan-400' : 'text-cyan-600'}`}>
                   {plain ? 'beats a minute' : 'BPM'}
                 </span>
                 {deltaText && (
@@ -1502,8 +1454,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                         ? subtleCls
                         : (delta ?? 0) < 0
                         ? isDarkMode
-                          ? 'text-emerald-400'
-                          : 'text-emerald-700'
+                          ? 'text-teal-400'
+                          : 'text-teal-700'
                         : isDarkMode
                         ? 'text-amber-400'
                         : 'text-amber-700'
@@ -1535,8 +1487,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                       ? 'border-amber-500/45 text-amber-300'
                       : 'border-amber-400 text-amber-800'
                     : isDarkMode
-                    ? 'border-rose-500/45 text-rose-300'
-                    : 'border-rose-400 text-rose-800'
+                    ? 'border-amber-500/45 text-amber-300'
+                    : 'border-amber-400 text-amber-800'
                 }`}
                 title={
                   plain
@@ -1601,7 +1553,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`text-[11px] font-mono ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}
+              className={`text-[11px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}
             >
               {statusNote}
             </div>
@@ -1622,7 +1574,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               </div>
               <div className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                 <div
-                  className={`h-full transition-all duration-500 ${isDarkMode ? 'bg-rose-400' : 'bg-rose-500'}`}
+                  className={`h-full transition-all duration-500 ${isDarkMode ? 'bg-cyan-400' : 'bg-cyan-500'}`}
                   style={{ width: `${Math.max(4, Math.round(stats.warmupProgress * 100))}%` }}
                 />
               </div>
@@ -1632,7 +1584,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           {/* 60 fps Superfluid Tachogram Canvas */}
           <div
             className={`w-full h-44 sm:h-48 rounded-xl border overflow-hidden cursor-crosshair order-[-20] ${
-              isDarkMode ? 'bg-[#05080f] border-slate-800/80' : 'bg-white border-slate-200/90'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'
             }`}
             onPointerMove={onPlotPointerMove}
             onPointerLeave={() => {
@@ -1640,6 +1592,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
             }}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawTachogram}
@@ -1656,7 +1609,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 <div className="flex flex-col min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                     <span className={`font-medium ${subtleCls}`}>{copy.lastRr[0]}</span>
-                    <span className={`font-mono uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-emerald-400/85' : 'text-emerald-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
+                    <span className={`uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-teal-400/85' : 'text-teal-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
                       {directProvenance === 'MEASURED' ? 'Measured' : 'Model'}
                     </span>
                   </div>
@@ -1673,12 +1626,12 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 <div className="flex flex-col min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                     <span className={`font-medium ${subtleCls}`}>{copy.rsa[0]}</span>
-                    <span className={`font-mono uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-emerald-400/85' : 'text-emerald-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
+                    <span className={`uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-teal-400/85' : 'text-teal-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
                       {rsaProvenance === 'MEASURED' ? 'Measured' : 'Model'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
-                    <span className={`text-lg font-semibold ${isDarkMode ? 'text-rose-400' : 'text-rose-600'}`}>
+                    <span className={`text-lg font-semibold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-600'}`}>
                       <CalmText>{stats.rsa > 0 ? stats.rsa.toFixed(1) : '--'}</CalmText>
                     </span>
                     <span className={`text-[10px] ${subtleCls}`}>
@@ -1690,12 +1643,12 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 <div className="flex flex-col min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                     <span className={`font-medium ${subtleCls}`}>{copy.rmssd[0]}</span>
-                    <span className={`font-mono uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-emerald-400/85' : 'text-emerald-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
+                    <span className={`uppercase tracking-wider text-[9px] ${isRealNativeHardware ? (isDarkMode ? 'text-teal-400/85' : 'text-teal-700') : (isDarkMode ? 'text-cyan-400/85' : 'text-cyan-700')}`}>
                       {directProvenance === 'MEASURED' ? 'Measured' : 'Model'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1.5 font-mono tabular-nums">
-                    <span className={`text-lg font-semibold ${isDarkMode ? 'text-violet-300' : 'text-violet-700'}`}>
+                    <span className={`text-lg font-semibold ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                       <CalmText>{stats.rmssd > 0 ? Math.round(stats.rmssd) : '--'}</CalmText>
                     </span>
                     <span className={`text-[10px] ${subtleCls}`}>
@@ -1716,7 +1669,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                       type="button"
                       onClick={onOpenBreathPacer}
                       className={`inline-flex items-center gap-1 font-medium hover:underline ${
-                        isDarkMode ? 'text-violet-300' : 'text-violet-700'
+                        isDarkMode ? 'text-sky-300' : 'text-sky-700'
                       }`}
                     >
                       <Wind size={11} />
@@ -1743,12 +1696,12 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           <div className="flex flex-col gap-3.5 min-w-0">
             {/* Successive Differences (delta NN) Impulse Strip */}
             <div className={`rounded-xl border p-3 flex flex-col gap-1.5 min-w-0 ${panelCls}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                 <span className={`font-semibold ${headingCls}`}>{copy.diffsLabel}</span>
                 <span className={subtleCls}>
                   {stats.diffs.length >= 2
                     ? plain
-                      ? `Largest beat step ±${Math.round(stats.maxAbsDiff)} ms · cyan = slower, violet = faster`
+                      ? `Largest beat step ±${Math.round(stats.maxAbsDiff)} ms · above line = slower, below = faster`
                       : `Peak ±${Math.round(stats.maxAbsDiff)} ms · ${stats.diffs.length} clean NN pairs`
                     : plain
                     ? 'Waiting for adjacent clean beats'
@@ -1757,7 +1710,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               </div>
               <div
                 className={`w-full h-14 rounded-lg border overflow-hidden cursor-crosshair ${
-                  isDarkMode ? 'bg-[#05080f] border-slate-800/80' : 'bg-white border-slate-200/90'
+                  isDarkMode ? 'border-slate-800/80' : 'border-slate-200/90'
                 }`}
                 onPointerMove={onDiffPointerMove}
                 onPointerLeave={() => {
@@ -1765,6 +1718,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 }}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={handleDrawDiffs}
@@ -1783,7 +1737,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 unit="ms"
                 provenance={directProvenance}
                 sublabel={isDerivedRr ? 'No RR intervals from this sensor' : copy.lastRr[1]}
-                accentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
+                accentColor={chart.heart}
                 isDarkMode={isDarkMode}
               />
               <MetricReadout
@@ -1806,7 +1760,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 unit={plain ? 'bpm' : 'BPM'}
                 provenance={rsaProvenance}
                 sublabel={stats.isWarmupReady ? copy.rsa[1] : plain ? 'Needs 6+ clean beats' : 'Warming up (>=6 NN)'}
-                accentColor={isDarkMode ? '#fb7185' : '#e11d48'}
+                accentColor={chart.heart}
                 tooltip={
                   plain
                     ? 'How much your heart rate rises and falls with each breath, on average.'
@@ -1826,7 +1780,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                     ? 'Needs 6+ clean beats'
                     : 'Warming up (>=5 ΔNN)'
                 }
-                accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+                accentColor={chart.heartSoft}
                 isDarkMode={isDarkMode}
               />
               <MetricReadout
@@ -1841,7 +1795,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                     ? 'Warming up window'
                     : 'Warming up (>=6 NN)'
                 }
-                accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+                accentColor={chart.heartSoft}
                 isDarkMode={isDarkMode}
               />
               <MetricReadout
@@ -1861,7 +1815,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
             {/* 30-Day Resting HR Summary & Lab Utilities */}
             <div className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 ${panelCls}`}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] min-w-0">
                 <span className={`font-semibold ${headingCls}`}>
                   {plain ? 'Daily Resting Log' : 'Resting HR History'}
                 </span>
@@ -1900,7 +1854,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                     >
                       <polyline
                         fill="none"
-                        stroke={isDarkMode ? '#34d399' : '#059669'}
+                        stroke={chart.heart}
                         strokeWidth="1.5"
                         strokeLinecap="round"
                         strokeLinejoin="round"

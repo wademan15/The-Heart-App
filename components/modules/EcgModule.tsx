@@ -72,7 +72,8 @@ import {
 import { EcgEmpiricalBento } from './ecg/EcgEmpiricalBento';
 import { EcgIntuitiveBento } from './ecg/EcgIntuitiveBento';
 import type { DiagnosticsMetrics } from '../../types';
-import { readableInk } from '../../services/themeRuntime';
+import { getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface EcgSample {
   i: number;
@@ -229,20 +230,22 @@ const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
 };
 
 const QT_TONE = {
-  dark: { teal: 'text-emerald-400', amber: 'text-amber-400', rose: 'text-rose-700 dark:text-rose-400' },
-  light: { teal: 'text-emerald-700', amber: 'text-amber-700', rose: 'text-rose-700' }
+  dark: { teal: 'text-teal-400', amber: 'text-amber-400', rose: 'text-amber-400' },
+  light: { teal: 'text-teal-700', amber: 'text-amber-700', rose: 'text-amber-700' }
 };
+
+type EcgQualityColor = 'heart' | 'attention' | 'muted';
 
 const QUALITY_META: Record<
   EcgEffectiveQuality,
-  { label: string; darkColor: string; lightColor: string }
+  { label: string; color: EcgQualityColor }
 > = {
-  GOOD: { label: 'Good', darkColor: '#34d399', lightColor: '#059669' },
-  FAIR: { label: 'Fair', darkColor: '#fbbf24', lightColor: '#b45309' },
-  POOR: { label: 'Poor', darkColor: '#fb7185', lightColor: '#e11d48' },
-  WARMING_UP: { label: 'Acquiring', darkColor: '#38bdf8', lightColor: '#0284c7' },
-  STALE: { label: 'Stale', darkColor: '#94a3b8', lightColor: '#64748b' },
-  NO_SIGNAL: { label: 'Standby', darkColor: '#64748b', lightColor: '#64748b' }
+  GOOD: { label: 'Good', color: 'heart' },
+  FAIR: { label: 'Fair', color: 'attention' },
+  POOR: { label: 'Poor', color: 'attention' },
+  WARMING_UP: { label: 'Acquiring', color: 'muted' },
+  STALE: { label: 'Stale', color: 'muted' },
+  NO_SIGNAL: { label: 'Standby', color: 'muted' }
 };
 
 const EMPTY_TACHOGRAM: RrTachogramSummary = {
@@ -293,6 +296,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
 
   const L = LENS_TEXT[globalLens] ?? LENS_TEXT.CLASSICAL;
@@ -812,21 +816,22 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       }
 
       const st = statusRef.current;
+      const c = getChartColors();
       let statusTag: { label: string; color: string } | null = null;
       if (hasSamples && !isFreshNow) {
         statusTag = {
           label: 'STALE — AWAITING PACKETS',
-          color: s.isDarkMode ? '#fbbf24' : '#b45309'
+          color: c.attentionText
         };
       } else if (st.isWarmingUp) {
         statusTag = {
           label: `ACQUIRING R-PEAKS (${st.warmupPct}%)`,
-          color: s.isDarkMode ? '#38bdf8' : '#0284c7'
+          color: c.muted
         };
       } else if (st.sqiGated) {
         statusTag = {
           label: 'SQI GATE ACTIVE',
-          color: s.isDarkMode ? '#fb7185' : '#e11d48'
+          color: c.attentionText
         };
       }
 
@@ -995,17 +1000,18 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = isDarkMode ? '#05080f' : '#ffffff';
+    const c = getChartColors();
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, W, headerH);
-    ctx.fillStyle = isDarkMode ? '#e2e8f0' : '#0f172a';
-    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 18, 'body', 700);
     const titleStamp = exportSim
       ? 'Lead-I Rhythm Strip [SIMULATED — NOT LIVE HARDWARE]'
       : 'Lead-I Rhythm Strip [LIVE SENSOR]';
     ctx.fillText(titleStamp, 16, 26);
 
-    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+    setChartFont(ctx, 13, 'number');
+    ctx.fillStyle = c.muted;
     const a = analysis;
     const sup = status.suppressMorphology;
     ctx.fillText(
@@ -1092,7 +1098,13 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 
   const quality = analysis?.quality;
   const qMeta = QUALITY_META[status.effectiveQualityLevel];
-  const qColor = isDarkMode ? qMeta.darkColor : qMeta.lightColor;
+  const qColor = chart[qMeta.color];
+  const qTextColor =
+    qMeta.color === 'heart'
+      ? chart.heartText
+      : qMeta.color === 'attention'
+        ? chart.attentionText
+        : chart.muted;
 
   const qtvi = status.suppressMorphology ? null : (diagnostics?.qtvi ?? null);
   const qtSteady = describeQtSteadiness(qtvi, plain);
@@ -1174,14 +1186,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     ? 'border-slate-800/90 bg-slate-950/60'
     : 'border-slate-200 bg-slate-50/80';
   const cardCls = isDarkMode
-    ? 'border-slate-800 bg-[#0c1119]'
-    : 'border-slate-200 bg-white';
-
-  const accentHr = isDarkMode ? '#34d399' : '#059669';
-  const accentQrs = isDarkMode ? '#38bdf8' : '#0284c7';
-  const accentPr = isDarkMode ? '#a78bfa' : '#7c3aed';
-  const accentQtc = isDarkMode ? '#fb7185' : '#e11d48';
-  const accentAmber = isDarkMode ? '#fbbf24' : '#b45309';
+    ? 'heart-bento-card border-slate-800'
+    : 'heart-bento-card border-slate-200';
   const ecgRrIntervalsMs = useMemo(
     () => tachogram.points.map(p => p.rrMs).filter(v => Number.isFinite(v) && v > 0),
     [tachogram.points]
@@ -1201,12 +1207,12 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       isDarkMode={isDarkMode}
       title={plain ? 'Heartbeat Trace' : L.title}
       subtitle={plain ? 'Each heartbeat spark drawn live.' : `${L.subtitlePrefix} · ${sourceLabel}`}
-      icon={<Activity className={`w-4 h-4 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />}
+      icon={<Activity className={`w-4 h-4 ${isDarkMode ? 'text-teal-400' : 'text-teal-600'}`} />}
       headerContent={
         <div className="flex items-center gap-2">
           {isSimulating && (
             <span
-              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider border ${
+              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider border ${
                 isDarkMode
                   ? 'border-amber-500/40 bg-amber-950/40 text-amber-300'
                   : 'border-amber-400 bg-amber-50 text-amber-800'
@@ -1216,8 +1222,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             </span>
           )}
           <span
-            className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono"
-            style={{ color: readableInk(qColor) }}
+            className="hidden sm:inline-flex items-center gap-1 text-[10px]"
+            style={{ color: qTextColor }}
             title={quality?.issue ?? 'Signal quality'}
           >
             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qColor }} />
@@ -1226,7 +1232,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           <HeaderStatusReadout
             value={liveHr ? Math.round(liveHr) : '--'}
             unit={plain ? 'beats/min' : 'BPM'}
-            accentColor={accentHr}
+            accentColor={chart.heart}
           />
         </div>
       }
@@ -1249,7 +1255,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           : 'Soft 660 Hz pulse on each detected R peak'
       }}
       coachingPrefix={plain ? undefined : isFrozen ? L.frozenPrefix : L.livePrefix}
-      coachingAccentColor={accentHr}
+      coachingAccentColor={chart.heart}
       coachingCue={plain ? undefined : coachingCue}
       howToUse={
         plain
@@ -1346,7 +1352,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             <button
               type="button"
               onClick={() => setAudioNotice(null)}
-              className="font-mono text-[10px] underline shrink-0"
+              className="text-[10px] underline shrink-0"
             >
               Dismiss
             </button>
@@ -1358,13 +1364,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              status.sqiGateKind === 'ECG_POOR'
-                ? isDarkMode
-                  ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
-                  : 'border-rose-400 bg-rose-50 text-rose-900'
-                : isDarkMode
-                  ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -1398,7 +1400,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               ariaLabel="ECG view mode"
               value={viewMode}
               onChange={setViewMode}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               options={[
                 { value: 'FOCUS', label: plain ? 'Focus View' : 'Focus' },
@@ -1412,7 +1414,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 ariaLabel="ECG vertical gain"
                 value={gain}
                 onChange={setGain}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
                   { value: 5 as GainMmPerMv, label: plain ? 'Small' : '5 mm/mV' },
@@ -1425,7 +1427,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 onClick={toggleClick}
                 icon={clickOn ? <Volume2 size={11} /> : <VolumeX size={11} />}
                 label={clickOn ? (plain ? 'Click On' : 'QRS On') : 'Muted'}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title={
                   clickOn
@@ -1473,7 +1475,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 value={notch}
                 onChange={e => setNotch(Number(e.target.value) as NotchHz)}
                 aria-label="Mains notch filter"
-                className={`h-8 sm:h-7 px-2 rounded-lg text-[11px] font-mono border transition-colors ${
+                className={`h-8 sm:h-7 px-2 rounded-lg text-[11px] border transition-colors ${
                   isDarkMode
                     ? 'bg-slate-900 border-slate-800 text-slate-200'
                     : 'bg-white border-slate-200 text-slate-800'
@@ -1530,15 +1532,15 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                     : 'Calibrated Lead-I Strip · 25 mm/s · 60 fps'}
               </span>
               <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border ${
                   isSimulating
                     ? isDarkMode
                       ? 'border-amber-500/40 bg-amber-950/35 text-amber-300'
                       : 'border-amber-400 bg-amber-50 text-amber-800'
                     : status.isPolarPmd
                       ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
-                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                        ? 'border-teal-500/40 bg-teal-950/35 text-teal-300'
+                        : 'border-teal-400 bg-teal-50 text-teal-800'
                       : isDarkMode
                         ? 'border-slate-700 bg-slate-900 text-slate-400'
                         : 'border-slate-300 bg-white text-slate-600'
@@ -1554,7 +1556,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                   ariaLabel="ECG sweep style"
                   value={sweepMode}
                   onChange={setSweepMode}
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   options={[
                     { value: 'ERASE' as SweepMode, label: plain ? 'Still Bar' : 'Still Sweep' },
@@ -1637,6 +1639,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             }
           >
             <CanvasStage
+              themed
               mode={isFrozen ? 'ondemand' : 'continuous'}
               redrawKey={`${isFrozen}-${gain}-${viewEndT}-${caliperA?.t}-${caliperB?.t}-${marchOut}-${isDarkMode}-${focusedModuleId}`}
               maxFps={60}
@@ -1670,6 +1673,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 title={plain ? 'Tap or drag to scrub back in time' : 'Tap or drag to scroll through the 30 s buffer'}
               >
                 <CanvasStage
+                  themed
                   mode="ondemand"
                   redrawKey={`${viewEndT}-${isDarkMode}-${frozen?.t.length}-${focusedModuleId}`}
                   onDraw={handleDrawOverview}
@@ -1679,7 +1683,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 />
               </div>
               <div
-                className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0 ${
+                className={`flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
                   isDarkMode ? 'text-amber-300' : 'text-amber-800'
                 }`}
               >
@@ -1699,7 +1703,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                           : 'Drag M1 or M2 to adjust. Tap elsewhere to start over.'}
                   </span>
                 </div>
-                <span className={`shrink-0 tabular-nums ${subtleCls}`}>
+                <span className={`font-mono shrink-0 tabular-nums ${subtleCls}`}>
                   -{((frozenRange.last - viewEndT) / 1000).toFixed(1)} s /{' '}
                   {((frozenRange.last - frozenRange.first) / 1000).toFixed(0)} s
                 </span>
@@ -1717,7 +1721,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               unit="ms"
               provenance={caliperProvenance}
               sublabel={plain ? 'your two points' : 'M2 - M1'}
-              accentColor={accentQrs}
+              accentColor={chart.ink}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -1726,7 +1730,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               unit="mV"
               provenance={caliperProvenance}
               sublabel={plain ? 'between your two points' : filterLabel}
-              accentColor={accentAmber}
+              accentColor={chart.neutral}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -1755,7 +1759,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               unit={plain ? 'beats/min' : 'BPM'}
               provenance={beatRateProvenance}
               sublabel={hrSublabel}
-              accentColor={accentHr}
+              accentColor={chart.heart}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -1794,7 +1798,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                       ? 'Stale Signal'
                       : L.qrsHint
               }
-              accentColor={status.sqiGated ? accentQtc : accentQrs}
+              accentColor={status.sqiGated ? chart.attention : chart.heart}
               isDarkMode={isDarkMode}
             />
 
@@ -1818,7 +1822,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                               : 'P wave not resolved'
                             : L.prHint
                   }
-                  accentColor={status.sqiGated ? accentQtc : accentPr}
+                  accentColor={status.sqiGated ? chart.attention : chart.neutral}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
@@ -1839,7 +1843,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                               ? `QTcF ${Math.round(analysis.qtcFridericia)} · QT ${fmt(analysis.qtMs)}`
                               : L.qtcHint
                   }
-                  accentColor={accentQtc}
+                  accentColor={status.sqiGated ? chart.attention : chart.heartSoft}
                   isDarkMode={isDarkMode}
                 />
               </>
@@ -1874,6 +1878,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               }`}
             >
               <CanvasStage
+                themed
                 mode="ondemand"
                 redrawKey={`${analysis?.template?.values.length}-${analysis?.template?.nBeats}-${analysis?.qtMs}-${analysis?.qrsMs}-${gain}-${isDarkMode}-${globalLens}-${status.sourceMode}-${status.effectiveQualityLevel}-${status.sqiGated}-${streamMeta.peakCount}-${focusedModuleId}`}
                 onDraw={handleDrawTemplate}
@@ -1888,7 +1893,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         {/* Quiet Focus Mode Footer Action to Lab Inspector */}
         {viewMode === 'FOCUS' && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
-            <span className={`font-mono text-[10px] ${subtleCls}`}>
+            <span className={`text-[10px] ${subtleCls}`}>
               {filterLabel} · {notchLabel}
               {!status.suppressMorphology && analysis?.qtcBazett
                 ? ` · QTcB ${Math.round(analysis.qtcBazett)} ms`
@@ -1898,7 +1903,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               type="button"
               onClick={() => setViewMode('LAB')}
               className={`font-medium hover:underline ${
-                isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
+                isDarkMode ? 'text-teal-400' : 'text-teal-700'
               }`}
             >
               {plain
@@ -1917,7 +1922,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className={`text-[11px] font-semibold ${headingCls}`}>{L.edrTitle}</span>
                   <span
-                    className={`inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider ${
                       isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'
                     }`}
                   >
@@ -1925,14 +1930,14 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                     Model
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 text-[10px]">
                   {effectiveChestRespBpm !== undefined && effectiveChestRespBpm > 0 && (
-                    <span className={subtleCls}>
+                    <span className={`font-mono tabular-nums ${subtleCls}`}>
                       Chest ACC {effectiveChestRespBpm.toFixed(1)}/m
                     </span>
                   )}
                   {linkedPacer.running && linkedPacer.rateBpm !== null && (
-                    <span className={isDarkMode ? 'text-violet-300' : 'text-violet-700'}>
+                    <span className={`font-mono tabular-nums ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>
                       Pacer {linkedPacer.rateBpm.toFixed(1)}/m
                     </span>
                   )}
@@ -1958,6 +1963,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 }`}
               >
                 <CanvasStage
+                  themed
                   mode="ondemand"
                   redrawKey={`${tachogram.points.length}-${edrCurve.length}-${edrBpm}-${edrPhaseLabel}-${isDarkMode}-${globalLens}-${status.isFresh}-${focusedModuleId}`}
                   onDraw={handleDrawRhythmEdr}
@@ -1971,7 +1977,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             {/* Lab Research Telemetry Cards: QT Variability + Cardiac Phase Gating */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {/* QT Variability */}
-              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 font-mono tabular-nums text-xs ${cardCls}`}>
+              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 text-xs ${cardCls}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${subtleCls}`}>
                     {L.qtviTitle}
@@ -1980,7 +1986,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 
                 <div className={`text-sm font-semibold ${headingCls}`}>
                   {status.sqiGated ? (
-                    <span className={isDarkMode ? 'text-rose-400' : 'text-rose-700'}>
+                    <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>
                       Suppressed — SQI Gate Active
                     </span>
                   ) : status.isStale ? (
@@ -1990,7 +1996,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                   ) : (
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       {qtvi?.ready && (
-                        <span>{plain ? `Spread ${Math.sqrt(qtvi.qtVarMs2).toFixed(1)} ms` : `QTVI ${qtvi.qtvi.toFixed(2)}`}</span>
+                        <span className="font-mono tabular-nums">{plain ? `Spread ${Math.sqrt(qtvi.qtVarMs2).toFixed(1)} ms` : `QTVI ${qtvi.qtvi.toFixed(2)}`}</span>
                       )}
                       <span className={qtSteady.tone === 'none' ? subtleCls : `text-xs ${QT_TONE[isDarkMode ? 'dark' : 'light'][qtSteady.tone]}`}>
                         {qtSteady.text}
@@ -2000,7 +2006,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 </div>
 
                 <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
-                  <span>
+                  <span className={qtvi && qtvi.qtMeanMs > 0 ? 'font-mono tabular-nums' : undefined}>
                     {qtvi && qtvi.qtMeanMs > 0
                       ? `QT ${fmt(qtvi.qtMeanMs)} ms · RR ${fmt(qtvi.rrMeanMs)} ms`
                       : plain
@@ -2020,7 +2026,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               </div>
 
               {/* Predictive Cardiac Phase Window (ec-Systole / ec-Diastole) */}
-              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 font-mono tabular-nums text-xs ${cardCls}`}>
+              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 text-xs ${cardCls}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${subtleCls}`}>
                     {L.phaseTitle}
@@ -2038,8 +2044,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 <div className={`text-sm font-semibold ${headingCls}`}>
                   {phasePred ? (
                     <span className="flex flex-wrap items-baseline gap-x-2">
-                      <span>Expected R-R {Math.round(phasePred.expectedRrMs)} ms</span>
-                      <span className={`text-xs ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                      <span className="font-mono tabular-nums">Expected R-R {Math.round(phasePred.expectedRrMs)} ms</span>
+                      <span className={`font-mono tabular-nums text-xs ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                         {Math.round(phasePred.confidence * 100)}% stability
                       </span>
                     </span>
@@ -2055,13 +2061,13 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 </div>
 
                 <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
-                  <span>
+                  <span className={phasePred ? 'font-mono tabular-nums' : undefined}>
                     {phasePred
                       ? `Systole R+180..320 ms · Diastole R+450..${Math.max(490, Math.round(phasePred.expectedRrMs - 50))} ms`
                       : 'Baroreceptor active vs quiet gating'}
                   </span>
                   {analysis?.filterGroupDelayMs !== undefined && status.isFresh && (
-                    <span>Group delay -{analysis.filterGroupDelayMs.toFixed(1)} ms</span>
+                    <span className="font-mono tabular-nums">Group delay -{analysis.filterGroupDelayMs.toFixed(1)} ms</span>
                   )}
                 </div>
               </div>
@@ -2072,7 +2078,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         <DualLensPanel
           laymanTitle="A Live Picture of Each Heartbeat's Electrical Spark"
           laymanBody="Every heartbeat starts with a tiny electrical wave. This strip draws that signal on standard graph paper so timing and heights stay honest. Your last ten beats are also averaged into one typical beat shape. A chest strap reads one angle only, so treat it as a personal rhythm and biofeedback view, not a medical diagnosis."
-          laymanTakeaway="Green badge = clean signal. Your typical beat shape should look steady from minute to minute."
+          laymanTakeaway="Good signal badge means a clean line. Your typical beat shape should look steady from minute to minute."
           classicalTitle="Calibrated Single-Lead Surface ECG"
           classicalBody="Square 1 mm boxes at 25 mm/s (40 ms) and 5/10/20 mm/mV, baseline on a major line, with a 1 mV x 200 ms calibration pulse. Monitor mode applies a 0.5-40 Hz biquad filter plus optional 50/60 Hz mains notch; Diagnostic mode widens it to 0.05-40 Hz and undoes the strap's own 0.5 Hz high-pass (its corner was read off real recordings: the T-to-P line is flat once it is undone). R peaks use a Pan-Tompkins detector with 3-point parabolic sub-sample refinement and analytical filter group-delay compensation; PR, QRS and QT derive from the 10-beat median template, QTVI from each beat's ST-T stretched onto one reference wave with the noise variance taken off; all are gated during poor SQI or high artifact burden."
           classicalFormula="QTcB = QT / sqrt(RR)  |  QTcF = QT / cbrt(RR)  |  1 small box = 40 ms x (1/gain) mV"

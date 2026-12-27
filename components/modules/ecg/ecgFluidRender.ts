@@ -12,6 +12,7 @@ import { lowerBound } from '../../../services/ecgDsp';
 import type { CaliperPoint, EdrCurvePoint, RrTachogramSummary } from '../../../services/ecgStripDsp';
 import { interpSeriesAt } from '../../../services/ecgStripDsp';
 import { traceMonotoneSpline } from '../../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors';
 
 export type GainMmPerMv = 5 | 10 | 20;
 export const PAPER_SPEED_MM_S = 25;
@@ -45,40 +46,51 @@ export interface TemplateLabels {
   qt: string;
 }
 
-const makePalette = (dark: boolean) => ({
-  bg: dark ? '#05080f' : '#fdfcfb',
-  minor: dark ? 'rgba(244, 63, 94, 0.07)' : 'rgba(225, 29, 72, 0.085)',
-  major: dark ? 'rgba(244, 63, 94, 0.20)' : 'rgba(225, 29, 72, 0.22)',
-  baseline: dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(71, 85, 105, 0.24)',
-  trace: dark ? '#34d399' : '#047857',
-  traceGlow: dark ? 'rgba(52, 211, 153, 0.32)' : 'rgba(4, 120, 87, 0.16)',
-  traceCore: dark ? '#ecfdf5' : '#ffffff',
-  cal: dark ? '#22d3ee' : '#0284c7',
-  text: dark ? '#94a3b8' : '#475569',
-  textStrong: dark ? '#e2e8f0' : '#0f172a',
-  dim: dark ? '#64748b' : '#64748b',
-  rMark: dark ? 'rgba(148, 163, 184, 0.62)' : 'rgba(51, 65, 85, 0.68)',
-  cursor: dark ? 'rgba(52, 211, 153, 0.34)' : 'rgba(4, 120, 87, 0.26)',
-  calA: dark ? '#fbbf24' : '#b45309',
-  calB: dark ? '#38bdf8' : '#0284c7',
-  calSpan: dark ? 'rgba(56, 189, 248, 0.11)' : 'rgba(2, 132, 199, 0.10)',
-  march: dark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.48)',
-  fidLine: dark ? 'rgba(251, 191, 36, 0.72)' : 'rgba(180, 83, 9, 0.65)',
-  fidLineSoft: dark ? 'rgba(251, 191, 36, 0.36)' : 'rgba(180, 83, 9, 0.32)',
-  fidText: dark ? '#fbbf24' : '#b45309',
-  prColor: dark ? '#a78bfa' : '#7c3aed',
-  qrsColor: dark ? '#38bdf8' : '#0284c7',
-  qtColor: dark ? '#fb7185' : '#e11d48',
-  edrLine: dark ? '#22d3ee' : '#0284c7',
-  edrFillTop: dark ? 'rgba(34, 211, 238, 0.22)' : 'rgba(2, 132, 199, 0.16)',
-  edrFillBot: dark ? 'rgba(34, 211, 238, 0.0)' : 'rgba(2, 132, 199, 0.0)',
-  rrLine: dark ? '#34d399' : '#059669',
-  rrFillTop: dark ? 'rgba(52, 211, 153, 0.20)' : 'rgba(5, 150, 105, 0.14)',
-  rrFillBot: dark ? 'rgba(52, 211, 153, 0.0)' : 'rgba(5, 150, 105, 0.0)',
-  pillBg: dark ? 'rgba(15, 23, 42, 0.86)' : 'rgba(255, 255, 255, 0.92)',
-  pillBorder: dark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.16)',
-  divider: dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)'
-});
+const makePalette = (_dark: boolean) => {
+  const c = getChartColors();
+  return {
+    isDark: c.isDark,
+    bg: c.surface,
+    minor: fade(c.muted, 0.1),
+    major: fade(c.muted, 0.24),
+    baseline: fade(c.muted, 0.28),
+    trace: c.heart,
+    traceGlow: fade(c.heart, c.isDark ? 0.32 : 0.16),
+    traceCore: c.isDark ? c.ink : c.heart,
+    cal: c.neutral,
+    text: c.muted,
+    textStrong: c.ink,
+    dim: c.muted,
+    rMark: fade(c.muted, 0.72),
+    cursor: fade(c.heart, c.isDark ? 0.34 : 0.26),
+    calA: c.ink,
+    calB: c.neutral,
+    calSpan: fade(c.neutral, 0.12),
+    march: fade(c.neutral, 0.52),
+    fidLine: fade(c.neutral, 0.72),
+    fidLineSoft: fade(c.neutral, 0.36),
+    fidText: c.muted,
+    prColor: c.neutral,
+    prText: c.muted,
+    qrsColor: c.heart,
+    qrsText: c.heartText,
+    qtColor: c.heartSoft,
+    qtText: c.heartSoftText,
+    edrLine: c.breath,
+    edrText: c.breathText,
+    edrFillTop: fade(c.breath, c.isDark ? 0.22 : 0.16),
+    edrFillBot: fade(c.breath, 0),
+    rrLine: c.heart,
+    rrText: c.heartText,
+    rrFillTop: fade(c.heart, c.isDark ? 0.2 : 0.14),
+    rrFillBot: fade(c.heart, 0),
+    pillBg: c.tipBg,
+    pillBorder: c.tipBorder,
+    divider: c.grid,
+    attentionText: c.attentionText,
+    overviewWinFill: fade(c.ink, 0.14)
+  };
+};
 
 /** Where the baseline sits, from the top; it snaps to the nearest major line. */
 const BASELINE_FRAC = 0.6;
@@ -206,7 +218,7 @@ export function drawFluidEcgStrip(
 
   // Responsive bottom-right scale footer (shortens on narrow screens so it never touches cal pulse)
   ctx.fillStyle = c.text;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'right';
   const scaleText =
     w >= 380
@@ -221,7 +233,7 @@ export function drawFluidEcgStrip(
 
   if (o.t.length < 3 || o.viewEndT <= 0) {
     ctx.fillStyle = c.dim;
-    ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 12, 'body');
     ctx.textAlign = 'center';
     ctx.fillText(
       o.emptyMessage ?? 'Awaiting single-lead ECG (Polar H10 PMD or simulator)',
@@ -298,7 +310,7 @@ export function drawFluidEcgStrip(
 
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  if (o.dark) {
+  if (c.isDark) {
     ctx.strokeStyle = c.traceGlow;
     ctx.lineWidth = 4.2;
     tracePath();
@@ -319,7 +331,7 @@ export function drawFluidEcgStrip(
       // Soft clinical erase-bar curtain
       const beamGrad = ctx.createLinearGradient(hx, 0, hx + 16, 0);
       beamGrad.addColorStop(0, c.cursor);
-      beamGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      beamGrad.addColorStop(1, fade(c.trace, 0));
       ctx.fillStyle = beamGrad;
       ctx.fillRect(hx, 0, 16, h);
     }
@@ -327,7 +339,7 @@ export function drawFluidEcgStrip(
     const halo = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, 7.5);
     halo.addColorStop(0, c.trace);
     halo.addColorStop(0.5, c.traceGlow);
-    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    halo.addColorStop(1, fade(c.trace, 0));
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(hx, hy, 7.5, 0, Math.PI * 2);
@@ -348,7 +360,7 @@ export function drawFluidEcgStrip(
     if (p.t >= startDrawT && p.t <= headT) vis.push(p);
   }
   ctx.fillStyle = c.rMark;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'center';
   let lastLabelX = -Infinity;
   for (let k = 0; k < vis.length; k++) {
@@ -386,7 +398,8 @@ export function drawFluidEcgStrip(
       ctx.arc(x, centerY - cal.v * pxPerMv, 3.6, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.textStrong;
+      setChartFont(ctx, 10, 'body', 700);
       ctx.fillText(label, Math.max(4, Math.min(w - 22, x + 4)), h - 22);
     };
 
@@ -424,7 +437,7 @@ export function drawFluidEcgStrip(
 
   // Optional status pill overlay (e.g., Warmup / Stale)
   if (o.statusTag) {
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body', 600);
     const tw = ctx.measureText(o.statusTag.label).width + 14;
     const px = 8;
     const py = 18;
@@ -457,7 +470,7 @@ export function drawFluidBeatTemplate(
     const pxPerMm = Math.max(3, w / 40);
     drawCalibratedPaper(ctx, 0, 0, w, h, pxPerMm, dark);
     ctx.fillStyle = c.dim;
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 11, 'body');
     ctx.textAlign = 'center';
     ctx.fillText(opts?.emptyMessage ?? 'Collecting beats for median template...', w / 2, h / 2);
     ctx.textAlign = 'left';
@@ -505,7 +518,7 @@ export function drawFluidBeatTemplate(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  if (dark) {
+  if (c.isDark) {
     ctx.strokeStyle = c.traceGlow;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
@@ -529,7 +542,7 @@ export function drawFluidBeatTemplate(
       [f.tPeak, 'Tp'],
       [f.tEnd, 'Te']
     ];
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body');
     ctx.textAlign = 'center';
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1;
@@ -550,12 +563,20 @@ export function drawFluidBeatTemplate(
     }
     ctx.setLineDash([]);
 
-    const drawBracket = (a: number | null, b: number | null, row: number, label: string, color: string) => {
+    setChartFont(ctx, 10, 'number');
+    const drawBracket = (
+      a: number | null,
+      b: number | null,
+      row: number,
+      label: string,
+      lineColor: string,
+      textColor: string
+    ) => {
       if (a === null || b === null) return;
       const xa = xOf(a);
       const xb = xOf(b);
       const y = h - 7 - row * 13;
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = lineColor;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(xa, y - 3);
@@ -563,7 +584,7 @@ export function drawFluidBeatTemplate(
       ctx.lineTo(xb, y);
       ctx.lineTo(xb, y - 3);
       ctx.stroke();
-      ctx.fillStyle = color;
+      ctx.fillStyle = textColor;
       const txt = shown(label, `${label} ${Math.round(b - a)}`);
       const halfW = ctx.measureText(txt).width / 2 + 4;
       const midX = Math.max(halfW, Math.min(w - halfW, (xa + xb) / 2));
@@ -571,23 +592,23 @@ export function drawFluidBeatTemplate(
     };
 
     // One row each: PR and QT meet at the QRS onset, so their labels touch on a shared row
-    drawBracket(f.pOnset, f.qrsOnset, 1, labels.pr, c.prColor);
-    drawBracket(f.qrsOnset, f.qrsOffset, 2, labels.qrs, c.qrsColor);
-    drawBracket(f.qrsOnset, f.tEnd, 0, labels.qt, c.qtColor);
+    drawBracket(f.pOnset, f.qrsOnset, 1, labels.pr, c.prColor, c.prText);
+    drawBracket(f.qrsOnset, f.qrsOffset, 2, labels.qrs, c.qrsColor, c.qrsText);
+    drawBracket(f.qrsOnset, f.tEnd, 0, labels.qt, c.qtColor, c.qtText);
     ctx.textAlign = 'left';
   } else {
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body', 600);
     const tw = ctx.measureText(opts.gatedLabel).width + 14;
     ctx.fillStyle = c.pillBg;
     ctx.strokeStyle = c.pillBorder;
     ctx.fillRect(6, h - 24, tw, 18);
     ctx.strokeRect(6, h - 24, tw, 18);
-    ctx.fillStyle = c.fidText;
+    ctx.fillStyle = c.attentionText;
     ctx.fillText(opts.gatedLabel, 13, h - 11.5);
   }
 
   ctx.fillStyle = c.text;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'body');
   ctx.textAlign = 'right';
   ctx.fillText(shown('beats', `median of ${tpl.nBeats} beats`), w - 6, 22);
   ctx.textAlign = 'left';
@@ -654,7 +675,7 @@ export function drawFluidOverview(
 
   const xa = ((viewStartT - t0) / span) * w;
   const xb = ((viewEndT - t0) / span) * w;
-  ctx.fillStyle = dark ? 'rgba(251, 191, 36, 0.16)' : 'rgba(180, 83, 9, 0.14)';
+  ctx.fillStyle = c.overviewWinFill;
   ctx.fillRect(xa, 0, Math.max(2, xb - xa), h);
   ctx.strokeStyle = c.calA;
   ctx.lineWidth = 1.2;
@@ -700,7 +721,7 @@ export function drawRhythmEdrStrip(
   // --- Top lane: Beat-to-beat HR tachogram ---
   const topY0 = 18;
   const topH = Math.max(18, midY - topY0 - 6);
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 10, 'body');
   ctx.fillStyle = c.text;
   ctx.textAlign = 'left';
   ctx.fillText(labels.topTitle, padL, 12);
@@ -738,13 +759,15 @@ export function drawRhythmEdrStrip(
     traceMonotoneSpline(ctx, xs, ys, pts.length);
     ctx.stroke();
 
-    ctx.fillStyle = c.rrLine;
+    ctx.fillStyle = c.rrText;
+    setChartFont(ctx, 10, 'number');
     ctx.textAlign = 'right';
     const rangeTxt = `${Math.round(tachogram.minHr)}-${Math.round(tachogram.maxHr)} bpm${tachogram.rmssdMs ? ` · RMSSD ${Math.round(tachogram.rmssdMs)} ms` : ''}`;
     ctx.fillText(rangeTxt, w - padR, 12);
     ctx.textAlign = 'left';
   } else {
     ctx.fillStyle = c.dim;
+    setChartFont(ctx, 10, 'body');
     ctx.textAlign = 'center';
     ctx.fillText(labels.emptyTop, w / 2, topY0 + topH / 2 + 4);
     ctx.textAlign = 'left';
@@ -753,9 +776,11 @@ export function drawRhythmEdrStrip(
   // --- Bottom lane: Slope-Range EDR respiratory envelope ---
   const botY0 = midY + 18;
   const botH = Math.max(18, h - botY0 - 6);
+  setChartFont(ctx, 10, 'body');
   ctx.fillStyle = c.text;
   ctx.fillText(labels.bottomTitle, padL, midY + 12);
-  ctx.fillStyle = c.edrLine;
+  ctx.fillStyle = c.edrText;
+  setChartFont(ctx, 10, 'number');
   ctx.textAlign = 'right';
   ctx.fillText(labels.edrRateLabel, w - padR, midY + 12);
   ctx.textAlign = 'left';
@@ -805,6 +830,7 @@ export function drawRhythmEdrStrip(
     ctx.stroke();
   } else {
     ctx.fillStyle = c.dim;
+    setChartFont(ctx, 10, 'body');
     ctx.textAlign = 'center';
     ctx.fillText(labels.emptyBottom, w / 2, botMid + 4);
     ctx.textAlign = 'left';

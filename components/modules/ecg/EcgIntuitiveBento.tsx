@@ -316,6 +316,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
         >
           <div className={`w-full h-[196px] sm:h-[212px] rounded-xl border overflow-hidden ${innerSurface}`}>
             <CanvasStage
+              themed
               mode="ondemand"
               redrawKey={templateRedrawKey}
               onDraw={onDrawTemplate}
@@ -379,6 +380,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
                 }`}
               >
                 <CanvasStage
+                  themed
                   mode={isFrozen ? 'ondemand' : 'continuous'}
                   redrawKey={stripRedrawKey}
                   maxFps={60}
@@ -410,6 +412,7 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
                     }}
                   >
                     <CanvasStage
+                      themed
                       mode="ondemand"
                       redrawKey={overviewRedrawKey}
                       onDraw={onDrawOverview}
@@ -418,14 +421,14 @@ export const EcgIntuitiveBento: React.FC<EcgIntuitiveBentoProps> = ({
                       ariaLabel="Frozen 30-second heartbeat trace scrubber"
                     />
                   </div>
-                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${subtleText}`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${subtleText}`}>
                     <span className="inline-flex items-center gap-1.5">
                       <Crosshair size={12} />
                       {dtMs !== null
                         ? `Time Between: ${Math.round(dtMs)} ms${caliperRate ? ` - Equivalent Pace: ${caliperRate} beats/min` : ''}`
                         : 'Tap two points on the trace to measure time between them.'}
                     </span>
-                    <span className="tabular-nums shrink-0">
+                    <span className="font-mono tabular-nums shrink-0">
                       -{((frozenRange.last - viewEndT) / 1000).toFixed(1)}s /{' '}
                       {((frozenRange.last - frozenRange.first) / 1000).toFixed(0)}s
                     </span>
