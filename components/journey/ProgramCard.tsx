@@ -50,7 +50,7 @@ const renderWeekSummaryRow = (
       className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs ${rowBorder}`}
     >
       <span className={`font-medium ${strong}`}>{`Week ${weekNum}: ${spec?.title ?? ''}`}</span>
-      <span className={`font-mono tabular-nums ${muted}`}>{parts.join(' · ')}</span>
+      <span className={`tabular-nums ${muted}`}>{parts.join(' · ')}</span>
     </div>
   );
 };
@@ -109,8 +109,8 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
     return (
       <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
         <div className="space-y-0.5">
-          <div className={`text-xs font-medium ${muted}`}>Four-Week Program</div>
-          <div className="text-xl font-bold" style={{ color: primaryColor }}>
+          <h2 className={`text-xs font-medium ${muted}`}>Four-week program</h2>
+          <div className="heart-display-font text-xl font-semibold" style={{ color: primaryColor }}>
             Program complete
           </div>
         </div>
@@ -145,7 +145,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
     return (
       <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
         <div className="space-y-1">
-          <div className={`text-sm font-semibold ${strong}`}>Four-Week Program</div>
+          <h2 className={`text-sm font-semibold ${strong}`}>Four-week program</h2>
           <p className={`text-xs leading-relaxed ${muted}`}>
             Twenty guided sessions, from 3 minutes to 15. Do about five a week; a missed day costs nothing. With your heart sensor on, each week also shows how closely your heart followed the breath.
           </p>
@@ -158,7 +158,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
               className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${subCls}`}
             >
               <span className={`font-medium ${strong}`}>{`Week ${w.week}: ${w.title}`}</span>
-              <span className={`font-mono tabular-nums shrink-0 ${muted}`}>
+              <span className={`tabular-nums shrink-0 ${muted}`}>
                 {`${Math.round(w.durationSec / 60)} min`}
               </span>
             </div>
@@ -187,25 +187,25 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
   return (
     <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
       <div className="space-y-1">
-        <div className={`text-xs font-medium ${muted}`}>Four-Week Program</div>
-        <div className={`text-lg font-bold tracking-tight ${strong}`}>
+        <h2 className={`text-xs font-medium ${muted}`}>Four-week program</h2>
+        <div className={`heart-display-font text-sm font-semibold ${strong}`}>
           {`Week ${nextStep.week} of 4: ${nextStep.weekTitle}`}
         </div>
         <p className={`text-xs leading-snug ${muted}`}>{nextStep.aim}</p>
       </div>
 
-      {/* 5 session dots for the active week */}
+      {/* One bar per session this week, like the steps in the instrument journeys */}
       <div className="flex items-center gap-2" aria-label={`${doneInWeek} of ${SESSIONS_PER_WEEK} sessions done this week`}>
         <div className="flex items-center gap-1.5" aria-hidden="true">
           {Array.from({ length: SESSIONS_PER_WEEK }, (_, i) => (
             <span
               key={i}
-              className={`h-2.5 w-2.5 rounded-full ${
+              className={`h-1.5 w-8 rounded-full ${
                 i < doneInWeek
                   ? ''
                   : isDarkMode
-                    ? 'bg-slate-800 border border-slate-700'
-                    : 'bg-slate-200 border border-slate-300'
+                    ? 'bg-slate-800'
+                    : 'bg-slate-200'
               }`}
               style={i < doneInWeek ? { backgroundColor: primaryColor } : undefined}
             />
@@ -226,7 +226,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
           )}
           <div className={`text-sm font-semibold ${strong}`}>
             {`Session ${nextStep.session}: ${nextStep.title}`}
-            <span className={`ml-2 text-xs font-mono font-normal tabular-nums ${muted}`}>
+            <span className={`ml-2 text-xs font-normal tabular-nums ${muted}`}>
               {`${stepMin} min`}
             </span>
           </div>

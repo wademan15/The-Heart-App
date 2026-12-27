@@ -169,6 +169,8 @@ export class VoicePlanner {
       input.remainingSec <= 3 * input.cycleSec
     ) {
       this.closingCueSpoken = true;
+      // Held back too long (another line, or a goal moment): "three more" would no longer be true.
+      if (input.remainingSec <= 2 * input.cycleSec) return null;
       return { kind: 'line', text: CLOSING_CUE_LINE };
     }
 
@@ -267,6 +269,7 @@ export class SessionVoice {
   private title: string | null = null;
   private claimed = false;
   private sessionPreloadLines: readonly string[] = [];
+  private quietUntilMs = 0;
 
   private ownSpeaking = false;
   private speechStartedAtMs = 0;
@@ -376,6 +379,19 @@ export class SessionVoice {
     this.publish();
   }
 
+  /**
+   * A goal moment is playing: stop talking and stay silent this long, so no words cover it.
+   * Lines that fall due meanwhile wait for the next breath in.
+   */
+  hush(ms: number): void {
+    this.quietUntilMs = Math.max(this.quietUntilMs, Date.now() + Math.max(0, ms));
+    this.cancelOwnSpeech();
+  }
+
+  private isHushed(): boolean {
+    return Date.now() < this.quietUntilMs;
+  }
+
   tick(input: Omit<VoiceTickInput, 'speaking'>): VoiceUtterance | null {
     if (!this.planner || !this.active) return null;
 
@@ -384,7 +400,7 @@ export class SessionVoice {
     }
 
     const voiceActive = this.isOn() && !audioArbiter.isMuted();
-    const speaking = voiceActive && this.ownSpeaking;
+    const speaking = this.isHushed() || (voiceActive && this.ownSpeaking);
 
     const utterance = this.planner.next({ ...input, speaking });
     if (!utterance) return null;
@@ -434,7 +450,7 @@ export class SessionVoice {
   }
 
   private speakOwn(text: string): void {
-    if (!isBrowserEnv() || audioArbiter.isMuted() || !this.isOn()) return;
+    if (!isBrowserEnv() || audioArbiter.isMuted() || !this.isOn() || this.isHushed()) return;
     this.ownSpeaking = true;
     this.speechStartedAtMs = Date.now();
     this.clearWatchdog();

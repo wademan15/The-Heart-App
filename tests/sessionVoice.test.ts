@@ -552,3 +552,44 @@ test('once the tips are used up, slots lead one breath in words so closed eyes k
   ]);
   assert.ok(afterTip.every(u => u.kind === 'word'));
 });
+
+test('hush keeps the voice silent through a goal moment, and the line is said on a later breath', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const voice = new SV.SessionVoice();
+  voice.setOn(true);
+  voice.begin({ title: null, voice: 'full', tips: SAMPLE_TIPS, opening: SAMPLE_OPENING });
+  const inhale = {
+    elapsedSec: 0,
+    remainingSec: 180,
+    cycle: 0,
+    phase: 'Inhale' as BreathPhase,
+    phaseChanged: true,
+    cycleSec: 10,
+    phaseSec: 4.2,
+    heart: { measured: false, settling: false, lost: false, zone: null }
+  };
+  voice.hush(8000);
+  assert.equal(voice.tick(inhale), null);
+  t.mock.timers.tick(8001);
+  assert.equal(voice.tick(inhale)?.text, SAMPLE_OPENING);
+  voice.setOn(false);
+});
+
+test('"Three more breaths." is dropped once it would no longer be true', () => {
+  const planner = new SV.VoicePlanner({ voice: 'full', tips: [], opening: SAMPLE_OPENING });
+  const at = (remainingSec: number, cycle: number, speaking: boolean) =>
+    planner.next({
+      elapsedSec: 180 - remainingSec,
+      remainingSec,
+      cycle,
+      phase: 'Inhale',
+      phaseChanged: true,
+      cycleSec: 10,
+      phaseSec: 4.2,
+      speaking,
+      heart: { measured: false, settling: false, lost: false, zone: null }
+    });
+  assert.equal(at(29.9, 15, true), null);
+  assert.equal(at(19.9, 16, false), null);
+  assert.equal(at(9.9, 17, false), null);
+});

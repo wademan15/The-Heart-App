@@ -560,7 +560,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
         </button>
       )}
 
-      {/* Next Four-Week Program session row above Patterns */}
+      {/* Next four-week program session row above Patterns */}
       {nextProgramStep && !effectivePacerRunning && onStartProgramSession && (
         <div
           className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${subCardCls}`}
