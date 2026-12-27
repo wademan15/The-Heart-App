@@ -479,11 +479,13 @@ export function diffNewRrBeats(
   return { added: Math.min(maxBeats, n - 1), shouldReset: true };
 }
 
-/** An interval keeps the lead until another one has this many more of the last beats. */
-const LEAD_MARGIN_BEATS = 2;
+/** Steps the leading interval is counted over: about 30 s, three slow breaths. In half of that, it changed with the breath. */
+const LEAD_BEATS = 32;
+/** An interval keeps the lead until another one has this many more of those steps. */
+const LEAD_MARGIN_BEATS = 3;
 
 /**
- * The interval most of the last 16 steps land on. It is followed from the first beat on and handed
+ * The interval most of the last steps land on. It is followed from the first beat on and handed
  * over with a margin: two intervals that are about as frequent would otherwise swap the name, the
  * tone and the orbit every few beats.
  */
@@ -493,11 +495,11 @@ function leadingDegree(valid: readonly BeatClassification[]): BeatClassification
   const count = (name: string) => counts.get(name) ?? 0;
   for (let i = 0; i < valid.length; i++) {
     counts.set(valid[i].degree.name, count(valid[i].degree.name) + 1);
-    if (i >= HARMONICS_SMOOTH_BEATS) {
-      const gone = valid[i - HARMONICS_SMOOTH_BEATS].degree.name;
+    if (i >= LEAD_BEATS) {
+      const gone = valid[i - LEAD_BEATS].degree.name;
       counts.set(gone, count(gone) - 1);
     }
-    for (let k = i; k >= 0 && k > i - HARMONICS_SMOOTH_BEATS; k--) {
+    for (let k = i; k >= 0 && k > i - LEAD_BEATS; k--) {
       const rival = valid[k].degree;
       if (!lead || count(rival.name) >= count(lead.name) + LEAD_MARGIN_BEATS) lead = rival;
     }

@@ -256,7 +256,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HarmonicsLensCopy> = {
     },
     tierLabel: ['Open', 'Consonant', 'Pure Lock'],
     tooltips: {
-      dominant: 'Modal scale degree over the last 16 artifact-free RR ratios mapped to the active temperament. Another degree takes over once it leads by two beats.',
+      dominant: 'Modal scale degree over the last 32 artifact-free RR ratios mapped to the active temperament. Another degree takes over once it leads by three beats.',
       consonance: 'Exploratory 16-beat EMA of temperament degree consonance weight multiplied by cent tuning precision.',
       lock: 'Share of clean beat pairs falling within +/-10 cents of a degree in the selected temperament.',
       balance: 'Percentage of clean consecutive RR transitions that lengthened (vagal deceleration) vs shortened (acceleration).',
