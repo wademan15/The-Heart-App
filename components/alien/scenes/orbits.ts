@@ -17,24 +17,32 @@ export function buildOrbits(tex: GlassTextures): GlassScene {
   const breath = path(2.55), heart = path(2.02);
   const core = glassPearl(0.24, tex, 13);
   group.add(core.group);
-  // What the two orbits hold between them: loose while they disagree, a small sun when they agree
-  const cloud = grains(
-    9000, {}, '',
-    /* glsl */ `
-      float a = aRnd.x * 6.28318 + uT * (0.10 + aRnd.y * 0.12), z = aRnd.z * 2.0 - 1.0, s = sqrt(1.0 - z * z);
-      float r = mix(0.9 + aRnd.w * 1.6, 0.26 + pow(aRnd.w, 2.6) * 1.5, smoothstep(0.1, 0.9, uGoal)) * (0.92 + uBreath * 0.16);
-      p = vec3(cos(a) * s, z, sin(a) * s) * r;
-      float surge = 0.0;
-      for (int i = 0; i < 5; i++) { float d = r - 0.2 - uAges[i] * 1.5; surge += exp(-d * d * 9.0) * exp(-uAges[i] * 0.8); }
-      size = 0.24 + aRnd.y * aRnd.y * 0.4;
-      vColor = mix(mix(SAPPHIRE, ICE, aRnd.y), mix(MOLTEN, CHAMPAGNE, aRnd.y), uGold);
-      vAlpha = 0.16 + surge * 0.40;
-    `
-  );
-  group.add(cloud.points);
+  // Each orbit carries its own disc of dust. Out of step the two discs cut through each other; in step they lie down as one
+  const disc = (holder: THREE.Group, inner: number) => {
+    const dust = grains(
+      26000, { uInner: { value: inner }, uOne: { value: 0 } }, 'uniform float uInner, uOne;',
+      /* glsl */ `
+        float k = pow(aRnd.x, 0.75);
+        // Bands and gaps, as a real ring has, kept by the pull of what circles in it
+        float r = mix(uInner, 2.16, k);
+        float band = 0.35 + 0.65 * smoothstep(0.25, 0.75, 0.5 + 0.28 * sin(r * 23.0) + 0.22 * sin(r * 51.0 + 1.0));
+        float a = aRnd.y * 6.28318 + uT * 0.34 / pow(r, 1.5);
+        r *= 0.96 + uBreath * 0.08;
+        float surge = 0.0;
+        for (int i = 0; i < 5; i++) { float d = r - 0.2 - uAges[i] * 1.5; surge += exp(-d * d * 9.0) * exp(-uAges[i] * 0.8); }
+        p = vec3(cos(a) * r, sin(a) * r, (aRnd.z - 0.5) * mix(0.34, 0.05, uOne) + surge * 0.10 * sin(a * 3.0));
+        size = 0.17 + pow(aRnd.w, 4.0) * 0.42;
+        vColor = mix(mix(ICE, SAPPHIRE, k), mix(CHAMPAGNE, MOLTEN, k), uGold);
+        vAlpha = band * (0.20 + surge * 0.42) * (1.15 - k * 0.6);
+      `
+    );
+    holder.add(dust.points);
+    return dust;
+  };
+  const discs = [disc(breath.holder, 0.62), disc(heart.holder, 0.50)];
   let apart = 1;
   return {
-    group, camera: { z: 8.6, y: 0.7 }, center: [0, 0],
+    group, camera: { z: 7.7, y: 0.7 }, center: [0, 0],
     update: (_f, L) => {
       const want = 1 - smoothstep(0.1, 0.92, L.goal);
       apart += (want - apart) * (L.reset ? 1 : 1 - Math.exp(-L.dt * 1.2));
@@ -57,7 +65,7 @@ export function buildOrbits(tex: GlassTextures): GlassScene {
       set(heart, turn + apart * 1.9 + Math.PI * (1 - apart), swell, 0.10);
       heart.tube.group.visible = apart > 0.06;
       core.light(L);
-      lightGrains(cloud.uniforms, L);
+      for (const d of discs) { lightGrains(d.uniforms, L); d.uniforms.uOne.value = 1 - apart; }
     }
   };
 }

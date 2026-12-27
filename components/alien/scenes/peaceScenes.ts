@@ -8,6 +8,7 @@ import {
   type GlassTextures, type Living
 } from '../livingGlassKit.ts';
 import { isLand } from './landMask.ts';
+import { createNursery } from './places.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 const HALF_TURN = Math.PI / 2;
@@ -31,8 +32,8 @@ function savedStars(tex: GlassTextures, max: number, place: (s: PeaceStarNode, i
         if (!s) return;
         place(s, i, sp.position);
         const c = clamp(s.coherence / 100, 0, 1);
-        goldTint(sp.material.color, smoothstep(0.25, 0.65, c));
-        sp.material.opacity = 0.55 + c * 0.4;
+        sp.material.color.setRGB(1, 0.80 + c * 0.12, 0.50 + c * 0.28);
+        sp.material.opacity = 0.75 + c * 0.25;
         sp.scale.setScalar((0.10 + c * 0.09) * (1 + Math.sin(L.t * 0.5 + i * 2.4) * 0.07));
       });
     }
@@ -90,7 +91,8 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
   const group = new THREE.Group();
   const orbit = new THREE.Group();
   orbit.rotation.x = 0.30;
-  group.add(orbit);
+  const nursery = createNursery();
+  group.add(nursery.mesh, orbit);
   const suns = [0, 1].map((i) => {
     const uniforms: Record<string, THREE.IUniform> = { uT: { value: 0 }, uGold: { value: 0 }, uPulse: { value: 0 }, uLive: { value: 1 }, uSeed: { value: i * 13.7 } };
     const ball = new THREE.Mesh(
@@ -111,8 +113,13 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
             float g = smoothstep(0.0, 0.5, uGold * 1.5 - (1.0 - nv));
             vec3 body = kindle(vec3(0.03, 0.30, 1.00), vec3(1.25, 0.36, 0.015), g);
             vec3 hot = kindle(vec3(0.62, 1.00, 1.60), vec3(1.90, 1.25, 0.46), g);
-            float grain = smoothstep(0.20, 0.80, cell);
-            vec3 c = mix(body * 0.42, hot * 0.62, pow(nv, 1.2) * (0.55 + 0.40 * grain)) * (0.70 + 0.36 * grain + uPulse * 0.10) + hot * vein * nv * 0.22;
+            // Fine boiling grain, a few brighter storms, and an edge that falls to deep colour
+            float boil = fbm(s * 7.0 + warp * 3.0 + uT * 0.07);
+            float storm = smoothstep(0.56, 0.74, warp) * (0.6 + 0.6 * vein);
+            float deep = pow(nv, 0.75);
+            vec3 c = mix(body * 0.80, hot * 0.60, deep) * (0.62 + 0.75 * boil) + hot * storm * deep * 0.55;
+            c *= 0.92 + uPulse * 0.14;
+            c += body * pow(1.0 - nv, 4.0) * 0.9;
             vec3 ember = vec3(0.006, 0.012, 0.026) + vec3(0.020, 0.075, 0.170) * (vein * 0.8 + pow(1.0 - nv, 3.0));
             gl_FragColor = vec4(mix(ember, c, uLive), 1.0);
           }
@@ -137,7 +144,7 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
       vec3 disc = vec3(-uGap + cos(a) * flat_ * rr, up * rr, sin(a) * flat_ * rr);
       float g = 1.0 + spread * 0.30 + uBreath * 0.05;
       float s = sin(a), c = cos(a);
-      vec3 eight = vec3(c * (uGap + 1.05) * g, (aRnd.y - 0.5) * (0.12 + spread * 0.75) + s * c * 0.12, s * c * 2.35 * g);
+      vec3 eight = vec3(c * (uGap + 1.05) * g, (aRnd.y - 0.5) * (0.12 + spread * 0.75) * (1.0 - 0.85 * pow(abs(c), 6.0)) + s * c * 0.12, s * c * 2.35 * g);
       p = mix(disc, eight, smoothstep(aRnd.z * 0.5, aRnd.z * 0.5 + 0.5, uLink));
       float surge = 0.0;
       for (int i = 0; i < 5; i++) { float d = length(p + vec3(uGap, 0.0, 0.0)) - 0.8 - uAges[i] * 1.6; surge += exp(-d * d * 7.0) * exp(-uAges[i] * 0.5); }
@@ -155,8 +162,9 @@ export function buildTwoSuns(tex: GlassTextures): GlassScene {
   group.add(sky.group);
   let turn = 0.5;
   return {
-    group, camera: { z: 8.6, y: 1.5, lookY: 0.0 }, center: [0, 0],
-    update: (f, L) => {
+    group, camera: { z: 8.6, y: 1.5, lookY: 0.0 }, center: [0, 0], dust: 0,
+    update: (f, L, _w, aspect) => {
+      nursery.light(L, aspect);
       const here = partnerPresence(f.dyadicPlv);
       const lock = smoothstep(0.2, 0.9, f.dyadicPlv);
       const gap = mix(2.15, 1.42, lock) * (1 + (L.breath - 0.5) * 0.05);
@@ -330,16 +338,18 @@ export function buildEarth(tex: GlassTextures): GlassScene {
     })
   );
   globe.add(ocean);
-  // Lights scattered at random over the sphere, keeping only the ones that fall on land
-  const NET = 260000;
+  // Night lights gathered into towns: a few great ones, many small, and dark country between
   const spots: number[] = [];
-  for (let i = 0; i < NET; i++) {
-    const lat = Math.asin(1 - 2 * hash(i + 0.37)) / RAD;
-    const lon = hash(i + 50000.61) * 360 - 180;
+  for (let t = 0, made = 0; made < 2600 && t < 16000; t++) {
+    const lat = Math.asin(1 - 2 * hash(t * 1.37 + 0.37)) / RAD, lon = hash(t * 2.11 + 501.61) * 360 - 180;
     if (Math.abs(lat) > 62 || !isLand(lat, lon)) continue;
-    // People gather: lights crowd into towns and thin out to nothing between them
-    const town = Math.sin(lat * 0.71 + 1.3) * Math.sin(lon * 0.53 + lat * 0.29) + 0.7 * Math.sin(lat * 1.93 - lon * 1.37) + 0.5 * Math.sin(lon * 3.1 + lat * 2.3);
-    if (hash(i + 90000.13) < Math.pow(clamp((town + 0.9) / 2.6, 0, 1), 2.2) * 1.4) spots.push(lat, lon);
+    made++;
+    const big = Math.pow(hash(t * 3.3 + 77.7), 11), n = 4 + Math.round(big * 95), wide = 0.25 + big * 1.7;
+    for (let i = 0; i < n; i++) {
+      const a = hash(t * 5.7 + i * 1.93 + 11.1) * TAU, r = wide * Math.pow(hash(t * 4.1 + i * 2.71 + 23.5), 1.4);
+      const la = lat + Math.sin(a) * r, lo = lon + (Math.cos(a) * r) / Math.max(0.3, Math.cos(la * RAD));
+      if (isLand(la, lo)) spots.push(la, lo);
+    }
   }
   const land = grains(
     spots.length / 2, shared, `uniform vec3 uFrom, uSun; uniform float uRipple[${RIPPLES}], uPower[${RIPPLES}];`,

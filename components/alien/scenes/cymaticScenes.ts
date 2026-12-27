@@ -5,6 +5,7 @@ import {
   TAU, glassPearl, glassTube, grains, hash, lightGrains, mix, smoothstep,
   type GlassTextures
 } from '../livingGlassKit.ts';
+import { createDunes } from './places.ts';
 import { createLandscape, horizonOf, viewY } from './landscape.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
@@ -15,6 +16,8 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
   plate.rotation.x = -0.86;
   group.add(plate);
   const R = 2.55;
+  const dunes = createDunes();
+  group.add(dunes.mesh);
 
   const discMat = new THREE.ShaderMaterial({
     uniforms: { uGold: { value: 0 }, uWave: { value: 0 }, uPulse: { value: 0 } },
@@ -93,8 +96,9 @@ export function buildSandPlate(tex: GlassTextures): GlassScene {
   let turn = 0;
 
   return {
-    group, camera: { z: 6.9, y: 0.5 }, center: [0, 0],
-    update: (_f, L) => {
+    group, camera: { z: 7.3, y: 0.5 }, center: [0, 0], dust: 0,
+    update: (_f, L, _w, aspect) => {
+      dunes.light(L, aspect);
       lightGrains(sand.uniforms, L);
       sand.uniforms.uMorph.value = 0.5 + 0.5 * Math.sin(L.t * 0.05);
       turn += L.dt * 0.02;

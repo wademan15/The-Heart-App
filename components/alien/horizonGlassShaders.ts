@@ -512,7 +512,10 @@ export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial 
           col = mix(gDeep, gMid, smoothstep(0.14, 0.56, tone));
           col = mix(col, gHi, smoothstep(0.54, 1.02, tone));
           col += gSpec * (spec1 * 0.95 + spec2 * 0.42 + fresnel * 0.32 + widthEdge * 0.48);
-          col = mix(coolMuted * (0.50 + tone * 0.82) + vec3(0.24, 0.44, 0.76) * spec1 * 0.45, col, smoothstep(0.10, 0.66, uEnergy));
+          // Blue until earned, then through candle white to gold, so halfway never turns brown
+          vec3 blue = coolMuted * (0.50 + tone * 1.9) + vec3(0.24, 0.44, 0.76) * (spec1 * 0.60 + fresnel * 0.45 + widthEdge * 0.35);
+          vec3 candle = vec3(0.86, 0.74, 0.56) * (0.10 + tone * 0.62 + spec1 * 0.5 + widthEdge * 0.3);
+          col = mix(mix(blue, candle, smoothstep(0.28, 0.52, uEnergy)), col, smoothstep(0.48, 0.74, uEnergy));
           alpha = clamp((0.68 + fresnel * 0.26 + widthEdge * 0.22) * endTaper, 0.0, 0.98);
         } else {
           vec3 sDeep = vec3(0.0008, 0.006, 0.032);

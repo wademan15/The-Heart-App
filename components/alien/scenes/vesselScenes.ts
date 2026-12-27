@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { createBandHeart } from '../bandHeart.ts';
 import { clamp, fullView, glassPearl, grains, lightGrains, smoothstep, type GlassTextures } from '../livingGlassKit.ts';
+import { buildChest } from './chest.ts';
 import type { GlassScene } from './sceneTypes.ts';
 
 /** III-A: the heart's field, and you are inside it. Lines of light leave from one end and come home to the other. */
@@ -120,14 +121,17 @@ export function buildStillPool(): GlassScene {
   };
 }
 
-/** III-E: the heart as it really is, one band of muscle wound into a double helix. */
+/** III-E: the heart as it really is, one band of muscle wound into a double helix, at home between the lungs. */
 export function buildGlassHeart(): GlassScene {
   const group = new THREE.Group();
   const heart = createBandHeart(1.3, 14000);
-  group.add(heart.group);
+  const chest = buildChest();
+  group.add(chest.group, heart.group);
   return {
-    group, camera: { z: 7.4, y: 0.25 }, center: [0, 0], dust: 1,
-    update: (f, L) => {
+    group, camera: { z: 7.4, y: 0.25 }, center: [0, 0], dust: 0,
+    update: (f, L, _w, aspect) => {
+      chest.light(L, aspect);
+      chest.group.rotation.y = Math.sin(L.t * 0.11) * 0.16;
       heart.group.rotation.y = Math.sin(L.t * 0.11) * 0.75;
       heart.group.scale.setScalar(1.3 * (1 + (L.breath - 0.5) * 0.04));
       heart.group.position.set(0.12, -0.30, 0);

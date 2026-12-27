@@ -97,26 +97,26 @@ export function buildRoseWindow(): GlassScene {
         // The whole window lies on the stones, stretched long by the slant of the light
         vec2 back = (at - FALL * at.z).xy - HUB.xy;
         vec2 p = back / SIZE;
-        float slab = min(abs(fract(at.x * 1.7) - 0.5), abs(fract(at.z * 1.7 + 0.5 * floor(at.x * 1.7)) - 0.5));
+        float slab = min(abs(fract(at.x * 1.7) - 0.5), abs(fract(at.z * 1.7 + 0.5 * floor(at.x * 1.7 + 0.5)) - 0.5));
         float stone = 0.62 + 0.45 * fbm(vec3(at.xz * 3.0, 1.0)) + 0.15 * noise(vec3(at.xz * 40.0, 2.0));
         stone *= 0.55 + 0.45 * smoothstep(0.004, 0.016, slab);
         vec3 thrown = length(p) < 0.97 ? window(p, 0.8) : vec3(0.0);
-        col = vec3(0.0016, 0.0024, 0.0046) * stone + spill * stone * exp(-max(0.0, length(p) - 0.9) * 1.6) * 0.020 + thrown * stone * 0.62;
+        col = vec3(0.0044, 0.0062, 0.0105) * stone + spill * stone * exp(-max(0.0, length(p) - 0.9) * 1.6) * 0.020 + thrown * stone * 0.62;
       } else {
         vec2 p = (at - HUB).xy / SIZE;
         float r = length(p);
         // The stone is as thick as an arm: the tracery's far edge shows beside its near one
         vec2 through = (at + ray * 0.075 / abs(ray.z) - HUB).xy / SIZE;
-        float block = min(abs(fract(at.y * 2.6) - 0.5), abs(fract(at.x * 1.3 + 0.5 * floor(at.y * 2.6)) - 0.5));
+        float block = min(abs(fract(at.y * 2.6) - 0.5), abs(fract(at.x * 1.3 + 0.5 * floor(at.y * 2.6 + 0.5)) - 0.5));
         float stone = (0.55 + 0.6 * fbm(vec3(at.xy * 4.0, 3.0))) * mix(0.62, 1.0, smoothstep(0.0, 0.03, block));
-        col = vec3(0.0018, 0.0026, 0.0050) * stone;
+        col = vec3(0.0050, 0.0072, 0.0125) * stone;
         // Light catches the thickness of the round opening
         float cut = smoothstep(1.05, 0.965, r);
         if (length(through) < 0.962) { col = window(through, 0.0) * smoothstep(1.02, 0.99, r); }
         else if (r < 1.02) col += spill * (0.10 + 0.25 * cut) * stone;
         // Ribs of the arch around it
         float rib = exp(-pow((r - 1.10) / 0.022, 2.0)) + 0.6 * exp(-pow((r - 1.20) / 0.016, 2.0));
-        col += spill * rib * 0.035 * (0.6 + 0.4 * dot(normalize(p), vec2(0.6, 0.8))) + spill * stone * exp(-max(0.0, r - 1.0) * 5.0) * 0.012;
+        col += spill * rib * 0.035 * (0.6 + 0.4 * dot(normalize(p), vec2(0.6, 0.8))) + spill * stone * exp(-max(0.0, r - 1.0) * 2.2) * 0.050;
       }
       // Dust in the long beams between the glass and the floor
       float reach = min(onFloor ? toFloor : toWall, 6.0), beam = 0.0;
@@ -229,7 +229,7 @@ export function buildWaterSong(): GlassScene {
       uniform float uVoice, uTone, uJoin;
       // How the surface gathers light over a place on the bottom: many waves of one voice crossing
       float weave(vec2 w, float k, float seed) {
-        float loose = 1.0 - uJoin;
+        float loose = 1.0 - uJoin * 0.74;
         w += 0.050 * (0.35 + loose) * (vec2(noise(vec3(w * 2.1, uT * 0.17 + seed)), noise(vec3(w * 2.1 + 7.0, uT * 0.17 + seed))) - 0.5) * 2.0;
         w += 0.16 * loose * (vec2(noise(vec3(w * 0.9 + 3.0, uT * 0.10)), noise(vec3(w * 0.9 + 13.0, uT * 0.10))) - 0.5) * 2.0;
         float s = 0.0;

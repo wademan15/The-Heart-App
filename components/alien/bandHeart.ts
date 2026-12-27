@@ -206,6 +206,57 @@ const ACROSS = 26;
 let bandGeo: THREE.BufferGeometry | null = null;
 let vesselGeo: THREE.BufferGeometry | null = null;
 
+/**
+ * The blood inside: in at the back of each ventricle, down, around the tip in a vortex, and out by its
+ * artery. The right side runs to the pulmonary artery, the left side to the aorta.
+ */
+function bloodstream(shared: Record<string, THREE.IUniform>, count: number) {
+  const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const inside = (pts: THREE.Vector3[]) => pts.map((p) => p.applyMatrix4(LEAN));
+  const root = sampleBand(1, 0, V3(0, 0, 0)).applyMatrix4(LEAN), pulm = sampleBand(0, 0, V3(0, 0, 0)).applyMatrix4(LEAN);
+  const from = (o: THREE.Vector3, x: number, y: number, z: number) => o.clone().add(V3(x, y, z));
+  const left = [
+    ...inside([V3(0.26, 0.30, -0.34), V3(0.32, -0.25, -0.24), V3(0.26, -0.95, -0.08), V3(0.04, -1.56, 0.04), V3(-0.20, -1.10, 0.06), V3(-0.14, -0.50, 0.04)]),
+    from(root, 0, 0, 0), from(root, -0.06, 0.40, 0.01), from(root, 0.06, 0.84, -0.06), from(root, 0.44, 0.95, -0.30)
+  ];
+  const right = [
+    ...inside([V3(-0.62, 0.22, -0.34), V3(-0.86, -0.30, -0.02), V3(-0.82, -0.80, 0.28), V3(-0.52, -1.02, 0.58), V3(-0.40, -0.66, 0.80), V3(-0.12, -0.26, 0.86)]),
+    from(pulm, 0, 0, 0), from(pulm, 0.02, 0.20, -0.07), from(pulm, 0.10, 0.44, -0.24), from(pulm, 0.34, 0.61, -0.58)
+  ];
+  const g = grains(
+      count, { ...shared, uFlow: { value: 0 }, uLeft: { value: left }, uRight: { value: right } },
+      `${BEAT} uniform float uFlow, uPresence; uniform vec3 uLeft[10], uRight[10];
+      vec3 knot(int i, float side) { i = clamp(i, 0, 9); return side < 0.5 ? uLeft[i] : uRight[i]; }
+      vec3 stream(float s, float side) {
+        float x = clamp(s, 0.0, 0.9999) * 9.0; int i = int(floor(x)); float t = x - float(i);
+        vec3 a = knot(i - 1, side), b = knot(i, side), c = knot(i + 1, side), d = knot(i + 2, side);
+        return 0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+      }`,
+      /* glsl */ `
+        float side = step(0.58, aRnd.z);
+        float s = fract(aRnd.x + uFlow);
+        vec3 at = stream(s, side), ahead = stream(min(s + 0.02, 1.0), side);
+        vec3 dir = normalize(ahead - at + 1e-4);
+        vec3 n = normalize(cross(dir, vec3(0.31, 0.22, 0.92))), b = cross(dir, n);
+        // Wide where the chamber is wide, gathered where it leaves; threads of it wind around each other
+        float chamberish = smoothstep(0.0, 0.14, s) * (1.0 - smoothstep(0.50, 0.66, s));
+        float thread = floor(aRnd.y * 9.0) / 9.0;
+        float r = mix(0.125, mix(0.27, 0.21, side), chamberish) * (0.25 + 0.75 * sqrt(fract(aRnd.y * 9.0) * 0.45 + thread * 0.55));
+        float a = thread * 6.28318 * 4.0 + s * 9.0 + (aRnd.w - 0.5) * 0.9 + uT * 0.15;
+        p = beat(at + (n * cos(a) + b * sin(a)) * r);
+        float squeeze_ = smoothstep(0.42, 0.95, s) * uEnv;
+        float haze = step(0.97, aRnd.w);
+        size = mix(0.13 + fract(aRnd.w * 13.0) * 0.17 + squeeze_ * 0.10, 1.5, haze);
+        vec3 cool = mix(mix(ICE, SAPPHIRE, 0.25 + aRnd.w * 0.3), SAPPHIRE, side * 0.8), warm = mix(mix(CHAMPAGNE, MOLTEN, 0.2 + aRnd.w * 0.3), MOLTEN, side * 0.8);
+        vColor = mix(cool, warm, smoothstep(0.0, 0.25, uGoldAll * 1.3 - s));
+        vAlpha = uPresence * mix(0.30 + squeeze_ * 0.30 - 0.16 * smoothstep(0.5, 0.7, s), 0.030, haze) * smoothstep(0.0, 0.08, s) * smoothstep(1.0, 0.86, s);
+      `,
+      (_i, out) => out.set(0, 0, 0)
+    );
+  g.points.renderOrder = 7;
+  return g;
+}
+
 export interface BandHeart {
   group: THREE.Group;
   update: (f: AlienRenderFrame, L: Living, presence?: number, unroll?: number) => void;
@@ -309,7 +360,7 @@ export function createBandHeart(scale = 1, count = 9000): BandHeart {
   pipes.renderOrder = 4;
   for (const m of [band, pipes]) m.frustumCulled = false;
 
-  // Blood, carried through the hollow the band encloses and out by the aorta
+  // Sparks riding on the muscle itself
   const p = new THREE.Vector3();
   const blood = grains(
     count, uniforms, `${BEAT} uniform float uPresence; attribute float aU;`,
@@ -332,7 +383,9 @@ export function createBandHeart(scale = 1, count = 9000): BandHeart {
   for (let i = 0; i < count; i++) along[i] = (i * 0.61803398875) % 1;
   blood.points.geometry.setAttribute('aU', new THREE.BufferAttribute(along, 1));
   blood.points.renderOrder = 6;
-  group.add(pipes, band, blood.points);
+  const flow = bloodstream(uniforms, Math.round(count * 2.2));
+  group.add(pipes, band, blood.points, flow.points);
+  let pumped = 0;
   group.scale.setScalar(scale);
   return {
     group,
@@ -348,6 +401,11 @@ export function createBandHeart(scale = 1, count = 9000): BandHeart {
       uniforms.uPresence.value = presence;
       uniforms.uUnroll.value = unroll;
       for (let i = 0; i < BEAT_SLOTS; i++) uniforms.uAges.value[i] = presence > 0.05 ? L.beatAges[i] : 99;
+      // Blood drifts in while the heart rests and is thrown out while it squeezes
+      pumped += L.dt * (0.05 + env * 0.42);
+      lightGrains(flow.uniforms, L);
+      flow.uniforms.uFlow.value = pumped;
+      flow.points.visible = unroll < 0.02 && presence > 0.05;
       lightGrains(blood.uniforms, L);
       blood.uniforms.uPresence.value = presence;
       pipes.visible = unroll < 0.02;
