@@ -32,9 +32,27 @@ export function computeVascularIntuitiveSummary(args: {
   pwv: number;
   sys: number;
   dia: number;
+  isCameraActive?: boolean;
+  hasStrap?: boolean;
+  isSimulating?: boolean;
 }): VascularIntuitiveSummary {
-  const { gate, sqi, perfusion, primaryTransitMs, primaryDeltaMs, pwv, sys, dia } = args;
-  const ready = gate.signalOk && (gate.baselineReady || gate.isCalibrated);
+  const {
+    gate,
+    sqi,
+    perfusion,
+    primaryTransitMs,
+    primaryDeltaMs,
+    pwv,
+    sys,
+    dia,
+    isCameraActive = false,
+    hasStrap,
+    isSimulating = false
+  } = args;
+  const cameraOnlyNoStrap = Boolean(!isSimulating && isCameraActive && hasStrap === false);
+  const neitherSensor = Boolean(!isSimulating && !isCameraActive && hasStrap === false);
+  const strapOnlyNoCamera = Boolean(!isSimulating && !isCameraActive && hasStrap === true);
+  const ready = gate.signalOk && !cameraOnlyNoStrap && (gate.baselineReady || gate.isCalibrated);
 
   const rawEase = !ready
     ? 0
@@ -65,6 +83,9 @@ export function computeVascularIntuitiveSummary(args: {
   } else if (gate.thermalCooling) {
     tierLabel = 'Cooling Flash';
     tierTone = 'amber';
+  } else if (cameraOnlyNoStrap) {
+    tierLabel = 'Needs Strap';
+    tierTone = 'amber';
   } else if (gate.stage === 'NOISY' && gate.warmupBeats >= BASELINE_WARMUP_BEATS_LOCAL) {
     tierLabel = 'Hold Still';
     tierTone = 'amber';
@@ -76,7 +97,15 @@ export function computeVascularIntuitiveSummary(args: {
   let shiftValue = '--';
   let shiftSub = gate.stage === 'WARMUP'
     ? `Gathering starting beats (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS_LOCAL})`
-    : 'Tap Use Fingertip Camera to measure live pulse travel';
+    : cameraOnlyNoStrap
+      ? 'Camera on. Connect chest strap to time pulse travel'
+      : neitherSensor
+        ? 'Connect chest strap and tap Use Fingertip Camera'
+        : strapOnlyNoCamera
+          ? 'Strap live. Tap Use Fingertip Camera to measure'
+          : isCameraActive
+            ? 'Cover rear lens and flash lightly to start timing'
+            : 'Tap Use Fingertip Camera to measure live pulse travel';
   if (ready && primaryDeltaMs !== null && Number.isFinite(primaryDeltaMs)) {
     shiftValue = `${primaryDeltaMs >= 0 ? '+' : ''}${primaryDeltaMs.toFixed(1)} ms`;
     const toneHint =
@@ -125,22 +154,51 @@ export function buildVascularIntuitiveCoaching(args: {
   isFrozen: boolean;
   pacerRunning: boolean;
   isCameraActive: boolean;
+  hasStrap?: boolean;
+  isSimulating?: boolean;
 }): IntuitiveLiveCoaching {
-  const { gate, primaryDeltaMs, summary, isFrozen, pacerRunning, isCameraActive } = args;
+  const {
+    gate,
+    primaryDeltaMs,
+    summary,
+    isFrozen,
+    pacerRunning,
+    isCameraActive,
+    hasStrap,
+    isSimulating = false
+  } = args;
 
   if (gate.thermalCooling) {
     return {
       tone: 'amber',
-      text: 'Camera flash is cooling down after 45 seconds — rest your finger briefly.'
+      text: 'Camera flash is cooling down after 45 seconds. Rest your finger briefly.'
     };
   }
   if (isFrozen) {
     return {
       tone: 'sky',
-      text: 'View paused for inspection — tap Resume to continue tracking your fingertip pulse wave.'
+      text: 'View paused for inspection. Tap Resume to continue tracking your fingertip pulse wave.'
+    };
+  }
+  if (!isSimulating && isCameraActive && hasStrap === false) {
+    return {
+      tone: 'amber',
+      text: 'Camera is on. Connect your chest strap too so we can time each pulse from your heart to your fingertip.'
     };
   }
   if (gate.stage === 'STANDBY') {
+    if (!isSimulating && hasStrap === false) {
+      return {
+        tone: 'neutral',
+        text: 'Connect a chest strap and tap Use Fingertip Camera to measure pulse travel.'
+      };
+    }
+    if (!isSimulating && hasStrap === true) {
+      return {
+        tone: 'sky',
+        text: 'Chest strap is live. Tap Use Fingertip Camera and rest one fingertip lightly over the rear lens and flash.'
+      };
+    }
     return {
       tone: 'neutral',
       text: 'Tap Use Fingertip Camera and rest one fingertip lightly over the rear lens and flash.'
@@ -157,13 +215,13 @@ export function buildVascularIntuitiveCoaching(args: {
   if (gate.stage === 'STALE') {
     return {
       tone: 'amber',
-      text: 'Pulse wave paused briefly — check your fingertip contact to continue.'
+      text: 'Pulse wave paused briefly. Check your fingertip contact to continue.'
     };
   }
   if (gate.stage === 'WARMUP') {
     return {
       tone: 'sky',
-      text: `Settling your starting pulse (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS_LOCAL} clean beats) — hold still and breathe gently.`
+      text: `Settling your starting pulse (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS_LOCAL} clean beats). Hold still and breathe gently.`
     };
   }
   if (gate.stage === 'NOISY') {

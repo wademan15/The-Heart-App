@@ -417,7 +417,7 @@ export const SpaceWeatherEmpiricalBento: React.FC<SpaceWeatherEmpiricalBentoProp
             <div className={`mt-1.5 text-[10px] font-mono leading-snug break-words ${subTextCls}`}>
               {isIntuitive
                 ? 'Smooth curve shows real spacecraft measurements · blank breaks mean the spacecraft had a gap (never filled in)'
-                : 'Monotone spline across valid 1-min L1 samples · telemetry gaps remain unbridged · hover to inspect values'}
+                : 'Monotone spline across valid 1-min L1 samples · telemetry gaps remain unbridged · point or touch to inspect values'}
             </div>
           )}
 

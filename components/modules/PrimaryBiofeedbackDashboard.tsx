@@ -35,6 +35,8 @@ import { SteadyFrame } from '../../services/steadyFrame';
 import { useShownHeartRate } from '../../hooks/useSettled';
 import { useCalmReadout, useCalmSnapshot } from '../../hooks/useCalmReadout';
 import { getPhoneHeartLabel } from '../../services/phoneHeartSource';
+import { resolveHomeSourceLabel } from '../../services/signalLabels';
+import { formatStaleHeartRateAriaLabel } from '../../services/heartRateStaleness';
 import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
@@ -102,6 +104,8 @@ export interface PrimaryBiofeedbackDashboardProps {
   onOpenSuite: (suiteId: ConsolidatedSuiteId, tabId?: string) => void;
   isConnected: boolean;
   isSimulating: boolean;
+  isReplaying?: boolean;
+  isHrStale?: boolean;
   epochRejected: boolean;
   artifactRate: number;
   // Front-Door Calm Sanctuary Controls
@@ -188,6 +192,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   onOpenSuite,
   isConnected,
   isSimulating,
+  isReplaying = false,
+  isHrStale = false,
   epochRejected,
   artifactRate,
   experienceDoor = 'calm',
@@ -1578,6 +1584,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           entry={completedEntry}
           journal={calmJournal}
           isDarkMode={isDarkMode}
+          isReplaying={isReplaying}
           onUpdateMeta={onUpdateEntryMeta}
           onUndo={onUndoEntry}
           onClose={onDismissCompletedEntry}
@@ -1716,7 +1723,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 {headerStateLabel}
               </span>
               <span className={mutedText}>
-                {isConnected ? (getPhoneHeartLabel(!isIntuitive) ?? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE')) : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+                {resolveHomeSourceLabel({
+                  isConnected,
+                  isReplaying,
+                  isSimulating,
+                  isIntuitive,
+                  phoneHeartLabel: isConnected ? getPhoneHeartLabel(!isIntuitive) : null
+                })}
               </span>
               <span className={`hidden sm:inline ${mutedText}`}>
                 {`· ${
@@ -1754,10 +1767,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     <Heart size={10} className="text-rose-700 dark:text-rose-400" />
                     <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                   </div>
-                  <div className={`text-lg sm:text-xl font-bold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                    {(isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? '--'}
-                    <span className="text-xs font-normal text-slate-500 ml-0.5">bpm</span>
-                  </div>
+                  {(() => {
+                    const homeBpm = (isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? null;
+                    const dimmed = Boolean(isHrStale && !isPulseTapMode && homeBpm !== null);
+                    return (
+                      <div
+                        aria-label={dimmed ? formatStaleHeartRateAriaLabel(homeBpm!) : undefined}
+                        title={dimmed ? 'Last reading before the strap dropped out' : undefined}
+                        className={`text-lg sm:text-xl font-bold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}${dimmed ? ' opacity-45' : ''}`}
+                      >
+                        {homeBpm ?? '--'}
+                        <span className="text-xs font-normal text-slate-500 ml-0.5">bpm</span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
@@ -1798,7 +1821,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </p>
             </div>
           </div>
-          <TrainingMeter isDarkMode={isDarkMode} isIntuitive={isIntuitive} />
+          <TrainingMeter isDarkMode={isDarkMode} isIntuitive={isIntuitive} isReplaying={isReplaying} />
         </div>
 
         {/* Always show live Spectrum + 3 Autonomic Feedback Cards in both Intuitive & Empirical */}
@@ -1848,7 +1871,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             {headerStateLabel}
           </span>
           <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-            {isConnected ? (getPhoneHeartLabel(!isIntuitive) ?? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE')) : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+            {resolveHomeSourceLabel({
+              isConnected,
+              isReplaying,
+              isSimulating,
+              isIntuitive,
+              phoneHeartLabel: isConnected ? getPhoneHeartLabel(!isIntuitive) : null
+            })}
           </span>
         </div>
       }
@@ -2163,10 +2192,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <Heart size={10} className="text-rose-700 dark:text-rose-400" />
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
-                <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {(isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? '--'}
-                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
-                </div>
+                {(() => {
+                  const homeBpm = (isPulseTapMode ? tapReading.bpm : null) ?? shownBpm ?? null;
+                  const dimmed = Boolean(isHrStale && !isPulseTapMode && homeBpm !== null);
+                  return (
+                    <div
+                      aria-label={dimmed ? formatStaleHeartRateAriaLabel(homeBpm!) : undefined}
+                      title={dimmed ? 'Last reading before the strap dropped out' : undefined}
+                      className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}${dimmed ? ' opacity-45' : ''}`}
+                    >
+                      {homeBpm ?? '--'}
+                      <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
+                    </div>
+                  );
+                })()}
               </div>
               <div>
                 <div className="text-[10px] text-slate-500 flex items-center justify-between">
