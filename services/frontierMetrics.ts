@@ -428,9 +428,11 @@ export interface HvmbMechanicalInput {
 }
 
 /**
- * Torrent-Guasp Helical Ventricular Myocardial Band (HVMB) & Scalar Cancellation Model.
+ * Torrent-Guasp Helical Ventricular Myocardial Band (HVMB).
  * Grounded in real ECG QTc (Bazett & Fridericia), QRS duration, RR period, and
  * Polar H10 200 Hz 3-axis SCG mechanical phases (PEP, LVET, lateral shear vs. Z-axis thrust).
+ * `beatsCancel` (0..1) is how much of one ECG beat the averaged beat wipes out when it is laid
+ * upside down on it; 0 without an ECG.
  */
 export function computeHvmbMetrics(
   qtcBazett: number,
@@ -438,7 +440,7 @@ export function computeHvmbMetrics(
   meanRrMs: number,
   coherenceScore: number,
   contractility: number,
-  carrierIntegrity: number,
+  beatsCancel: number,
   mech?: HvmbMechanicalInput
 ): HvmbMetrics {
   const safeRrSec = meanRrMs > 300 && meanRrMs < 2000 ? meanRrMs / 1000 : 0.85;
@@ -485,16 +487,11 @@ export function computeHvmbMetrics(
     ? clamp(0.72 + pepLvetEff * 0.25 + (coherenceScore || 0) * 0.0022, 0.75, 1.25)
     : clamp(0.85 + (coherenceScore || 0) * 0.003, 0.75, 1.25);
 
-  // Aharonov-Bohm Self-Cancelling Möbius Scalar Potential Index (0..100)
-  // Higher when electrical carrier integrity is crisp, coherence is elevated, and QTc is balanced
-  const qtcStability = safeQtcB > 0 ? clamp(1 - Math.abs(safeQtcB - 405) / 140, 0.2, 1) : 0.5;
-  const integNorm = clamp((carrierIntegrity || 70) / 100, 0, 1);
-  const cohNorm = clamp((coherenceScore || 0) / 100, 0, 1);
-  const scalarCancellationIndex = clamp(
-    (cohNorm * 0.5 + integNorm * 0.3 + qtcStability * 0.2) * 100,
-    0,
-    100
-  );
+  // Two equal waves in opposite phase leave nothing: the part of a beat its own average cancels.
+  const scalarCancellationIndex = clamp(beatsCancel * 100, 0, 100);
+  // The flow is smooth when each beat repeats the last and the rhythm rides one breath wave.
+  const coherence = clamp(coherenceScore || 0, 0, 100);
+  const spiralFlow = scalarCancellationIndex > 0 ? (coherence + scalarCancellationIndex) / 2 : coherence;
 
   const safeQrs = Number.isFinite(qrsDuration) && qrsDuration >= 0 ? qrsDuration : 0;
   const hasEcgMorphology = safeQtcB > 0 || safeQrs > 0;
@@ -507,8 +504,8 @@ export function computeHvmbMetrics(
   let mobiusState: HvmbMetrics['mobiusState'] = 'CALIBRATING';
   if (!hasLiveScg && !hasEcgMorphology) mobiusState = 'CALIBRATING';
   else if (safeQtcB === 0 && (!Number.isFinite(coherenceScore) || coherenceScore === 0)) mobiusState = 'CALIBRATING';
-  else if (scalarCancellationIndex >= 72) mobiusState = 'PHASE_CONJUGATE';
-  else if (scalarCancellationIndex >= 45) mobiusState = 'COILED_FLOW';
+  else if (spiralFlow >= 72) mobiusState = 'PHASE_CONJUGATE';
+  else if (spiralFlow >= 45) mobiusState = 'COILED_FLOW';
   else mobiusState = 'TURBULENT_VORTEX';
 
   return {
@@ -519,6 +516,7 @@ export function computeHvmbMetrics(
     apicalTwistDeg: Number(apicalTwistDeg.toFixed(1)),
     basalCoilRatio: Number(basalCoilRatio.toFixed(2)),
     scalarCancellationIndex: Number(scalarCancellationIndex.toFixed(1)),
+    spiralFlow: Number(spiralFlow.toFixed(1)),
     pepMs: Number(pepMs.toFixed(0)),
     lvetMs: Number(lvetMs.toFixed(0)),
     shearThrustRatio: Number(shearThrustRatio.toFixed(2)),

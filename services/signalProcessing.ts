@@ -11,7 +11,6 @@ import type {
   ReadinessMetrics,
   SpectralMetrics,
   AlphaMetrics,
-  SomaticMetrics,
   CarrierWaveMetrics,
   ZeroPointMetrics,
   BaevskyMetrics,
@@ -22,7 +21,6 @@ import type {
   MLFeatures,
   WaveletMetrics,
   CognitiveMetrics,
-  FunctionalMetrics,
   RQAMetrics,
   SymbolicMetrics,
   TopologyMetrics,
@@ -36,7 +34,7 @@ import type { EnvelopeBeat } from './carrierEnvelope.ts';
 import { CHAKRA_CONFIG } from '../constants.ts';
 import { sampleEntropy, calculateMSE } from './complexity.ts';
 import { vagalAgeFromLn, vagalReservePct, zScoreFor } from './vagalAgeNorms.ts';
-import { parabolicRPeakFit } from './beatReconstruction.ts';
+import { bandLimitedPeak, parabolicRPeakFit } from './beatReconstruction.ts';
 import { BeatLockedMotion } from './beatAverage.ts';
 import {
   evaluateRhythmSmoothness,
@@ -1516,7 +1514,7 @@ export class RecursionAnalyzer {
       recursionScore: phiMatches >= 2 ? 0.95 : phiMatches === 1 ? 0.75 : 0.2,
       isCoherent,
       internal: {
-        phiRatio: phiRatio || (isCoherent ? PHI : 1.0),
+        phiRatio,
         depth: phiMatches + 1
       }
     };
@@ -1529,9 +1527,6 @@ export class SchumannAnalyzer {
     if (!f || f <= 0) {
       return {
         schumannScore: 0,
-        isLocked: false,
-        brainState: 'CALIBRATING',
-        voiceMessage: 'Acquiring Signal...',
         bestLockType: 'NONE',
         bestLockHarmonic: 0,
         targetFreq: 7.83,
@@ -1569,9 +1564,6 @@ export class SchumannAnalyzer {
     const score = Math.max(0, 100 - globalBestDev * 100);
     return {
       schumannScore: score,
-      isLocked: score > 80,
-      brainState: score > 80 ? 'PHASE LOCKED' : 'DRIFTING',
-      voiceMessage: score > 80 ? `Harmonic Bridge: ${globalBestType}` : 'Searching for Grid...',
       bestLockType: globalBestType,
       bestLockHarmonic: globalBestHarmonic,
       targetFreq: globalTargetFreq,
@@ -1626,7 +1618,7 @@ export class CarrierWaveAnalyzer {
     }
     const iso = pr.length >= 3 ? median(pr) : 0;
 
-    // Polarity-normalized peak search + Pagani 3-point parabolic vertex interpolation (< 250 Hz)
+    // Highest sample of either sign, then the top of the curve between the samples
     let rMaxAbs = -Infinity;
     let rMaxIdx = 0;
     for (let i = 0; i < rWindow.length; i++) {
@@ -1640,8 +1632,16 @@ export class CarrierWaveAnalyzer {
 
     let rMaxTime = rWindow[rMaxIdx].t;
     let ampCorr = rMaxAbs;
-    if (rMaxIdx > 0 && rMaxIdx < rWindow.length - 1) {
-      const sgn = Math.sign(rWindow[rMaxIdx].v - iso) || 1;
+    const sgn = Math.sign(rWindow[rMaxIdx].v - iso) || 1;
+    const around = rWindow.slice(Math.max(0, rMaxIdx - 4), rMaxIdx + 5);
+    const dt = (around[around.length - 1].t - around[0].t) / 8;
+    const complete =
+      around.length === 9 && around.every((s, i) => i === 0 || Math.abs(s.t - around[i - 1].t - dt) < dt / 2);
+    if (complete) {
+      const top = bandLimitedPeak(around.map(s => (s.v - iso) * sgn), 4);
+      rMaxTime += top.offset * dt;
+      ampCorr = top.value;
+    } else if (rMaxIdx > 0 && rMaxIdx < rWindow.length - 1) {
       const ym = (rWindow[rMaxIdx - 1].v - iso) * sgn;
       const y0 = (rWindow[rMaxIdx].v - iso) * sgn;
       const yp = (rWindow[rMaxIdx + 1].v - iso) * sgn;
@@ -1937,84 +1937,30 @@ export class ZeroPointAnalyzer {
   }
 }
 
-export class SomaticAnalyzer {
-  processBeat(_rr: number): SomaticMetrics {
-    return {
-      status: 'ACTIVE',
-      progress: 100,
-      currentNoise: 0,
-      noiseRatio: 0,
-      score: 95,
-      state: 'TUNED',
-      message: 'Low Tension',
-      internal: { jerk: 0, tension: 0.1, kinetic: 0, sway: 0, resp: 0, impulse: 0 }
-    };
-  }
-}
-
-export class LMSFilter {
-  private weights: number[];
-  private learningRate: number;
-  private order: number;
-  private buffer: number[];
-  constructor(order: number = 32, learningRate: number = 0.01) {
-    this.order = order;
-    this.learningRate = learningRate;
-    this.weights = new Array(order).fill(0);
-    this.buffer = new Array(order).fill(0);
-  }
-  process(primary: number, reference: number): { clean: number; noiseEst: number } {
-    this.buffer.pop();
-    this.buffer.unshift(reference);
-    let y = 0;
-    for (let i = 0; i < this.order; i++) y += this.weights[i] * this.buffer[i];
-    const e = primary - y;
-    for (let i = 0; i < this.order; i++) this.weights[i] += 2 * this.learningRate * e * this.buffer[i];
-    return { clean: e, noiseEst: y };
-  }
-}
+/** The last four seconds of ECG at 130 Hz. */
+const WAVELET_SAMPLES = 512;
 
 export class WaveletAnalyzer {
-  /**
-   * 4-level orthonormal Haar Discrete Wavelet Transform on last 128 ECG samples.
-   * Produces true d3 (16 samples), d4 (8 samples), and a4 (8 samples).
-   */
+  /** Energy of the ECG (mV squared per sample) in the octaves of a four-level Haar transform. */
   static analyze(signal: number[]): WaveletMetrics {
-    if (!signal || signal.length < 128) {
-      return { d3Energy: 0, d4Energy: 0, a4Energy: 0, pvcIndex: 0 };
-    }
-    const INV_SQRT2 = Math.SQRT1_2;
-    const data = signal.slice(-128);
-
-    const decompose = (arr: number[]) => {
-      const approx: number[] = [];
+    if (!signal || signal.length < WAVELET_SAMPLES) return { d3Energy: 0, d4Energy: 0, a4Energy: 0, totalEnergy: 0 };
+    let approx = signal.slice(-WAVELET_SAMPLES);
+    const mean = approx.reduce((a, b) => a + b, 0) / WAVELET_SAMPLES;
+    approx = approx.map(v => v - mean);
+    const energy = (x: number[]) => x.reduce((a, v) => a + v * v, 0) / WAVELET_SAMPLES;
+    const totalEnergy = energy(approx);
+    const details: number[] = [];
+    for (let level = 0; level < 4; level++) {
+      const next: number[] = [];
       const detail: number[] = [];
-      for (let i = 0; i + 1 < arr.length; i += 2) {
-        approx.push((arr[i] + arr[i + 1]) * INV_SQRT2);
-        detail.push((arr[i] - arr[i + 1]) * INV_SQRT2);
+      for (let i = 0; i < approx.length; i += 2) {
+        next.push((approx[i] + approx[i + 1]) * Math.SQRT1_2);
+        detail.push((approx[i] - approx[i + 1]) * Math.SQRT1_2);
       }
-      return { approx, detail };
-    };
-
-    const l1 = decompose(data); // 64
-    const l2 = decompose(l1.approx); // 32
-    const l3 = decompose(l2.approx); // 16 -> d3
-    const l4 = decompose(l3.approx); // 8  -> d4, a4
-
-    const rmsScaled = (arr: number[]) => {
-      if (arr.length === 0) return 0;
-      let sq = 0;
-      for (let i = 0; i < arr.length; i++) sq += arr[i] * arr[i];
-      return Math.sqrt(sq / arr.length) * 100;
-    };
-
-    const d3Energy = rmsScaled(l3.detail);
-    const d4Energy = rmsScaled(l4.detail);
-    const a4Energy = rmsScaled(l4.approx);
-    const total = d3Energy + d4Energy + a4Energy;
-    const pvcIndex = total > 0 ? Math.min(100, (d4Energy / total) * 100) : 0;
-
-    return { d3Energy, d4Energy, a4Energy, pvcIndex };
+      details.push(energy(detail));
+      approx = next;
+    }
+    return { d3Energy: details[2], d4Energy: details[3], a4Energy: energy(approx), totalEnergy };
   }
 }
 
@@ -2051,9 +1997,6 @@ export class AdvancedBioMetrics {
       state: capacitance < 30 ? 'OVERLOAD' : capacitance > 70 ? 'FLOW' : 'FOCUSED',
       flowCoherence: vagalReserve
     };
-  }
-  updateFunctional(_bpm: number, _accY: number): FunctionalMetrics {
-    return { hrrTau: 0, orthostaticRatio: 0, testState: 'IDLE' };
   }
 }
 
@@ -3080,12 +3023,7 @@ export class KinematicAnalyzer {
   /** Micro-tremor RMS in milli-G (mG). */
   microTremor: number = 0;
   postureAngle: number = 0;
-  inspiratoryDutyCycle: number = 0.4;
-  symmetryIndex: number = 100;
-  leftImpact: number = 0;
-  rightImpact: number = 0;
   cadenceSpm: number = 0;
-  harmonicRatio: number = 0;
   seismicBuffer: number[] = [];
   valveCrispness: number = 0;
   murmurIndex: number = 0;
@@ -3733,95 +3671,6 @@ export class CPCAnalyzer {
   }
 }
 
-export class VoiceAnalyzer {
-  static analyze(audioBuffer: Float32Array, sampleRate: number): VoiceMetrics {
-    const N = audioBuffer.length;
-    if (N < 256 || sampleRate <= 0) {
-      return { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 };
-    }
-
-    // 1. RMS Silence Gate (ignore ambient room noise below -46 dBFS)
-    let energy = 0;
-    let sumAbs = 0;
-    for (let i = 0; i < N; i++) {
-      const v = audioBuffer[i];
-      energy += v * v;
-      sumAbs += Math.abs(v);
-    }
-    const rms = Math.sqrt(energy / N);
-    if (rms < 0.005) {
-      return { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 };
-    }
-
-    // 2. Pitch-range normalized autocorrelation (75 Hz - 400 Hz human voice fundamental)
-    const minLag = Math.max(16, Math.floor(sampleRate / 400));
-    const maxLag = Math.min(Math.floor(N / 2), Math.ceil(sampleRate / 75));
-
-    let bestCorr = 0;
-    let bestLag = minLag;
-    for (let lag = minLag; lag <= maxLag; lag++) {
-      let num = 0;
-      let denA = 0;
-      let denB = 0;
-      const limit = N - lag;
-      for (let i = 0; i < limit; i++) {
-        const a = audioBuffer[i];
-        const b = audioBuffer[i + lag];
-        num += a * b;
-        denA += a * a;
-        denB += b * b;
-      }
-      const denom = Math.sqrt(denA * denB);
-      const r = denom > 0 ? num / denom : 0;
-      if (r > bestCorr) {
-        bestCorr = r;
-        bestLag = lag;
-      }
-    }
-
-    const clampedR = Math.max(0, Math.min(0.995, bestCorr));
-    const tuning = clampedR * 100;
-    const hnr = clampedR > 0.01 ? 10 * Math.log10(clampedR / (1 - clampedR)) : 0;
-
-    // 3. Cycle-to-cycle Shimmer & Jitter approximation across pitch periods
-    const period = Math.max(16, bestLag);
-    const numPeriods = Math.floor(N / period);
-    const periodAmps: number[] = [];
-    for (let p = 0; p < numPeriods; p++) {
-      let peak = 0;
-      const start = p * period;
-      for (let i = start; i < start + period; i++) {
-        const a = Math.abs(audioBuffer[i]);
-        if (a > peak) peak = a;
-      }
-      periodAmps.push(peak);
-    }
-    let shimmer = 0;
-    if (periodAmps.length >= 2) {
-      let diffSum = 0;
-      for (let p = 1; p < periodAmps.length; p++) {
-        diffSum += Math.abs(periodAmps[p] - periodAmps[p - 1]);
-      }
-      const meanPeak = MathCore.mean(periodAmps) || 1;
-      shimmer = Math.min(100, (diffSum / (periodAmps.length - 1) / meanPeak) * 100);
-    } else {
-      const meanAmp = sumAbs / N;
-      let varAmp = 0;
-      for (let i = 0; i < N; i++) varAmp += Math.abs(Math.abs(audioBuffer[i]) - meanAmp);
-      shimmer = meanAmp > 0.001 ? Math.min(100, (varAmp / N / meanAmp) * 100) : 0;
-    }
-
-    const jitter = Math.max(0, (1 - clampedR) * 10);
-
-    return {
-      formantTuning: safeNum(tuning),
-      jitter: safeNum(jitter),
-      shimmer: safeNum(shimmer),
-      hnr: Math.max(0, safeNum(hnr))
-    };
-  }
-}
-
 // MAIN ANALYZER: POWER-GATED & UNIT-CONSISTENT
 export function analyzeHRV(
   rrIntervals: number[],
@@ -3830,7 +3679,6 @@ export function analyzeHRV(
   tuningSystem: TuningSystem = 'WELL_TEMPERED',
   accMetrics?: KinematicAnalyzer,
   ecgRaw?: number[],
-  lmsNoiseReduction?: number,
   rWaveAmps?: number[],
   hemoAnalyzer?: HemodynamicAnalyzer,
   hysteresisHistory?: { hr: number; hrv: number }[],
@@ -4034,9 +3882,6 @@ export function analyzeHRV(
 
   let schumann: AlphaMetrics = {
     schumannScore: 0,
-    isLocked: false,
-    brainState: 'OFF',
-    voiceMessage: '',
     bestLockType: 'NONE',
     bestLockHarmonic: 0,
     targetFreq: 0,
@@ -4049,7 +3894,7 @@ export function analyzeHRV(
   }
 
   // --- SIGNAL SPECIFIC ---
-  let wavelet: WaveletMetrics = { d3Energy: 0, d4Energy: 0, a4Energy: 0, pvcIndex: 0 };
+  let wavelet: WaveletMetrics = { d3Energy: 0, d4Energy: 0, a4Energy: 0, totalEnergy: 0 };
   if ((isPowered('strata') || isPowered('diagnostics')) && ecgRaw) {
     wavelet = WaveletAnalyzer.analyze(ecgRaw);
   }
@@ -4117,9 +3962,8 @@ export function analyzeHRV(
       : accMetrics
         ? accMetrics.accX.slice(-200)
         : [];
-  const mechAmp = recentResp.length >= 2 ? Math.max(...recentResp) - Math.min(...recentResp) || 0.001 : 1;
-  const rsaGain = rsaAmplitude / (mechAmp * 100);
-  const breathVelocityRatio = 1.0;
+  const mechAmp = recentResp.length >= 2 ? Math.max(...recentResp) - Math.min(...recentResp) : 0;
+  const rsaGain = mechAmp > 0 ? rsaAmplitude / (mechAmp * 1000) : 0;
 
   // One reserve-for-age reading feeds both readiness and the cognitive reserve. Like Heart age, it waits
   // for the first minute.
@@ -4315,13 +4159,10 @@ export function analyzeHRV(
     mechRespRate: safeNum(accMetrics?.mechRespRate || 0),
     mechRespAmp: safeNum(mechAmp),
     swayFreq: safeNum(accMetrics?.swayFreq || 0),
-    swayCoherence: safeNum(lissajousLock),
-    swayAmplitude: safeNum(accMetrics?.microTremor || 0),
     microTremor: safeNum(accMetrics?.microTremor || 0),
     postureAngle: safeNum(accMetrics?.postureAngle || 0),
     verticalOscillation: safeNum(accMetrics?.verticalOscillation || 0),
     kineticState: (accMetrics?.kineticEnergy || 0) > 0.08 ? 'MOVING' : 'STILL',
-    inspiratoryDutyCycle: safeNum(accMetrics?.inspiratoryDutyCycle || 0.4),
     qtc: 0,
     qrsDuration: 0,
     qtState: 'CALIBRATING',
@@ -4360,29 +4201,18 @@ export function analyzeHRV(
     mlFeatures,
     wavelet,
     cognitive,
-    functional: advBio.updateFunctional(bpm, latestAcc.y),
     seismic: {
       zAxisBuffer: [...(accMetrics?.seismicBuffer || [])],
       valveCrispness: safeNum(accMetrics?.valveCrispness || 0),
       murmurIndex: safeNum(accMetrics?.murmurIndex || 0)
     },
-    gait: {
-      symmetryIndex: hasAcc ? accMetrics!.symmetryIndex || 0 : 0,
-      leftImpact: accMetrics?.leftImpact || 0,
-      rightImpact: accMetrics?.rightImpact || 0,
-      cadence: accMetrics?.cadenceSpm || 0,
-      harmonicRatio: accMetrics?.harmonicRatio || 0
-    },
+    gait: { cadence: accMetrics?.cadenceSpm || 0 },
     twa: { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' },
-    telemetry: { batteryLevel: 100, temperature: 37.0, rssi: -50 },
     rqa,
-    lmsNoiseReductionDb: lmsNoiseReduction || 0,
     symbolic,
     topology,
     breathMech: {
       rsaAmplitude: safeNum(rsaAmplitude),
-      rsaPhaseLag: 0,
-      velocityRatio: breathVelocityRatio,
       rsaGain: safeNum(rsaGain)
     },
     voice: voiceMetrics

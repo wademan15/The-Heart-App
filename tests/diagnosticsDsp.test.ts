@@ -12,6 +12,7 @@ import {
   resolveMetricProvenance,
   resolveSignalSource
 } from '../services/diagnosticsDsp.ts';
+import { WaveletAnalyzer } from '../services/signalProcessing.ts';
 
 test('resolveSignalSource & canPersistRealHardware enforce strict real-hardware-only persistence', () => {
   // Simulator mode: always SIMULATOR, NEVER persists
@@ -342,4 +343,18 @@ test('CSV builders embed provenance/SQI audit metadata and escape quotes cleanly
     ]
   });
   assert.ok(recCsv.includes('"POLAR_H10_PMD","GATED","64","48","31.2"'));
+});
+
+test('the wavelet bands split the energy of the ECG by frequency', () => {
+  const share = (hz: number) => {
+    const wave = Array.from({ length: 700 }, (_, i) => 5 + 0.4 * Math.sin((2 * Math.PI * hz * i) / 130));
+    const { d3Energy, d4Energy, a4Energy, totalEnergy } = WaveletAnalyzer.analyze(wave);
+    // The constant offset is no energy; a sine of 0.4 mV carries 0.08 mV squared
+    assert.ok(Math.abs(totalEnergy - 0.08) < 0.004, `${hz} Hz: ${totalEnergy}`);
+    return [d3Energy, d4Energy, a4Energy].map(e => e / totalEnergy);
+  };
+  const largest = (a: number[]) => a.indexOf(Math.max(...a));
+  assert.deepEqual([share(11), share(5.6), share(1)].map(largest), [0, 1, 2]);
+  assert.ok(share(1)[2] > 0.9);
+  assert.equal(WaveletAnalyzer.analyze(new Array(100).fill(1)).totalEnergy, 0);
 });

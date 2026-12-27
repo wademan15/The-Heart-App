@@ -50,7 +50,6 @@ export interface VascularTransitModuleProps {
   diagnostics?: DiagnosticsMetrics;
   sanitizerReport?: SanitizerReport;
   isCameraActive?: boolean;
-  mlConfidence?: number;
   /** sys <= 0 clears the anchor; anchorPat pins the reference pulse arrival time. */
   onCalibrate?: (sys: number, dia: number, anchorPat?: number) => void;
   onToggleCamera?: () => void;
@@ -216,7 +215,6 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   diagnostics,
   sanitizerReport,
   isCameraActive = false,
-  mlConfidence = 0,
   onCalibrate,
   onToggleCamera,
   epochRejected,
@@ -376,7 +374,6 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   const rawSqi = finiteNum(metrics.ppgSignalQuality);
   const rawPerfusion = finiteNum(metrics.perfusionIndex);
   const rejectedPct = finiteNum(metrics.rejectedBeatPct);
-  const conf = finiteNum(mlConfidence);
   const liveBeats = metrics.pttBeats || [];
   const cameraState = metrics.cameraState || 'OFF';
   const thermalState = metrics.thermalState || 'NORMAL';
@@ -1496,9 +1493,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     }
     return `SQI ${Math.round(sqi)}% · PI ${perfusion.toFixed(1)}% · ${
       pepMeasured ? `R-AO ${Math.round(pep)} ms (SCG)` : 'R-AO Unmeasured (PAT Proxy)'
-    } · ${effectiveSimulating ? 'SIMULATED MODEL' : effectiveConnected ? 'LIVE HARDWARE' : 'NO STRAP'}${
-      conf > 0 ? ` · Model ${Math.round(conf)}%` : ''
-    }${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;
+    } · ${effectiveSimulating ? 'SIMULATED MODEL' : effectiveConnected ? 'LIVE HARDWARE' : 'NO STRAP'}${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;
   }, [
     gate,
     isIntuitive,
@@ -1508,7 +1503,6 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     perfusion,
     effectiveSimulating,
     effectiveConnected,
-    conf,
     rejectedPct
   ]);
 

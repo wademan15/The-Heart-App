@@ -19,9 +19,9 @@ import {
 } from './signalProcessing.ts';
 import { BreathTracker } from './breathRate.ts';
 import { EcgProcessor } from './ecgDsp.ts';
-import { VibeCodeEngine } from './machineLearning.ts';
+import { countOddShapes } from './loopDsp.ts';
 import { computeResilienceMSE, resetResilienceMSE } from './complexity.ts';
-import { MicroLSTM } from './oracle.ts';
+import { forecastNextBeat, NO_FORECAST } from './oracle.ts';
 import {
   computeSyntropyMetrics,
   computeHvmbMetrics,
@@ -76,7 +76,6 @@ import type {
   IciPrecisionMetrics,
   MaestriNonlinearMetrics,
   MbdCplMetrics,
-  OracleMetrics,
   TakensInfoFlowMetrics,
   TuningSystem,
   VoiceMetrics,
@@ -84,7 +83,6 @@ import type {
 } from '../types';
 
 export interface BeatPipelineState {
-  ml: VibeCodeEngine;
   hemo: HemodynamicAnalyzer;
   carrier: CarrierWaveAnalyzer;
   twa: TwaAnalyzer;
@@ -99,7 +97,6 @@ export interface BeatPipelineState {
   /** Recent readings from the averaged beat. The median is shown, so one odd reading cannot jump on screen. */
   ecgReadings: { t: number; qrsMs: number | null; qrsLeadMs: number | null; qtcMs: number | null }[];
   breath: BreathTracker;
-  oracle: MicroLSTM;
   tvAr: RecursiveTvArTracker;
   cimva: CimvaCsdEngine;
   hysteresis: { hr: number; hrv: number }[];
@@ -148,7 +145,6 @@ export function createBeatPipelineState(
   onRPeakDetected?: (rPeakMs: number, amp: number) => void
 ): BeatPipelineState {
   const state: BeatPipelineState = {
-    ml: new VibeCodeEngine(),
     hemo: new HemodynamicAnalyzer(),
     carrier: new CarrierWaveAnalyzer(),
     twa: new TwaAnalyzer(),
@@ -160,7 +156,6 @@ export function createBeatPipelineState(
     lastPmdRPeakMs: 0,
     ecgReadings: [],
     breath: new BreathTracker(),
-    oracle: new MicroLSTM(),
     tvAr: new RecursiveTvArTracker(8, 0.96),
     cimva: new CimvaCsdEngine(),
     hysteresis: [],
@@ -200,7 +195,6 @@ export function resetBeatPipelineState(
   state: BeatPipelineState,
   onRPeakDetected?: (rPeakMs: number, amp: number) => void
 ): void {
-  state.ml = new VibeCodeEngine();
   state.hemo = new HemodynamicAnalyzer();
   state.carrier = new CarrierWaveAnalyzer();
   state.twa = new TwaAnalyzer();
@@ -213,7 +207,6 @@ export function resetBeatPipelineState(
   state.lastPmdRPeakMs = 0;
   state.ecgReadings = [];
   state.breath.reset();
-  state.oracle.reset();
   state.tvAr.reset();
   state.cimva.reset();
   state.hysteresis = [];
@@ -354,7 +347,6 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     tuningSystem,
     state.kinematic,
     rawEcgBuffer,
-    0,
     state.carrier.rWaveAmps,
     state.hemo,
     state.hysteresis,
@@ -405,6 +397,11 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const qtc = medianReading(state.ecgReadings.map(r => r.qtcMs));
   const qrsDuration = medianReading(state.ecgReadings.map(r => r.qrsMs));
   results.diagnostics.ecgBreathBpm = ecgBreathBpm;
+  if (results.diagnostics.wavelet?.totalEnergy) {
+    results.diagnostics.oddBeats = ecgA
+      ? countOddShapes(state.ecgProc.t, state.ecgProc.ana, state.ecgProc.peaks)
+      : undefined;
+  }
 
   // The chest push is timed from the R peak; the pre-ejection period begins with the QRS, some 40 ms sooner
   const valveDelay = state.kinematic.valveDelayMs;
@@ -441,14 +438,6 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.carrierState = cw.state;
     state.twa.setFixedRate(telemetryMeta?.source === 'SIMULATOR' ? 130 : 0);
     results.diagnostics.twa = state.twa.getMetrics();
-  }
-
-  // Optical PPG signal quality / trend confidence (never fabricates uncalibrated mmHg BP)
-  let mlResult = { systolic: 0, diastolic: 0, confidence: 0 };
-  if (caps.vascular && results.diagnostics.hemo) {
-    const h = results.diagnostics.hemo;
-    const pttHistory = state.hemo.getPttHistory();
-    mlResult = state.ml.infer(pttHistory, bpm, h.stiffnessIndex, h.ppgSignalQuality);
   }
 
   // Zero Point (fed sample-rate-invariant windowed ACC RMS)
@@ -490,15 +479,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     }
   }
 
-  // Oracle (MicroLSTM + Inverse Gaussian Point-Process probabilistic forecast on cleanNn)
-  let oracleResult: OracleMetrics = { nextBeatMs: 800, confidence: 0 };
-  if (caps.oracle && cleanNn.length >= 2) {
-    const lastRR = cleanNn[cleanNn.length - 1];
-    const prevRR = cleanNn[cleanNn.length - 2];
-    const inputDeltaSec = (lastRR - prevRR) / 1000;
-    state.oracle.predict(inputDeltaSec);
-    oracleResult = state.oracle.predictInverseGaussian(lastRR);
-  }
+  const oracleResult = caps.oracle ? forecastNextBeat(cleanNn) : NO_FORECAST;
 
   // Frontier Biophysics Models (Dual-Lens) on Kamath-cleaned NN intervals
   const syntropy = computeSyntropyMetrics(
@@ -522,7 +503,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.meanRr,
     results.diagnostics.coherenceScore,
     results.diagnostics.contractility,
-    results.diagnostics.carrierIntegrity,
+    ecgA?.template?.cancelled ?? 0,
     {
       pepMs: results.diagnostics.pepLatency,
       valveCrispness: results.diagnostics.seismic?.valveCrispness,
@@ -836,7 +817,6 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     syntropy,
     hvmb,
     heartDna,
-    mlConfidence: mlResult.confidence,
     zeroPoint: zp || OFFLINE_ZERO_POINT,
     carrier: cw,
     oracle: oracleResult,

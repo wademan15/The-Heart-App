@@ -237,10 +237,7 @@ function decorateRow(
   let label = r.label;
   let desc = r.desc;
   if (lens === 'INTUITIVE' && INTUITIVE_COPY[r.key]) {
-    label = INTUITIVE_COPY[r.key].label;
-    if (!classified.isWarmup && !classified.noSource) {
-      desc = INTUITIVE_COPY[r.key].desc;
-    }
+    ({ label, desc } = INTUITIVE_COPY[r.key]);
   }
 
   return {
@@ -552,7 +549,7 @@ function buildSections(
         {
           key: 'cpc',
           label: 'Cardiopulmonary Coherence',
-          val: specVal(fmt((metrics.cpcCoherence || 0) * 100, 0)),
+          val: specVal(fmt(metrics.cpcCoherence, 0)),
           unit: specReady ? '%' : undefined,
           isWarmup: !isOffline && !specReady,
           desc: !isOffline && !specReady ? `Warming up (${rrCount}/30 beats)` : 'Heart-Respiration Cross-Spectral Lock',
@@ -563,11 +560,13 @@ function buildSections(
           key: 'wavelet_bands',
           label: 'ECG Haar Wavelet (D3 / D4 / A4)',
           val:
-            isOffline || !metrics.wavelet
+            isOffline || !metrics.wavelet || metrics.wavelet.totalEnergy <= 0
               ? '--'
-              : `${fmt(metrics.wavelet.d3Energy, 2)} / ${fmt(metrics.wavelet.d4Energy, 2)} / ${fmt(metrics.wavelet.a4Energy, 2)}`,
-          unit: !isOffline && metrics.wavelet ? 'mV²' : undefined,
-          desc: '130 Hz ECG Sub-Bands: 16-32 Hz / 8-16 Hz / 0-8 Hz',
+              : [metrics.wavelet.d3Energy, metrics.wavelet.d4Energy, metrics.wavelet.a4Energy]
+                  .map(e => fmt((100 * e) / metrics.wavelet!.totalEnergy, 0))
+                  .join(' / '),
+          unit: !isOffline && metrics.wavelet && metrics.wavelet.totalEnergy > 0 ? '%' : undefined,
+          desc: 'Share of ECG energy, last 4 s: 8-16 Hz / 4-8 Hz / 0-4 Hz',
           glossaryId: 'd3'
         }
       ]
@@ -814,11 +813,11 @@ function buildSections(
           glossaryId: 'sway_freq'
         },
         {
-          key: 'gait_sym',
-          label: 'Gait Harmonic Symmetry',
-          val: hasGait ? fmt(metrics.gait?.symmetryIndex, 0) : '--',
-          unit: '%',
-          desc: hasGait ? `Cadence ${fmt(metrics.gait?.cadence, 0)} spm` : 'No active walking cadence',
+          key: 'cadence',
+          label: 'Step Cadence',
+          val: hasGait ? fmt(metrics.gait?.cadence, 0) : '--',
+          unit: 'spm',
+          desc: hasGait ? 'Strongest chest bounce, 1.2-3.5 Hz' : 'No steady steps',
           glossaryId: 'gait'
         },
         {
@@ -851,8 +850,8 @@ function buildSections(
         {
           key: 'hvmb_scalar',
           label: 'HVMB Scalar Cancellation',
-          val: hasHvmb ? fmt(hvmb?.scalarCancellationIndex, 1) : '--',
-          unit: hasHvmb ? '%' : undefined,
+          val: hasHvmb && hvmb!.scalarCancellationIndex > 0 ? fmt(hvmb!.scalarCancellationIndex, 1) : '--',
+          unit: hasHvmb && hvmb!.scalarCancellationIndex > 0 ? '%' : undefined,
           isWarmup: !isOffline && !hasHvmb,
           desc: isOffline ? 'NO SIGNAL' : `Mobius State: ${hvmb?.mobiusState || 'CALIBRATING'}`,
           tone: hasHvmb ? 'violet' : 'default',
@@ -921,7 +920,7 @@ function buildSections(
           isWarmup: !isOffline && (!heartDna || heartDna.dominantMode === 'CALIBRATING'),
           desc: isOffline
             ? 'NO SIGNAL'
-            : `Measured Phi Ratio ${fmt(heartDna?.measuredPhiRatio, 3)} (${heartDna?.dominantMode || 'CALIBRATING'})`,
+            : `${heartDna && heartDna.measuredPhiRatio > 0 ? `Measured Phi Ratio ${fmt(heartDna.measuredPhiRatio, 3)}` : 'No wave near 1.618 x f0'} (${heartDna?.dominantMode || 'CALIBRATING'})`,
           tone: isOffline || !heartDna || heartDna.dominantMode === 'CALIBRATING' ? 'default' : 'amber',
           glossaryId: 'dna_phi'
         },
@@ -1049,7 +1048,7 @@ function buildSections(
           label: 'MBD + CPL LF / HF Ridge IF',
           val:
             !isOffline && metrics.mbdCpl?.ready
-              ? `${fmt(metrics.mbdCpl.currentLfHz, 3)} / ${fmt(metrics.mbdCpl.currentHfHz, 3)}`
+              ? [metrics.mbdCpl.currentLfHz, metrics.mbdCpl.currentHfHz].map(hz => (hz > 0 ? fmt(hz, 3) : '--')).join(' / ')
               : '-- / --',
           unit: !isOffline && metrics.mbdCpl?.ready ? 'Hz' : undefined,
           isWarmup: !isOffline && !metrics.mbdCpl?.ready,
@@ -2056,7 +2055,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
       ? 'Warning: artifact rate exceeds 20 percent.'
       : '';
     const cpcPart = warmup.spectralReady
-      ? `Cardiopulmonary lock ${Math.round((metrics.cpcCoherence || 0) * 100)} percent.`
+      ? `Cardiopulmonary lock ${Math.round(metrics.cpcCoherence || 0)} percent.`
       : '';
 
     if (chimeOn) {

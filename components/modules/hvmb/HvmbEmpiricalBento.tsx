@@ -862,19 +862,19 @@ export const HvmbEmpiricalBento: React.FC<HvmbEmpiricalBentoProps> = ({
 
       <MetricReadout
         label={copy.scalarLabel}
-        value={showLiveMetrics ? hvmb.scalarCancellationIndex.toFixed(0) : '--'}
+        value={showLiveMetrics && hvmb.scalarCancellationIndex > 0 ? hvmb.scalarCancellationIndex.toFixed(0) : '--'}
         unit="%"
         sublabel={
           !showLiveMetrics
             ? !warmup.hasActiveSignal
               ? copy.stateStandby
-              : `${warmup.warmupPct}%`
+              : copy.stateWarmup
             : currentStreakSec > 0
               ? `${stateMeta.label} · ${fmtDuration(currentStreakSec)}`
               : stateMeta.label
         }
         tooltip={copy.scalarTip}
-        provenance={provenance.scalarProvenance}
+        provenance={provenance.ecgProvenance}
         accentColor={stateMeta.color}
         isDarkMode={isDarkMode}
       />
@@ -887,8 +887,8 @@ export const HvmbEmpiricalBento: React.FC<HvmbEmpiricalBentoProps> = ({
       classicalTitle="DT-MRI Transmural Helical Architecture & Ventricular Mechanics"
       classicalBody="Poveda et al. (2013) used diffusion tensor MRI (DT-MRI) multiresolution tractography to show a continuous biventricular helical myocardial architecture whose fiber helix angle rotates smoothly across the wall from -60° (subepicardium) through 0° (mid-wall) to +60° (subendocardium), crossing at ~120° across the interventricular septum. Electrical excitation sweeps first down the His-Purkinje network during the ECG QRS window, driving basal IVC narrowing, systolic wringing (apex CCW, base CW, base descent toward apex), and elastic recoil during IVR. Connected Polar H10 ECG + 3-axis SCG directly measure QTc/QRS and PEP timing, whereas apical twist degrees and LVET remain forward biomechanical models rather than direct cardiac MRI or speckle-tracking echocardiography."
       classicalFormula="alpha_helix(wall) in [-60° Epi -> 0° Mid -> +60° Endo] · QTcF = QT / RR^(1/3) · Twist_net = theta_apex(CCW) - theta_base(CW)"
-      frontierTitle="Torrent-Guasp HVMB & Optional Exploratory Scalar Vortex"
-      frontierBody="Francisco Torrent-Guasp’s anatomical dissection unfolds the continuous biventricular myocardium into a single folded band (Right Basal -> Left Basal -> Descending -> Ascending) linking pulmonary and aortic fibrous roots, with Gerald Buckberg’s model linking residual ascending-band recoil to active IVR diastolic suction. As an optional exploratory overlay (toggled off by default and explicitly tagged EXPLORATORY), Oschman & Oschman (2015) speculate that counter-wound +/-60° helical depolarization currents partially cancel far-field vectors in a caduceus-like geometry."
+      frontierTitle="Torrent-Guasp HVMB & Scalar Vortex"
+      frontierBody="Francisco Torrent-Guasp’s anatomical dissection unfolds the continuous biventricular myocardium into a single folded band (Right Basal -> Left Basal -> Descending -> Ascending) linking pulmonary and aortic fibrous roots, with Gerald Buckberg’s model linking residual ascending-band recoil to active IVR diastolic suction. The Scalar Torus overlay follows Oschman & Oschman (2015): counter-wound +/-60° helical depolarization currents partially cancel in the far field, in a caduceus-like geometry."
       frontierCitation="Poveda F, Gil D, Marti E et al. (2013), Rev Esp Cardiol 66(10):782-790 · Torrent-Guasp et al. (2001), J Thorac Cardiovasc Surg · Buckberg (2002)"
       isDarkMode={isDarkMode}
     />

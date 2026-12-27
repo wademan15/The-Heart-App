@@ -1366,11 +1366,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           consonance: st.smoothConsonance,
           voiceLevel: st.smoothVoiceLevel,
           voiceFormant: st.smoothVoiceFormant,
-          oraclePhase: clamp(
-            p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5,
-            0,
-            1
-          ),
+          oraclePhase: clamp(st.beatPhase, 0, 1),
           neuroCap: st.smoothNeuroCap,
           interoStars: st.interoStars,
           interoArcFlash: st.interoArcFlash,
@@ -1431,11 +1427,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         frame.consonance = st.smoothConsonance;
         frame.voiceLevel = st.smoothVoiceLevel;
         frame.voiceFormant = st.smoothVoiceFormant;
-        frame.oraclePhase = clamp(
-          p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5,
-          0,
-          1
-        );
+        frame.oraclePhase = clamp(st.beatPhase, 0, 1);
         frame.neuroCap = st.smoothNeuroCap;
         frame.interoStars = st.interoStars;
         frame.interoArcFlash = st.interoArcFlash;

@@ -5,6 +5,7 @@ import {
   computeGeometricExtras,
   computeHeartRateTurbulence,
   detectPrvHrvDivergence,
+  bandLimitedPeak,
   parabolicRPeakFit,
   reconstructBeatsKamath,
 } from '../services/beatReconstruction.ts';
@@ -61,6 +62,24 @@ test('Pagani parabolic R-peak vertex fit recovers exact sub-sample peak timing b
   // Disabled when sampleRateHz >= 250
   const nativeFit = parabolicRPeakFit(y(-1), y(0), y(1), 1000, 250);
   assert.equal(nativeFit.applied, false);
+});
+
+test('the height of a QRS does not depend on where the samples fell', () => {
+  // A narrow R wave with its S wave, sampled at 130 Hz from ten different starting points
+  const qrs = (ms: number) => Math.exp(-0.5 * (ms / 10) ** 2) - 0.3 * Math.exp(-0.5 * ((ms - 28) / 11) ** 2);
+  const heights = (read: (y: number[], shift: number) => number) =>
+    Array.from({ length: 10 }, (_, k) => {
+      const shift = k / 10 - 0.5;
+      return read(Array.from({ length: 9 }, (_, i) => qrs(((i - 4 - shift) * 1000) / 130)), shift);
+    });
+  const spread = (a: number[]) => (Math.max(...a) - Math.min(...a)) / Math.max(...a);
+  const between = heights(y => bandLimitedPeak(y, 4).value);
+  const parabola = heights(y => parabolicRPeakFit(y[3], y[4], y[5], 0, 130).refinedAmp);
+  assert.ok(spread(between) < 0.01, `${spread(between)}`);
+  assert.ok(spread(parabola) > 3 * spread(between));
+  for (const [k, error] of heights((y, shift) => bandLimitedPeak(y, 4).offset - shift).entries()) {
+    assert.ok(Math.abs(error) < 0.1, `start ${k}: ${error}`);
+  }
 });
 
 test('Schäfer & Vagedes optical PRV-vs-HRV guardrail flags PTT-jitter inflation', () => {

@@ -720,7 +720,7 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
 
               <MetricReadout
                 label={plain ? 'Heart-Breath Sync' : 'Mayer Peak & CPC Lock'}
-                value={isOffline || !warmup.spectralReady ? '--' : fmt((snapMetrics.cpcCoherence || 0) * 100, 0)}
+                value={isOffline || !warmup.spectralReady ? '--' : fmt(snapMetrics.cpcCoherence, 0)}
                 unit={isOffline || !warmup.spectralReady ? undefined : '%'}
                 provenance={kpiProvenance('cpc', 'MODEL')}
                 sublabel={

@@ -435,7 +435,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         <IntuitiveBentoCard
           title="SPIRAL FLOW"
-          caption="Blends spiral muscle harmony, estimated tip twist, and upper-to-lower squeeze balance."
+          caption="Half is how alike your heartbeats are, half is how evenly they ride your breath."
           isDarkMode={isDarkMode}
           rightHeader={
             <span
@@ -460,31 +460,25 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
           </div>
 
           <div className="flex flex-col gap-2 text-[11px]">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <span className={subtleText}>Twist Strength</span>
-                <span className={`font-semibold tabular-nums ${headingText}`}>{summary.twistStrengthPct}%</span>
+            {(
+              [
+                ['Beats Alike', summary.beatsAlikePct, isDarkMode ? 'bg-sky-400' : 'bg-sky-600'],
+                ['Riding Your Breath', summary.breathWavePct, isDarkMode ? 'bg-teal-400' : 'bg-teal-600']
+              ] as const
+            ).map(([label, pct, color]) => (
+              <div key={label}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className={subtleText}>{label}</span>
+                  <span className={`font-semibold tabular-nums ${headingText}`}>{pct === null ? '--' : `${pct}%`}</span>
+                </div>
+                <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${color}`}
+                    style={{ width: `${pct ?? 0}%` }}
+                  />
+                </div>
               </div>
-              <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${isDarkMode ? 'bg-sky-400' : 'bg-sky-600'}`}
-                  style={{ width: `${summary.twistStrengthPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <span className={subtleText}>Squeeze-Refill Balance</span>
-                <span className={`font-semibold tabular-nums ${headingText}`}>{summary.balanceFitPct}%</span>
-              </div>
-              <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${isDarkMode ? 'bg-teal-400' : 'bg-teal-600'}`}
-                  style={{ width: `${summary.balanceFitPct}%` }}
-                />
-              </div>
-            </div>
+            ))}
           </div>
 
           <SegmentedReserveBar

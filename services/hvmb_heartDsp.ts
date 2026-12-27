@@ -37,6 +37,7 @@ export interface HvmbMetricsInput {
   apicalTwistDeg: number;
   basalCoilRatio: number;
   scalarCancellationIndex: number;
+  spiralFlow: number;
   pepMs?: number;
   lvetMs?: number;
   shearThrustRatio?: number;
@@ -427,7 +428,6 @@ export function evaluateHvmbWarmup(input: {
   };
 }
 
-export type HvmbProvenanceTag = 'MEASURED' | 'MODEL' | 'EXPLORATORY';
 export type HvmbProvenanceMode =
   | 'POLAR_ECG_SCG'
   | 'POLAR_ECG_ONLY'
@@ -442,7 +442,6 @@ export interface HvmbProvenanceReport {
   pepProvenance: 'MEASURED' | 'MODEL';
   twistProvenance: 'MODEL';
   loopBalanceProvenance: 'MODEL';
-  scalarProvenance: 'EXPLORATORY';
   isRealHardware: boolean;
   hasMeasuredEcg: boolean;
   hasMeasuredScg: boolean;
@@ -453,7 +452,6 @@ export interface HvmbProvenanceReport {
  * - NEVER labels simulated or disconnected signals as Polar H10 MEASURED.
  * - Apical twist and basal/apical loop ratio are ALWAYS MODEL (true direct twist
  *   requires cardiac MRI or speckle-tracking echocardiography).
- * - Scalar Cancellation Index is ALWAYS EXPLORATORY.
  */
 export function resolveHvmbProvenance(input: {
   isConnected?: boolean;
@@ -504,7 +502,6 @@ export function resolveHvmbProvenance(input: {
     pepProvenance: hasMeasuredScg ? 'MEASURED' : 'MODEL',
     twistProvenance: 'MODEL',
     loopBalanceProvenance: 'MODEL',
-    scalarProvenance: 'EXPLORATORY',
     isRealHardware,
     hasMeasuredEcg,
     hasMeasuredScg
@@ -532,16 +529,16 @@ export function stepHvmbCoherentHysteresis(
     isWarmedUp: boolean;
     sqiGated: boolean;
     mobiusState: HvmbMobiusState;
-    scalarCancellationIndex: number;
+    spiralFlow: number;
   }
 ): HvmbCoherentLockState {
   if (!input.hasFreshData || !input.isWarmedUp || input.sqiGated) {
     return { locked: false, pending: 0 };
   }
 
-  const idx = Number.isFinite(input.scalarCancellationIndex) ? input.scalarCancellationIndex : 0;
-  const enterCond = input.mobiusState === 'PHASE_CONJUGATE' && idx >= 72;
-  const stayCond = idx >= 64 && input.mobiusState !== 'TURBULENT_VORTEX' && input.mobiusState !== 'CALIBRATING';
+  const flow = Number.isFinite(input.spiralFlow) ? input.spiralFlow : 0;
+  const enterCond = input.mobiusState === 'PHASE_CONJUGATE' && flow >= 72;
+  const stayCond = flow >= 64 && input.mobiusState !== 'TURBULENT_VORTEX' && input.mobiusState !== 'CALIBRATING';
   const wantLocked = prev.locked ? stayCond : enterCond;
 
   if (wantLocked === prev.locked) {

@@ -352,17 +352,15 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         footer: isIntuitive
           ? undefined
           : () =>
-              diagnostics.wavelet ? (
+              diagnostics.oddBeats && diagnostics.oddBeats.beats >= 5 ? (
                 <div className={smallBannerCls(isDarkMode)}>
                   <span>
-                    Wavelet Ectopic / PVC Morphology Index:{' '}
-                    <strong className={diagnostics.wavelet.pvcIndex > 0.35 ? 'text-amber-400' : 'text-emerald-400'}>
-                      {(diagnostics.wavelet.pvcIndex * 100).toFixed(1)}%
+                    Aberrant QRS Morphology:{' '}
+                    <strong className={diagnostics.oddBeats.odd > 0 ? 'text-amber-400' : 'text-emerald-400'}>
+                      {diagnostics.oddBeats.odd} of the last {diagnostics.oddBeats.beats} beats
                     </strong>
                   </span>
-                  <span className="text-slate-500">
-                    D3 {diagnostics.wavelet.d3Energy.toFixed(1)} · D4 {diagnostics.wavelet.d4Energy.toFixed(1)} · A4 {diagnostics.wavelet.a4Energy.toFixed(1)}
-                  </span>
+                  <span className="text-slate-500">r &lt; 0.8 against the common beat, or height off by 40%</span>
                 </div>
               ) : null
       }
@@ -662,7 +660,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
             ml ? (
               <div className={smallBannerCls(isDarkMode)}>
                 <span>
-                  {`Raw Signal ML Kinematics: ZCR(ACC ${ml.zcrAcc.toFixed(2)} / ECG ${ml.zcrEcg.toFixed(2)}) · Kurt(ACC ${ml.kurtosisAcc.toFixed(2)} / ECG ${ml.kurtosisEcg.toFixed(2)})`}
+                  {`Raw Signal Shape: ZCR(ACC ${ml.zcrAcc.toFixed(2)} / ECG ${ml.zcrEcg.toFixed(2)}) · Kurt(ACC ${ml.kurtosisAcc.toFixed(2)} / ECG ${ml.kurtosisEcg.toFixed(2)})`}
                 </span>
                 <span className="text-slate-500">
                   {`Skew(${ml.skewAcc.toFixed(2)} / ${ml.skewEcg.toFixed(2)}) · Jerk ${ml.jerkMetric.toFixed(2)}`}

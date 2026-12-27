@@ -120,11 +120,18 @@ const WAVES: Wave[] = [
   { mv: 1.25, at: 0, rise: 9.5, fall: 9.5 }, // R
   { mv: -0.3, at: 24, rise: 7.5, fall: 7.5 } // S
 ];
+/** An extra beat starts in the muscle itself: no P wave, a wide QRS, and its T wave upside down. */
+const EXTRA_BEAT: Wave[] = [
+  { mv: 1.45, at: 0, rise: 24, fall: 26 },
+  { mv: -0.55, at: 85, rise: 24, fall: 30 }
+];
 /** The QRS starts this long before the R peak. */
 const QRS_LEAD_MS = 40;
 /** QT at one beat a second; it follows the heart rate of the last half minute, not each breath. */
 const QTC_MS = 398;
 const QT_LAG_SEC = 30;
+/** With "Skipped beats", this beat of every round is the extra one. */
+const EXTRA_BEAT_NR = 23;
 /** Bend of a wave: the tangent of its falling side meets the line two widths after the top. */
 const T_WAVE = { mv: 0.34, rise: 48, fall: 32 };
 
@@ -310,10 +317,10 @@ export class BioSimEngine {
     // Synthetic PVC + compensatory pause + Heart Rate Turbulence rebound for PVC_ECTOPIC_STRESS
     let pvcHrOffset = 0;
     if (isPvcStress) {
-      if (this.pvcCycleBeat === 22) {
+      if (this.pvcCycleBeat === EXTRA_BEAT_NR - 1) {
         // Premature ventricular contraction (~32% shorter coupling interval => higher instantaneous rate)
         pvcHrOffset = 34;
-      } else if (this.pvcCycleBeat === 23) {
+      } else if (this.pvcCycleBeat === EXTRA_BEAT_NR) {
         // Compensatory pause (~32% longer RR => slower instantaneous rate)
         pvcHrOffset = -24;
       } else if (this.pvcPostReboundBeats > 0) {
@@ -340,7 +347,7 @@ export class BioSimEngine {
       this.sinceR = this.theta / angularVelocity;
       this.qtMs = QTC_MS * Math.cbrt(this.slowRr) + (Math.random() - 0.5) * 6;
       if (isPvcStress) {
-        this.pvcCycleBeat = (this.pvcCycleBeat + 1) % 24;
+        this.pvcCycleBeat = (this.pvcCycleBeat + 1) % (EXTRA_BEAT_NR + 1);
         if (this.pvcCycleBeat === 0) this.pvcPostReboundBeats = 15;
         else if (this.pvcPostReboundBeats > 0) this.pvcPostReboundBeats--;
       } else {
@@ -353,8 +360,11 @@ export class BioSimEngine {
     const afterR = this.sinceR * 1000;
     const toNextR = ((this.theta < 0 ? this.theta : this.theta - 2 * Math.PI) / angularVelocity) * 1000;
     const tTop = this.qtMs - QRS_LEAD_MS - 2 * T_WAVE.fall;
-    let z0 = wave({ ...T_WAVE, at: tTop }, afterR);
-    for (const w of WAVES) z0 += wave(w, afterR) + wave(w, toNextR);
+    const extra = this.pvcCycleBeat === EXTRA_BEAT_NR;
+    const extraNext = this.pvcCycleBeat === EXTRA_BEAT_NR - 1;
+    let z0 = wave({ ...T_WAVE, mv: extra ? -T_WAVE.mv : T_WAVE.mv, at: tTop }, afterR);
+    for (const w of extra ? EXTRA_BEAT : WAVES) z0 += wave(w, afterR);
+    for (const w of extraNext ? EXTRA_BEAT : WAVES) z0 += wave(w, toNextR);
     // Each breath lifts and turns the heart a little under the electrodes
     z0 *= 1 + 0.04 * Math.sin(this.breathPhase) * respDamp;
 

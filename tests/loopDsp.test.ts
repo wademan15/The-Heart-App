@@ -9,6 +9,7 @@ import {
   LOOP_WARMUP_MIN_BEATS,
   R_INDEX,
   buildLoopCsvExport,
+  commonBeat,
   computeAxisSpreadDeg,
   computeLoopShapeExtended,
   createLoopPlayheadState,
@@ -223,6 +224,22 @@ test('AdaptiveLoopTracker extracts beats cleanly, avoids fake 100% on beat #1, a
   assert.equal(tracker.beats.length, 0);
   assert.equal(tracker.sampleCount, 0);
   assert.equal(tracker.lastArrivalWallMs, 0);
+});
+
+test('the yardstick is the shape most beats have, whatever came first', () => {
+  const beat = (width: number, height = 1) =>
+    Float32Array.from({ length: BEAT_POINTS }, (_, k) => {
+      const ms = (k - R_INDEX) * GRID_STEP_MS;
+      return height * (Math.exp(-0.5 * (ms / width) ** 2) - 0.3 * Math.exp(-0.5 * ((ms - 3 * width) / width) ** 2));
+    });
+  const top = (b: Float32Array | null) => Math.max(...b!);
+  // A wide first beat stays the odd one out
+  assert.ok(Math.abs(top(commonBeat([beat(30, 2), beat(10), beat(10.4), beat(9.8)])) - 1) < 0.05);
+  // An extra beat after every normal one: the heart's own is the one with the steep QRS
+  const pairs = [beat(10), beat(30, 2), beat(10), beat(30, 2)];
+  assert.ok(Math.abs(top(commonBeat(pairs)) - 1) < 0.05);
+  assert.ok(Math.abs(top(commonBeat(pairs.slice(0, 3).concat(beat(10)))) - 1) < 0.05);
+  assert.equal(commonBeat([]), null);
 });
 
 test('AdaptiveLoopTracker ghost-tail guard ignores leftover tail samples after source reset', () => {

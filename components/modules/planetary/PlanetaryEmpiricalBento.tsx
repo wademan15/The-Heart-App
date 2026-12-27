@@ -618,7 +618,7 @@ export const PlanetaryEmpiricalBento: React.FC<PlanetaryEmpiricalBentoProps> = (
           isDarkMode={isDarkMode}
         />
         <MetricReadout
-          label="Schumann Lock Score"
+          label="Schumann Tuning"
           value={props.schumannRef ? Math.round(props.schumannRef.score) : '--'}
           unit={props.schumannRef ? '/100' : undefined}
           sublabel={

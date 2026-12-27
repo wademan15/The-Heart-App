@@ -259,6 +259,7 @@ test('extractRrTachogram, extractEdrCurve, computeCaliperMeasurements, and compu
     offsets: [-100, 0, 100, 240],
     values: [0.05, 1.25, 0.05, 0.35],
     nBeats: 10,
+    cancelled: 0.95,
     rrMs: 850,
     fid: { pOnset: null, pPeak: null, qrsOnset: -40, rPeak: 0, qrsOffset: 40, tPeak: 240, tEnd: 340 },
     iso: 0.05

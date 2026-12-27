@@ -1,7 +1,7 @@
 import { fillWrappedCentered } from '../../services/canvasText';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Move } from 'lucide-react';
-import { BreathPhase, GaitMetrics, SomaticMetrics } from '../../types';
+import { BreathPhase } from '../../types';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { CanvasDrawContext } from '../shared/CanvasStage';
 import {
@@ -65,10 +65,8 @@ interface BiomechanicalFieldModuleProps {
   index: number;
   /** Raw chest ACC stream (preferred). */
   accBuffer?: React.MutableRefObject<RawAccSample[]>;
-  gait?: GaitMetrics;
   postureAngle: number;
   microTremor?: number;
-  somaticMetrics?: SomaticMetrics;
   accData?: AccSummary;
   isSimulating?: boolean;
   isConnected?: boolean;
@@ -263,10 +261,8 @@ function traceSmooth2DPath(
  */
 export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> = ({
   accBuffer,
-  gait: _gait,
   postureAngle: _postureAngle,
   microTremor: _microTremor,
-  somaticMetrics: _somaticMetrics,
   accData: _accData,
   isSimulating = false,
   isConnected,

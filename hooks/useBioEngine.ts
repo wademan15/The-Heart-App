@@ -7,6 +7,7 @@ import {
   EMPTY_BENTOV_ANALYSIS,
   resetBentovCache
 } from '../services/bentovDsp';
+import { NO_FORECAST } from '../services/oracle';
 import { PolarPmdStats } from '../services/polarPmd';
 import {
   CimvaPersonalBaseline,
@@ -37,7 +38,6 @@ import {
   SpectralMetrics,
   AlphaMetrics,
   BaevskyMetrics,
-  SomaticMetrics,
   CarrierWaveMetrics,
   ZeroPointMetrics,
   LorenzMetrics,
@@ -151,9 +151,6 @@ export const useBioEngine = ({
   });
   const [alphaMetrics, setAlphaMetrics] = useState<AlphaMetrics>({
     schumannScore: 0,
-    isLocked: false,
-    brainState: 'CALIBRATING',
-    voiceMessage: 'Waiting...',
     bestLockType: 'NONE',
     bestLockHarmonic: 0,
     targetFreq: 0,
@@ -167,16 +164,6 @@ export const useBioEngine = ({
     mo: 0,
     mxdm: 0,
     zone: 'READY'
-  });
-  const [somaticMetrics, setSomaticMetrics] = useState<SomaticMetrics>({
-    status: 'BUFFERING',
-    progress: 0,
-    currentNoise: 0,
-    noiseRatio: 0,
-    score: 0,
-    state: 'CALIBRATING',
-    message: 'Waiting...',
-    internal: { jerk: 0, tension: 0, kinetic: 0, sway: 0, resp: 0, impulse: 0 }
   });
   const [carrierWaveMetrics, setCarrierWaveMetrics] = useState<CarrierWaveMetrics>({
     status: 'BUFFERING',
@@ -214,7 +201,7 @@ export const useBioEngine = ({
     tuningSystem: 'JUST_INTONATION'
   });
   const [hemoMetrics, setHemoMetrics] = useState<HemodynamicMetrics>(INITIAL_DIAGNOSTICS.hemo!);
-  const [oracleMetrics, setOracleMetrics] = useState<OracleMetrics>({ nextBeatMs: 800, confidence: 0 });
+  const [oracleMetrics, setOracleMetrics] = useState<OracleMetrics>(NO_FORECAST);
   const [syntropyMetrics, setSyntropyMetrics] = useState<SyntropyMetrics>(INITIAL_DIAGNOSTICS.syntropy!);
   const [hvmbMetrics, setHvmbMetrics] = useState<HvmbMetrics>(INITIAL_DIAGNOSTICS.hvmb!);
   const [heartDnaMetrics, setHeartDnaMetrics] = useState<HeartDnaMetrics>(INITIAL_DIAGNOSTICS.heartDna!);
@@ -223,7 +210,6 @@ export const useBioEngine = ({
 
   const [signalHistory, setSignalHistory] = useState<number[]>([]);
   const [waveform, setWaveform] = useState<{ i: number; v: number }[]>(EMPTY_WAVEFORM);
-  const [mlConfidence, setMlConfidence] = useState(0);
   const [status, setStatus] = useState<'IDLE' | 'CALIBRATING' | 'ACTIVE' | 'ERROR'>('IDLE');
   const [mode, setMode] = useState<'WORKER' | 'FALLBACK'>('WORKER');
   const [cimvaBaseline, setCimvaBaseline] = useState<CimvaPersonalBaseline | null>(() =>
@@ -421,33 +407,8 @@ export const useBioEngine = ({
     } else {
       setWaveform(nextSig.map((v: number, i: number) => ({ i, v: Math.round(v * 100) / 100 })));
     }
-    setMlConfidence(r.mlConfidence);
     setZeroPointMetrics(r.zeroPoint);
     setCarrierWaveMetrics(r.carrier);
-    const somaticReady = r.diagnostics.readinessContract
-      ? r.diagnostics.readinessContract.somaticReady
-      : r.diagnostics.somaticState !== 'CALIBRATING';
-    setSomaticMetrics({
-      status: somaticReady ? 'ACTIVE' : 'BUFFERING',
-      progress: somaticReady ? 100 : Math.round((r.diagnostics.readinessContract?.warmupProgress01 ?? 0) * 100),
-      currentNoise: 0,
-      noiseRatio: 0,
-      score: r.diagnostics.somaticScore,
-      state: r.diagnostics.somaticState as any,
-      message: !somaticReady
-        ? 'Awaiting motion sensor...'
-        : r.diagnostics.somaticState === 'TUNED'
-          ? 'Low Tension'
-          : 'Movement Detected',
-      internal: {
-        jerk: r.diagnostics.somaticJerk,
-        tension: 0,
-        kinetic: r.diagnostics.accTotalPower,
-        sway: r.diagnostics.swayFreq,
-        resp: r.diagnostics.mechRespRate,
-        impulse: 0
-      }
-    });
     if (r.diagnostics.hemo) setHemoMetrics(r.diagnostics.hemo);
     if (r.oracle) setOracleMetrics(r.oracle);
     if (r.syntropy || r.diagnostics.syntropy) setSyntropyMetrics(r.syntropy || r.diagnostics.syntropy);
@@ -729,9 +690,6 @@ export const useBioEngine = ({
     });
     setAlphaMetrics({
       schumannScore: 0,
-      isLocked: false,
-      brainState: 'CALIBRATING',
-      voiceMessage: 'Waiting...',
       bestLockType: 'NONE',
       bestLockHarmonic: 0,
       targetFreq: 0,
@@ -740,16 +698,6 @@ export const useBioEngine = ({
       schumannDeviation: 0
     });
     setBaevskyMetrics({ si: 0, amo: 0, mo: 0, mxdm: 0, zone: 'READY' });
-    setSomaticMetrics({
-      status: 'BUFFERING',
-      progress: 0,
-      currentNoise: 0,
-      noiseRatio: 0,
-      score: 0,
-      state: 'CALIBRATING',
-      message: 'Waiting...',
-      internal: { jerk: 0, tension: 0, kinetic: 0, sway: 0, resp: 0, impulse: 0 }
-    });
     setCarrierWaveMetrics({
       status: 'BUFFERING',
       amplitude_mv: 0,
@@ -780,12 +728,11 @@ export const useBioEngine = ({
       rootNote: 'C',
       tuningSystem: tuningSystemRef.current as TuningSystem
     });
-    setOracleMetrics({ nextBeatMs: 800, confidence: 0 });
+    setOracleMetrics(NO_FORECAST);
     setSyntropyMetrics(INITIAL_DIAGNOSTICS.syntropy!);
     setHvmbMetrics(INITIAL_DIAGNOSTICS.hvmb!);
     setHeartDnaMetrics(INITIAL_DIAGNOSTICS.heartDna!);
     setHemoMetrics(INITIAL_DIAGNOSTICS.hemo!);
-    setMlConfidence(0);
     lastRmssdRef.current = 0;
     lastPmdRPeakMsRef.current = 0;
     setLatestRPeak(null);
@@ -940,7 +887,6 @@ export const useBioEngine = ({
     spectralMetrics,
     alphaMetrics,
     baevskyMetrics,
-    somaticMetrics,
     carrierWaveMetrics,
     zeroPointMetrics,
     lorenzMetrics,
@@ -952,7 +898,6 @@ export const useBioEngine = ({
     bentovMetrics,
     signalHistory,
     waveform,
-    mlConfidence,
     oracleMetrics,
     hysteresisHistory,
     rrBufferRef,
