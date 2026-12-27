@@ -701,7 +701,7 @@ class ModuleAudioEngineService {
           sensoryCueEngine.playScheduledTone(Math.min(280, Math.round(intervalMs * 0.34)), 162 + cohNorm * 22, 48, 0);
         } else if (pattern === 'spark_thud') {
           // Crisp electrical QRS "spark" click followed ~95ms later by aortic mechanical "thud"
-          sensoryCueEngine.playScheduledTone(0, 880 + cohNorm * 120, 22, 0);
+          sensoryCueEngine.playScheduledTone(0, 392 + cohNorm * 48, 70, 0);
           sensoryCueEngine.playScheduledTone(95, 118 + cohNorm * 18, 65, 0);
         } else if (pattern === 'soft_tick') {
           sensoryCueEngine.playScheduledTone(0, 220 + cohNorm * 80, 34, 0);

@@ -598,7 +598,7 @@ class SensoryCueEngineService {
     osc.frequency.setValueAtTime(safeFreq, start);
 
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(vol, start + 0.008);
+    gain.gain.linearRampToValueAtTime(vol, start + Math.min(0.02, dur * 0.4));
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
     let panner: StereoPannerNode | null = null;

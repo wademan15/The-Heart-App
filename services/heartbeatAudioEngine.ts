@@ -69,12 +69,12 @@ export const HEARTBEAT_PRESETS: HeartbeatPresetDefinition[] = [
   },
   {
     id: 'monitor',
-    label: 'Monitor Beep',
-    description: 'Crisp clinical ECG tone',
-    pitchHz: 720,
+    label: 'Soft Tone',
+    description: 'One warm note per beat',
+    pitchHz: 320,
     waveform: 'sine',
     toneWarmth: 0.88,
-    decayMs: 75,
+    decayMs: 200,
     doubleBeat: false,
     s2DelayMs: 220,
     s2Ratio: 0.5,
@@ -697,7 +697,7 @@ class HeartbeatAudioEngineService {
       osc.frequency.setValueAtTime(freq, t0);
     }
 
-    const attackSec = isPercussive ? 0.006 : 0.005;
+    const attackSec = isPercussive ? 0.018 : 0.025;
     env.gain.setValueAtTime(0.0001, t0);
     env.gain.linearRampToValueAtTime(Math.max(0.001, peakGain), t0 + attackSec);
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
@@ -727,8 +727,8 @@ class HeartbeatAudioEngineService {
       const overDecay = Math.max(0.025, decaySec * 0.55);
 
       overEnv.gain.setValueAtTime(0.0001, t0);
-      overEnv.gain.linearRampToValueAtTime(Math.max(0.0005, overGain), t0 + 0.004);
-      overEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.004 + overDecay);
+      overEnv.gain.linearRampToValueAtTime(Math.max(0.0005, overGain), t0 + 0.02);
+      overEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.02 + overDecay);
 
       overtone.connect(overEnv);
       overEnv.connect(dest);
@@ -741,7 +741,7 @@ class HeartbeatAudioEngineService {
         }
       };
       overtone.start(t0);
-      overtone.stop(t0 + 0.004 + overDecay + 0.02);
+      overtone.stop(t0 + 0.02 + overDecay + 0.02);
     }
 
     // Soft filtered valve-closure noise transient for Organic / Stethoscope realism
@@ -756,9 +756,9 @@ class HeartbeatAudioEngineService {
 
       const nEnv = ctx.createGain();
       const nPeak = peakGain * (isS2 ? 0.42 : 0.52);
-      const nDur = Math.min(0.065, decaySec * 0.55);
+      const nDur = Math.max(0.045, Math.min(0.065, decaySec * 0.55));
       nEnv.gain.setValueAtTime(0.0001, t0);
-      nEnv.gain.linearRampToValueAtTime(Math.max(0.0005, nPeak), t0 + 0.005);
+      nEnv.gain.linearRampToValueAtTime(Math.max(0.0005, nPeak), t0 + 0.018);
       nEnv.gain.exponentialRampToValueAtTime(0.0001, t0 + nDur);
 
       noise.connect(bp);
