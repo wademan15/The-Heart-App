@@ -12,6 +12,7 @@ import { audioArbiter } from '../../services/audioArbiter';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
 import { useChartColors } from '../../hooks/useChartColors';
+import { aboutAge, formatAge, personOfAge } from './vagalAge/ageText';
 import {
   glide,
   smoothGaussian1D,
@@ -169,13 +170,6 @@ function formatAgo(ts: number): string {
   const h = Math.round(min / 60);
   if (h < 36) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
-}
-
-function formatAge(age: number, bound: 'below' | 'above' | null): string {
-  if (!Number.isFinite(age)) return '--';
-  if (bound === 'below') return `<${NORM_MIN_AGE}`;
-  if (bound === 'above') return `>${NORM_MAX_AGE}`;
-  return `${Math.round(age)}`;
 }
 
 function formatMmSs(totalSec: number): string {
@@ -545,8 +539,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         if (persistGuard.reason === 'SIMULATING') {
           setCaptureNotice({
             text: t(
-              `Demo reading finished (${rmssdVal.toFixed(0)} ms, about ${formatAge(vaPreview.age, vaPreview.bound)} years) — demo readings are never saved to your personal history.`,
-              `Demo reading finished (${rmssdVal.toFixed(0)} ms, ~${formatAge(vaPreview.age, vaPreview.bound)}y) — simulator readings are never saved to your personal Vagal Age history.`
+              `Demo reading finished (${rmssdVal.toFixed(0)} ms, ${aboutAge(formatAge(vaPreview.age, vaPreview.bound), ' years')}) — demo readings are never saved to your personal history.`,
+              `Demo reading finished (${rmssdVal.toFixed(0)} ms, ${aboutAge(formatAge(vaPreview.age, vaPreview.bound), 'y')}) — simulator readings are never saved to your personal Vagal Age history.`
             ),
             tone: 'amber'
           });
@@ -995,7 +989,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           ctx.fillStyle = c.heart;
           ctx.fill();
 
-          const ageTag = `~${formatAge(d.settledAge.age, d.settledAge.bound)}y`;
+          const ageTag = aboutAge(formatAge(d.settledAge.age, d.settledAge.bound), 'y');
           const alignRight = vx > width - padR - 54;
           const labelX = alignRight ? Math.max(padL + 36, vx - 6) : Math.min(width - padR - 36, vx + 6);
           const labelY = Math.max(padT + 12, sy - 6);
@@ -1175,7 +1169,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
         const dtObj = new Date(best.timestamp);
         const va = vagalAgeFromLn(best.lnRmssd, d.sex);
-        const label = `${dtObj.getMonth() + 1}/${dtObj.getDate()} ${String(dtObj.getHours()).padStart(2, '0')}:${String(dtObj.getMinutes()).padStart(2, '0')} · ${best.rmssd.toFixed(0)}ms · ~${formatAge(va.age, va.bound)}y${best.pacedBreathing ? ' [paced]' : ''}`;
+        const label = `${dtObj.getMonth() + 1}/${dtObj.getDate()} ${String(dtObj.getHours()).padStart(2, '0')}:${String(dtObj.getMinutes()).padStart(2, '0')} · ${best.rmssd.toFixed(0)}ms · ${aboutAge(formatAge(va.age, va.bound), 'y')}${best.pacedBreathing ? ' [paced]' : ''}`;
         drawTooltip(label, bx);
       }
       return;
@@ -1438,8 +1432,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     }
     if (lens === 'INTUITIVE') {
       return ageDelta <= 0
-        ? `Your nervous system reads like a ${ageStr}-year-old's, about ${Math.abs(ageDelta)} years younger than you. Morning readings are the fairest comparison.`
-        : `Your nervous system reads like a ${ageStr}-year-old's today. Sleep, stress, and caffeine shift this a lot; watch your weekly trend rather than one day.`;
+        ? `Your nervous system reads like that of a ${personOfAge(ageStr)}, about ${Math.abs(ageDelta)} years younger than you. Morning readings are the fairest comparison.`
+        : `Your nervous system reads like that of a ${personOfAge(ageStr)} today. Sleep, stress, and caffeine shift this a lot; watch your weekly trend rather than one day.`;
     }
     return `ln(RMSSD) ${settledLn.toFixed(2)} vs age-${userAge} median ${expectedLnRmssd(userAge, sex).toFixed(2)} · Z ${settledZ >= 0 ? '+' : ''}${settledZ.toFixed(2)} · P${Math.round(settledPct)}.`;
   })();
@@ -1453,7 +1447,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   const inspectorText: Record<Exclude<InspectorKey, null>, string> = {
     AGE: latest
       ? t(
-          `Your last calm reading matches a typical ${ageStr}-year-old. ${
+          `Your last calm reading matches a typical ${personOfAge(ageStr)}. ${
             ageDelta <= 0
               ? `That is ${Math.abs(ageDelta)} years younger than your age.`
               : `That is ${ageDelta} years older than your age; a rough night or stressful day can easily shift this.`
