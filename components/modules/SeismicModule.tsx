@@ -11,7 +11,7 @@ import {
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { SeismicIntuitiveBento } from './seismic/SeismicIntuitiveBento';
 import { SeismicEmpiricalBento, SeismicGainZoom, SeismicNoticeBanner, SeismicViewMode } from './seismic/SeismicEmpiricalBento';
-import { computeSeismicIntuitiveSummary } from './seismic/seismicIntuitiveCanvas';
+import { clarityOf, computeSeismicIntuitiveSummary } from './seismic/seismicIntuitiveCanvas';
 import {
   SpectrumFluid,
   glide,
@@ -110,6 +110,10 @@ const ENS_GRID_MS = Float32Array.from(
 );
 
 const niceFreqStep = (nyq: number): number => (nyq > 80 ? 25 : nyq > 40 ? 10 : nyq > 20 ? 5 : 2);
+
+/** Times of the ECG's beats: empty until it has found one, null when there is no ECG. */
+const ecgBeatTimes = (ecg: EcgProcessor): number[] | null =>
+  ecg.t.length > 0 ? ecg.peaks.map(p => p.trueT ?? p.t) : null;
 
 const fmtDuration = (sec: number): string => {
   const s = Math.max(0, Math.floor(sec));
@@ -544,11 +548,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       // Refresh ensemble & React state at 2 Hz (every 500 ms) or immediately on mount/unhide
       if (forceEnsemble || tick % 5 === 0) {
         const modeNow = cfg.scgMode;
-        const rPeaks =
-          modeNow === 'ECG_GATED' && ecgProc.peaks.length > 0
-            ? ecgProc.peaks.map(p => p.trueT ?? p.t)
-            : null;
-        const nextSnap = an.updateEnsemble(modeNow, rPeaks);
+        const nextSnap = an.updateEnsemble(modeNow, ecgBeatTimes(ecgProc));
         setSnap(nextSnap);
         setNowWallMs(nowWall);
 
@@ -622,6 +622,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           nextSnap.hasData &&
           nextEval.opState !== 'SQI_GATED' &&
           nextEval.opState !== 'STALE' &&
+          nextEval.opState !== 'WARMUP' &&
           nowWall - lastHistoryPushMsRef.current >= 2000
         ) {
           lastHistoryPushMsRef.current = nowWall;
@@ -654,13 +655,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // Immediate re-evaluation when user toggles gating mode while live
   useEffect(() => {
     if (!isPowered || isHidden || isFrozen) return;
-    const an = analyzerRef.current;
-    const ecgProc = ecgProcRef.current;
-    const rPeaks =
-      scgMode === 'ECG_GATED' && ecgProc.peaks.length > 0
-        ? ecgProc.peaks.map(p => p.trueT ?? p.t)
-        : null;
-    setSnap(an.updateEnsemble(scgMode, rPeaks));
+    setSnap(analyzerRef.current.updateEnsemble(scgMode, ecgBeatTimes(ecgProcRef.current)));
   }, [scgMode, isPowered, isHidden, isFrozen]);
 
   // --- Audio handlers (strictly opt-in, AudioArbiter-synced) ---
@@ -719,6 +714,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       pepLvetRatio: effectiveSnap.pepLvetRatio,
       valvePct: Math.round(effectiveSnap.valveIndex * 100),
       consistency: effectiveSnap.consistency,
+      stillness: effectiveSnap.stillness,
       bpm: effectiveSnap.bpm,
       detectionMode: effectiveSnap.detectionMode,
       capturedAt: Date.now()
@@ -731,7 +727,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       saveSeismicRecords(updated, true);
       flashNotice(
         isIntuitive ? 'Resting baseline saved' : 'Hardware Resting Baseline Saved',
-        `Polar H10 baseline recorded (${nextBaseline.valvePct}% clarity${nextBaseline.lvetMs ? `, LVET ${nextBaseline.lvetMs} ms` : ''}).`,
+        isIntuitive
+          ? `Your calm reference: ${clarityOf(nextBaseline.valvePct, nextBaseline.consistency, nextBaseline.stillness)}% clarity${nextBaseline.lvetMs ? `, squeeze time ${nextBaseline.lvetMs} ms` : ''}.`
+          : `Polar H10 baseline recorded (VBR ${nextBaseline.valvePct}%${nextBaseline.lvetMs ? `, LVET ${nextBaseline.lvetMs} ms` : ''}).`,
         'emerald'
       );
     } else {
@@ -1486,11 +1484,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.fillText(tip, bx + 5, padT + 13);
     }
 
-    ctx.textAlign = 'left';
+    // On the quiet side of the beat, clear of the valves
+    ctx.textAlign = 'right';
     ctx.fillStyle = textMuted;
     ctx.fillText(
       cfg.isIntuitive ? `${s.beats} beats averaged` : `${s.beats} beats · ms from AO`,
-      padL + 2,
+      padL + plotW - 2,
       padT + plotH - 4
     );
   }, []);
@@ -1574,7 +1573,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const valvePct = Math.round(effectiveSnap.valveIndex * 100);
   const fiducialsValid = evaluation.fiducialsValid;
   const showValveValue =
-    effectiveSnap.hasData && effectiveSnap.bandSupported && effectiveSnap.valveReady && opState !== 'NO_CLEAR_BEAT';
+    effectiveSnap.hasData &&
+    effectiveSnap.bandSupported &&
+    effectiveSnap.valveReady &&
+    opState !== 'WARMUP' &&
+    opState !== 'NO_CLEAR_BEAT';
   const showStillValue = effectiveSnap.hasData && opState !== 'STALE';
   const showConsValue = Boolean(effectiveSnap.ensemble) && opState !== 'STALE';
 

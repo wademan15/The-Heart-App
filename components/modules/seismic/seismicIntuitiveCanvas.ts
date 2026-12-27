@@ -38,6 +38,11 @@ const fmtDuration = (sec: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/** The number on the dial, the trend and the saved reference: sharp taps, beats that look alike, a still chest. */
+export function clarityOf(sharpnessPct: number, consistencyPct: number, stillnessPct: number): number {
+  return clamp(Math.round(0.45 * sharpnessPct + 0.35 * consistencyPct + 0.2 * stillnessPct), 0, 100);
+}
+
 export function computeSeismicIntuitiveSummary(args: {
   snap: SeismicRawSnapshot;
   opState: SeismicOperationalState;
@@ -61,13 +66,12 @@ export function computeSeismicIntuitiveSummary(args: {
     !provenance.isStale &&
     !sensorMissing;
 
-  const valvePct = snap.valveReady && snap.hasData ? clamp(Math.round(snap.valveIndex * 100), 0, 100) : 0;
+  const valvePct =
+    snap.valveReady && snap.hasData && warmupDone ? clamp(Math.round(snap.valveIndex * 100), 0, 100) : 0;
   const stillnessPct = snap.hasData && opState !== 'STALE' ? clamp(Math.round(snap.stillness), 0, 100) : 0;
   const consistencyPct = snap.ensemble && opState !== 'STALE' ? clamp(Math.round(snap.consistency), 0, 100) : 0;
 
-  const valveClarityPct = ready
-    ? clamp(Math.round(0.45 * valvePct + 0.35 * consistencyPct + 0.2 * stillnessPct), 0, 100)
-    : null;
+  const valveClarityPct = ready ? clarityOf(valvePct, consistencyPct, stillnessPct) : null;
 
   const warmupPct = sensorMissing
     ? 0
@@ -463,7 +467,7 @@ export function drawSeismicSingleBeatCanvas(
     ctx.fillStyle = isDarkMode ? '#fbbf24' : '#b45309';
     ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
     ctx.fillText(
-      `Saved Calm Ref: ${activeBaseline.valvePct}%${activeBaseline.lvetMs ? ` | ${Math.round(activeBaseline.lvetMs)} ms` : ''}`,
+      `Saved Calm Ref: ${clarityOf(activeBaseline.valvePct, activeBaseline.consistency, activeBaseline.stillness)}%${activeBaseline.lvetMs ? ` | ${Math.round(activeBaseline.lvetMs)} ms` : ''}`,
       w - padR,
       h - 8,
       Math.max(80, plotW)
@@ -538,7 +542,7 @@ export function drawSeismicIntuitiveTrendCanvas(
   }
 
   if (activeBaseline) {
-    const by = yOf(activeBaseline.valvePct);
+    const by = yOf(clarityOf(activeBaseline.valvePct, activeBaseline.consistency, activeBaseline.stillness));
     ctx.setLineDash([4, 4]);
     ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.6)' : 'rgba(180,83,9,0.55)';
     ctx.beginPath();
@@ -549,7 +553,7 @@ export function drawSeismicIntuitiveTrendCanvas(
   }
 
   const xs = history.map((_, i) => xOf(i));
-  const ys = history.map(p => yOf(Math.round(0.45 * p.valvePct + 0.35 * p.consistency + 0.2 * p.stillness)));
+  const ys = history.map(p => yOf(clarityOf(p.valvePct, p.consistency, p.stillness)));
 
   const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
   fillGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.16)');

@@ -8,7 +8,7 @@
  */
 import {
   HARMONICS_LOCK_CENTS,
-  HARMONICS_SMOOTH_BEATS,
+  HARMONICS_RECENT_BEATS,
   type BeatClassification,
   type HarmonicSessionStats,
   type HarmonicsOperationalState,
@@ -98,7 +98,7 @@ const clamp = (v: number, lo: number, hi: number): number =>
 
 /** What most of the last steps did. Each single step is shown by the marker, not in words. */
 function usualTuning(beats: readonly BeatClassification[]): string {
-  const steps = beats.filter(b => !b.isArtifact).slice(-HARMONICS_SMOOTH_BEATS);
+  const steps = beats.filter(b => !b.isArtifact).slice(-HARMONICS_RECENT_BEATS);
   if (steps.length === 0) return 'Listening';
   const sharp = steps.filter(b => b.deviation > HARMONICS_LOCK_CENTS).length;
   const flat = steps.filter(b => b.deviation < -HARMONICS_LOCK_CENTS).length;

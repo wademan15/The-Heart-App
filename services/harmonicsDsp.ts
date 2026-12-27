@@ -14,6 +14,8 @@ export const HARMONICS_MAX_BEATS = 240;
 export const HARMONICS_SMOOTH_BEATS = 16;
 export const HARMONICS_EMA_ALPHA = 2 / (HARMONICS_SMOOTH_BEATS + 1);
 export const HARMONICS_WARMUP_BEATS = 8;
+/** Steps the chord and the tuning words are counted over: about 30 s, three slow breaths. In half of that they changed with the breath. */
+export const HARMONICS_RECENT_BEATS = 32;
 export const HARMONICS_PR_MIN_BEATS = 16;
 export const HARMONICS_LOCK_CENTS = 10;
 export const HARMONICS_ARTIFACT_CENTS = 454; // ~1.30:1 beat ratio
@@ -479,11 +481,11 @@ export function diffNewRrBeats(
   return { added: Math.min(maxBeats, n - 1), shouldReset: true };
 }
 
-/** An interval keeps the lead until another one has this many more of the last beats. */
-const LEAD_MARGIN_BEATS = 2;
+/** An interval keeps the lead until another one has this many more of those steps. */
+const LEAD_MARGIN_BEATS = 3;
 
 /**
- * The interval most of the last 16 steps land on. It is followed from the first beat on and handed
+ * The interval most of the last steps land on. It is followed from the first beat on and handed
  * over with a margin: two intervals that are about as frequent would otherwise swap the name, the
  * tone and the orbit every few beats.
  */
@@ -493,11 +495,11 @@ function leadingDegree(valid: readonly BeatClassification[]): BeatClassification
   const count = (name: string) => counts.get(name) ?? 0;
   for (let i = 0; i < valid.length; i++) {
     counts.set(valid[i].degree.name, count(valid[i].degree.name) + 1);
-    if (i >= HARMONICS_SMOOTH_BEATS) {
-      const gone = valid[i - HARMONICS_SMOOTH_BEATS].degree.name;
+    if (i >= HARMONICS_RECENT_BEATS) {
+      const gone = valid[i - HARMONICS_RECENT_BEATS].degree.name;
       counts.set(gone, count(gone) - 1);
     }
-    for (let k = i; k >= 0 && k > i - HARMONICS_SMOOTH_BEATS; k--) {
+    for (let k = i; k >= 0 && k > i - HARMONICS_RECENT_BEATS; k--) {
       const rival = valid[k].degree;
       if (!lead || count(rival.name) >= count(lead.name) + LEAD_MARGIN_BEATS) lead = rival;
     }
@@ -562,14 +564,17 @@ export function computeHarmonicStats(
     if (entry) entry.count += 1;
     else occupancy.set(deg.name, { count: 1, cents: deg.cents });
   }
+  // The five most frequent, in the order of the scale: ranked by share, two that are about as frequent
+  // would swap rows every few beats
   const occupancyList: OccupancyEntry[] = [...occupancy.entries()]
     .map(([name, info]) => ({
       name,
       pct: (info.count / Math.max(1, valid.length)) * 100,
       cents: info.cents
     }))
-    .sort((a, b) => b.pct - a.pct)
-    .slice(0, 5);
+    .sort((a, b) => b.pct - a.pct || a.cents - b.cents)
+    .slice(0, 5)
+    .sort((a, b) => a.cents - b.cents);
 
   const unisonCount = occupancy.get('Unison')?.count ?? 0;
   const unisonPct = valid.length ? (unisonCount / valid.length) * 100 : 0;

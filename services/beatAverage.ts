@@ -6,8 +6,16 @@
  * Shared by every engine that times the heart's mechanical beat.
  */
 
+/** Start of the QRS to the R peak where the ECG has not shown it yet. A pre-ejection period starts there, not at the R peak. */
+export const TYPICAL_QRS_LEAD_MS = 40;
+
 /** Standard errors a deflection must reach. Noise gets there about once in a million averages. */
 export const BEAT_STANDS_OUT_SE = 5;
+/**
+ * What stood out a moment ago stays while it still has this many at the same spot. The height itself
+ * varies by one, so a single limit in the middle of its range shows and hides it every few seconds.
+ */
+export const BEAT_STAYS_SE = 3;
 
 /**
  * Standard error of the averaged beat at every moment: the larger of the spread at that moment
@@ -38,10 +46,11 @@ export function averagedBeatStandardError(
 export function standsOut(
   mean: ArrayLike<number>,
   standardError: ArrayLike<number>,
-  index: number
+  index: number,
+  limitSe = BEAT_STANDS_OUT_SE
 ): boolean {
   const height = Math.abs(mean[index]);
-  return height > 1e-9 && height >= BEAT_STANDS_OUT_SE * standardError[index];
+  return height > 1e-9 && height >= limitSe * standardError[index];
 }
 
 /** Sub-sample offset (-0.5..0.5) of the extremum at `index`, from a parabola through 3 points. */
@@ -80,6 +89,15 @@ export function largestDeflection(
     }
   }
   return preferOutward > 0 && outward >= 0 && outwardHeight >= bestAbs * preferOutward ? outward : best;
+}
+
+/** Highest outward (positive) top between two indices, with lower points on both sides. -1 without one. */
+export function outwardTop(y: ArrayLike<number>, from: number, to: number): number {
+  let best = -1;
+  for (let k = Math.max(1, from); k <= Math.min(y.length - 2, to); k++) {
+    if (y[k] > y[k - 1] && y[k] >= y[k + 1] && y[k] > (best < 0 ? 0 : y[best])) best = k;
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------

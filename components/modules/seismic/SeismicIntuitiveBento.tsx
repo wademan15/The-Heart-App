@@ -286,8 +286,8 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
 
           <div className="flex flex-col gap-2 my-1">
             {[
-              { label: 'Tap Sharpness', pct: summary.valvePct },
-              { label: 'Chest Stillness', pct: summary.stillnessPct }
+              { label: 'Tap Sharpness', pct: summary.ready ? summary.valvePct : null },
+              { label: 'Chest Stillness', pct: snap.hasData ? summary.stillnessPct : null }
             ].map(bar => (
               <div key={bar.label} className="grid grid-cols-[96px_1fr_32px] items-center gap-2 text-[11px]">
                 <span className={`truncate ${subtleText}`}>{bar.label}</span>
@@ -296,10 +296,10 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
                     className={`h-full rounded-full transition-all duration-300 ${
                       isDarkMode ? 'bg-gradient-to-r from-amber-400 to-teal-400' : 'bg-teal-600'
                     }`}
-                    style={{ width: `${bar.pct}%` }}
+                    style={{ width: `${bar.pct ?? 0}%` }}
                   />
                 </div>
-                <span className={`text-right font-mono tabular-nums ${subtleText}`}>{bar.pct}%</span>
+                <span className={`text-right font-mono tabular-nums ${subtleText}`}>{bar.pct === null ? '--' : `${bar.pct}%`}</span>
               </div>
             ))}
           </div>

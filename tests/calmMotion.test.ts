@@ -7,9 +7,10 @@ import { gunzipSync } from 'node:zlib';
 import { createTravel } from '../components/alien/alienTypes.ts';
 import { beatGlow, msSinceBeat, noteBeat } from '../services/beatGlow.ts';
 import { decorDt, MotionPreference, motionPreference } from '../services/motionPreference.ts';
-import { rootRateHz, snapToTemperamentHeld, snapToTemperamentSafe } from '../services/harmonicsDsp.ts';
+import { computeHarmonicStats, rootRateHz, snapToTemperamentHeld, snapToTemperamentSafe } from '../services/harmonicsDsp.ts';
 import { BioSimEngine } from '../services/simulationEngine.ts';
 import { averagedHeartRate, StrapHeartRate } from '../services/strapHeartRate.ts';
+import { withSeed } from './helpers/seededRandom.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -119,7 +120,7 @@ test('the demo heart reports its rate the way a real Polar H10 does', () => {
 test('the note of a heart that breathes slowly does not change with every breath', () => {
   // The demo heart on its guide: six breaths a minute that swing the rate by sixteen beats
   for (const preset of ['RESONANCE_FLOW', 'DEEP_SYNTROPY'] as const) {
-    const rr = new BioSimEngine(130, preset).warmUp(240);
+    const rr = withSeed(1, () => new BioSimEngine(130, preset).warmUp(240));
     let sounding: { hz: number; note: string } | null = null;
     const notes: string[] = [];
     for (let i = 40; i < rr.length; i++) {
@@ -128,6 +129,21 @@ test('the note of a heart that breathes slowly does not change with every breath
     }
     const changes = notes.filter((n, i) => i > 0 && n !== notes[i - 1]).length;
     assert.ok(changes <= 3, `${preset}: ${changes} changes in ${notes.length} beats`);
+  }
+});
+
+test('the chord of a heart that breathes slowly looks back over a few breaths', () => {
+  for (const preset of ['RESONANCE_FLOW', 'DEEP_SYNTROPY'] as const) {
+    const rr = withSeed(1, () => new BioSimEngine(130, preset).warmUp(400));
+    const beats = rr.slice(1).map((ms, i) => ({ beatIndex: i + 1, prevRr: rr[i], rr: ms }));
+    const chords: string[] = [];
+    for (let n = 40; n <= beats.length; n++) {
+      chords.push(computeHarmonicStats(beats.slice(Math.max(0, n - 200), n), 'JUST_INTONATION').dominant!.name);
+    }
+    const minutes = rr.slice(40).reduce((sum, ms) => sum + ms, 0) / 60_000;
+    const changes = chords.filter((c, i) => i > 0 && c !== chords[i - 1]).length;
+    // About one a minute; counted over 16 beats instead of 32 it was more than three
+    assert.ok(changes / minutes < 2.5, `${preset}: ${(changes / minutes).toFixed(1)} changes a minute`);
   }
 });
 
