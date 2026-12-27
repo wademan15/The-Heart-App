@@ -62,7 +62,7 @@ export const CONSOLIDATED_SUITE_SPECS: ConsolidatedSuiteSpec[] = [
     shortTitle: 'Master Vagal Hub',
     subtitle: 'Vagal Brake/PRSA, Berntson + O-Info/PID Compass, Multi-Lag Poincare, Costa HRF, Hysteresis/HRA, Vagal Age, Reflex Battery',
     chapter: 'CLINICAL',
-    memberModuleIds: ['vagal_dynamics', 'polyvagal', 'poincare', 'lens', 'hysteresis', 'vagal_age', 'neuro'],
+    memberModuleIds: ['vagal_dynamics', 'polyvagal', 'lens', 'hysteresis', 'vagal_age', 'neuro'],
     extraTabIds: ['reflex_battery'],
     engineDependencies: ['vagal_dynamics', 'polyvagal', 'poincare', 'lens', 'hysteresis', 'vagal_age', 'neuro', 'resilience']
   },
@@ -90,8 +90,8 @@ export const CONSOLIDATED_SUITE_SPECS: ConsolidatedSuiteSpec[] = [
     shortTitle: 'Nonlinear & Phase',
     subtitle: 'RCMSE + DDFA + DistEn/h-Decay + CIMVA/Maestri, Takens 3D Attractor, RQA + Symbolic/Visibility Graph, Distribution & Syntropy',
     chapter: 'NONLINEAR',
-    memberModuleIds: ['resilience', 'lorenz', 'recurrence', 'distribution', 'syntropy_wave'],
-    engineDependencies: ['resilience', 'lorenz', 'recurrence', 'distribution', 'syntropy_wave']
+    memberModuleIds: ['resilience', 'poincare', 'lorenz', 'recurrence', 'distribution', 'syntropy_wave'],
+    engineDependencies: ['poincare', 'resilience', 'lorenz', 'recurrence', 'distribution', 'syntropy_wave']
   },
   {
     id: 'mechanics_somatic_suite',
@@ -247,7 +247,7 @@ export function resolveEngineCapabilities(
     tvArPoles: on('spectral', 'mayer', 'pacer', 'loop', 'resonance_suite', 'holistic_dashboard', 'diagnostics'),
     arxRespSplit: on('cardiopulmonary', 'interoception_lab', 'resonance_suite', 'contemplative_lab_suite', 'holistic_dashboard', 'diagnostics'),
     bivariateAutonomic: on('polyvagal', 'vagal_dynamics', 'master_vagal_hub', 'holistic_dashboard', 'diagnostics'),
-    poincareExtended: on('poincare', 'master_vagal_hub', 'diagnostics'),
+    poincareExtended: on('poincare', 'master_vagal_hub', 'nonlinear_suite', 'diagnostics'),
     cimvaCsd: on('resilience', 'hysteresis', 'master_vagal_hub', 'nonlinear_suite', 'holistic_dashboard', 'diagnostics'),
     ddfa: on('resilience', 'nonlinear_suite', 'holistic_dashboard', 'master_vagal_hub', 'diagnostics'),
     highOrderInfo: on('polyvagal', 'cardiopulmonary', 'master_vagal_hub', 'resonance_suite', 'holistic_dashboard', 'diagnostics'),
