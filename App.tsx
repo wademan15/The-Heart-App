@@ -60,6 +60,7 @@ import { useMasterMute } from './hooks/useSettled';
 import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   appendCalmEntry,
+  makeCalmEntry,
   loadCalmJournal,
   subscribeCalmJournal,
   undoCalmEntry,
@@ -70,6 +71,9 @@ import {
   type SessionDurationSec
 } from './services/calmSessionJournal';
 import { publishLiveHeart } from './services/liveHeart';
+import { MIN_REPLAY_SEC, sessionBeats } from './services/sessionReplay';
+import { sessionEnding } from './services/sessionEnding';
+import { SessionEndingSheet, endingName, useSessionEnding } from './components/journey/SessionEndingSheet';
 import {
   HEART_RATE_STALE_MS,
   isHeartRateStale,
@@ -103,6 +107,7 @@ import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
 import { SessionStrip, type SessionStripProps } from './components/shell/SessionStrip';
 import {
   formatCompletedSessionMessage,
+  formatSessionDurationWords,
   nextCompletedBannerIdOnFinish,
   scrollElementBelowHeader,
   shouldShowCompletedSessionStrip
@@ -575,31 +580,43 @@ export const App: React.FC = () => {
     const fallbackRate = cyc > 1 ? Number((60 / cyc).toFixed(1)) : 6.0;
     const curBal = getRestingBalance(curBpm, snap?.cadenceBpm || fallbackRate);
     const curRmssd = Math.round(vagalMetricsRef.current.rmssd || 0);
-    const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current
+    const source: CalmPracticeEntry['source'] = isConnectedRef.current && !isSimulatingRef.current && !isReplayingRef.current
       ? getPhoneHeartKind() ?? 'hardware'
       : isPulseTapMode
         ? 'pulse_tap'
         : 'demo';
 
-    const { entry } = appendCalmEntry({
+    const endedAt = Date.now();
+    const replay = sessionBeats.replay(startedAt ?? endedAt - elapsedSec * 1000, endedAt) ?? undefined;
+    const result: Parameters<typeof makeCalmEntry>[0] = {
       durationSec: elapsedSec,
       protocolId: snap?.protocolId || activeProtocol,
       protocolLabel: snap?.protocolLabel || 'Guided Breath',
       cadenceBpm: snap?.cadenceBpm || fallbackRate,
       source,
-      beforeBpm: snap?.bpm || curBpm,
-      afterBpm: curBpm,
+      beforeBpm: replay?.before.bpm ?? (snap?.bpm || curBpm),
+      afterBpm: replay?.after.bpm ?? curBpm,
       beforeBalance: snap?.balance ?? 0,
       afterBalance: curBal,
       restBalance: true,
       beforeHrvMs: snap?.rmssd || curRmssd,
       afterHrvMs: curRmssd,
       context: source === 'demo' ? undefined : captureCosmicContext(), // sky and Earth stamp, real sessions only
-      ...trainingEngine.finish(source) // training zone times, real sessions only
-    });
+      ...trainingEngine.finish(source), // training zone times, real sessions only
+      replay
+    };
+    // A demo gets the same ending, and is never saved
+    const entry = source === 'demo' ? makeCalmEntry(result) : appendCalmEntry(result).entry;
     trainingEngine.commit(entry);
+    if (source === 'hardware' || source === 'camera') instrumentJourney.noteSession(entry.id);
     setCompletedEntry(entry);
-    setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
+    const isOnHome = footerTabRef.current === 'home' && (focusedModuleIdRef.current ?? 'holistic_dashboard') === 'holistic_dashboard';
+    if (replay && !isOnHome) {
+      sessionEnding.open({ kind: 'breath', id: entry.id, label: entry.protocolLabel, durationSec: elapsedSec, replay, source });
+      setCompletedBannerId(null);
+    } else {
+      setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
+    }
     beforeSnapshotRef.current = null;
     sessionStartMsRef.current = null;
     setSessionElapsedSec(0);
@@ -611,6 +628,15 @@ export const App: React.FC = () => {
     }
     sensoryCueEngine.playChime('crystal', { freqHz: 528 });
   }, [activeProtocol, isPulseTapMode, pulseTapBpm, sessionElapsedSec]);
+  const finishCurrentSessionRef = useRef(finishCurrentSession);
+  finishCurrentSessionRef.current = finishCurrentSession;
+
+  /** The person's own Stop. After a minute of breathing it is a finished session, not a cancelled one. */
+  const stopOrFinishSession = useCallback(() => {
+    const startedAt = sessionStartMsRef.current;
+    if (startedAt !== null && Date.now() - startedAt >= MIN_REPLAY_SEC * 1000 && !isReplayingRef.current) finishCurrentSessionRef.current();
+    else setIsPacerRunning(false);
+  }, []);
 
   // Trigger optional palm haptics on discrete breath phase transitions
   const lastHapticPhaseRef = useRef<BreathPhase | null>(null);
@@ -953,6 +979,22 @@ export const App: React.FC = () => {
   const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
   useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBeats: () => (isReplaying && replaySpeed !== 1 ? null : timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences)) }));
 
+  // Beats for the replay at the end of a session. A replayed recording is not this session's heart.
+  const replayBeatOrigin = trainingSource === null || isReplaying || !hrmData.rrFlagPresent ? null : trainingSource;
+  useEffect(
+    () => sessionBeats.note(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences, replayBeatOrigin),
+    [hrmData, replayBeatOrigin]
+  );
+  // On Home the summary card is the ending, so it comes into view by itself
+  useEffect(() => {
+    if (!completedEntry || footerTabRef.current !== 'home') return;
+    const frame = window.requestAnimationFrame(() =>
+      scrollElementBelowHeader('session-complete-card', document.querySelector<HTMLElement>('[data-shell-header="true"]'), isMotionCalm())
+    );
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [completedEntry?.id]);
+
   // Stale heart-rate dimming after strap dropout or prolonged beat silence (never during demo, replay, or cleared values)
   const [hrDropoutBeatAtMs, setHrDropoutBeatAtMs] = useState<number | null>(null);
   const [hrTimedOut, setHrTimedOut] = useState(false);
@@ -1117,8 +1159,19 @@ export const App: React.FC = () => {
           noisy: Boolean(diagnosticsMetricsRef.current.sanitizerReport?.epochRejected)
       }));
       moduleAudioFocus.setGoalProgressSource(id => instrumentJourney.goalProgress(id));
+      instrumentJourney.setReplayReader((from, to) => sessionBeats.replay(from, to));
+      const stopEndings = instrumentJourney.onVisitEnd(ended => {
+          if (!ended) sessionEnding.dropOffer();
+          else if (!isPacerRunningRef.current) {
+              const { sec, replay } = ended.visit;
+              sessionEnding.offer({ kind: 'visit', id: ended.id, label: '', durationSec: sec, replay, source: 'hardware' });
+          }
+      });
       const id = window.setInterval(() => instrumentJourney.tick(), 1000);
-      return () => window.clearInterval(id);
+      return () => {
+          window.clearInterval(id);
+          stopEndings();
+      };
   }, []);
 
   const lastAudioRPeakSeqRef = useRef<number>(0);
@@ -2397,7 +2450,7 @@ export const App: React.FC = () => {
                       accentHex: phase === 'Inhale' ? '#06b6d4' : phase === 'Exhale' ? '#10b981' : '#f59e0b',
                       sessionRemainingSec: null,
                       fadeFactor: 1,
-                      onToggleRun: () => setIsPacerRunning(false),
+                      onToggleRun: stopOrFinishSession,
                       onSetRateBpm: null,
                       secondaryAction: null
                   });
@@ -2421,7 +2474,7 @@ export const App: React.FC = () => {
       const cfg = breathConfigRef.current;
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
       if (isPacerRunningRef.current) {
-          setIsPacerRunning(false);
+          stopOrFinishSession();
           protocolEndsAtRef.current = null;
           setProtocolRemainingSec(null);
           recordingKeeper.recordPacer({
@@ -2596,7 +2649,8 @@ export const App: React.FC = () => {
       const cfg = breathConfigRef.current;
       const curRate = 60 / Math.max(1, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
       const snap = breathSessionBridge.getSnapshot();
-      if (snap && snap.isRunning && snap.onToggleRun) {
+      // Instruments also stop the guide themselves, at the end of a sweep. That is not the end of a session.
+      if (snap && snap.mode !== 'STANDARD' && snap.isRunning && snap.onToggleRun) {
           snap.onToggleRun();
       } else if (isPacerRunningRef.current) {
           setIsPacerRunning(false);
@@ -2930,6 +2984,12 @@ export const App: React.FC = () => {
                 isIntuitive: globalLens === 'INTUITIVE'
             })
           : null;
+  // An instrument that was just left offers its replay in the same line
+  const { offered: offeredEnding } = useSessionEnding();
+  const visitEndingMessage =
+      offeredEnding && !completedSessionMessage
+          ? `${endingName(offeredEnding, globalLens === 'INTUITIVE')}: ${formatSessionDurationWords(offeredEnding.durationSec)} saved.`
+          : null;
 
   // One strip for everything live and global: recording, replay, finished sessions and short notices.
   const sessionStripProps: SessionStripProps = {
@@ -2946,9 +3006,10 @@ export const App: React.FC = () => {
       onStopReplay: exitReplay,
       onSeekReplay: handleSeekReplay,
       onToggleReplaySpeed: handleToggleReplaySpeed,
-      completedSessionMessage,
-      onSeeCompletedSummary: handleSeeCompletedSummary,
-      onDismissCompletedSession: handleDismissCompletedBanner,
+      completedSessionMessage: completedSessionMessage ?? visitEndingMessage,
+      onSeeCompletedSummary: visitEndingMessage ? sessionEnding.openOffer : handleSeeCompletedSummary,
+      seeCompletedLabel: visitEndingMessage ? 'See replay' : 'See summary',
+      onDismissCompletedSession: visitEndingMessage ? sessionEnding.dropOffer : handleDismissCompletedBanner,
       notice: sessionNotice,
       onDismissNotice: dismissSessionNotice
   };
@@ -3953,6 +4014,7 @@ export const App: React.FC = () => {
                 isDarkMode={isDarkMode}
               />
             )}
+            <SessionEndingSheet isDarkMode={isDarkMode} isAlien={footerTab === 'alien'} onOpenSummary={handleSeeCompletedSummary} onUndoEntry={handleUndoEntry} />
             {/* Heart circle: shares this device's beats once a circle is joined, and answers invite links */}
             <CircleBridge hrmData={hrmData} coherenceScore={spectralMetrics.coherenceScore} isDemo={isSimulating || isReplaying} isConnected={isConnected} isDarkMode={isDarkMode} onOpenTwoHeartSync={() => handleOpenSuite('dyadic_memory_suite', 'dyadic_sync')} />
           </div>

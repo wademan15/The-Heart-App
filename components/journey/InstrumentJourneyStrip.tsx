@@ -114,7 +114,7 @@ export const InstrumentJourneyStrip: React.FC<{ id: string; isDarkMode: boolean;
       </div>
 
       {open && (
-        <InstrumentJourneyDetail spec={spec} view={view} visits={visits} color={color} isDarkMode={isDarkMode} measure={measure} />
+        <InstrumentJourneyDetail id={id} spec={spec} view={view} visits={visits} color={color} isDarkMode={isDarkMode} measure={measure} />
       )}
       {!open && view.goal !== null && (
         <p className={`text-[11px] ${muted}`}>

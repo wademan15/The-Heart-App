@@ -1,6 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import type { InstrumentJourneySpec } from '../../config/instrumentJourneys';
+import { loadCalmJournal } from '../../services/calmSessionJournal';
+import { sessionEnding, type SessionEnding } from '../../services/sessionEnding';
+import { isSessionReplay } from '../../services/sessionReplay';
+import { ReplayThumb } from './SessionReplayView';
 import { formatJourneyValue, type JourneyView, type JourneyVisit } from '../../services/instrumentJourney';
 
 const W = 300;
@@ -65,14 +69,28 @@ export const JourneyHistoryLine: React.FC<HistoryLineProps> = ({ spec, view, vis
   );
 };
 
+/** The newest visit with a replay. A breath session done here keeps its replay in its own entry. */
+function lastReplayOf(id: string, visits: JourneyVisit[]): SessionEnding | null {
+  const last = [...visits].reverse().find(v => v.replay || v.sessionId);
+  if (!last) return null;
+  if (last.replay) {
+    return { kind: 'visit', id, label: '', durationSec: last.sec, replay: last.replay, source: 'hardware', isPast: true };
+  }
+  const entry = loadCalmJournal().find(e => e.id === last.sessionId);
+  if (!entry || !isSessionReplay(entry.replay)) return null;
+  return { kind: 'breath', id: entry.id, label: entry.protocolLabel, durationSec: entry.durationSec, replay: entry.replay, source: entry.source, isPast: true };
+}
+
 interface DetailProps extends HistoryLineProps {
+  id: string;
   measure: string;
 }
 
 /** Start, best, latest and goal, the history, and the steps. Shared by the instrument and the Journey tab. */
-export const InstrumentJourneyDetail: React.FC<DetailProps> = ({ spec, view, visits, color, isDarkMode, measure }) => {
+export const InstrumentJourneyDetail: React.FC<DetailProps> = ({ id, spec, view, visits, color, isDarkMode, measure }) => {
   const muted = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strong = isDarkMode ? 'text-slate-100' : 'text-slate-900';
+  const lastReplay = useMemo(() => lastReplayOf(id, visits), [id, visits]);
   const show = (v: number | null) => (v === null ? 'Not yet' : formatJourneyValue(spec, v));
   const facts: [string, string][] =
     spec.direction === 'range'
@@ -98,6 +116,12 @@ export const InstrumentJourneyDetail: React.FC<DetailProps> = ({ spec, view, vis
         ))}
       </dl>
       <JourneyHistoryLine spec={spec} view={view} visits={visits} color={color} isDarkMode={isDarkMode} />
+      {lastReplay && (
+        <div className="flex items-center justify-between gap-3">
+          <span className={`text-xs ${muted}`}>What your heart did last time</span>
+          <ReplayThumb replay={lastReplay.replay} name="your last visit" isDarkMode={isDarkMode} onOpen={() => sessionEnding.open(lastReplay)} />
+        </div>
+      )}
       <ol className="space-y-1.5" aria-label={`Steps for ${measure}`}>
         {view.steps.map((s, i) => (
           <li key={s.title} className="flex items-start gap-2 text-xs leading-snug">
