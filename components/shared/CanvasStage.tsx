@@ -1,7 +1,8 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useSyncExternalStore } from 'react';
 import { useCalmLabels } from '../../hooks/useCalmReadout';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
 import { decorDt } from '../../services/motionPreference';
+import { getActiveHeartTheme, subscribeActiveTheme } from '../../services/themeRuntime';
 
 export interface CanvasDrawContext {
   ctx: CanvasRenderingContext2D;
@@ -35,6 +36,8 @@ interface CanvasStageProps {
   className?: string;
   style?: React.CSSProperties;
   ariaLabel?: string;
+  /** The picture draws with getChartColors(): its well follows the theme and it redraws on a theme change. */
+  themed?: boolean;
 }
 
 /**
@@ -53,8 +56,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   isPowered = true,
   className = 'w-full h-full block',
   style,
-  ariaLabel
+  ariaLabel,
+  themed = false
 }) => {
+  const theme = useSyncExternalStore(subscribeActiveTheme, getActiveHeartTheme);
+  const themeKey = themed ? theme : null;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawRef = useRef(onDraw);
@@ -163,13 +169,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       drawRef.current({ ctx, width, height, dt: 0, elapsed: 0, dpr, calm: asItIs });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [mode, isActive, redrawKey]);
+  }, [mode, isActive, redrawKey, themeKey]);
 
   return (
     <div
       ref={containerRef}
       data-live-picture="canvas"
-      className="relative w-full h-full min-h-[inherit] overflow-hidden heart-chart-well rounded-xl"
+      className={`relative w-full h-full min-h-[inherit] overflow-hidden rounded-xl ${
+        themeKey?.oledCharts ? 'heart-oled-well' : 'heart-chart-well'
+      }`}
     >
       <canvas
         ref={canvasRef}
