@@ -14,6 +14,8 @@ export const HARMONICS_MAX_BEATS = 240;
 export const HARMONICS_SMOOTH_BEATS = 16;
 export const HARMONICS_EMA_ALPHA = 2 / (HARMONICS_SMOOTH_BEATS + 1);
 export const HARMONICS_WARMUP_BEATS = 8;
+/** Steps the chord and the tuning words are counted over: about 30 s, three slow breaths. In half of that they changed with the breath. */
+export const HARMONICS_RECENT_BEATS = 32;
 export const HARMONICS_PR_MIN_BEATS = 16;
 export const HARMONICS_LOCK_CENTS = 10;
 export const HARMONICS_ARTIFACT_CENTS = 454; // ~1.30:1 beat ratio
@@ -479,8 +481,6 @@ export function diffNewRrBeats(
   return { added: Math.min(maxBeats, n - 1), shouldReset: true };
 }
 
-/** Steps the leading interval is counted over: about 30 s, three slow breaths. In half of that, it changed with the breath. */
-const LEAD_BEATS = 32;
 /** An interval keeps the lead until another one has this many more of those steps. */
 const LEAD_MARGIN_BEATS = 3;
 
@@ -495,11 +495,11 @@ function leadingDegree(valid: readonly BeatClassification[]): BeatClassification
   const count = (name: string) => counts.get(name) ?? 0;
   for (let i = 0; i < valid.length; i++) {
     counts.set(valid[i].degree.name, count(valid[i].degree.name) + 1);
-    if (i >= LEAD_BEATS) {
-      const gone = valid[i - LEAD_BEATS].degree.name;
+    if (i >= HARMONICS_RECENT_BEATS) {
+      const gone = valid[i - HARMONICS_RECENT_BEATS].degree.name;
       counts.set(gone, count(gone) - 1);
     }
-    for (let k = i; k >= 0 && k > i - LEAD_BEATS; k--) {
+    for (let k = i; k >= 0 && k > i - HARMONICS_RECENT_BEATS; k--) {
       const rival = valid[k].degree;
       if (!lead || count(rival.name) >= count(lead.name) + LEAD_MARGIN_BEATS) lead = rival;
     }
