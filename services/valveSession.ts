@@ -24,6 +24,8 @@ const SOUND_AHEAD_MS = 850;
 
 export class ValveSession {
   startedAt = 0;
+  /** Still time counts, and the heart opens, from Start until Stop. */
+  begun = false;
   open = 0;
   quietSec = 0;
   /** This quiet stretch, and the longest one of the visit. */
@@ -44,10 +46,23 @@ export class ValveSession {
 
   restart(now: number): void {
     this.startedAt = now;
+    this.begun = false;
     this.open = this.quietSec = this.stretchSec = this.longestSec = this.target = 0;
     this.lastTick = now;
     this.beats = [];
     this.soundedTo = -Infinity;
+  }
+
+  /** Start: a fresh count. */
+  begin(now: number): void {
+    this.restart(now);
+    this.begun = true;
+  }
+
+  /** Stop: the count stays as it was. */
+  pause(): void {
+    this.begun = false;
+    this.stretchSec = 0;
   }
 
   /** What the last look at the signal said. */
@@ -65,7 +80,7 @@ export class ValveSession {
     this.latestMs = latestMs;
     this.beats = beats as number[];
     this.stalledSec = flowing ? 0 : this.stalledSec + dt;
-    const stalled = this.stalledSec > 2;
+    const stalled = this.stalledSec > 2 || !this.begun;
     for (let left = dt; left > 0; left -= 0.25) this.open = easeOpen(this.open, stalled ? 0 : this.target, Math.min(0.25, left));
     if (this.isQuiet() && !stalled) {
       this.quietSec += dt;

@@ -119,46 +119,12 @@ export function stripTimeAt(px: number, width: number, times: ValveTimes): numbe
   return from + Math.max(0, Math.min(1, (px - STRIP_PAD) / (width - 2 * STRIP_PAD))) * (to - from);
 }
 
-export function drawQuietDial(
-  frame: CanvasDrawContext,
-  { sec, goal, atGoal, quiet }: { sec: number; goal: number; atGoal: boolean; quiet: boolean }
-): void {
-  const { ctx, width: w, height: h } = frame;
-  const c = getChartColors();
-  clear(frame, c);
-  const r = Math.min(w, h) / 2 - 14;
-  const cx = w / 2;
-  const cy = h / 2 + 6;
-  const from = Math.PI * 0.75;
-  const sweep = Math.PI * 1.5;
-  ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(9, r * 0.14);
-  ctx.strokeStyle = c.track;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, from, from + sweep);
-  ctx.stroke();
-  const share = Math.min(1, sec / Math.max(1, goal));
-  if (share > 0.004) {
-    ctx.strokeStyle = atGoal ? c.goal : quiet ? c.heart : c.heartSoft;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, from, from + sweep * share);
-    ctx.stroke();
-  }
-  ctx.textAlign = 'center';
-  setChartFont(ctx, 24, 'number', 600);
-  ctx.fillStyle = c.ink;
-  ctx.fillText(mmss(sec), cx, cy + 4);
-  setChartFont(ctx, 12, 'body', 500);
-  ctx.fillStyle = atGoal ? c.goalText : c.muted;
-  ctx.fillText(atGoal ? 'goal reached' : `of ${mmss(goal)}`, cx, cy + 24);
-}
-
 /** One averaged beat from each visit, side by side, oldest first. Height above is its quiet time. */
 export function drawKeptBeats(frame: CanvasDrawContext, { kept }: { kept: readonly KeptBeat[] }): void {
   const { ctx, width: w, height: h } = frame;
   const c = getChartColors();
   clear(frame, c);
-  if (kept.length === 0) return wait(frame, c, 'Your first beat is kept here after 30 quiet seconds with the strap on');
+  if (kept.length === 0) return wait(frame, c, 'Your first beat is kept here after 30 still seconds with the strap on');
   const fits = Math.max(1, Math.min(kept.length, Math.floor((w - 24) / 62)));
   const shown = kept.slice(-fits);
   const step = Math.min(110, (w - 24) / fits);
@@ -467,7 +433,7 @@ export function drawVisits(frame: CanvasDrawContext, { kept }: { kept: readonly 
       { name: 'Quiet time, s', color: c.heartSoft, values: kept.map(b => b.quietSec) }
     ],
     n > 1 ? [[0, day(kept[0])], [n - 1, day(kept[n - 1])]] : n === 1 ? [[0, day(kept[0])]] : [],
-    'One point per visit, kept after 30 quiet seconds on the strap',
+    'One point per visit, kept after 30 still seconds on the strap',
     true
   );
 }

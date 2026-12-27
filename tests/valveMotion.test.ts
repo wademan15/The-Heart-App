@@ -24,8 +24,8 @@ import {
   valveTimesOf
 } from '../services/valvePlayhead.ts';
 import { ValveSession } from '../services/valveSession.ts';
-import { compareTaps, splitByGap, valveErrors } from '../services/valveStats.ts';
-import { insideNow, pushAgainstCalm, spokenTime, valveGuide } from '../components/modules/seismic/valveGuide.ts';
+import { splitByGap, valveErrors } from '../services/valveStats.ts';
+import { insideNow, spokenTime, valveGuide } from '../components/modules/seismic/valveGuide.ts';
 import { distilledView } from '../services/distilledView.ts';
 import { withSeed } from './helpers/seededRandom.ts';
 
@@ -110,7 +110,7 @@ function demoVisit(seconds: number, moveFrom = Infinity, moveTo = Infinity) {
   const ring: { i: number; v: number }[] = [];
   const log: { open: number; quiet: number }[] = [];
   let sent = 0;
-  session.enter(start);
+  session.begin(start);
   let motion: { t: number; x: number; y: number; z: number }[] = [];
   for (let i = 0; i < 200 * seconds; i++) {
     const t = start + i * 5;
@@ -171,13 +171,6 @@ test('Jackknife errors are small for beats alike and grow with noise', () => {
   if (split) assert.ok(split.gapMs[0] <= split.gapMs[1]);
 });
 
-test('A small change in the taps is called no change', () => {
-  const tap = (tapMg: number) => ({ tapMg, match: 80, bpm: 60 });
-  assert.equal(compareTaps(tap(20), tap(21)), 'same');
-  assert.equal(compareTaps(tap(20), tap(26)), 'stronger');
-  assert.equal(compareTaps(tap(20), tap(15)), 'softer');
-});
-
 const kept = (at: number, lvetMs: number): KeptBeat => ({
   at,
   quietSec: 60,
@@ -228,7 +221,7 @@ test('Quiet time adds up: a visit is worth its last total, from 30 seconds on', 
   assert.equal(viewJourney(spec, []).goal, 60);
   const view = viewJourney(spec, [visit(0, 60), visit(1, 80), visit(2, 100)]);
   assert.ok(view.goal !== null && view.goal > 80 && view.goal <= 100, `goal ${view.goal}`);
-  assert.match(view.steps[4].detail, /Five quiet minutes/);
+  assert.match(view.steps[4].detail, /Five still minutes/);
   assert.equal(viewJourney(spec, [visit(0, 60), visit(1, 80), visit(2, 100), visit(3, 300)]).steps[4].done, true);
 });
 
@@ -237,14 +230,13 @@ test('The guide speaks plainly in every state and never scolds', () => {
   for (const opState of states)
     for (const open of [0.1, 0.9])
       for (const quietSec of [0, 10, 200]) {
-        const line = valveGuide({ opState, open, stillness: open * 100, stretchSec: quietSec, quietSec, atGoal: quietSec > 60, sinceGoalSec: null, firstVisit: true });
+        const line = valveGuide({ opState, open, stillness: open * 100, quietSec, atGoal: quietSec > 60, sinceGoalSec: null, firstVisit: true });
         assert.ok(line.length > 8 && line.length < 72, line);
         assert.doesNotMatch(line, /\b(LVET|IVCT|SCG|AO|AC|PEP|SQI|fail|bad|wrong|warning)\b|!/i);
       }
   assert.match(insideNow(200), /Blood is leaving/);
-  assert.equal(spokenTime(60), 'one quiet minute');
-  assert.equal(spokenTime(192), '3:12 quiet minutes');
-  assert.match(pushAgainstCalm({ lvetMs: 280, bpm: 75 }, { lvetMs: 310, bpm: 60 }), /shorter.*faster heart/);
+  assert.equal(spokenTime(60), 'one still minute');
+  assert.equal(spokenTime(192), '3:12 still minutes');
 });
 
 test('Distilled is offered only while its instrument is open', () => {
@@ -258,7 +250,7 @@ test('Distilled is offered only while its instrument is open', () => {
 });
 
 test('Intuitive and Distilled hold no specialist words', () => {
-  for (const file of ['ValveIntuitive', 'ValveDistilled']) {
+  for (const file of ['ValvePlay', 'ValveIntuitive', 'ValveDistilled']) {
     const src = fs.readFileSync(new URL(`../components/modules/seismic/${file}.tsx`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\b(LVET|IVCT|SCG|AO|AC|MC|MO|PSD|EMD|SQI|PMD)\b/);
   }
@@ -285,7 +277,9 @@ test('The sound marks no goal and no failure: only clarity speaks', () => {
 test('The dial-in copy stays out of every other build', () => {
   const module = fs.readFileSync(new URL('../components/modules/SeismicModule.tsx', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  assert.match(module, /DIAL_IN \? lazy\(\(\) => import\('\.\/seismic\/DialInStrip'\)\) : null/);
+  const play = fs.readFileSync(new URL('../components/modules/seismic/ValvePlay.tsx', import.meta.url), 'utf8');
+  assert.match(module, /const DIAL_IN = import\.meta\.env\.VITE_DIAL_IN === '1'/);
+  assert.match(play, /VITE_DIAL_IN === '1' \? lazy\(\(\) => import\('\.\/DemoMove'\)\) : null/);
   assert.match(app, /if \(import\.meta\.env\.VITE_DIAL_IN === '1'\) void import\('\.\/services\/dialIn'\)/);
 });
 
@@ -333,4 +327,24 @@ test('A phone shows every way to look at an instrument, Distilled included', () 
   const phone = src.slice(src.indexOf('<div className="md:hidden'));
   assert.match(phone, /\{offersDistilled && viewSwitch\(true\)\}/);
   assert.match(phone, /\{!offersDistilled && \(/);
+});
+
+test('Nothing counts before Start, and Stop keeps the time', () => {
+  const s = new ValveSession();
+  s.enter(1_000_000);
+  s.open = 1;
+  const run = (from: number, sec: number) => {
+    for (let i = 1; i <= sec; i++) s.tick(from + i * 1000, from + i * 1000, []);
+  };
+  run(1_000_000, 5);
+  assert.equal(s.quietSec, 0);
+  s.begin(1_006_000);
+  s.open = 1;
+  s.read({ ...new SeismicAnalyzer().snapshot, stillness: 100 }, true);
+  run(1_006_000, 2);
+  const counted = s.quietSec;
+  assert.ok(counted > 0);
+  s.pause();
+  run(1_009_000, 5);
+  assert.equal(s.quietSec, counted);
 });

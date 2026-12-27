@@ -595,17 +595,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Valve Motion',
     shortTitle: 'Valve Motion',
     howTo: {
-      summary: 'Grow still, and your heart opens. You see and hear its valves shut with every beat, straight from the tiny movements of your chest.',
-      target: 'Quiet time: the seconds your heart stays open. It adds up over the visit and never starts over',
+      summary: 'Your heart taps your chest with every beat, but moving buries it. Be still, and you hear and see it clearly.',
+      target: 'Time still: start with one minute',
       steps: [
-        'Wear the strap snug under your chest and sit back. Let your arms go heavy.',
-        'Tap Listen and close your eyes. The warm static is your own movement. As you grow still it tunes in, and your heartbeat comes through.',
-        'Stay. The dub finds its own voice, then you hear the blood between the two sounds. Hearing it clearly is how you know you are there.'
+        'Wear the strap snug under your chest, sit back and tap Start.',
+        'Static means you are moving. Let your arms go heavy and it clears.',
+        'Close your eyes and listen: the lub, the dub, then the rush of blood between them.'
       ],
-      tips: [
-        'Drag the beat under the heart to stop time and look inside.',
-        'After 30 quiet seconds one beat of the visit is kept. Three visits teach it your calm beat.'
-      ]
+      tips: ['In Intuitive, slide a finger across the heartbeat to stop time and look inside.']
     }
   },
   spark: {

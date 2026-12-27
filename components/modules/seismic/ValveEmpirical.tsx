@@ -253,7 +253,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
 
       <DualLensPanel
         classicalTitle="Method"
-        classicalBody="Three-axis chest acceleration is band-passed at 5 to 45 Hz without phase shift and read along the axis the heartbeat pushes in. Up to 24 beats of the last 32 s are lined up on the ECG R peak, or on their own opening tap when self-gated, and averaged. MC, AO and AC are marked only where the average stands clear of its standard error; AC is searched around the ejection time expected at this heart rate. Errors come from leaving out one beat at a time and marking again. Everything stops below 35% stillness. Quiet time counts while the beats read clearly and the chest stays still."
+        classicalBody="Three-axis chest acceleration is band-passed at 5 to 45 Hz without phase shift and read along the axis the heartbeat pushes in. Up to 24 beats of the last 32 s are lined up on the ECG R peak, or on their own opening tap when self-gated, and averaged. MC, AO and AC are marked only where the average stands clear of its standard error; AC is searched around the ejection time expected at this heart rate. Errors come from leaving out one beat at a time and marking again. Everything stops below 35% stillness. Time still counts while the beats read clearly and the chest stays still."
         classicalFormula="SE_jack = sqrt((n-1)/n * sum (t_i - mean t)^2)  |  VBR = P_v / (P_v + P(1-8 Hz)), P_v = mean - median of P(15-45 Hz)  |  LVET expected = 413 - 1.7 x HR"
         frontierTitle="The chest as a drumhead"
         frontierBody="Each closing valve strikes the chest wall from the inside. The same few milligravities carry the timing of the whole beat out to the skin."

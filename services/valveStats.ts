@@ -87,23 +87,3 @@ export function splitByGap(
 }
 
 /** How strong and how alike the taps were in one half of the breath test. */
-export interface TapReading {
-  /** Height of the opening tap over the noise around it, in mG. */
-  tapMg: number;
-  match: number;
-  bpm: number | null;
-}
-
-export function readTaps(beats: readonly Float32Array[], bpm: number | null): TapReading | null {
-  if (beats.length < 4) return null;
-  const average = mean(beats);
-  let top = 0;
-  for (let k = 20; k <= 42; k++) top = Math.max(top, Math.abs(average[k]));
-  return { tapMg: top * 1000, match: computeEnsembleConsistency(beats, average), bpm };
-}
-
-/** What slow breathing did to the taps, in plain words. A change under a tenth is no change. */
-export function compareTaps(before: TapReading, after: TapReading): 'stronger' | 'softer' | 'same' {
-  const change = (after.tapMg - before.tapMg) / Math.max(0.5, before.tapMg);
-  return change > 0.1 ? 'stronger' : change < -0.1 ? 'softer' : 'same';
-}

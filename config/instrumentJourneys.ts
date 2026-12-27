@@ -181,7 +181,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
   }),
   // Mechanics
   seismic: {
-    label: { plain: 'Quiet time', exact: 'Quiet time' },
+    label: { plain: 'Time still', exact: 'Time still' },
     unit: 's',
     decimals: 0,
     direction: 'up',
@@ -192,8 +192,8 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     ownCue: true,
     total: {
       keepFrom: 30,
-      keepDetail: 'Stay still until the heart has been open for 30 seconds.',
-      last: { need: 300, detail: 'Five quiet minutes in one visit.' }
+      keepDetail: 'Stay still for 30 seconds.',
+      last: { need: 300, detail: 'Five still minutes in one visit.' }
     }
   },
   spark: {

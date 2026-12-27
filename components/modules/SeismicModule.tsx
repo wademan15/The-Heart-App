@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity } from 'lucide-react';
 import { fillWrappedCentered } from '../../services/canvasText';
 import { fade, getChartColors, setChartFont } from '../../services/chartColors';
@@ -47,7 +47,6 @@ import {
 
 /** The private copy for dialing the instrument in; every other build drops this. */
 const DIAL_IN = import.meta.env.VITE_DIAL_IN === '1';
-const DialInStrip = DIAL_IN ? lazy(() => import('./seismic/DialInStrip')) : null;
 
 interface SeismicModuleProps {
   id: string;
@@ -238,6 +237,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     setSnap(emptySeismicSnapshot());
     setLastSampleWallMs(0);
   }, []);
+
+  // Someone reading the numbers has no Start to press: their count runs from the moment they look
+  useEffect(() => {
+    if (!isIntuitive && isPowered && !valveSession.begun) valveSession.begin(Date.now());
+  }, [isIntuitive, isPowered]);
 
   // A new source is a new heart: nothing of the old one carries over
   useEffect(() => {
@@ -972,7 +976,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       opState,
       open: visit.open,
       stillness: effectiveSnap.stillness,
-      stretchSec: valveSession.stretchSec,
       quietSec: visit.quietSec,
       atGoal,
       sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
@@ -1001,7 +1004,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       journeyValue={journeyValue}
       headerContent={
         <HeaderStatusReadout
-          label="Quiet"
+          label="Still"
           value={journeyValue === null ? '--' : mmss(visit.quietSec)}
           accentColor={atGoal ? chart.goalText : chart.heartText}
         />
@@ -1029,19 +1032,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      {DialInStrip && (
-        <Suspense fallback={null}>
-          <DialInStrip
-            onHistory={() => {
-              setKept(loadBeats());
-              setGoalAt(null);
-              lastKeptMsRef.current = 0;
-            }}
-          />
-        </Suspense>
-      )}
       {distilled ? (
-        <ValveDistilled v={model} onSeeMore={() => distilledView.set(false)} onDone={() => valveSound.stop()} />
+        <ValveDistilled v={model} />
       ) : isIntuitive ? (
         <ValveIntuitive v={model} />
       ) : (

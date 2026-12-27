@@ -622,7 +622,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
   seismic: {
     summary:
       'Times the mitral and aortic valves from chest-wall acceleration (SCG), averaged over up to 24 beats lined up on the ECG R peak.',
-    target: 'Narrow error on PEP and LVET · quiet time adding up',
+    target: 'Narrow error on PEP and LVET · time still adding up',
     sensorNote: 'Polar H10 ECG + 200 Hz ACC',
     accentColor: '#f59e0b',
     steps: [

@@ -111,7 +111,7 @@ export const ValveHeartStage: React.FC<Props> = ({ view, names, low = 0, isHidde
       wave += ((lit ? 1.7 : 0) - wave) * (1 - Math.exp(-dt * 0.35));
       gold += ((lit ? 1 : 0) - gold) * (1 - Math.exp(-dt * 0.5));
       // The picture drifts out of focus with the sound: at once on a movement, back slowly
-      const hazeTo = held ? 0 : 1 - valveSession.clarity();
+      const hazeTo = held || !valveSession.begun ? 0 : 1 - valveSession.clarity();
       haze += (hazeTo - haze) * (1 - Math.exp(-dt / (hazeTo > haze ? 0.25 : 0.8)));
       const step = Math.round(haze * 20) / 20;
       if (step !== shownHaze && canvas.current) {
@@ -151,8 +151,9 @@ export const ValveHeartStage: React.FC<Props> = ({ view, names, low = 0, isHidde
       <canvas
         ref={canvas}
         role="img"
+        data-live-picture="heart"
         aria-label="Your heart in three dimensions. It opens onto its valves as you grow still."
-        className={`absolute inset-0 h-full w-full transition-opacity duration-1000 ${state === 'ready' ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 h-full !max-h-none w-full transition-opacity duration-1000 ${state === 'ready' ? 'opacity-100' : 'opacity-0'}`}
       />
       {state !== 'ready' && (
         <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/70">

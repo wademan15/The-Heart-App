@@ -1,4 +1,4 @@
-import type { SeismicOperationalState, SeismicRawSnapshot } from '../../../services/seismicDsp.ts';
+import type { SeismicOperationalState } from '../../../services/seismicDsp.ts';
 import { QUIET_FROM } from '../../../services/valvePlayhead.ts';
 
 export interface ValveGuideInput {
@@ -6,8 +6,7 @@ export interface ValveGuideInput {
   /** How far the heart is open, 0 to 1. */
   open: number;
   stillness: number;
-  /** This quiet stretch and the whole visit, in seconds. */
-  stretchSec: number;
+  /** Seconds still, this visit. */
   quietSec: number;
   atGoal: boolean;
   /** Seconds since the goal was reached. Null before. */
@@ -32,50 +31,33 @@ export function valveGuide(o: ValveGuideInput): string {
     case 'NO_CLEAR_BEAT':
       return 'Your taps are faint. Lean back and let a long breath out.';
   }
-  if (o.sinceGoalSec !== null && o.sinceGoalSec < 9) return 'There. You reached your quiet time.';
-  if (o.stillness < 45) {
-    if (o.quietSec > 3) return 'It’s closing a little. No hurry.';
-    return o.firstVisit ? 'Sit back. Let your arms go heavy.' : 'Settle in. It opens when you’re still.';
-  }
-  if (o.open < QUIET_FROM) return o.quietSec > 3 ? 'Soften again. It’s right there.' : 'That’s it. It’s starting to open.';
+  if (o.sinceGoalSec !== null && o.sinceGoalSec < 9) return 'That’s it. You reached your goal.';
+  if (o.stillness < 45) return o.quietSec > 3 ? 'Static again. Soften, and it comes back.' : 'That static is you moving. Let it settle.';
+  if (o.open < QUIET_FROM) return 'It’s clearing. Stay still.';
   if (o.atGoal) return 'Stay as long as you like.';
-  if (o.firstVisit && o.quietSec < 32) {
-    if (o.stretchSec < 7) return 'This is a heart, open, beating with yours.';
-    if (o.stretchSec < 15) return 'Lub: the doors in swing shut.';
-    if (o.stretchSec < 23) return 'Dub: the doors out swing shut.';
-    return 'Let each breath out be long and easy.';
+  if (o.quietSec < 7) return 'There it is. Your heart.';
+  if (o.firstVisit) {
+    if (o.quietSec < 15) return 'Lub: the doors in close.';
+    if (o.quietSec < 23) return 'Dub: the doors out close.';
+    if (o.quietSec >= 36 && o.quietSec < 46) return 'That rush between them is your blood.';
   }
-  return o.stretchSec < 12 ? 'It’s open. Both taps are clear.' : 'Nothing to do. Just stay.';
+  return 'Nothing to do. Just listen.';
 }
 
 /** What is happening inside at a moment of the beat, for the strip under the heart. */
 export function insideNow(ms: number): string {
   if (ms < -10) return 'The upper chambers give one last squeeze.';
-  if (ms < 62) return 'Lub. The doors in shut, and pressure builds.';
-  if (ms < 335) return 'The way out is open. Blood is leaving.';
-  if (ms < 430) return 'Dub. The doors out shut.';
-  return 'The doors in are open. Your heart is filling.';
+  if (ms < 62) return 'Lub. The doors in close.';
+  if (ms < 335) return 'Blood is leaving for your body.';
+  if (ms < 430) return 'Dub. The doors out close.';
+  return 'Your heart is filling again.';
 }
 
 export const spokenTime = (sec: number): string => {
   const s = Math.floor(sec);
-  if (s < 60) return `${s} quiet second${s === 1 ? '' : 's'}`;
+  if (s < 60) return `${s} still second${s === 1 ? '' : 's'}`;
   const m = Math.floor(s / 60);
   const rest = s % 60;
-  const minutes = `${m === 1 ? 'one' : m} quiet minute${m === 1 ? '' : 's'}`;
-  return rest === 0 ? minutes : `${m}:${String(rest).padStart(2, '0')} quiet minutes`;
+  const minutes = `${m === 1 ? 'one' : m} still minute${m === 1 ? '' : 's'}`;
+  return rest === 0 ? minutes : `${m}:${String(rest).padStart(2, '0')} still minutes`;
 };
-
-/** This visit's push against the person's calm beat. */
-export function pushAgainstCalm(snap: Pick<SeismicRawSnapshot, 'lvetMs' | 'bpm'>, calm: { lvetMs: number | null; bpm: number | null } | null): string {
-  if (snap.lvetMs === null) return 'How long each beat pushes blood out';
-  if (!calm || calm.lvetMs === null) return 'How long each beat pushes blood out. Your usual is learned over three visits.';
-  const change = snap.lvetMs - calm.lvetMs;
-  if (Math.abs(change) < 8) return 'Same as your calm beat';
-  const faster = snap.bpm !== null && calm.bpm !== null && snap.bpm > calm.bpm + 3;
-  const slower = snap.bpm !== null && calm.bpm !== null && snap.bpm < calm.bpm - 3;
-  const by = `${Math.abs(change)} ms ${change < 0 ? 'shorter' : 'longer'} than your calm beat`;
-  if (change < 0 && faster) return `${by}. A faster heart pushes shorter.`;
-  if (change > 0 && slower) return `${by}. A slower heart pushes longer.`;
-  return by;
-}
