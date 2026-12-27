@@ -8,6 +8,7 @@ import {
   installChartTextRecorder,
   readChartTextIssues
 } from './chartTextAudit.mjs';
+import { evaluateMobilePictureFit, isExpectedNoPicture } from './mobilePictureFit.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -18,6 +19,7 @@ function parseArgs(argv) {
     theme: 'day',
     viewport: '390x844',
     warm: 60,
+    warmSet: false,
     build: '',
     out: path.join(os.tmpdir(), 'heart-live-qa')
   };
@@ -28,8 +30,10 @@ function parseArgs(argv) {
     else if (a === '--theme' && argv[i + 1]) opts.theme = argv[++i];
     else if (a === '--viewport' && argv[i + 1]) opts.viewport = argv[++i];
     else if (a === '--out' && argv[i + 1]) opts.out = argv[++i];
-    else if (a === '--warm' && argv[i + 1]) opts.warm = Number(argv[++i]);
-    else if (a === '--build' && argv[i + 1]) opts.build = path.resolve(argv[++i]);
+    else if (a === '--warm' && argv[i + 1]) {
+      opts.warm = Number(argv[++i]);
+      opts.warmSet = true;
+    } else if (a === '--build' && argv[i + 1]) opts.build = path.resolve(argv[++i]);
   }
   const [wStr, hStr] = opts.viewport.split('x');
   opts.width = Math.max(320, Number(wStr) || 390);
@@ -224,7 +228,10 @@ async function auditLayout(page) {
     const squishedHeaders = [];
     for (const h2 of document.querySelectorAll('h2')) {
       const hr = h2.getBoundingClientRect();
-      if (hr.width === 0 || hr.height === 0) continue;
+      // Skip hidden or sr-only headings (1x1 clipped elements)
+      if (hr.width <= 2 || hr.height <= 2) continue;
+      const cs = getComputedStyle(h2);
+      if (cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clipPath === 'inset(50%)') continue;
       const header = h2.closest('div.border-b');
       const btnRow = header && header.children.length > 1 ? header.children[1] : null;
       const br = btnRow ? btnRow.getBoundingClientRect() : null;
@@ -305,10 +312,49 @@ async function openLabSuiteList(page) {
   return suitesPill;
 }
 
+async function resolveSuiteSelector(page, fallbackName) {
+  const tl = page.locator('[role="tablist"]:has(~ [role="tabpanel"]):visible').first();
+  const picker = page.locator('button[data-suite-picker="true"]:visible').first();
+  await tl.or(picker).first().waitFor({ state: 'visible', timeout: 15000 });
+
+  if (await picker.count()) {
+    const suiteName = (await picker.getAttribute('data-suite-label')) || fallbackName;
+    await picker.click({ timeout: 15000 });
+    const list = page.locator('[data-suite-picker-list="true"]:visible').first();
+    await list.waitFor({ state: 'visible', timeout: 10000 });
+    const options = list.locator('button[data-suite-picker-option]');
+    const nTabs = await options.count();
+    const tabNames = [];
+    const tabIds = [];
+    for (let k = 0; k < nTabs; k++) {
+      const opt = options.nth(k);
+      const raw = ((await opt.textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
+      tabNames.push(raw.replace(/^\d+\.\s*/, ''));
+      tabIds.push((await opt.getAttribute('data-suite-picker-option')) || '');
+    }
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'hidden', timeout: 5000 });
+    return { kind: 'picker', picker, suiteName, nTabs, tabNames, tabIds };
+  }
+
+  const suiteName = (await tl.getAttribute('aria-label')) || fallbackName;
+  const tabs = tl.locator('button[role="tab"]');
+  const nTabs = await tabs.count();
+  const tabNames = [];
+  const tabIds = [];
+  for (let k = 0; k < nTabs; k++) {
+    const tab = tabs.nth(k);
+    tabNames.push(((await tab.textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' '));
+    tabIds.push((await tab.getAttribute('data-suite-tab-id')) || '');
+  }
+  return { kind: 'tablist', tl, suiteName, nTabs, tabNames, tabIds };
+}
+
 /**
- * Opens every module tab of every Lab suite. The expected totals come from the page itself
- * (the "N Suites" pill and each card's "N instruments" badge), so a suite or tab that stops
- * rendering is reported as a failure instead of silently shrinking the sweep.
+ * Opens every module tab of every Lab suite (via the mobile suite picker on phones or the
+ * tablist on wider screens). The expected totals come from the page itself (the "N Suites"
+ * pill and each card's "N instruments" badge), so a suite or tab that stops rendering is
+ * reported as a failure instead of silently shrinking the sweep.
  */
 async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
   const checks = [];
@@ -333,19 +379,16 @@ async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
       if (!inHub) await openLabSuiteList(page);
       inHub = false;
       await openButtons.nth(s).click({ timeout: 5000 });
-      const tl = page.locator('[role="tablist"]:has(~ [role="tabpanel"])').first();
-      await tl.waitFor({ state: 'visible', timeout: 15000 });
-      suiteName = (await tl.getAttribute('aria-label')) || suiteName;
-      const tabs = tl.locator('button[role="tab"]');
-      const nTabs = await tabs.count();
-      if (nTabs !== labCounts[s]) {
-        checks.push({ view: suiteName, error: `expected ${labCounts[s]} modules, found ${nTabs}` });
+      const suiteHandle = await resolveSuiteSelector(page, suiteName);
+      suiteName = suiteHandle.suiteName;
+      if (suiteHandle.nTabs !== labCounts[s]) {
+        checks.push({ view: suiteName, error: `expected ${labCounts[s]} modules, found ${suiteHandle.nTabs}` });
       }
-      for (let k = 0; k < nTabs; k++) {
-        const tabName = ((await tabs.nth(k).textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
+      for (let k = 0; k < suiteHandle.nTabs; k++) {
+        const tabName = suiteHandle.tabNames[k] || `tab_${k}`;
         const view = `${suiteName} :: ${tabName}`;
         try {
-          checks.push({ view, ...(await visitModule(tl, tabs.nth(k), view)) });
+          checks.push({ view, ...(await visitModule(suiteHandle, k, view)) });
           openedModules++;
         } catch (err) {
           checks.push({ view, error: String(err.message || err).split('\n')[0] });
@@ -368,22 +411,95 @@ async function sweepLabModules(page, visitModule, ownsSuite = () => true) {
   return checks;
 }
 
-async function openLabModule(page, tl, tabBtn) {
-  // Software-rendered 3D scenes can hold the page for several seconds
-  await tabBtn.scrollIntoViewIfNeeded({ timeout: 20000 });
-  await tabBtn.click({ timeout: 20000 });
-  const panel = tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]');
-  // The module heading appears once its lazy chunk has loaded and rendered
-  await panel.locator('h2:visible, h3:visible').first().waitFor({ state: 'visible', timeout: 15000 });
-  await page.waitForTimeout(850);
-  if ((await tabBtn.getAttribute('aria-selected')) !== 'true') throw new Error('tab did not open');
+async function openLabModule(page, suiteHandle, tabIndex) {
+  let panel;
+  if (suiteHandle.kind === 'picker') {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await suiteHandle.picker.scrollIntoViewIfNeeded({ timeout: 20000 });
+    await suiteHandle.picker.click({ timeout: 20000 });
+    const list = page.locator('[data-suite-picker-list="true"]:visible').first();
+    await list.waitFor({ state: 'visible', timeout: 10000 });
+    const opt = list.locator('button[data-suite-picker-option]').nth(tabIndex);
+    await opt.scrollIntoViewIfNeeded({ timeout: 10000 });
+    await opt.click({ timeout: 20000 });
+    await list.waitFor({ state: 'hidden', timeout: 10000 });
+    panel = page.locator('[role="tabpanel"]:visible').first();
+    await panel
+      .locator('h2, h3:visible')
+      .first()
+      .waitFor({ state: 'attached', timeout: 15000 });
+    await page.waitForTimeout(850);
+    const pickerText = ((await suiteHandle.picker.textContent()) || '').trim();
+    const expectedPlace = `${tabIndex + 1} of ${suiteHandle.nTabs}`;
+    if (!pickerText.includes(expectedPlace)) {
+      throw new Error(`picker did not select ${expectedPlace} (got "${pickerText}")`);
+    }
+  } else {
+    const tabBtn = suiteHandle.tl.locator('button[role="tab"]').nth(tabIndex);
+    // Software-rendered 3D scenes can hold the page for several seconds
+    await tabBtn.scrollIntoViewIfNeeded({ timeout: 20000 });
+    await tabBtn.click({ timeout: 20000 });
+    panel = suiteHandle.tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]');
+    // The module heading appears once its lazy chunk has loaded and rendered
+    await panel.locator('h2:visible, h3:visible').first().waitFor({ state: 'visible', timeout: 15000 });
+    await page.waitForTimeout(850);
+    if ((await tabBtn.getAttribute('aria-selected')) !== 'true') throw new Error('tab did not open');
+  }
   const crash = panel.locator('h3').filter({ hasText: /System Failure|New Build Available/i });
   if (await crash.count()) throw new Error(`module crashed: ${(await crash.first().textContent())?.trim()}`);
   return panel;
 }
 
-async function checkLabModule(page, tl, tabBtn, view, opts) {
-  const panel = await openLabModule(page, tl, tabBtn);
+async function checkMobilePictureFit(page, { expectNoPicture = false } = {}) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(120);
+  const measured = await page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="Primary app navigation"]');
+    const footerTop = nav ? nav.getBoundingClientRect().top : null;
+    const panel = document.querySelector('[role="tabpanel"]');
+    if (!panel) return { footerTop, candidates: [], commandBarTop: null };
+
+    const bar = panel.querySelector('[data-intuitive-command-bar="true"]');
+    let commandBarTop = null;
+    if (bar) {
+      const bcs = getComputedStyle(bar);
+      const br = bar.getBoundingClientRect();
+      if (
+        bcs.display !== 'none' &&
+        bcs.visibility !== 'hidden' &&
+        parseFloat(bcs.opacity || '1') > 0 &&
+        br.width > 0 &&
+        br.height > 0
+      ) {
+        commandBarTop = br.top;
+      }
+    }
+
+    const candidates = [];
+    for (const el of panel.querySelectorAll('canvas, svg')) {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const visible =
+        cs.display !== 'none' &&
+        cs.visibility !== 'hidden' &&
+        parseFloat(cs.opacity || '1') > 0 &&
+        r.width > 0 &&
+        r.height > 0;
+      candidates.push({
+        tag: el.tagName.toLowerCase(),
+        visible,
+        top: r.top,
+        width: r.width,
+        height: r.height
+      });
+    }
+    return { footerTop, candidates, commandBarTop };
+  });
+  return evaluateMobilePictureFit({ ...measured, expectNoPicture });
+}
+
+async function checkLabModule(page, suiteHandle, tabIndex, view, opts) {
+  const panel = await openLabModule(page, suiteHandle, tabIndex);
   const layout = await auditLayout(page);
   const canvas = panel.locator('canvas:visible').first();
   const motion = (await canvas.count())
@@ -408,8 +524,8 @@ const LABEL_LENSES = ['Intuitive', 'Empirical'];
 const LABEL_PAGES_PER_SCREEN = 2;
 
 /** Watches one instrument for 8 s, then walks down the page so charts below the fold draw too. */
-async function checkChartLabels(page, tl, tabBtn) {
-  await openLabModule(page, tl, tabBtn);
+async function checkChartLabels(page, suiteHandle, tabIndex) {
+  await openLabModule(page, suiteHandle, tabIndex);
   const found = new Map();
   let labelCount = 0;
   const read = async () => {
@@ -458,11 +574,51 @@ async function sweepChartLabels(browser, opts, pageErrors) {
       await page.waitForTimeout(opts.warm * 1000);
       const checks = await sweepLabModules(
         page,
-        (tl, tabBtn) => checkChartLabels(page, tl, tabBtn),
+        (suiteHandle, tabIndex) => checkChartLabels(page, suiteHandle, tabIndex),
         s => s % LABEL_PAGES_PER_SCREEN === part
       );
       await context.close();
       return checks.map(c => ({ ...c, view: `Chart labels, ${screen} :: ${c.view}` }));
+    })
+  );
+  return results.flat();
+}
+
+/** Checks every Lab instrument at 390x844 in both lenses (one page per lens in parallel) for first-screen picture fit. */
+async function sweepMobilePictures(browser, opts, pageErrors) {
+  const warmMs = (opts.warmSet ? opts.warm : 3) * 1000;
+  const results = await Promise.all(
+    LABEL_LENSES.map(async lens => {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2
+      });
+      const page = await openSite(context, opts);
+      page.on('pageerror', err => pageErrors.push(err.message));
+
+      const mainBtn = page.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
+      await mainBtn.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {});
+      if (await mainBtn.count()) {
+        await mainBtn.click();
+        await page.waitForTimeout(450);
+      }
+
+      const toggle = page.locator('header button:visible').filter({ hasText: /^(Intuitive|Empirical)$/ });
+      await toggle.first().waitFor({ state: 'visible', timeout: 10000 });
+      if ((await toggle.count()) > 1) await toggle.filter({ hasText: lens }).click();
+      else if ((await toggle.textContent())?.trim() !== lens) await toggle.click();
+
+      if (warmMs > 0) await page.waitForTimeout(warmMs);
+
+      const checks = await sweepLabModules(page, async (suiteHandle, tabIndex) => {
+        await openLabModule(page, suiteHandle, tabIndex);
+        const tabId = suiteHandle.tabIds?.[tabIndex] || '';
+        return checkMobilePictureFit(page, {
+          expectNoPicture: isExpectedNoPicture(lens, tabId)
+        });
+      });
+      await context.close();
+      return checks.map(c => ({ ...c, view: `Picture fit, ${lens} 390x844 :: ${c.view}` }));
     })
   );
   return results.flat();
@@ -511,6 +667,12 @@ async function main() {
   const pageErrors = [];
   if (opts.mode === 'labels') {
     const checks = await sweepChartLabels(browser, opts, pageErrors);
+    await browser.close();
+    report(opts, checks, pageErrors);
+    return;
+  }
+  if (opts.mode === 'picture') {
+    const checks = await sweepMobilePictures(browser, opts, pageErrors);
     await browser.close();
     report(opts, checks, pageErrors);
     return;
@@ -577,8 +739,13 @@ async function main() {
     await openSuiteFromSidebar(page, /Vagal & Nervous System Hub|Master Vagal & Autonomic Hub/i);
     checks.push({ view: 'Master Vagal Hub', ...(await auditLayout(page)) });
   } else {
-    checks.push(...(await sweepLabModules(page, (tl, tabBtn, view) => checkLabModule(page, tl, tabBtn, view, opts))));
+    checks.push(
+      ...(await sweepLabModules(page, (suiteHandle, tabIndex, view) =>
+        checkLabModule(page, suiteHandle, tabIndex, view, opts)
+      ))
+    );
     await page.goto('about:blank');
+    checks.push(...(await sweepMobilePictures(browser, opts, pageErrors)));
     checks.push(...(await sweepChartLabels(browser, opts, pageErrors)));
   }
 

@@ -166,7 +166,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   }, [mode, isActive, redrawKey]);
 
   return (
-    <div ref={containerRef} className="relative w-full h-full min-h-[inherit] overflow-hidden heart-chart-well rounded-xl">
+    <div
+      ref={containerRef}
+      data-live-picture="canvas"
+      className="relative w-full h-full min-h-[inherit] overflow-hidden heart-chart-well rounded-xl"
+    >
       <canvas
         ref={canvasRef}
         className={`absolute inset-0 ${className}`}

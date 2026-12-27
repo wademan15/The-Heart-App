@@ -1461,7 +1461,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         />
 
         {/* Primary Hero + 60 fps Superfluid Tachogram Stage */}
-        <div className={`rounded-xl border p-3.5 flex flex-col gap-3 min-w-0 ${panelCls}`}>
+        <div className={`rounded-xl border p-3.5 flex flex-col gap-3 min-w-0 max-sm:order-[-20] ${panelCls}`}>
           {/* Hero Row */}
           <div className="flex flex-wrap items-end justify-between gap-3 min-w-0">
             <div className="min-w-0">
@@ -1631,7 +1631,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
           {/* 60 fps Superfluid Tachogram Canvas */}
           <div
-            className={`w-full h-44 sm:h-48 rounded-xl border overflow-hidden cursor-crosshair ${
+            className={`w-full h-44 sm:h-48 rounded-xl border overflow-hidden cursor-crosshair max-sm:order-[-20] ${
               isDarkMode ? 'bg-[#05080f] border-slate-800/80' : 'bg-white border-slate-200/90'
             }`}
             onPointerMove={onPlotPointerMove}

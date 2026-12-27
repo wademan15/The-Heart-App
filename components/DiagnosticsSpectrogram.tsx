@@ -304,6 +304,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
 
   return (
     <div
+      data-live-picture="spectrogram"
       className={`relative w-full ${heightClass} rounded-xl overflow-hidden border ${
         isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
       }`}

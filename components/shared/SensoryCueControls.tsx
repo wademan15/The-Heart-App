@@ -210,6 +210,7 @@ interface EyesClosedPulseFrameProps {
   accentHex?: string;
   active?: boolean;
   isDarkMode?: boolean;
+  className?: string;
   children: React.ReactNode;
 }
 
@@ -222,6 +223,7 @@ export const EyesClosedPulseFrame: React.FC<EyesClosedPulseFrameProps> = ({
   accentHex = '#f59e0b',
   active = false,
   isDarkMode = true,
+  className = '',
   children
 }) => {
   const [visualEnabled, setVisualEnabled] = useState(
@@ -239,7 +241,7 @@ export const EyesClosedPulseFrame: React.FC<EyesClosedPulseFrameProps> = ({
     <div
       className={`relative rounded-xl border transition-shadow duration-300 overflow-hidden ${
         isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-      }`}
+      } ${className}`}
       style={{
         boxShadow:
           glowOpacity > 0
