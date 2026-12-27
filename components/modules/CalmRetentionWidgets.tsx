@@ -181,6 +181,8 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
 
   return (
     <div
+      id="session-complete-card"
+      style={{ scrollMarginTop: 'calc(var(--shell-header-h, 58px) + 12px)' }}
       role="region"
       aria-label="Session Complete"
       className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 ${

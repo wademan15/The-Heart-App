@@ -18,6 +18,7 @@ import { NOISE_PROFILES } from '../../services/breathAudioEngine';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { sensoryCueEngine, type SensoryCueConfig } from '../../services/sensoryCueEngine';
 import type { SessionDurationSec } from '../../services/calmSessionJournal';
+import { didPopoverActionStartSession, type PopoverBreathAction } from '../../services/guidedSessionUi';
 
 export interface BreathConfigShape {
   inhale: number;
@@ -141,6 +142,7 @@ export interface HeaderBreathPacerPopoverProps {
   onOpenSweetSpot?: () => void;
   onOpenBreathStudio?: () => void;
   onClose: () => void;
+  onSessionStart?: () => void;
 }
 
 export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> = ({
@@ -165,7 +167,8 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
   onTogglePalmHaptics,
   onOpenSweetSpot,
   onOpenBreathStudio,
-  onClose
+  onClose,
+  onSessionStart
 }) => {
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
@@ -173,6 +176,13 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
   const bridgeSnap = useDockedBreathSnapshot();
   const useBridgePacer = Boolean(bridgeSnap && bridgeSnap.mode !== 'STANDARD');
   const effectivePacerRunning = useBridgePacer ? Boolean(bridgeSnap?.isRunning) : isPacerRunning;
+
+  const closeAfterStartIfNeeded = (action: PopoverBreathAction, startIfStopped = false) => {
+    if (didPopoverActionStartSession(effectivePacerRunning, action, startIfStopped)) {
+      onClose();
+      onSessionStart?.();
+    }
+  };
 
   const cycleSec =
     breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
@@ -467,6 +477,7 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
             onClick={() => {
               if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
               else onTogglePacer();
+              closeAfterStartIfNeeded('toggle');
             }}
             className={`h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
               effectivePacerRunning
@@ -514,7 +525,10 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
                 key={preset.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onUpdateBreathConfig({ ...preset.config }, true)}
+                onClick={() => {
+                  onUpdateBreathConfig({ ...preset.config }, true);
+                  closeAfterStartIfNeeded('preset', true);
+                }}
                 className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
                   active
                     ? isDarkMode
@@ -553,7 +567,11 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
                 key={rate}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onSetPacerRate(rate, effectivePacerRunning, 0.42)}
+                onClick={() => {
+                  const startIfStopped = effectivePacerRunning;
+                  onSetPacerRate(rate, startIfStopped, 0.42);
+                  closeAfterStartIfNeeded('rate', startIfStopped);
+                }}
                 className={`h-7 rounded-md border text-[11px] font-mono tabular-nums transition-colors ${
                   active
                     ? isDarkMode

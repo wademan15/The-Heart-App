@@ -1618,7 +1618,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         {inlineAlertsAndStatus}
 
         {/* CARD 1: Hero Heart & Breath Wave */}
-        <div className={`rounded-2xl border overflow-hidden flex flex-col ${cardBg}`}>
+        <div
+          id="home-heart-wave"
+          style={{ scrollMarginTop: 'calc(var(--shell-header-h, 58px) + 12px)' }}
+          className={`rounded-2xl border overflow-hidden flex flex-col ${cardBg}`}
+        >
           <div
             className={`px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b ${
               isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
@@ -2008,7 +2012,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         {/* ROW 1: Hero Biofeedback Stage — Live Heart-Breath Wave + Balance Ring & Breathing Guide */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
           {/* Left 8 cols: 60 fps Heart & Breath Wave Surfer */}
-          <div className={`lg:col-span-8 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
+          <div
+            id="home-heart-wave"
+            style={{ scrollMarginTop: 'calc(var(--shell-header-h, 58px) + 12px)' }}
+            className={`lg:col-span-8 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}
+          >
             <div
               className={`px-3 sm:px-3.5 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 border-b ${
                 isDarkMode ? 'border-slate-800/60' : 'border-slate-200'

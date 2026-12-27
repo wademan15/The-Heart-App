@@ -26,6 +26,8 @@ import {
   resolveHeaderStatusBadge
 } from '../../services/signalLabels';
 import { formatStaleHeartRateAriaLabel } from '../../services/heartRateStaleness';
+import { isMotionCalm } from '../../services/motionPreference';
+import { scrollElementBelowHeader, shouldScrollHomeWaveOnStart } from '../../services/guidedSessionUi';
 
 const DEFAULT_BREATH_AUDIO_CONFIG: BreathAudioConfig = {
   waveVolume: 0.45,
@@ -114,6 +116,7 @@ interface WorkspaceHeaderProps {
  * - Under-header 3px glowing Breath Tide hairline synchronized to live breathing phase.
  */
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
+  activeTab,
   onSelectTab,
   isConnected,
   isConnecting,
@@ -199,6 +202,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const mobilePacerPopoverRef = useRef<HTMLDivElement>(null);
   const pacerPopoverPanelRef = useRef<HTMLDivElement>(null);
   const pacerAnchorElRef = useRef<HTMLElement | null>(null);
+  const pacerTriggerElRef = useRef<HTMLButtonElement | null>(null);
+  const waveScrollRafRef = useRef<number | null>(null);
   const signalAnchorElRef = useRef<HTMLElement | null>(null);
   const signalPanelRef = useRef<HTMLDivElement>(null);
 
@@ -385,6 +390,46 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   }, [pacerPopoverOpen, signalMenuOpen]);
 
   useEffect(() => {
+    return () => {
+      if (waveScrollRafRef.current !== null) {
+        cancelAnimationFrame(waveScrollRafRef.current);
+      }
+    };
+  }, []);
+
+  const returnFocusToBreathPill = () => {
+    const direct = pacerTriggerElRef.current;
+    if (direct && direct.isConnected && direct.getClientRects().length > 0) {
+      direct.focus({ preventScroll: true });
+      return;
+    }
+    const toggles = shellHeaderRef.current?.querySelectorAll<HTMLButtonElement>('[data-pacer-toggle]');
+    if (!toggles) return;
+    for (const btn of toggles) {
+      if (btn.isConnected && btn.getClientRects().length > 0) {
+        btn.focus({ preventScroll: true });
+        return;
+      }
+    }
+  };
+
+  const closePacerPopover = (returnFocus = false) => {
+    setPacerPopoverOpen(false);
+    if (returnFocus) returnFocusToBreathPill();
+  };
+
+  const handlePacerSessionStarted = () => {
+    if (!shouldScrollHomeWaveOnStart(activeTab) || typeof window === 'undefined') return;
+    if (waveScrollRafRef.current !== null) {
+      cancelAnimationFrame(waveScrollRafRef.current);
+    }
+    waveScrollRafRef.current = window.requestAnimationFrame(() => {
+      waveScrollRafRef.current = null;
+      scrollElementBelowHeader('home-heart-wave', shellHeaderRef.current, isMotionCalm());
+    });
+  };
+
+  useEffect(() => {
     if (!pacerPopoverOpen && !signalMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -406,7 +451,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setPacerPopoverOpen(false);
+        if (pacerPopoverOpen) closePacerPopover(true);
         setSignalMenuOpen(false);
       }
     };
@@ -455,7 +500,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       onTogglePalmHaptics={() => onTogglePalmHaptics?.()}
       onOpenSweetSpot={onOpenSweetSpot}
       onOpenBreathStudio={onOpenBreathStudio}
-      onClose={() => setPacerPopoverOpen(false)}
+      onClose={() => closePacerPopover(true)}
+      onSessionStart={handlePacerSessionStarted}
     />
   );
 
@@ -599,7 +645,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   ) : null;
 
   return (
-    <div ref={shellHeaderRef} data-heart-chrome="true" className="sticky top-0 z-[60] w-full">
+    <div ref={shellHeaderRef} data-shell-header="true" data-heart-chrome="true" className="sticky top-0 z-[60] w-full">
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
         {/* DESKTOP SINGLE-ROW QUIET HEADER (md+) */}
         <div className="hidden md:flex max-w-[1600px] mx-auto px-3 lg:px-5 h-14 items-center justify-between gap-2 lg:gap-4">
@@ -718,10 +764,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
               <button
                 type="button"
+                data-pacer-toggle="true"
                 onClick={e => {
                   const opening = !pacerPopoverOpen;
                   if (opening) {
                     onCloseStyleEditor?.();
+                    pacerTriggerElRef.current = e.currentTarget;
                     const anchor =
                       (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
                     pacerAnchorElRef.current = anchor;
@@ -982,10 +1030,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
                 <button
                   type="button"
+                  data-pacer-toggle="true"
                   onClick={e => {
                     const opening = !pacerPopoverOpen;
                     if (opening) {
                       onCloseStyleEditor?.();
+                      pacerTriggerElRef.current = e.currentTarget;
                       const anchor =
                         (e.currentTarget.closest('[data-pacer-anchor]') as HTMLElement | null) || e.currentTarget;
                       pacerAnchorElRef.current = anchor;

@@ -32,7 +32,7 @@ test('Session notices are rendered: the session strip is wired into the header a
   assert.match(header, /\{sessionStrip\}/, 'Header must render the strip inside its sticky shell');
   assert.match(
     strip,
-    /if \(!isRecordingSession && !isReplaying && !hasNotice\) return null;/,
+    /if \(!isRecordingSession && !isReplaying && !hasCompleted && !hasNotice\) return null;/,
     'The strip must not exist when it has nothing to say'
   );
 });
