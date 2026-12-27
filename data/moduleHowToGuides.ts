@@ -621,14 +621,14 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
   // ── 05. ACOUSTIC & SOMATIC ────────────────────────────────────────────────
   seismic: {
     summary:
-      'Displays a live Seismocardiogram (SCG) spectrogram of chest-wall micro-vibrations produced by mitral and aortic heart valve closures.',
-    target: 'Crisp Periodic Valve Bands · Quiet Baseline',
-    sensorNote: 'Polar H10 200 Hz ACC · Simulator Ready',
+      'Times the mitral and aortic valves from chest-wall acceleration (SCG), averaged over up to 24 beats lined up on the ECG R peak.',
+    target: 'Narrow error on PEP and LVET · quiet time adding up',
+    sensorNote: 'Polar H10 ECG + 200 Hz ACC',
     accentColor: '#f59e0b',
     steps: [
-      'Sit still with the chest sensor snug against the sternum so mechanical valve vibrations couple cleanly.',
-      'Watch rhythmic vertical bursts appear on the spectrogram with every cardiac cycle (S1 mitral closure and S2 aortic closure).',
-      'Try a gentle 5–10 s breath pause to strip away lung motion and see the pure cardiac seismic bands stand out.'
+      'Sit still with the strap snug. Markers appear once the averaged beat stands clear of its own error.',
+      'Read MC, AO and AC on the averaged beat and the intervals under it. The table gives each one with its 95% error, against your calm beat and the published value.',
+      'Split the average into faster and slower beats to see how filling time changes the push. Export CSV for your own analysis.'
     ]
   },
 

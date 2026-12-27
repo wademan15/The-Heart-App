@@ -74,6 +74,17 @@ const ECG_FIRST_BEATS_SEC = 8;
 const STILLNESS_SPAN_SEC = 4;
 /** A chest that moves by this much (G) or less is still. */
 const STILL_CHEST_G = 0.012;
+/**
+ * A strong heart shakes a resting chest by more than that all by itself. The quietest moments of a visit show
+ * how much, up to this ceiling, so that nobody is called restless for their own heartbeat.
+ */
+const STILL_CHEST_MAX_G = 0.022;
+/** The resting level is known after this many looks half a second apart, and follows the last minute. */
+const REST_LOOKS_MIN = 20;
+const REST_LOOKS_KEPT = 120;
+/** A beat whose error is this many times the usual beat's hides more than it shows. */
+const ODD_BEAT_POWER = 3;
+const ODD_BEAT_MIN_BEATS = 8;
 /** From here on it does nothing but move. */
 const MOVING_CHEST_G = 0.15;
 export const SEISMIC_LIVE_WINDOW_SEC = 4.5;
@@ -154,6 +165,10 @@ export interface SeismicRawSnapshot {
   bpm: number | null;
   ensemble: Float32Array | null;
   traces: Float32Array[];
+  /** Every beat behind the average, when it came (stream clock) and the gap to the beat before it (0 when unknown). */
+  beatTraces: Float32Array[];
+  beatTimesMs: number[];
+  beatGapsMs: number[];
   markers: SeismicMarkers;
   livePsdFreqs: Float32Array;
   livePsdNorm: Float32Array;
@@ -238,6 +253,9 @@ export const emptySeismicSnapshot = (): SeismicRawSnapshot => ({
   bpm: null,
   ensemble: null,
   traces: [],
+  beatTraces: [],
+  beatTimesMs: [],
+  beatGapsMs: [],
   markers: { mc: null, ao: null, ac: null },
   livePsdFreqs: new Float32Array(0),
   livePsdNorm: new Float32Array(0),
@@ -776,9 +794,36 @@ function motionPower(axis: ArrayLike<number>, from: number, m: number): number {
 }
 
 /** 100 for a still chest, 0 for one that does nothing but move, in even steps of loudness between. */
-function stillnessOf(rmsG: number): number {
-  const louder = Math.log(Math.max(rmsG, 1e-5) / STILL_CHEST_G) / Math.log(MOVING_CHEST_G / STILL_CHEST_G);
+function stillnessOf(rmsG: number, restG = STILL_CHEST_G): number {
+  const louder = Math.log(Math.max(rmsG, 1e-5) / restG) / Math.log(MOVING_CHEST_G / restG);
   return Math.round(100 * clamp01(1 - louder));
+}
+
+/** The beats that agree with the rest: a cough or a bump in one of them stays out of the average. */
+function agreeingBeats(traces: readonly Float32Array[]): boolean[] {
+  if (traces.length < ODD_BEAT_MIN_BEATS) return traces.map(() => true);
+  const points = traces[0].length;
+  const usual = new Float32Array(points);
+  const column = new Float32Array(traces.length);
+  for (let k = 0; k < points; k++) {
+    for (let i = 0; i < traces.length; i++) column[i] = traces[i][k];
+    column.sort();
+    usual[k] = column[column.length >> 1];
+  }
+  const errors = traces.map(tr => tr.reduce((sum, v, k) => sum + (v - usual[k]) ** 2, 0));
+  const typical = [...errors].sort((a, b) => a - b)[errors.length >> 1];
+  return errors.map(e => e <= ODD_BEAT_POWER * typical);
+}
+
+function firstAtOrAfter(times: readonly number[], at: number): number {
+  let lo = 0;
+  let hi = times.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** What a movement right at the stillness gate (62 mG) adds up to in one column of the spectrum: a Hann window keeps 3/8. */
@@ -829,6 +874,10 @@ export class SeismicAnalyzer {
   private ay: number[] = [];
   private az: number[] = [];
   private dvVec: [number, number, number] = [0, 0, 1];
+  private restLooks: number[] = [];
+  private lastRestLookMs = -Infinity;
+  /** How much this chest moves at rest, in G. */
+  private restG = STILL_CHEST_G;
   private gravX = 0;
   private gravY = 0;
   private gravZ = 1;
@@ -895,6 +944,9 @@ export class SeismicAnalyzer {
 
   reset(): void {
     this.t = [];
+    this.restLooks = [];
+    this.lastRestLookMs = -Infinity;
+    this.restG = STILL_CHEST_G;
     this.ax = [];
     this.ay = [];
     this.az = [];
@@ -1288,9 +1340,42 @@ export class SeismicAnalyzer {
       seconds.push(power);
     }
     const latest = Math.sqrt(seconds[0]);
-    if (stillnessOf(latest) < SEISMIC_STILLNESS_GATE) return latest;
+    if (stillnessOf(latest, this.restG) < SEISMIC_STILLNESS_GATE) return latest;
     seconds.sort((a, b) => a - b);
     return Math.sqrt(seconds[seconds.length >> 1]);
+  }
+
+  /** The chest was still through this stretch: one beat taken while moving would swamp the average for half a minute. */
+  private wasStill(fromMs: number, toMs: number, axes: readonly (readonly number[])[]): boolean {
+    let from = firstAtOrAfter(this.t, fromMs);
+    const to = firstAtOrAfter(this.t, toMs);
+    if (to - from < 8) from = Math.max(0, to - 8);
+    let power = 0;
+    for (const axis of axes) power += motionPower(axis, from, to - from);
+    return stillnessOf(Math.sqrt(power), this.restG) >= SEISMIC_STILLNESS_GATE;
+  }
+
+  /** Learns the resting level from the quietest fifth of the last minute's looks. */
+  private learnRest(rmsG: number): void {
+    if (this.lastT - this.lastRestLookMs < 450) return;
+    this.lastRestLookMs = this.lastT;
+    this.restLooks.push(rmsG);
+    if (this.restLooks.length > REST_LOOKS_KEPT) this.restLooks.shift();
+    if (this.restLooks.length < REST_LOOKS_MIN) return;
+    const sorted = [...this.restLooks].sort((a, b) => a - b);
+    this.restG = Math.min(STILL_CHEST_MAX_G, Math.max(STILL_CHEST_G, 1.15 * sorted[Math.floor(sorted.length * 0.2)]));
+  }
+
+  /**
+   * Movement over the last 0.4 s, in mG: what a listener hears as noise the moment it happens. On the scale of
+   * a chest that rests at 12 mG, so the same number means the same restlessness for everyone.
+   */
+  motionNowMg(): number {
+    const m = Math.round(this.fs * 0.4);
+    if (m < 8 || this.az.length < m) return 0;
+    let power = 0;
+    for (const axis of [this.ax, this.ay, this.az]) power += motionPower(axis, axis.length - m, m);
+    return (Math.sqrt(power) * 1000 * STILL_CHEST_G) / this.restG;
   }
 
   /** Iterate spectrogram columns oldest -> newest. */
@@ -1439,9 +1524,11 @@ export class SeismicAnalyzer {
         break;
       }
     }
-    const rms = this.chestMotionG(hasXyVar ? [this.ax, this.ay, this.az] : [z]);
+    const motionAxes = hasXyVar ? [this.ax, this.ay, this.az] : [z];
+    const rms = this.chestMotionG(motionAxes);
     snap.motionRmsMg = rms * 1000;
-    snap.stillness = stillnessOf(rms);
+    this.learnRest(rms);
+    snap.stillness = stillnessOf(rms, this.restG);
 
     // 2. Zero-phase bandpass over rolling window (5-45 Hz at >=100 Hz; scaled below Nyquist otherwise)
     // Use dynamic 3D precordial dorsoventral principal axis when 3-axis ACC is active (preserves 1D Z tests identically)
@@ -1458,7 +1545,9 @@ export class SeismicAnalyzer {
       // The direction to look along is the one the heartbeat pushes in. With the ECG at hand that is
       // read off the averaged beat, so a tremor or a sway on another axis cannot turn it.
       const beatLocked =
-        mode === 'ECG_GATED' && ecgRPeaksMs ? averageAxesOverBeats(t, [bpX, bpY, bpZ], ecgRPeaksMs, fs) : null;
+        mode === 'ECG_GATED' && ecgRPeaksMs
+          ? averageAxesOverBeats(t, [bpX, bpY, bpZ], ecgRPeaksMs.filter(r => this.wasStill(r - 50, r + 750, motionAxes)), fs)
+          : null;
       const [dirX, dirY, dirZ] = beatLocked ?? [bpX, bpY, bpZ];
       let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
       // Compared by the step from one sample to the next: a valve is quick, a sway or a tremor is slow
@@ -1586,13 +1675,14 @@ export class SeismicAnalyzer {
       const rPre = 50;
       const rPost = 750;
       const rLen = Math.round((rPre + rPost) / SEISMIC_ENS_STEP_MS) + 1;
-      const usableR = ecgRPeaksMs
+      let usableR = ecgRPeaksMs
         .filter(rt => Number.isFinite(rt) && rt - rPre >= tStart && rt + rPost <= tEnd)
+        .filter(rt => this.wasStill(rt - rPre, rt + rPost, motionAxes))
         .slice(-MAX_ENSEMBLE_BEATS);
       ecgBeats = usableR.length;
 
       if (usableR.length >= SEISMIC_MIN_WARMUP_BEATS) {
-        const rTraces: Float32Array[] = [];
+        let rTraces: Float32Array[] = [];
         for (let ri = 0; ri < usableR.length; ri++) {
           const rt = usableR[ri];
           const tr = new Float32Array(rLen);
@@ -1615,6 +1705,11 @@ export class SeismicAnalyzer {
           }
           rTraces.push(tr);
         }
+
+        const agrees = agreeingBeats(rTraces);
+        rTraces = rTraces.filter((_, i) => agrees[i]);
+        usableR = usableR.filter((_, i) => agrees[i]);
+        ecgBeats = usableR.length;
 
         const rMean = new Float32Array(rLen);
         for (const tr of rTraces) {
@@ -1664,6 +1759,9 @@ export class SeismicAnalyzer {
           snap.beats = allAoTraces.length;
           snap.ensemble = aoMean;
           snap.traces = allAoTraces.slice(-12);
+          snap.beatTraces = allAoTraces;
+          snap.beatTimesMs = usableR;
+          snap.beatGapsMs = usableR.map(r => r - (ecgRPeaksMs[ecgRPeaksMs.indexOf(r) - 1] ?? r));
           snap.consistency = computeEnsembleConsistency(allAoTraces, aoMean);
           evidence = { standardError: averagedBeatStandardError(allAoTraces, aoMean), selfAligned: false };
           snap.ecgGatedReady = true;
@@ -1697,6 +1795,7 @@ export class SeismicAnalyzer {
 
       const usable = aoIndices
         .filter(i => t[i] - SEISMIC_ENS_PRE_MS >= tStart && t[i] + SEISMIC_ENS_POST_MS <= tEnd)
+        .filter(i => this.wasStill(t[i] - SEISMIC_ENS_PRE_MS, t[i] + SEISMIC_ENS_POST_MS, motionAxes))
         .slice(-MAX_ENSEMBLE_BEATS);
 
       const traces: Float32Array[] = [];
@@ -1726,6 +1825,9 @@ export class SeismicAnalyzer {
         for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] /= traces.length;
         snap.ensemble = mean;
         snap.traces = traces.slice(-12);
+        snap.beatTraces = traces;
+        snap.beatTimesMs = usable.map(i => t[i]);
+        snap.beatGapsMs = usable.map(i => t[i] - (t[aoIndices[aoIndices.indexOf(i) - 1]] ?? t[i]));
         snap.consistency = computeEnsembleConsistency(traces, mean);
         evidence = { standardError: averagedBeatStandardError(traces, mean), selfAligned: true };
       }

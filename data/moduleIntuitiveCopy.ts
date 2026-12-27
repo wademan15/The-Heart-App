@@ -595,14 +595,17 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Valve Motion',
     shortTitle: 'Valve Motion',
     howTo: {
-      summary: 'Pairs a Valve Tap Clarity dial with your Single Beat Shape, Live Valve Wave, and 5-minute trend to highlight each lub and dub tap.',
-      target: 'Crisp, repeating First Tap (Lub) and Second Tap (Dub) shapes while sitting still',
+      summary: 'Grow still, and your heart opens. You see and hear its valves shut with every beat, straight from the tiny movements of your chest.',
+      target: 'Quiet time: the seconds your heart stays open. It adds up over the visit and never starts over',
       steps: [
-        'Keep the chest strap snug and rest your back calmly while clean beats gather.',
-        'Compare Single Beat Shape with Live Valve Wave or 5-Min Trend directly from the top bar.',
-        'Tap Save Calm Ref when settled to keep a rested outline for later comparison.'
+        'Wear the strap snug under your chest and sit back. Let your arms go heavy.',
+        'Tap Listen and close your eyes. The warm static is your own movement. As you grow still it tunes in, and your heartbeat comes through.',
+        'Stay. The dub finds its own voice, then you hear the blood between the two sounds. Hearing it clearly is how you know you are there.'
       ],
-      tips: ['Start the 6/min Breath Guide in the top bar to soften chest sway between taps.']
+      tips: [
+        'Drag the beat under the heart to stop time and look inside.',
+        'After 30 quiet seconds one beat of the visit is kept. Three visits teach it your calm beat.'
+      ]
     }
   },
   spark: {

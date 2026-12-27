@@ -1,59 +1,53 @@
-import { fillWrappedCentered } from '../../services/canvasText';
-import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
-import { useChartColors } from '../../hooks/useChartColors';
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity } from 'lucide-react';
+import { fillWrappedCentered } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { BreathPhase, SeismicMetrics } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import { CanvasDrawContext } from '../shared/CanvasStage';
-import {
-  GlobalLensContext,
-  MetricProvenance
-} from '../shared/DualLensCard';
+import { GlobalLensContext } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
-import { SeismicIntuitiveBento } from './seismic/SeismicIntuitiveBento';
-import { SeismicEmpiricalBento, SeismicGainZoom, SeismicNoticeBanner, SeismicViewMode } from './seismic/SeismicEmpiricalBento';
-import { clarityOf, computeSeismicIntuitiveSummary } from './seismic/seismicIntuitiveCanvas';
-import {
-  SpectrumFluid,
-  glide,
-  traceMonotoneSpline,
-  traceMonotoneSplineReverse
-} from '../../services/superfluidSpectrum';
+import { ValveDistilled } from './seismic/ValveDistilled';
+import { ValveIntuitive } from './seismic/ValveIntuitive';
+import { ValveEmpirical } from './seismic/ValveEmpirical';
+import { mmss, type SteadyBeat } from './seismic/valveCanvas';
+import { valveGuide } from './seismic/valveGuide';
+import type { ValveModel } from './seismic/valveModel';
+import type { ValveView } from './seismic/ValveHeartStage';
+import { SpectrumFluid, glide, traceMonotoneSpline, traceMonotoneSplineReverse } from '../../services/superfluidSpectrum';
 import { EcgProcessor } from '../../services/ecgDsp';
 import { audioArbiter } from '../../services/audioArbiter';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
-import { seismicAudio } from '../../services/seismicAudio';
+import { distilledView } from '../../services/distilledView';
+import { instrumentJourney, viewJourney } from '../../services/instrumentJourney';
+import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
+import { valveSession } from '../../services/valveSession';
+import { valveSound } from '../../services/valveSound';
+import { valveTimesOf } from '../../services/valvePlayhead';
+import { calmBeat, keepBeat, loadBeats, shapeOf, type KeptBeat } from '../../services/valveBeats';
 import {
   AccSample,
-  SEISMIC_ENS_POINTS,
-  SEISMIC_ENS_PRE_MS,
   SEISMIC_ENS_STEP_MS,
   SEISMIC_HISTORY_COLS,
   SEISMIC_LIVE_TRACE_COLS,
   SEISMIC_LIVE_WINDOW_SEC,
   SEISMIC_MAX_BINS,
-  SEISMIC_MIN_WARMUP_BEATS,
-  SEISMIC_STILLNESS_GATE,
   SEISMIC_VALVE_HI_HZ,
   SEISMIC_VALVE_LO_HZ,
   ScgDetectionMode,
   SeismicAnalyzer,
-  SeismicBaseline,
   SeismicHistoryPoint,
-  SeismicOperationalState,
-  SeismicPersonalRecords,
   SeismicRawSnapshot,
-  clearSeismicRecords,
   emptySeismicSnapshot,
   evaluateSeismicState,
   formatSeismicCsv,
-  loadSeismicRecords,
-  mergeSeismicRecord,
-  resolveSeismicProvenance,
-  saveSeismicRecords
+  resolveSeismicProvenance
 } from '../../services/seismicDsp';
-import { BEAT_STANDS_OUT_SE } from '../../services/beatAverage';
+
+/** The private copy for dialing the instrument in; every other build drops this. */
+const DIAL_IN = import.meta.env.VITE_DIAL_IN === '1';
+const DialInStrip = DIAL_IN ? lazy(() => import('./seismic/DialInStrip')) : null;
 
 interface SeismicModuleProps {
   id: string;
@@ -94,155 +88,34 @@ interface SeismicModuleProps {
   isDarkMode?: boolean;
 }
 
-type GainZoom = SeismicGainZoom;
-type ViewMode = SeismicViewMode;
-type NoticeBanner = SeismicNoticeBanner;
-
 const LIVE_CONVEYOR_LAG_MS = 280; // ~1 BLE packet buffer -> silky 60 fps real-data scroll with zero invented samples
-const HISTORY_MAX_POINTS = 150;
-const GUIDED_SCG_PACER_BPM = 6.0;
-const GUIDED_SCG_INHALE_FRAC = 0.4; // 40% inhale / 60% slow exhale for calm chest stillness
-
-const ENS_GRID_MS = Float32Array.from(
-  { length: SEISMIC_ENS_POINTS },
-  (_, k) => k * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS
-);
+const HISTORY_MAX_POINTS = 450; // 15 minutes, one point every 2 s
+const GUIDE_BPM = 6.0;
+const GUIDE_INHALE_FRAC = 0.4;
+/** A visit's beat is kept from here on, and again every few seconds as it gets better. */
+const KEEP_FROM_SEC = 30;
+const KEEP_EVERY_MS = 10_000;
+const JOURNEY = INSTRUMENT_JOURNEYS.seismic;
 
 const niceFreqStep = (nyq: number): number => (nyq > 80 ? 25 : nyq > 40 ? 10 : nyq > 20 ? 5 : 2);
+
+const wallMs = (): number => performance.timeOrigin + performance.now();
 
 /** Times of the ECG's beats: empty until it has found one, null when there is no ECG. */
 const ecgBeatTimes = (ecg: EcgProcessor): number[] | null =>
   ecg.t.length > 0 ? ecg.peaks.map(p => p.trueT ?? p.t) : null;
 
-const fmtDuration = (sec: number): string => {
-  const s = Math.max(0, Math.floor(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+/** The breath guide as the sound hears it. */
+const guideAir = (): { through: number; out: boolean } | null => {
+  const guide = breathSessionBridge.getSnapshot();
+  if (!guide?.isRunning) return null;
+  const out = /exhale|out/i.test(guide.phaseLabel);
+  return out || /inhale|in\b/i.test(guide.phaseLabel) ? { through: guide.progress, out } : null;
 };
-
-interface LensLabels {
-  header: string;
-  valve: string;
-  valveSub: string;
-  valveTip: string;
-  still: string;
-  stillSub: string;
-  stillTip: string;
-  cons: string;
-  consSub: string;
-  consTip: string;
-  ivct: string;
-  ivctSub: string;
-  ivctTip: string;
-  lvet: string;
-  lvetSub: string;
-  lvetTip: string;
-  bpm: string;
-  bpmSub: string;
-  bpmTip: string;
-  liveTitle: string;
-  specTitle: string;
-  ensTitle: string;
-  markers: { mc: string; ao: string; ac: string };
-  states: Record<SeismicOperationalState, string>;
-}
-
-const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensLabels> = {
-  INTUITIVE: {
-    header: 'CLARITY',
-    valve: 'Valve Clarity',
-    valveSub: 'How sharp the valve taps are',
-    valveTip: 'Share of chest vibration coming from crisp heart valve closures versus slow breathing sway.',
-    still: 'Stillness',
-    stillSub: 'Less movement = clearer taps',
-    stillTip: 'Chest motion steadiness. Keep above 35% so tiny heart valve taps stand out clearly.',
-    cons: 'Beat Match',
-    consSub: 'How alike each beat feels',
-    consTip: 'How closely each individual heartbeat vibration matches your average beat shape.',
-    ivct: 'Squeeze-Up Time',
-    ivctSub: 'Valves shut to blood push-out',
-    ivctTip: 'Short pressure-building pause between mitral closure and the aortic valve opening.',
-    lvet: 'Lub-to-Dub Gap',
-    lvetSub: 'Time blood is pushed out',
-    lvetTip: 'Duration between aortic opening (lub) and aortic closure (dub).',
-    bpm: 'Heart Rate',
-    bpmSub: 'Counted from chest taps',
-    bpmTip: 'Heart rate estimated directly from the spacing of your chest valve taps.',
-    liveTitle: 'Live Chest Valve Vibrations',
-    specTitle: 'Vibration Heat Map & Frequency Slice',
-    ensTitle: 'Your Average Heartbeat Shape',
-    markers: { mc: 'Shut', ao: 'Push', ac: 'Dub' },
-    states: {
-      DISCONNECTED: 'Waiting for chest sensor',
-      STALE: 'Motion feed paused',
-      LOW_RATE: 'Sensor too slow for valve detail',
-      SQI_GATED: 'Signal quality pause',
-      MOTION_ARTIFACT: 'Too much movement',
-      WARMUP: 'Gathering heartbeats',
-      NO_CLEAR_BEAT: 'Taps too faint to read',
-      CRISP_VALVES: 'Clear valve taps',
-      TRACKING: 'Tracking chest taps'
-    }
-  },
-  CLASSICAL: {
-    header: 'VBR',
-    valve: 'Valve-Band Ratio',
-    valveSub: '15-45 Hz / (valve + 1-8 Hz)',
-    valveTip: 'STFT power ratio of 15-45 Hz S1/S2 valvular transients against the 1-8 Hz thoracic floor.',
-    still: 'Stillness',
-    stillSub: 'Motion RMS (mG)',
-    stillTip: 'Inverse log-scaled 1 s Z-axis motion RMS. Fiducials are gated below 35%.',
-    cons: 'Ensemble r',
-    consSub: 'Beat-to-template correlation',
-    consTip: 'Mean Pearson correlation across aligned cardiac cycles in the active ensemble.',
-    ivct: 'MC->AO (IVCT)',
-    ivctSub: 'Isovolumic contraction proxy',
-    ivctTip: 'Mechanical interval from mitral closure (MC) to aortic opening (AO) on the zero-phase ensemble.',
-    lvet: 'AO->AC (LVET)',
-    lvetSub: 'Systolic ejection proxy',
-    lvetTip: 'Mechanical interval from aortic opening (AO) to aortic closure (AC), using HR-adaptive Weissler search bounds.',
-    bpm: 'SCG Rate',
-    bpmSub: 'Median beat spacing',
-    bpmTip: 'Heart rate from median AO-to-AO (Template) or R-to-R (ECG-Gated) intervals.',
-    liveTitle: 'Live Dorso-Ventral SCG (5-45 Hz Z-Axis)',
-    specTitle: 'Z-Axis STFT Spectrogram & Live PSD',
-    ensTitle: 'Beat-Averaged SCG Ensemble (Zero-Phase)',
-    markers: { mc: 'MC', ao: 'AO', ac: 'AC' },
-    states: {
-      DISCONNECTED: 'Awaiting Z-Axis ACC',
-      STALE: 'ACC Stream Stalled',
-      LOW_RATE: 'Low ACC Rate (<100 Hz)',
-      SQI_GATED: 'SQI Gate Active',
-      MOTION_ARTIFACT: 'Motion Artifact',
-      WARMUP: 'Acquiring Ensemble',
-      NO_CLEAR_BEAT: 'No Beat Above Noise',
-      CRISP_VALVES: 'Crisp Valve Transients',
-      TRACKING: 'Broadband Chest Energy'
-    }
-  }
-};
-
-function stateAccentColor(opState: SeismicOperationalState, c: ChartColors): string {
-  switch (opState) {
-    case 'DISCONNECTED':
-    case 'WARMUP':
-      return c.muted;
-    case 'STALE':
-    case 'LOW_RATE':
-    case 'SQI_GATED':
-    case 'MOTION_ARTIFACT':
-    case 'NO_CLEAR_BEAT':
-      return c.attention;
-    case 'CRISP_VALVES':
-      return c.heart;
-    case 'TRACKING':
-      return c.heartSoft;
-  }
-}
 
 export const SeismicModule: React.FC<SeismicModuleProps> = ({
   id,
   index,
-  pepLatency = 0,
   accBuffer,
   ecgBuffer,
   isConnected,
@@ -250,8 +123,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   isAccActive,
   epochRejected = false,
   artifactRate = 0,
-  chestRespBpm,
-  pacerState,
   isPacerRunning = false,
   onSetPacerRate,
   onStopPacer,
@@ -272,47 +143,34 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
-
-  const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
-  const isIntuitive = lens === 'INTUITIVE';
-  const L = LENS_COPY[lens];
+  const distilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOn);
+  const isIntuitive = globalLens === 'INTUITIVE';
   const chart = useChartColors();
 
-  // Controls & view state
-  const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
-  const [gainZoom, setGainZoom] = useState<GainZoom>(1);
+  const [gainZoom, setGainZoom] = useState<1 | 2 | 4>(1);
   const [scgMode, setScgMode] = useState<ScgDetectionMode>('ECG_GATED');
-  const [highlightValveBand, setHighlightValveBand] = useState<boolean>(true);
-  const [isFrozen, setIsFrozen] = useState<boolean>(false);
+  const [highlightValveBand, setHighlightValveBand] = useState(true);
+  const [isFrozen, setIsFrozen] = useState(false);
+  const [listening, setListening] = useState(() => valveSound.isActive());
+  const [notice, setNotice] = useState<string | null>(null);
+  const [kept, setKept] = useState<KeptBeat[]>(loadBeats);
+  const [visit, setVisit] = useState({ open: 0, quietSec: 0, longestSec: 0 });
+  const [goalAt, setGoalAt] = useState<number | null>(null);
 
-  // Audio state (strictly OFF by default on mount; synced with AudioArbiter & master mute)
-  const [audioActive, setAudioActive] = useState<boolean>(() => seismicAudio.isActive());
-  const [isMasterMuted, setIsMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
-  const [notice, setNotice] = useState<NoticeBanner | null>(null);
-  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Live telemetry, records & central breath pacer sync
   const [snap, setSnap] = useState<SeismicRawSnapshot>(emptySeismicSnapshot);
-  const [lastSampleWallMs, setLastSampleWallMs] = useState<number>(0);
-  const [nowWallMs, setNowWallMs] = useState<number>(() => Date.now());
-  const [streakSec, setStreakSec] = useState<number>(0);
-  const [historyVersion, setHistoryVersion] = useState<number>(0);
-  const [records, setRecords] = useState<SeismicPersonalRecords>(loadSeismicRecords);
-  const [sessionBaseline, setSessionBaseline] = useState<SeismicBaseline | null>(null);
-  const [bridgeSnap, setBridgeSnap] = useState(() => breathSessionBridge.getSnapshot());
+  const [lastSampleWallMs, setLastSampleWallMs] = useState(0);
+  const [nowWallMs, setNowWallMs] = useState(() => Date.now());
 
   // DSP engines & zero-GC canvas buffers
   const analyzerRef = useRef<SeismicAnalyzer>(new SeismicAnalyzer());
   const ecgProcRef = useRef<EcgProcessor>(new EcgProcessor(130));
-  const historyRef = useRef<SeismicHistoryPoint[]>([]);
-  const lastHistoryPushMsRef = useRef<number>(0);
-  const lastSampleWallRef = useRef<number>(0);
-  const lastAoAudibleMsRef = useRef<number>(0);
-  const lastStreakTickMsRef = useRef<number>(0);
-  const streakSecRef = useRef<number>(0);
-  const prevSourceSigRef = useRef<string>('');
-  const recordsRef = useRef<SeismicPersonalRecords>(records);
-  recordsRef.current = records;
+  const [history, setHistory] = useState<readonly SeismicHistoryPoint[]>([]);
+  const lastHistoryPushMsRef = useRef(0);
+  const lastSampleWallRef = useRef(0);
+  const lastKeptMsRef = useRef(0);
+  const prevSourceSigRef = useRef('');
+  const beatRef = useRef<SteadyBeat | null>(null);
+  const viewRef = useRef<ValveView>({ speed: 'real', ms: 0 });
 
   // 60 fps live SCG trace refs
   const liveCursorMsRef = useRef<number>(0);
@@ -334,86 +192,64 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const psdXsRef = useRef<Float32Array>(new Float32Array(SEISMIC_MAX_BINS));
   const psdYsRef = useRef<Float32Array>(new Float32Array(SEISMIC_MAX_BINS));
 
-  // 60 fps fluid ensemble refs
-  const ensFluidRef = useRef<SpectrumFluid>(new SpectrumFluid({ omega: 8.2 }));
-  const ensScaleRef = useRef<number>(0.02);
-  const ensXsRef = useRef<Float32Array>(new Float32Array(SEISMIC_ENS_POINTS));
-  const ensYsRef = useRef<Float32Array>(new Float32Array(SEISMIC_ENS_POINTS));
-  const ensGhostYsRef = useRef<Float32Array>(new Float32Array(SEISMIC_ENS_POINTS));
-  const ensHoverXRef = useRef<number | null>(null);
-  const markerGlideRef = useRef<{ mc: number | null; ao: number | null; ac: number | null }>({
-    mc: null,
-    ao: null,
-    ac: null
-  });
+  const say = useCallback((text: string) => setNotice(text), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
-  const flashNotice = useCallback(
-    (title: string, detail: string, tone: NoticeBanner['tone'] = 'amber') => {
-      setNotice({ title, detail, tone });
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-      noticeTimerRef.current = setTimeout(() => setNotice(null), 4500);
-    },
+  useEffect(() => valveSound.subscribe(setListening), []);
+
+  // This instrument has a Distilled picture; the header offers it while the instrument is open
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    valveSession.enter(Date.now());
+    return distilledView.offer(id);
+  }, [id, isHidden, isPowered]);
+
+  useEffect(() => {
+    if (isHidden || !isPowered) valveSound.stop();
+    return () => valveSound.stop();
+  }, [isHidden, isPowered]);
+
+  // Arrival: gold spreads through the heart, once. No added sound: the clear heartbeat is the reward
+  useEffect(
+    () =>
+      instrumentJourney.onGoal(goalId => {
+        if (goalId !== 'seismic') return;
+        setGoalAt(Date.now());
+      }),
     []
   );
 
-  // Subscribe to seismicAudio, AudioArbiter master mute, and central Breath Pacer bridge
-  useEffect(() => {
-    const unsubAudio = seismicAudio.subscribe(setAudioActive);
-    const unsubMute = audioArbiter.subscribeMute(setIsMasterMuted);
-    const unsubBridge = breathSessionBridge.subscribe(setBridgeSnap);
-    return () => {
-      unsubAudio();
-      unsubMute();
-      unsubBridge();
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    };
-  }, []);
-
-  // Lifecycle hygiene: stop/suspend native audio whenever hidden, powered off, or unmounted
-  useEffect(() => {
-    if (isHidden || !isPowered) {
-      seismicAudio.stop();
-    }
-    return () => {
-      seismicAudio.stop();
-    };
-  }, [isHidden, isPowered]);
-
-  // Helper to clear all visual/DSP caches atomically on empty buffer or source switch
   const resetAllCaches = useCallback(() => {
     analyzerRef.current.reset();
     ecgProcRef.current.reset();
-    ensFluidRef.current.reset();
     psdFluidRef.current.reset();
-    historyRef.current = [];
+    setHistory([]);
     lastHistoryPushMsRef.current = 0;
     lastSampleWallRef.current = 0;
-    lastAoAudibleMsRef.current = 0;
-    lastStreakTickMsRef.current = 0;
-    streakSecRef.current = 0;
     liveCursorMsRef.current = 0;
     liveScaleMgRef.current = 25;
-    ensScaleRef.current = 0.02;
     specRenderedSeqRef.current = -1;
     specLastColWallMsRef.current = 0;
-    markerGlideRef.current = { mc: null, ao: null, ac: null };
+    beatRef.current = null;
     setSnap(emptySeismicSnapshot());
     setLastSampleWallMs(0);
-    setStreakSec(0);
-    setHistoryVersion(v => v + 1);
   }, []);
 
-  // Reset caches cleanly if hardware / simulator / disconnected source changes
+  // A new source is a new heart: nothing of the old one carries over
   useEffect(() => {
     const sig = `${String(isSimulating)}-${String(isConnected)}`;
     if (prevSourceSigRef.current && prevSourceSigRef.current !== sig) {
       resetAllCaches();
-      setSessionBaseline(null);
+      valveSession.restart(Date.now());
+      setGoalAt(null);
     }
     prevSourceSigRef.current = sig;
   }, [isSimulating, isConnected, resetAllCaches]);
 
-  // Derived provenance & operational evaluation
   const provenance = useMemo(
     () =>
       resolveSeismicProvenance({
@@ -428,60 +264,43 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       }),
     [snap.hasData, isConnected, isSimulating, isAccActive, epochRejected, artifactRate, lastSampleWallMs, nowWallMs]
   );
-
   const evaluation = useMemo(() => evaluateSeismicState(snap, provenance), [snap, provenance]);
   const effectiveSnap = evaluation.snapshot;
   const opState = evaluation.opState;
-  const statusColor = stateAccentColor(opState, chart);
 
-  // Keep latest reactive settings in a ref so 60 fps canvas draw loops & 10 Hz tick never tear down
-  const effectiveGainZoom: GainZoom = isIntuitive ? 2 : gainZoom;
-  const effectiveHighlightValveBand = isIntuitive ? true : highlightValveBand;
-  const effectiveScgMode: ScgDetectionMode = isIntuitive
-    ? ecgProcRef.current.peaks.length >= 2
-      ? 'ECG_GATED'
-      : 'TEMPLATE'
-    : scgMode;
+  const visits = instrumentJourney.visitsOf('seismic');
+  const goalSec = viewJourney(JOURNEY, visits).goal ?? JOURNEY.firstGoal ?? 60;
 
   const liveCfgRef = useRef({
-    isDarkMode,
-    gainZoom: effectiveGainZoom,
-    scgMode: effectiveScgMode,
-    pepLatency,
-    highlightValveBand: effectiveHighlightValveBand,
+    gainZoom,
+    scgMode,
+    highlightValveBand,
     isFrozen,
-    lens,
-    isIntuitive,
     isConnected,
     isSimulating,
     isAccActive,
     epochRejected,
     artifactRate,
+    goalSec,
     snap: effectiveSnap,
-    opState,
-    provenance
+    opState
   });
   liveCfgRef.current = {
-    isDarkMode,
-    gainZoom: effectiveGainZoom,
-    scgMode: effectiveScgMode,
-    pepLatency,
-    highlightValveBand: effectiveHighlightValveBand,
+    gainZoom,
+    scgMode: isIntuitive ? 'ECG_GATED' : scgMode,
+    highlightValveBand,
     isFrozen,
-    lens,
-    isIntuitive,
     isConnected,
     isSimulating,
     isAccActive,
     epochRejected,
     artifactRate,
+    goalSec,
     snap: effectiveSnap,
-    opState,
-    provenance
+    opState
   };
 
-  // --- Processing loop: 10 Hz ACC/ECG ingest + STFT, 2 Hz ensemble & state refresh ---
-  // Pauses cleanly when hidden (minimized & not in Focus Theater), powered off, or frozen.
+  // --- Processing loop: 10 Hz ACC/ECG ingest, visit clock and sound; 2 Hz ensemble & state refresh ---
   useEffect(() => {
     if (!isPowered || isHidden || isFrozen) return;
 
@@ -489,35 +308,92 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const ecgProc = ecgProcRef.current;
     let tick = 0;
 
-    const runStep = (forceEnsemble: boolean) => {
+    const look = (nowWall: number) => {
       const cfg = liveCfgRef.current;
+      const nextSnap = an.updateEnsemble(cfg.scgMode, ecgBeatTimes(ecgProc));
+      setSnap(nextSnap);
+      setNowWallMs(nowWall);
+      const nextProv = resolveSeismicProvenance({
+        hasAccData: nextSnap.hasData,
+        isConnected: cfg.isConnected,
+        isSimulating: cfg.isSimulating,
+        isAccActive: cfg.isAccActive,
+        epochRejected: cfg.epochRejected,
+        artifactRate: cfg.artifactRate,
+        lastSampleWallMs: lastSampleWallRef.current,
+        nowWallMs: nowWall
+      });
+      const next = evaluateSeismicState(nextSnap, nextProv);
+      const clear = next.fiducialsValid && nextSnap.bandSupported;
+      valveSession.read(next.snapshot, clear);
+      if (clear && nextSnap.ensemble) beatRef.current = { ensemble: nextSnap.ensemble, times: valveTimesOf(nextSnap) };
+
+      const { open, quietSec, longestSec, startedAt } = valveSession;
+      setVisit({ open, quietSec, longestSec });
+
+      if (
+        clear &&
+        nextSnap.ensemble &&
+        (nextProv.canPersistRecords || DIAL_IN) &&
+        valveSession.isQuiet() &&
+        quietSec >= KEEP_FROM_SEC &&
+        nowWall - lastKeptMsRef.current >= KEEP_EVERY_MS
+      ) {
+        lastKeptMsRef.current = nowWall;
+        setKept(
+          keepBeat({
+            at: startedAt,
+            quietSec: Math.floor(quietSec),
+            ...shapeOf(nextSnap.ensemble),
+            bpm: nextSnap.bpm,
+            pepMs: nextSnap.pepMs,
+            ivctMs: nextSnap.ivctMs,
+            lvetMs: nextSnap.lvetMs,
+            beats: nextSnap.beats
+          })
+        );
+      }
+
+      if (
+        nextSnap.hasData &&
+        !['SQI_GATED', 'STALE', 'WARMUP'].includes(next.opState) &&
+        nowWall - lastHistoryPushMsRef.current >= 2000
+      ) {
+        lastHistoryPushMsRef.current = nowWall;
+        const point: SeismicHistoryPoint = {
+          tMs: nowWall,
+          valvePct: nextSnap.valveReady ? Math.round(nextSnap.valveIndex * 100) : 0,
+          stillness: nextSnap.stillness,
+          consistency: nextSnap.consistency,
+          ivctMs: next.fiducialsValid ? nextSnap.ivctMs : null,
+          lvetMs: next.fiducialsValid ? nextSnap.lvetMs : null,
+          pepMs: next.fiducialsValid ? nextSnap.pepMs : null,
+          pepLvetRatio: next.fiducialsValid ? nextSnap.pepLvetRatio : null,
+          bpm: nextSnap.bpm
+        };
+        setHistory(h => [...h.slice(-(HISTORY_MAX_POINTS - 1)), point]);
+      }
+    };
+
+    const runStep = (force: boolean) => {
       const nowWall = Date.now();
       const accArr = accBuffer.current;
       const { added, wasReset } = an.ingest(accArr);
 
       if (wasReset) {
         ecgProc.reset();
-        ensFluidRef.current.reset();
         psdFluidRef.current.reset();
-        historyRef.current = [];
+        setHistory([]);
         lastHistoryPushMsRef.current = 0;
-        lastAoAudibleMsRef.current = 0;
-        lastStreakTickMsRef.current = 0;
-        streakSecRef.current = 0;
         liveCursorMsRef.current = 0;
         specRenderedSeqRef.current = -1;
-        markerGlideRef.current = { mc: null, ao: null, ac: null };
-        setStreakSec(0);
-        setHistoryVersion(v => v + 1);
         if (!accArr || accArr.length === 0) {
           lastSampleWallRef.current = 0;
           setLastSampleWallMs(0);
           setSnap(emptySeismicSnapshot());
-          setNowWallMs(nowWall);
-          return;
+          valveSession.read(emptySeismicSnapshot(), false);
         }
       }
-
       if (added > 0) {
         lastSampleWallRef.current = nowWall;
         setLastSampleWallMs(nowWall);
@@ -534,110 +410,31 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         ecgProc.reset();
       }
 
-      const addedCols = an.updateSpectrogram(cfg.gainZoom);
-      if (addedCols > 0) {
-        specLastColWallMsRef.current = performance.now();
-      }
+      if (an.updateSpectrogram(liveCfgRef.current.gainZoom) > 0) specLastColWallMsRef.current = performance.now();
+      if (force || tick % 5 === 0) look(nowWall);
 
-      // Refresh ensemble & React state at 2 Hz (every 500 ms) or immediately on mount/unhide
-      if (forceEnsemble || tick % 5 === 0) {
-        const modeNow = cfg.scgMode;
-        const nextSnap = an.updateEnsemble(modeNow, ecgBeatTimes(ecgProc));
-        setSnap(nextSnap);
-        setNowWallMs(nowWall);
-
-        const nextProv = resolveSeismicProvenance({
-          hasAccData: nextSnap.hasData,
-          isConnected: cfg.isConnected,
-          isSimulating: cfg.isSimulating,
-          isAccActive: cfg.isAccActive,
-          epochRejected: cfg.epochRejected,
-          artifactRate: cfg.artifactRate,
-          lastSampleWallMs: lastSampleWallRef.current,
-          nowWallMs: nowWall
+      // The visit and its sound. Without an ECG the opening taps say when each beat began.
+      const latest = an.getLatestStreamMs();
+      const beats =
+        ecgBeatTimes(ecgProc) ?? an.getAoMarkersInRange(0, Infinity).map(ao => ao - valveSession.times.ao);
+      valveSession.tick(nowWall, latest, beats);
+      valveSession.motionMg = an.motionNowMg();
+      if (valveSound.isActive()) {
+        for (const sound of valveSession.dueSounds(wallMs())) {
+          valveSound.beat(sound.kind, sound.inSec);
+          if (sound.kind === 'lub') {
+            const { ao, mc } = valveSession.times;
+            valveSound.outflow(sound.inSec + (ao - mc) / 1000, valveSession.ejectionSec());
+          }
+        }
+        valveSound.move({
+          open: valveSession.open,
+          motionMg: valveSession.motionMg,
+          quietSec: valveSession.quietSec,
+          goalSec: liveCfgRef.current.goalSec,
+          air: guideAir()
         });
-        const nextEval = evaluateSeismicState(nextSnap, nextProv);
-
-        // Live opt-in beat auscultation (fires only when user opted in AND signal is clean & still)
-        if (
-          seismicAudio.isActive() &&
-          nextEval.fiducialsValid &&
-          nextSnap.latestAoMs !== null &&
-          nextSnap.latestAoMs > lastAoAudibleMsRef.current
-        ) {
-          lastAoAudibleMsRef.current = nextSnap.latestAoMs;
-          seismicAudio.triggerLiveBeat(nextSnap.valveIndex, nextSnap.lvetMs);
-        }
-
-        // Streak & hardware-only PR accumulation (1 Hz cadence)
-        const dtStreak = lastStreakTickMsRef.current > 0 ? (nowWall - lastStreakTickMsRef.current) / 1000 : 0;
-        if (dtStreak >= 0.95) {
-          lastStreakTickMsRef.current = nowWall;
-          const incSec = Math.min(2, Math.max(1, Math.round(dtStreak)));
-          if (nextEval.streakEligible) {
-            const nextStreak = streakSecRef.current + incSec;
-            streakSecRef.current = nextStreak;
-            setStreakSec(nextStreak);
-
-            if (nextEval.canPersistNow) {
-              const merged = mergeSeismicRecord(
-                recordsRef.current,
-                {
-                  valvePct: Math.round(nextSnap.valveIndex * 100),
-                  consistency: nextSnap.consistency,
-                  streakSec: nextStreak,
-                  cleanTickDeltaSec: incSec
-                },
-                true
-              );
-              if (merged.changed) {
-                recordsRef.current = merged.next;
-                setRecords(merged.next);
-                saveSeismicRecords(merged.next, true);
-              }
-            }
-          } else if (
-            nextEval.opState === 'MOTION_ARTIFACT' ||
-            nextEval.opState === 'SQI_GATED' ||
-            nextEval.opState === 'DISCONNECTED' ||
-            nextEval.opState === 'STALE'
-          ) {
-            if (streakSecRef.current !== 0) {
-              streakSecRef.current = 0;
-              setStreakSec(0);
-            }
-          }
-        } else if (lastStreakTickMsRef.current === 0) {
-          lastStreakTickMsRef.current = nowWall;
-        }
-
-        // Append Lab trend history every 2 s while data is valid and clean
-        if (
-          nextSnap.hasData &&
-          nextEval.opState !== 'SQI_GATED' &&
-          nextEval.opState !== 'STALE' &&
-          nextEval.opState !== 'WARMUP' &&
-          nowWall - lastHistoryPushMsRef.current >= 2000
-        ) {
-          lastHistoryPushMsRef.current = nowWall;
-          historyRef.current.push({
-            tMs: nowWall,
-            valvePct: nextSnap.valveReady ? Math.round(nextSnap.valveIndex * 100) : 0,
-            stillness: nextSnap.stillness,
-            consistency: nextSnap.consistency,
-            ivctMs: nextEval.fiducialsValid ? nextSnap.ivctMs : null,
-            lvetMs: nextEval.fiducialsValid ? nextSnap.lvetMs : null,
-            pepMs: nextEval.fiducialsValid ? nextSnap.pepMs : null,
-            pepLvetRatio: nextEval.fiducialsValid ? nextSnap.pepLvetRatio : null,
-            bpm: nextSnap.bpm
-          });
-          if (historyRef.current.length > HISTORY_MAX_POINTS) {
-            historyRef.current.shift();
-          }
-          setHistoryVersion(v => v + 1);
-        }
       }
-
       tick++;
     };
 
@@ -646,164 +443,42 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     return () => window.clearInterval(iv);
   }, [isPowered, isHidden, isFrozen, accBuffer, ecgBuffer]);
 
-  // Immediate re-evaluation when user toggles gating mode while live
-  useEffect(() => {
-    if (!isPowered || isHidden || isFrozen) return;
-    setSnap(analyzerRef.current.updateEnsemble(scgMode, ecgBeatTimes(ecgProcRef.current)));
-  }, [scgMode, isPowered, isHidden, isFrozen]);
+  const handleListen = useCallback(() => {
+    if (valveSound.isActive()) valveSound.stop();
+    else if (!valveSound.start()) say('The app is muted. Turn its sound on at the top, then tap Listen.');
+  }, [say]);
 
-  // --- Audio handlers (strictly opt-in, AudioArbiter-synced) ---
-  const handleToggleLiveAudio = useCallback(() => {
-    if (seismicAudio.isActive()) {
-      seismicAudio.stop();
+  const handleHearBeat = useCallback(() => {
+    const { ensemble } = liveCfgRef.current.snap;
+    if (!ensemble) return;
+    if (!valveSound.start()) {
+      say('The app is muted. Turn its sound on at the top first.');
       return;
     }
-    const ok = seismicAudio.start();
-    if (!ok) {
-      flashNotice(
-        isIntuitive ? 'App sound is muted' : 'Global Master Mute Active',
-        isIntuitive
-          ? 'Unmute the main app audio button to listen to your valve taps.'
-          : 'Unmute global app audio to enable live SCG S1/S2 auscultation.',
-        'amber'
-      );
-    }
-  }, [flashNotice, isIntuitive]);
-
-  const handleHearPreview = useCallback(() => {
-    const ok = seismicAudio.playPreviewPair(
-      effectiveSnap.bpm,
-      effectiveSnap.lvetMs,
-      effectiveSnap.valveIndex
-    );
-    if (!ok) {
-      flashNotice(
-        isIntuitive ? 'App sound is muted' : 'Global Master Mute Active',
-        isIntuitive
-          ? 'Unmute the main app audio button to hear the lub-dub preview.'
-          : 'Unmute global app audio to audition S1/S2 valve timing.',
-        'amber'
-      );
-    }
-  }, [effectiveSnap.bpm, effectiveSnap.lvetMs, effectiveSnap.valveIndex, flashNotice, isIntuitive]);
-
-  // --- Hardware-only Baseline & Export handlers ---
-  const activeBaseline = records.baseline ?? sessionBaseline;
-
-  const handleCaptureBaseline = useCallback(() => {
-    if (!evaluation.fiducialsValid) {
-      flashNotice(
-        isIntuitive ? 'Still settling' : 'Baseline Capture Unavailable',
-        isIntuitive
-          ? 'Sit still until at least 4 clean beats are collected before saving a baseline.'
-          : 'Requires >= 4 aligned beats, stillness >= 35%, and clean SQI.',
-        'amber'
-      );
-      return;
-    }
-    const nextBaseline: SeismicBaseline = {
-      ivctMs: effectiveSnap.ivctMs,
-      lvetMs: effectiveSnap.lvetMs,
-      pepMs: effectiveSnap.pepMs,
-      pepLvetRatio: effectiveSnap.pepLvetRatio,
-      valvePct: Math.round(effectiveSnap.valveIndex * 100),
-      consistency: effectiveSnap.consistency,
-      stillness: effectiveSnap.stillness,
-      bpm: effectiveSnap.bpm,
-      detectionMode: effectiveSnap.detectionMode,
-      capturedAt: Date.now()
-    };
-
-    if (provenance.canPersistRecords) {
-      const updated: SeismicPersonalRecords = { ...recordsRef.current, baseline: nextBaseline };
-      recordsRef.current = updated;
-      setRecords(updated);
-      saveSeismicRecords(updated, true);
-      flashNotice(
-        isIntuitive ? 'Resting baseline saved' : 'Hardware Resting Baseline Saved',
-        isIntuitive
-          ? `Your calm reference: ${clarityOf(nextBaseline.valvePct, nextBaseline.consistency, nextBaseline.stillness)}% clarity${nextBaseline.lvetMs ? `, squeeze time ${nextBaseline.lvetMs} ms` : ''}.`
-          : `Polar H10 baseline recorded (VBR ${nextBaseline.valvePct}%${nextBaseline.lvetMs ? `, LVET ${nextBaseline.lvetMs} ms` : ''}).`,
-        'emerald'
-      );
-    } else {
-      setSessionBaseline(nextBaseline);
-      flashNotice(
-        isIntuitive ? 'Temporary session baseline set' : 'Session-Only Baseline Captured',
-        provenance.sourceMode === 'DEMO_SIMULATOR'
-          ? 'Demo simulator active: baseline is kept in memory only and never written to hardware records.'
-          : 'Unverified sensor stream: baseline is kept for this session only (hardware-only persistence enforced).',
-        'cyan'
-      );
-    }
-  }, [evaluation.fiducialsValid, effectiveSnap, provenance, flashNotice, isIntuitive]);
-
-  const handleClearRecords = useCallback(() => {
-    const cleared = clearSeismicRecords();
-    recordsRef.current = cleared;
-    setRecords(cleared);
-    setSessionBaseline(null);
-    flashNotice(
-      isIntuitive ? 'Saved records cleared' : 'Hardware SCG Records Cleared',
-      'Stored Polar H10 baseline and best-clarity records have been reset.',
-      'cyan'
-    );
-  }, [flashNotice, isIntuitive]);
+    valveSound.wave(ensemble, SEISMIC_ENS_STEP_MS);
+  }, [say]);
 
   const handleExportCsv = useCallback(() => {
-    const pts = historyRef.current;
-    if (pts.length === 0) {
-      flashNotice(
-        isIntuitive ? 'Nothing to export yet' : 'No SCG Samples Recorded',
-        'Wait a few seconds for clean SCG history to accumulate before exporting CSV.',
-        'amber'
-      );
+    if (history.length === 0) {
+      say('Nothing to export yet. Points collect every two seconds.');
       return;
     }
-    const csv = formatSeismicCsv(pts, provenance.sourceMode, effectiveSnap.detectionMode);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const csv = formatSeismicCsv(history, provenance.sourceMode, effectiveSnap.detectionMode);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `heart-scg-${provenance.sourceMode.toLowerCase()}-${Date.now()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [provenance.sourceMode, effectiveSnap.detectionMode, flashNotice, isIntuitive]);
+  }, [history, provenance.sourceMode, effectiveSnap.detectionMode, say]);
 
-  // --- Linked central Breath Pacer state (zero duplicate internal pacer) ---
-  const linkedPacer = useMemo(() => {
-    if (bridgeSnap?.isRunning) {
-      return {
-        running: true,
-        phaseLabel: bridgeSnap.phaseLabel || 'Breathing',
-        rateText:
-          typeof bridgeSnap.rateBpm === 'number' && bridgeSnap.rateBpm > 0
-            ? `${bridgeSnap.rateBpm.toFixed(1)}/min`
-            : bridgeSnap.metaText || 'Active'
-      };
-    }
-    if (isPacerRunning && pacerState) {
-      return {
-        running: true,
-        phaseLabel: pacerState.phase,
-        rateText: 'Active'
-      };
-    }
-    return { running: false, phaseLabel: '', rateText: '' };
-  }, [bridgeSnap, isPacerRunning, pacerState]);
-
-  const handleToggleBreathGuide = useCallback(() => {
-    if (linkedPacer.running) {
+  const handleBreathe = useCallback(() => {
+    if (isPacerRunning) {
       if (onStopPacer) onStopPacer();
       else onOpenBreathPacer?.();
-      return;
-    }
-    if (onSetPacerRate) {
-      onSetPacerRate(GUIDED_SCG_PACER_BPM, true, GUIDED_SCG_INHALE_FRAC);
-    } else if (onOpenBreathPacer) {
-      onOpenBreathPacer();
-    }
-  }, [linkedPacer.running, onStopPacer, onSetPacerRate, onOpenBreathPacer]);
+    } else if (onSetPacerRate) onSetPacerRate(GUIDE_BPM, true, GUIDE_INHALE_FRAC);
+    else onOpenBreathPacer?.();
+  }, [isPacerRunning, onStopPacer, onSetPacerRate, onOpenBreathPacer]);
 
   // =========================================================================
   // CANVAS 1: Live 60 fps Dorso-Ventral SCG Waveform & Valve-Band Envelope
@@ -813,15 +488,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const c = getChartColors();
     const an = analyzerRef.current;
 
-    if (cfg.isIntuitive) {
-      ctx.clearRect(0, 0, width, height);
-    } else {
-      ctx.fillStyle = c.surface;
-      ctx.fillRect(0, 0, width, height);
-    }
+    ctx.fillStyle = c.surface;
+    ctx.fillRect(0, 0, width, height);
 
-    const padL = cfg.isIntuitive ? 20 : 40;
-    const padR = cfg.isIntuitive ? 18 : 12;
+    const padL = 40;
+    const padR = 12;
     const padT = 14;
     const padB = 20;
     const plotW = Math.max(10, width - padL - padR);
@@ -830,14 +501,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     const latestMs = an.getLatestStreamMs();
     if (!cfg.snap.hasData || latestMs <= 0) {
-      setChartFont(ctx, cfg.isIntuitive ? 12 : 11, 'body', 500);
+      setChartFont(ctx, 11, 'body', 500);
       ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       fillWrappedCentered(
         ctx,
-        cfg.isIntuitive
-          ? 'Waiting for chest strap motion signal...'
-          : 'Awaiting dorso-ventral Z-axis accelerometer stream...',
+        'Waiting for chest acceleration',
         width / 2,
         height / 2 + 4,
         Math.max(80, width - 32)
@@ -895,7 +564,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
-      if (!cfg.isIntuitive && (f === 0 || f === 1 || f === -1)) {
+      if (f === 0 || f === 1 || f === -1) {
         const mgLabel = f === 0 ? '0' : `${f > 0 ? '+' : ''}${Math.round(f * liveScaleMgRef.current)}`;
         ctx.fillText(calm(`mg${f}`, mgLabel), padL - 5, y + 3);
       }
@@ -1036,12 +705,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     // Y-axis unit tag
-    if (!cfg.isIntuitive) {
-      setChartFont(ctx, 10, 'number', 500);
-      ctx.fillStyle = c.muted;
-      ctx.textAlign = 'left';
-      ctx.fillText('mG', 4, padT + 8);
-    }
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
+    ctx.textAlign = 'left';
+    ctx.fillText('mG', 4, padT + 8);
   }, []);
 
   // =========================================================================
@@ -1071,7 +738,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.fillText(
-        cfg.isIntuitive ? 'Waiting for valve heat map...' : 'Awaiting STFT frames...',
+        'Waiting for the first spectrum',
         width / 2,
         height / 2 + 3
       );
@@ -1232,492 +899,122 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     ctx.fillText('PSD', psdX + psdW - 2, height - 3);
   }, []);
 
-  // =========================================================================
-  // CANVAS 3: 60 fps Superfluid Beat-Averaged SCG Ensemble (MC / AO / AC)
-  // =========================================================================
-  const drawEnsemble = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const cfg = liveCfgRef.current;
+  /** The ECG over the same seconds as the chest trace below it. */
+  const drawLiveEcg = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const c = getChartColors();
-    const s = cfg.snap;
-
     ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, width, height);
-
-    const padL = 12;
-    const padR = 12;
-    const padT = 18;
-    const padB = 18;
-    const plotW = Math.max(20, width - padL - padR);
-    const plotH = Math.max(20, height - padT - padB);
-    const midY = padT + plotH / 2;
-
-    const ens = s.ensemble;
-    if (!ens) {
-      setChartFont(ctx, 10, 'body', 500);
+    const ecg = ecgProcRef.current;
+    const right = liveCursorMsRef.current;
+    if (ecg.t.length < 20 || right <= 0) {
+      setChartFont(ctx, 11, 'body', 500);
       ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
-      const msg = !s.hasData
-        ? cfg.isIntuitive
-          ? 'Waiting for chest motion signal...'
-          : 'Awaiting chest accelerometer stream...'
-        : cfg.isIntuitive
-          ? `Gathering heartbeats... (${s.beats} of ${SEISMIC_MIN_WARMUP_BEATS})`
-          : `Aligning beats... (${s.beats}/${SEISMIC_MIN_WARMUP_BEATS})`;
-      ctx.fillText(msg, width / 2, height / 2 + 3);
+      ctx.fillText('No ECG on this sensor. Beats are lined up on their own opening tap.', width / 2, height / 2 + 4);
       return;
     }
-
-    // Step 60 fps SpectrumFluid so ensemble shape morphs smoothly without snapping
-    const fluid = ensFluidRef.current;
-    if (cfg.isFrozen || !fluid.ready) {
-      fluid.snap(ENS_GRID_MS, ens);
-    } else {
-      fluid.step(ENS_GRID_MS, ens, dt || 0.016);
+    const padL = 40;
+    const plotW = Math.max(10, width - padL - 12);
+    const left = right - SEISMIC_LIVE_WINDOW_SEC * 1000;
+    let from = ecg.t.length - 1;
+    while (from > 0 && ecg.t[from] > left) from--;
+    let low = Infinity;
+    let high = -Infinity;
+    for (let k = from; k < ecg.t.length; k++) {
+      low = Math.min(low, ecg.disp[k]);
+      high = Math.max(high, ecg.disp[k]);
     }
-
-    const drawn = fluid.ready ? fluid.values : ens;
-
-    let maxAmp = 1e-6;
-    for (let k = 0; k < SEISMIC_ENS_POINTS; k++) {
-      const av = Math.abs(drawn[k]);
-      if (av > maxAmp) maxAmp = av;
-    }
-    for (let t = 0; t < s.traces.length; t++) {
-      const tr = s.traces[t];
-      for (let k = 0; k < SEISMIC_ENS_POINTS; k += 2) {
-        const av = Math.abs(tr[k]) * 0.72;
-        if (av > maxAmp) maxAmp = av;
-      }
-    }
-    const amp = glide(
-      ensScaleRef.current,
-      maxAmp,
-      maxAmp > ensScaleRef.current ? 7.0 : 1.6,
-      dt || 0.016
-    );
-    ensScaleRef.current = Math.max(1e-6, amp);
-
-    const xOf = (k: number) => padL + (k / (SEISMIC_ENS_POINTS - 1)) * plotW;
-    const yOf = (v: number) => midY - (v / ensScaleRef.current) * (plotH / 2) * 0.88;
-
-    // Horizontal zero line & time grid
-    ctx.strokeStyle = c.grid;
-    ctx.lineWidth = 1;
+    const span = Math.max(0.2, high - low);
+    const y = (v: number) => height - 10 - ((v - low) / span) * (height - 22);
+    const x = (t: number) => padL + ((t - left) / (right - left)) * plotW;
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(padL, midY);
-    ctx.lineTo(padL + plotW, midY);
-    ctx.stroke();
-
-    setChartFont(ctx, 10, 'number', 500);
-    ctx.fillStyle = c.muted;
-    ctx.textAlign = 'center';
-    const msStep = width < 320 ? 200 : 100;
-    for (let ms = -100; ms <= 600; ms += msStep) {
-      const k = (ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS;
-      const x = xOf(k);
-      ctx.strokeStyle = c.grid;
-      ctx.beginPath();
-      ctx.moveTo(x, padT);
-      ctx.lineTo(x, padT + plotH);
-      ctx.stroke();
-      ctx.fillText(`${ms}`, x, height - 4);
-    }
-
-    // Shaded IVCT & LVET interval regions when fiducials are active
-    const fidActive =
-      cfg.opState !== 'MOTION_ARTIFACT' &&
-      cfg.opState !== 'SQI_GATED' &&
-      cfg.opState !== 'STALE' &&
-      s.stillness >= SEISMIC_STILLNESS_GATE;
-
-    const glideMark = (cur: number | null, tgt: number | null): number | null => {
-      if (tgt === null) return null;
-      if (cur === null || cfg.isFrozen) return tgt;
-      return glide(cur, tgt, 10.0, dt || 0.016);
-    };
-
-    if (fidActive) {
-      markerGlideRef.current = {
-        mc: glideMark(markerGlideRef.current.mc, s.markers.mc),
-        ao: glideMark(markerGlideRef.current.ao, s.markers.ao),
-        ac: glideMark(markerGlideRef.current.ac, s.markers.ac)
-      };
-      const { mc, ao, ac } = markerGlideRef.current;
-      if (mc !== null && ao !== null && ao > mc) {
-        ctx.fillStyle = fade(c.heart, 0.08);
-        ctx.fillRect(xOf(mc), padT, xOf(ao) - xOf(mc), plotH);
-      }
-      if (ao !== null && ac !== null && ac > ao) {
-        ctx.fillStyle = fade(c.heartSoft, 0.09);
-        ctx.fillRect(xOf(ao), padT, xOf(ac) - xOf(ao), plotH);
-      }
-    } else {
-      markerGlideRef.current = { mc: null, ao: null, ac: null };
-    }
-
-    // Individual beat ghost traces
-    const xs = ensXsRef.current;
-    const ys = ensYsRef.current;
-    const gys = ensGhostYsRef.current;
-    for (let k = 0; k < SEISMIC_ENS_POINTS; k++) xs[k] = xOf(k);
-
-    ctx.strokeStyle = fade(c.heartSoft, 0.20);
-    ctx.lineWidth = 1;
-    for (let t = 0; t < s.traces.length; t++) {
-      const tr = s.traces[t];
-      for (let k = 0; k < SEISMIC_ENS_POINTS; k++) gys[k] = yOf(tr[k]);
-      ctx.beginPath();
-      traceMonotoneSpline(ctx, xs, gys, SEISMIC_ENS_POINTS, false);
-      ctx.stroke();
-    }
-
-    // Fluid beat-averaged SCG ensemble spline
-    for (let k = 0; k < SEISMIC_ENS_POINTS; k++) ys[k] = yOf(drawn[k]);
-    ctx.strokeStyle = c.heart;
-    ctx.lineWidth = 2.1;
-    ctx.beginPath();
-    traceMonotoneSpline(ctx, xs, ys, SEISMIC_ENS_POINTS, false);
-    ctx.stroke();
-
-    // Fiducial needles & labels with anti-overlap spacing
-    const labels = LENS_COPY[cfg.lens].markers;
-    if (fidActive) {
-      const marks: { k: number; label: string; color: string }[] = [];
-      const mg = markerGlideRef.current;
-      if (mg.mc !== null) marks.push({ k: mg.mc, label: labels.mc, color: c.heartSoft });
-      if (mg.ao !== null) marks.push({ k: mg.ao, label: labels.ao, color: c.heart });
-      if (mg.ac !== null) marks.push({ k: mg.ac, label: labels.ac, color: c.heartSoft });
-
-      setChartFont(ctx, 10, 'body', 600);
-      let prevLabelRight = -Infinity;
-      for (let i = 0; i < marks.length; i++) {
-        const m = marks[i];
-        const x = xOf(m.k);
-        const kInt = Math.max(0, Math.min(SEISMIC_ENS_POINTS - 1, Math.round(m.k)));
-        ctx.strokeStyle = m.color;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x, padT);
-        ctx.lineTo(x, padT + plotH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.fillStyle = m.color;
-        ctx.beginPath();
-        ctx.arc(x, yOf(drawn[kInt]), 3.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        const lw = ctx.measureText(m.label).width;
-        let lx = x;
-        if (lx - lw / 2 < prevLabelRight + 6) {
-          lx = prevLabelRight + 6 + lw / 2;
-        }
-        lx = Math.min(width - padR - lw / 2, Math.max(padL + lw / 2, lx));
-        ctx.fillStyle = c.ink;
-        ctx.textAlign = 'center';
-        ctx.fillText(m.label, lx, 12);
-        prevLabelRight = lx + lw / 2;
-      }
-    } else {
-      setChartFont(ctx, 10, 'body', 500);
-      ctx.fillStyle = c.attentionText;
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        cfg.opState === 'SQI_GATED'
-          ? 'Fiducials paused (SQI gate active)'
-          : cfg.opState === 'STALE'
-            ? 'Fiducials paused (stream stalled)'
-            : `Fiducials paused (stillness < ${SEISMIC_STILLNESS_GATE}%)`,
-        width / 2,
-        12
-      );
-    }
-
-    // Hover crosshair inspection
-    const hx = ensHoverXRef.current;
-    if (hx !== null && hx >= padL && hx <= padL + plotW) {
-      const frac = (hx - padL) / plotW;
-      const k = Math.max(0, Math.min(SEISMIC_ENS_POINTS - 1, Math.round(frac * (SEISMIC_ENS_POINTS - 1))));
-      const ms = k * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
-      const mgVal = drawn[k] * 1000;
-      ctx.strokeStyle = c.cursor;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(xOf(k), padT);
-      ctx.lineTo(xOf(k), padT + plotH);
-      ctx.stroke();
-
-      setChartFont(ctx, 10, 'number', 500);
-      const tip = `${ms >= 0 ? '+' : ''}${ms} ms  ${mgVal >= 0 ? '+' : ''}${mgVal.toFixed(1)} mG`;
-      const tw = ctx.measureText(tip).width + 10;
-      const bx = Math.min(width - padR - tw, Math.max(padL + 2, xOf(k) - tw / 2));
-      ctx.fillStyle = c.tipBg;
-      ctx.strokeStyle = c.tipBorder;
-      ctx.fillRect(bx, padT + 2, tw, 16);
-      ctx.strokeRect(bx, padT + 2, tw, 16);
-      ctx.fillStyle = c.ink;
-      ctx.textAlign = 'left';
-      ctx.fillText(tip, bx + 5, padT + 13);
-    }
-
-    // On the quiet side of the beat, clear of the valves
-    setChartFont(ctx, 10, 'body', 500);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = c.muted;
-    ctx.fillText(
-      cfg.isIntuitive ? `${s.beats} beats averaged` : `${s.beats} beats · ms from AO`,
-      padL + plotW - 2,
-      padT + plotH - 4
-    );
-  }, []);
-
-  // =========================================================================
-  // CANVAS 4 (LAB ONLY): Rolling Valve Clarity & Stillness Trend
-  // =========================================================================
-  const drawLabTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const c = getChartColors();
-    const pts = historyRef.current;
-
-    ctx.fillStyle = c.surface;
-    ctx.fillRect(0, 0, width, height);
-
-    const padL = 32;
-    const padR = 10;
-    const padT = 12;
-    const padB = 14;
-    const plotW = Math.max(20, width - padL - padR);
-    const plotH = Math.max(16, height - padT - padB);
-
-    if (pts.length < 2) {
-      setChartFont(ctx, 10, 'body', 500);
-      ctx.fillStyle = c.muted;
-      ctx.textAlign = 'center';
-      ctx.fillText('Recording rolling SCG clarity & stillness history...', width / 2, height / 2 + 3);
-      return;
-    }
-
-    setChartFont(ctx, 10, 'number', 500);
-    ctx.strokeStyle = c.grid;
-    ctx.fillStyle = c.muted;
-    ctx.textAlign = 'right';
-    for (const pct of [0, 50, 100]) {
-      const y = padT + plotH * (1 - pct / 100);
-      ctx.beginPath();
-      ctx.moveTo(padL, y);
-      ctx.lineTo(padL + plotW, y);
-      ctx.stroke();
-      ctx.fillText(`${pct}%`, padL - 4, y + 3);
-    }
-
-    // 35% Stillness gate line
-    const yGate = padT + plotH * (1 - SEISMIC_STILLNESS_GATE / 100);
+    ctx.rect(padL, 0, plotW, height);
+    ctx.clip();
+    ctx.setLineDash([2, 3]);
     ctx.strokeStyle = c.neutral;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(padL, yGate);
-    ctx.lineTo(padL + plotW, yGate);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    const n = pts.length;
-    const xs = new Float32Array(n);
-    const yValve = new Float32Array(n);
-    const yStill = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      xs[i] = padL + (i / (n - 1)) * plotW;
-      yValve[i] = padT + plotH * (1 - Math.max(0, Math.min(100, pts[i].valvePct)) / 100);
-      yStill[i] = padT + plotH * (1 - Math.max(0, Math.min(100, pts[i].stillness)) / 100);
+    ctx.lineWidth = 1;
+    for (const peak of ecg.peaks) {
+      const at = peak.trueT ?? peak.t;
+      if (at < left || at > right) continue;
+      ctx.beginPath();
+      ctx.moveTo(x(at), 0);
+      ctx.lineTo(x(at), height);
+      ctx.stroke();
     }
-
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    for (let k = from; k < ecg.t.length; k++) ctx.lineTo(x(ecg.t[k]), y(ecg.disp[k]));
     ctx.strokeStyle = c.heartSoft;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    traceMonotoneSpline(ctx, xs, yStill, n, false);
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
     ctx.stroke();
-
-    ctx.strokeStyle = c.heart;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    traceMonotoneSpline(ctx, xs, yValve, n, false);
-    ctx.stroke();
+    ctx.restore();
+    setChartFont(ctx, 10, 'body', 500);
+    ctx.fillStyle = c.muted;
+    ctx.textAlign = 'left';
+    ctx.fillText('ECG', 4, 14);
   }, []);
 
-  // --- Derived display readouts ---
-  const valvePct = Math.round(effectiveSnap.valveIndex * 100);
-  const fiducialsValid = evaluation.fiducialsValid;
-  const showValveValue =
-    effectiveSnap.hasData &&
-    effectiveSnap.bandSupported &&
-    effectiveSnap.valveReady &&
-    opState !== 'WARMUP' &&
-    opState !== 'NO_CLEAR_BEAT';
-  const showStillValue = effectiveSnap.hasData && opState !== 'STALE';
-  const showConsValue = Boolean(effectiveSnap.ensemble) && opState !== 'STALE';
-
-  // Provenance badges per readout (NEVER stamp simulated/unverified data as MEASURED)
-  const accProv: MetricProvenance = provenance.accProvenance;
-  const fidProv: MetricProvenance = provenance.fiducialProvenance;
-  const pepProv: MetricProvenance =
-    effectiveSnap.detectionMode === 'ECG_GATED' && effectiveSnap.ecgGatedReady
-      ? provenance.ecgGatedPepProvenance
-      : provenance.templatePepProvenance;
-
-  const sourceBadge = useMemo(() => {
-    switch (provenance.sourceMode) {
-      case 'LIVE_POLAR_H10_ACC':
-        return {
-          label:
-            effectiveSnap.fs > 0
-              ? `Polar H10 PMD ACC · ${Math.round(effectiveSnap.fs)} Hz`
-              : 'Polar H10 PMD ACC',
-          tag: 'Measured',
-          cls: isDarkMode
-            ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
-            : 'border-teal-300 bg-teal-50 text-teal-800',
-          dot: 'bg-teal-400'
-        };
-      case 'DEMO_SIMULATOR':
-        return {
-          label:
-            effectiveSnap.fs > 0
-              ? `Demo Simulator (ODE SCG) · ${Math.round(effectiveSnap.fs)} Hz`
-              : 'Demo Simulator (ODE SCG)',
-          tag: 'Model',
-          cls: isDarkMode
-            ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-            : 'border-amber-300 bg-amber-50 text-amber-800',
-          dot: 'bg-amber-400'
-        };
-      case 'UNVERIFIED_ACC':
-        return {
-          label:
-            effectiveSnap.fs > 0
-              ? `ACC Stream (Unverified Source) · ${Math.round(effectiveSnap.fs)} Hz`
-              : 'ACC Stream (Unverified Source)',
-          tag: 'Model',
-          cls: isDarkMode
-            ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
-            : 'border-cyan-300 bg-cyan-50 text-cyan-800',
-          dot: 'bg-cyan-400'
-        };
-      default:
-        return {
-          label: isIntuitive ? 'Chest sensor standby' : 'ACC Standby',
-          tag: 'Idle',
-          cls: isDarkMode
-            ? 'border-slate-700 bg-slate-900/70 text-slate-400'
-            : 'border-slate-300 bg-slate-100 text-slate-600',
-          dot: 'bg-slate-400'
-        };
-    }
-  }, [provenance.sourceMode, effectiveSnap.fs, isDarkMode, isIntuitive]);
-
-  const coachingCue = useMemo(() => {
-    const isDemo = provenance.sourceMode === 'DEMO_SIMULATOR';
-    if (opState === 'DISCONNECTED') {
-      return isIntuitive
-        ? 'Wear the chest strap snugly on bare skin and sit still. Live valve vibrations appear as soon as the motion feed starts.'
-        : 'Awaiting dorso-ventral Z-axis accelerometry (200 Hz Polar H10 PMD ACC or simulator) to resolve 15-45 Hz S1/S2 transients.';
-    }
-    if (opState === 'STALE') {
-      return isIntuitive
-        ? 'The motion signal paused. Check your strap connection or resume the demo to continue.'
-        : 'Z-axis ACC stream stalled (> 5 s without fresh samples). Fiducials and streak tracking are paused.';
-    }
-    if (opState === 'SQI_GATED') {
-      return isIntuitive
-        ? `The signal has too much interference right now (${provenance.artifactPct}% noise). Sit still and keep the strap snug while readings pause.`
-        : `SQI gate active (${provenance.artifactPct}% artifact rate${epochRejected ? ', epoch rejected' : ''}). MC/AO/AC fiducials, streaks, and record updates are paused.`;
-    }
-    if (opState === 'MOTION_ARTIFACT') {
-      return isIntuitive
-        ? 'You are moving too much for the tiny valve taps to show. Rest your back, soften your shoulders, and exhale gently.'
-        : `Motion RMS ${effectiveSnap.motionRmsMg.toFixed(0)} mG swamps the 15-45 Hz valve band. Hold still or recline; SCG fiducials are gated below ${SEISMIC_STILLNESS_GATE}% stillness.`;
-    }
-    if (opState === 'LOW_RATE') {
-      return isIntuitive
-        ? `Your sensor samples ${Math.round(effectiveSnap.fs)} times per second, too slow to capture crisp valve taps. The beat shape still tracks overall movement.`
-        : `ACC fs ${Math.round(effectiveSnap.fs)} Hz (Nyquist ${Math.round(effectiveSnap.nyquist)} Hz) is below the 100 Hz minimum required for the 15-45 Hz valve band.`;
-    }
-    if (opState === 'WARMUP') {
-      return isIntuitive
-        ? `Gathering clean heartbeats (${effectiveSnap.beats} of ${SEISMIC_MIN_WARMUP_BEATS}). Stay still and breathe gently while your average valve shape forms.`
-        : `Warming up SCG ensemble (${effectiveSnap.beats}/${SEISMIC_MIN_WARMUP_BEATS} aligned beats). Stay still to lock zero-phase MC/AO/AC fiducials.`;
-    }
-    if (opState === 'NO_CLEAR_BEAT') {
-      return isIntuitive
-        ? 'Your heart taps are hidden in the background right now. Snug the strap just under your chest, lean back, and let a slow breath out.'
-        : `No deflection in the ${effectiveSnap.beats}-beat average clears ${BEAT_STANDS_OUT_SE} standard errors, so MC/AO/AC and their intervals stay blank until one does.`;
-    }
-    if (isIntuitive) {
-      return effectiveSnap.consistency >= 60
-        ? `Your heart valve taps look steady and alike (${effectiveSnap.consistency}% match). Slow, easy exhales keep the trace crisp.`
-        : 'Taps look slightly uneven. Take a slow, gentle out-breath and rest still for 15 seconds while the average settles.';
-    }
-    return `${isDemo ? '[Demo Model] ' : ''}Valve-band (15-45 Hz) share ${valvePct}% vs 1-8 Hz floor; ensemble r ${(effectiveSnap.consistency / 100).toFixed(2)} across ${effectiveSnap.beats} beats${effectiveSnap.lvetMs ? `, AO->AC ${effectiveSnap.lvetMs} ms` : ''}.`;
-  }, [opState, provenance, epochRejected, effectiveSnap, valvePct, isIntuitive]);
-
-  const intuitiveSummary = useMemo(
-    () =>
-      computeSeismicIntuitiveSummary({
-        snap: effectiveSnap,
-        opState,
-        provenance,
-        activeBaseline,
-        streakSec,
-        isConnected,
-        isSimulating,
-        isAccActive
-      }),
-    [effectiveSnap, opState, provenance, activeBaseline, streakSec, isConnected, isSimulating, isAccActive]
-  );
+  const calm = useMemo(() => calmBeat(kept.filter(b => b.at !== valveSession.startedAt)), [kept]);
+  const journeyValue = effectiveSnap.hasData ? Math.floor(visit.quietSec) : null;
+  const atGoal = goalAt !== null || visit.quietSec >= goalSec;
+  const model: ValveModel = {
+    isDarkMode,
+    isHidden,
+    isPowered,
+    snap: effectiveSnap,
+    evaluation,
+    ...visit,
+    goalSec,
+    atGoal,
+    sentence: valveGuide({
+      opState,
+      open: visit.open,
+      stillness: effectiveSnap.stillness,
+      stretchSec: valveSession.stretchSec,
+      quietSec: visit.quietSec,
+      atGoal,
+      sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
+      firstVisit: kept.every(b => b.at === valveSession.startedAt)
+    }),
+    beat: beatRef,
+    view: viewRef,
+    kept,
+    calm,
+    saves: provenance.canPersistRecords || DIAL_IN,
+    listening,
+    onListen: handleListen,
+    notice,
+    onDismissNotice: () => setNotice(null),
+    breathing: isPacerRunning,
+    onBreathe: onSetPacerRate || onOpenBreathPacer ? handleBreathe : null
+  };
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={{
-        intuitive: 'Valve Motion',
-        empirical: 'Seismocardiogram (SCG) Valve Kinematics'
-      }}
-      subtitle={
-        isIntuitive
-          ? `Tiny chest vibrations from your heart valves${isFrozen ? ' · Paused' : ''}`
-          : `${effectiveSnap.fs > 0 ? `Z-Axis SCG · 0-${Math.round(effectiveSnap.nyquist)} Hz` : 'Z-Axis SCG'} · ${L.states[opState]}${isFrozen ? ' · Frozen' : ''}`
-      }
+      title={{ intuitive: 'Valve Motion', empirical: 'Seismocardiogram (SCG) Valve Timing' }}
+      subtitle={isIntuitive ? 'Grow still, and your heart opens' : 'Valve timing from chest-wall motion'}
       icon={<Activity className="w-4 h-4" style={{ color: chart.heartText }} />}
-      journeyValue={intuitiveSummary.valveClarityPct}
+      journeyValue={journeyValue}
       headerContent={
-        isIntuitive ? (
-          <HeaderStatusReadout
-            label="Clarity"
-            value={intuitiveSummary.valveClarityPct !== null ? `${intuitiveSummary.valveClarityPct}%` : '--'}
-            accentColor={statusColor}
-          />
-        ) : (
-          <HeaderStatusReadout
-            label={L.header}
-            value={showValveValue ? `${valvePct}%` : '--'}
-            accentColor={statusColor}
-          />
-        )
+        <HeaderStatusReadout
+          label="Quiet"
+          value={journeyValue === null ? '--' : mmss(visit.quietSec)}
+          accentColor={atGoal ? chart.goalText : chart.heartText}
+        />
       }
       audioOverride={{
-        active: audioActive,
-        onToggle: handleToggleLiveAudio,
-        onStop: () => seismicAudio.stop(),
-        onPreempt: () => seismicAudio.stop(),
-        buttonLabel: audioActive ? (isIntuitive ? 'S1/S2 On' : 'Auscultation On') : 'Audio',
-        profileLabel: isIntuitive ? 'Heart Valve Auscultation' : 'SCG S1/S2 Auscultation Synth',
-        tuningSummary:
-          effectiveSnap.bpm !== null
-            ? `${effectiveSnap.bpm} bpm · ${effectiveSnap.lvetMs ?? 295} ms S1-S2`
-            : 'Waiting for clean beats'
+        active: listening,
+        onToggle: handleListen,
+        onStop: () => valveSound.stop(),
+        onPreempt: () => valveSound.stop(),
+        buttonLabel: listening ? 'Listening' : 'Listen',
+        profileLabel: 'Your own chest: the noise clears as you grow still',
+        tuningSummary: effectiveSnap.bpm !== null ? `Played by your heart at ${effectiveSnap.bpm} bpm` : 'Waiting for your heartbeat'
       }}
-      coachingCue={isIntuitive ? undefined : coachingCue}
-      coachingPrefix={isIntuitive ? undefined : 'SCG'}
-      coachingAccentColor={statusColor}
       haloAccentHex={chart.heart}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1732,95 +1029,43 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      {isIntuitive ? (
-        <SeismicIntuitiveBento
-          snap={effectiveSnap}
-          opState={opState}
-          provenance={provenance}
-          history={historyRef.current}
-          activeBaseline={activeBaseline}
-          streakSec={streakSec}
-          isConnected={isConnected}
-          isSimulating={isSimulating}
-          isAccActive={isAccActive}
-          isFrozen={isFrozen}
-          pacerRunning={linkedPacer.running}
-          canDrivePacer={Boolean(onSetPacerRate || onOpenBreathPacer)}
-          audioActive={audioActive}
-          isMasterMuted={isMasterMuted}
-          noticeText={notice ? `${notice.title}: ${notice.detail}` : null}
-          fiducialsValid={fiducialsValid}
-          onDrawLiveWave={drawLiveTrace}
-          onTogglePacer={handleToggleBreathGuide}
-          onSaveCalmRef={handleCaptureBaseline}
-          onClearCalmRef={handleClearRecords}
-          onHearPreview={handleHearPreview}
-          onToggleAudio={handleToggleLiveAudio}
-          onToggleFreeze={() => setIsFrozen(v => !v)}
-          onDismissNotice={() => setNotice(null)}
-          isDarkMode={isDarkMode}
-          isHidden={isHidden}
-          isPowered={isPowered}
-        />
+      {DialInStrip && (
+        <Suspense fallback={null}>
+          <DialInStrip
+            onHistory={() => {
+              setKept(loadBeats());
+              setGoalAt(null);
+              lastKeptMsRef.current = 0;
+            }}
+          />
+        </Suspense>
+      )}
+      {distilled ? (
+        <ValveDistilled v={model} onSeeMore={() => distilledView.set(false)} onDone={() => valveSound.stop()} />
+      ) : isIntuitive ? (
+        <ValveIntuitive v={model} />
       ) : (
-        <SeismicEmpiricalBento
-          isDarkMode={isDarkMode}
-          isHidden={isHidden}
-          isPowered={isPowered}
-          viewMode={viewMode}
-          onChangeViewMode={setViewMode}
-          gainZoom={gainZoom}
-          onChangeGainZoom={setGainZoom}
-          scgMode={scgMode}
-          onChangeScgMode={setScgMode}
-          highlightValveBand={highlightValveBand}
-          onToggleHighlightValveBand={() => setHighlightValveBand(v => !v)}
-          isFrozen={isFrozen}
-          onToggleFrozen={() => setIsFrozen(v => !v)}
-          audioActive={audioActive}
-          isMasterMuted={isMasterMuted}
-          onHearPreview={handleHearPreview}
-          onToggleLiveAudio={handleToggleLiveAudio}
-          sourceBadge={sourceBadge}
-          stateLabel={L.states[opState]}
-          opState={opState}
-          streakSec={streakSec}
-          fmtDuration={fmtDuration}
-          chestRespBpm={chestRespBpm}
-          linkedPacer={linkedPacer}
-          canControlPacer={Boolean(onSetPacerRate || onOpenBreathPacer)}
-          onStopPacer={onStopPacer}
-          onToggleBreathGuide={handleToggleBreathGuide}
-          notice={notice}
-          provenance={provenance}
-          isConnected={isConnected}
-          isSimulating={isSimulating}
-          epochRejected={epochRejected}
-          effectiveSnap={effectiveSnap}
-          evaluation={evaluation}
-          valvePct={valvePct}
-          showValveValue={showValveValue}
-          showStillValue={showStillValue}
-          showConsValue={showConsValue}
-          fiducialsValid={fiducialsValid}
-          accProv={accProv}
-          fidProv={fidProv}
-          pepProv={pepProv}
-          hasEcgBuffer={Boolean(ecgBuffer?.current?.length)}
-          L={L as unknown as Record<string, string>}
-          onDrawLiveTrace={drawLiveTrace}
-          onDrawSpectrogram={drawSpectrogram}
-          onDrawEnsemble={drawEnsemble}
-          onDrawLabTrend={drawLabTrend}
-          onLiveHoverX={x => { liveHoverXRef.current = x; }}
-          onEnsHoverX={x => { ensHoverXRef.current = x; }}
-          historyVersion={historyVersion}
-          records={records}
-          activeBaseline={activeBaseline}
-          sessionBaseline={sessionBaseline}
-          onCaptureBaseline={handleCaptureBaseline}
-          onExportCsv={handleExportCsv}
-          onClearRecords={handleClearRecords}
+        <ValveEmpirical
+          v={model}
+          tools={{
+            mode: scgMode,
+            onMode: setScgMode,
+            gain: gainZoom,
+            onGain: setGainZoom,
+            band: highlightValveBand,
+            onBand: () => setHighlightValveBand(b => !b),
+            frozen: isFrozen,
+            onFreeze: () => setIsFrozen(f => !f),
+            onExport: handleExportCsv,
+            onHearBeat: handleHearBeat,
+            history,
+            drawEcg: drawLiveEcg,
+            drawChest: drawLiveTrace,
+            drawSpectrogram,
+            onChestHover: x => {
+              liveHoverXRef.current = x;
+            }
+          }}
         />
       )}
     </ModuleWrapper>

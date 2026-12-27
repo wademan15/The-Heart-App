@@ -21,6 +21,8 @@ export interface InstrumentJourneySpec {
   read?: (d: DiagnosticsMetrics) => number | null | undefined;
   /** Goes up when the number itself is replaced: older visits stay saved but no longer count. */
   measure?: number;
+  /** The number adds up over the visit (seconds) instead of moving up and down; a visit counts with its last value. */
+  total?: { keepFrom: number; keepDetail: string; last: { need: number; detail: string } };
   /** The instrument already sounds its own arrival cue. */
   ownCue?: boolean;
   /** Measured by its own sensor (microphone), so no heart sensor is needed. */
@@ -178,7 +180,22 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => ((d.syntropy?.beatCount ?? 0) >= 64 ? positive(d.syntropy?.syntropyIndex) : null)
   }),
   // Mechanics
-  seismic: pct('Valve clarity', 'Valve crispness', 65),
+  seismic: {
+    label: { plain: 'Quiet time', exact: 'Quiet time' },
+    unit: 's',
+    decimals: 0,
+    direction: 'up',
+    firstGoal: 60,
+    minStep: 15,
+    mode: 'live',
+    measure: 1,
+    ownCue: true,
+    total: {
+      keepFrom: 30,
+      keepDetail: 'Stay still until the heart has been open for 30 seconds.',
+      last: { need: 300, detail: 'Five quiet minutes in one visit.' }
+    }
+  },
   spark: {
     label: { plain: 'Spark to thud', exact: 'Pre-ejection period' },
     unit: 'ms',

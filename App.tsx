@@ -223,6 +223,10 @@ import {
   ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
 } from 'lucide-react';
 
+/** Lets the demo person fidget, in the private dial-in copy only. */
+let movementAt: typeof import('./services/dialIn').movementAt | null = null;
+if (import.meta.env.VITE_DIAL_IN === '1') void import('./services/dialIn').then(m => (movementAt = m.movementAt));
+
 const HR_SERVICE = "heart_rate";
 
 // Helper to determine text contrast (YIQ)
@@ -1628,10 +1632,12 @@ export const App: React.FC = () => {
           if (!sim) return;
 
           const wallNow = Date.now();
-          // Catch up exact 130 Hz samples since last tick (capped at 10 samples on tab wake)
+          // Catch up every 130 Hz sample since the last tick, so a slow screen never thins the signal.
+          // After a longer pause the clocks jump instead (10 samples on tab wake).
           const behindMs = Math.max(0, wallNow - simClockMs);
-          const steps = Math.min(10, Math.max(1, Math.round(behindMs / DT_MS)));
-          if (behindMs > 500) {
+          const paused = behindMs > 500;
+          const steps = paused ? 10 : Math.max(1, Math.round(behindMs / DT_MS));
+          if (paused) {
               // Long browser background pause: shift clocks and lastBeatMs together so no fake RR spike occurs
               const targetClockMs = wallNow - steps * DT_MS;
               const jumpMs = targetClockMs - simClockMs;
@@ -1646,6 +1652,10 @@ export const App: React.FC = () => {
               const sampleT = simClockMs;
               sim.followGuide(guideLog.startedAtMs === null ? null : lungAngle(guideLog.phaseAt(sampleT), breathConfigRef.current));
               const packet = sim.nextSample(DT_SEC);
+              if (import.meta.env.VITE_DIAL_IN === '1' && movementAt) {
+                  const m = movementAt(sampleT);
+                  packet.acc = { x: packet.acc.x + m.x, y: packet.acc.y + m.y, z: packet.acc.z + m.z };
+              }
 
               rawEcgBufferRef.current.push(packet.voltage);
               ecgBufferRef.current.push({ i: sampleT, v: packet.voltage });

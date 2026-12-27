@@ -112,7 +112,10 @@ export function goalFrom(spec: InstrumentJourneySpec, normalVisits: JourneyVisit
 /** Units that only mean something to a specialist; plain wording leaves them out. */
 const EXPERT_UNITS = new Set(['ratio', 'SI', 'D2']);
 
+const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
 export function formatJourneyValue(spec: InstrumentJourneySpec, value: number, plain = false): string {
+  if (spec.total) return clock(value);
   const n = value.toFixed(spec.decimals);
   if (plain && EXPERT_UNITS.has(spec.unit)) return n;
   return spec.unit === '%' ? `${n}%` : `${n} ${spec.unit}`;
@@ -153,7 +156,7 @@ export function viewJourney(spec: InstrumentJourneySpec, visits: JourneyVisit[])
     done: have >= need,
     progress: Math.max(0, Math.min(1, have / need))
   });
-  const minVisit = spec.mode === 'live' ? `Stay ${MIN_VISIT_SEC / 60} minutes with a clean signal.` : 'Finish one test.';
+  const minVisit = spec.total?.keepDetail ?? (spec.mode === 'live' ? `Stay ${MIN_VISIT_SEC / 60} minutes with a clean signal.` : 'Finish one test.');
   const firstSteps = (count: number, dayCount: number): JourneyStep[] => [
     step('First reading', minVisit, count, 1),
     step('Find your normal', `Measure on ${NORMAL_DAYS} different days: ${Math.min(dayCount, NORMAL_DAYS)} of ${NORMAL_DAYS}.`, dayCount, NORMAL_DAYS)
@@ -188,7 +191,7 @@ export function viewJourney(spec: InstrumentJourneySpec, visits: JourneyVisit[])
           ...firstSteps(rest.length, daysOf(rest)),
           step('Reach your goal', 'It is set from your own normal.', 0, 1),
           step('Do it again', `Reach it on ${GOAL_VISITS} visits.`, 0, GOAL_VISITS),
-          step('Make it last', spec.mode === 'live' ? 'Hold it 5 minutes in a row.' : `Reach it on ${GOAL_VISITS} different days.`, 0, 1)
+          step('Make it last', spec.total?.last.detail ?? (spec.mode === 'live' ? 'Hold it 5 minutes in a row.' : `Reach it on ${GOAL_VISITS} different days.`), 0, 1)
         ],
         level,
         null,
@@ -202,8 +205,8 @@ export function viewJourney(spec: InstrumentJourneySpec, visits: JourneyVisit[])
     const goalText = formatJourneyValue(spec, goal);
     const count = (list: JourneyVisit[]) => list.filter(v => reaches(spec, v.value, goal));
     const lasts = (list: JourneyVisit[]) =>
-      spec.mode === 'live' ? Math.max(0, ...list.map(v => v.holdSec)) : daysOf(count(list));
-    const lastNeed = spec.mode === 'live' ? HOLD_GOAL_SEC : GOAL_VISITS;
+      spec.total ? Math.max(0, ...list.map(v => v.value)) : spec.mode === 'live' ? Math.max(0, ...list.map(v => v.holdSec)) : daysOf(count(list));
+    const lastNeed = spec.total ? spec.total.last.need : spec.mode === 'live' ? HOLD_GOAL_SEC : GOAL_VISITS;
     const completeAt = after.findIndex((_, i) => {
       const upTo = after.slice(0, i + 1);
       return count(upTo).length >= GOAL_VISITS && lasts(upTo) >= lastNeed;
@@ -216,15 +219,29 @@ export function viewJourney(spec: InstrumentJourneySpec, visits: JourneyVisit[])
     }
     const hits = count(after).length;
     const held = lasts(after);
+    // Time that adds up has no ceiling of its own: once the first goal is easy, the next one grows with the person
+    const nextGoal =
+      spec.total && hits >= GOAL_VISITS
+        ? Math.max(goal, Math.min(lastNeed, Math.round((median(after.slice(-3).map(v => v.value)) + spec.minStep) / 5) * 5))
+        : goal;
     return finish(
       [
         ...firstSteps(base.length, NORMAL_DAYS),
-        step('Reach your goal', `Average ${goalText} ${spec.direction === 'down' ? 'or lower' : 'or higher'} over one visit.`, hits, 1),
+        step(
+          'Reach your goal',
+          spec.total
+            ? `Reach ${goalText} in one visit.`
+            : `Average ${goalText} ${spec.direction === 'down' ? 'or lower' : 'or higher'} over one visit.`,
+          hits,
+          1
+        ),
         step('Do it again', `Reach it on ${GOAL_VISITS} visits: ${Math.min(hits, GOAL_VISITS)} of ${GOAL_VISITS}.`, hits, GOAL_VISITS),
         step(
           'Make it last',
-          spec.mode === 'live'
-            ? `Hold it 5 minutes in a row. Longest so far: ${Math.floor(held / 60)}:${String(Math.floor(held % 60)).padStart(2, '0')}.`
+          spec.total
+            ? `${spec.total.last.detail} Longest so far: ${clock(held)}.`
+            : spec.mode === 'live'
+            ? `Hold it 5 minutes in a row. Longest so far: ${clock(held)}.`
             : `Reach it on ${GOAL_VISITS} different days: ${Math.min(held, GOAL_VISITS)} of ${GOAL_VISITS}.`,
           held,
           lastNeed
@@ -232,7 +249,7 @@ export function viewJourney(spec: InstrumentJourneySpec, visits: JourneyVisit[])
       ],
       level,
       median(base.map(v => v.value)),
-      goal,
+      nextGoal,
       best
     );
   }
@@ -477,7 +494,7 @@ export class InstrumentJourneyService {
       v.values.push(value);
       v.holdRun = atGoal ? v.holdRun + 1 : 0;
       v.holdBest = Math.max(v.holdBest, v.holdRun);
-      if (v.values.length >= MIN_VISIT_SEC && v.values.length % 30 === 0) this.saveVisit();
+      if (this.isWorthKeeping(v, spec) && v.values.length % 30 === 0) this.saveVisit();
     } else {
       v.holdRun = 0;
     }
@@ -541,15 +558,20 @@ export class InstrumentJourneyService {
     return Math.max(0, Math.min(1, (value - from) / (view.goal - from)));
   }
 
+  private isWorthKeeping(v: OpenVisit, spec: InstrumentJourneySpec): boolean {
+    if (spec.total) return (v.values[v.values.length - 1] ?? 0) >= spec.total.keepFrom;
+    return v.values.length >= (spec.mode === 'live' ? MIN_VISIT_SEC : 1);
+  }
+
   private saveVisit(): void {
     const v = this.visit;
     if (!v) return;
     const spec = INSTRUMENT_JOURNEYS[v.id];
-    if (v.values.length < (spec.mode === 'live' ? MIN_VISIT_SEC : 1)) return;
+    if (!this.isWorthKeeping(v, spec)) return;
     const entry: JourneyVisit = {
       at: v.startedAt,
       sec: spec.mode === 'live' ? v.values.length : 0,
-      value: Number(median(v.values).toFixed(spec.decimals + 1)),
+      value: Number((spec.total ? v.values[v.values.length - 1] : median(v.values)).toFixed(spec.decimals + 1)),
       holdSec: v.holdBest
     };
     if (spec.measure !== undefined) entry.measure = spec.measure;

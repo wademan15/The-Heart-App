@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Bluetooth,
   ChevronDown,
@@ -17,6 +17,7 @@ import { HeaderBreathPacerPopover } from '../shared/HeaderBreathPacerPopover';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { HeartLinkState } from '../../services/heartLink';
 import { BrandWordmark } from './BrandWordmark';
+import { distilledView } from '../../services/distilledView';
 import { audioArbiter } from '../../services/audioArbiter';
 import { useMasterMute, useShownHeartRate } from '../../hooks/useSettled';
 import type { FooterTabId } from './AppFooterNav';
@@ -195,6 +196,29 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const showCadence = !useBridgePacer || Boolean(bridgeSnap?.rateBpm && bridgeSnap.rateBpm > 2);
   const bridgeAction = useBridgePacer ? bridgeSnap?.secondaryAction ?? null : null;
   const isIntuitive = globalLens === 'INTUITIVE';
+  // Distilled shows only while an instrument that has such a picture is open
+  const offersDistilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOffered);
+  const isDistilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOn);
+  const chooseLens = (lens: ScienceLens) => {
+    distilledView.set(false);
+    if (globalLens !== lens) onChangeGlobalLens(lens);
+  };
+  const views = [
+    ...(offersDistilled
+      ? [{
+          label: 'Distilled',
+          on: isDistilled,
+          night: 'text-amber-200',
+          day: 'text-amber-800',
+          choose: () => {
+            if (!isIntuitive) onChangeGlobalLens('INTUITIVE');
+            distilledView.set(true);
+          }
+        }]
+      : []),
+    { label: 'Intuitive', on: isIntuitive && !isDistilled, night: 'text-emerald-300', day: 'text-emerald-700', choose: () => chooseLens('INTUITIVE') },
+    { label: 'Empirical', on: !isIntuitive && !isDistilled, night: 'text-cyan-300', day: 'text-slate-900', choose: () => chooseLens('CLASSICAL') }
+  ];
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
   const activeTheme = getHeartThemeById(activeThemeId);
@@ -836,36 +860,25 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               role="group"
               aria-label="Global science lens"
             >
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                  globalLens === 'INTUITIVE'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-emerald-300'
-                      : 'bg-white text-emerald-700 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Intuitive
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                  globalLens !== 'INTUITIVE'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-cyan-300'
-                      : 'bg-white text-slate-900 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Empirical
-              </button>
+              {views.map(v => (
+                <button
+                  key={v.label}
+                  type="button"
+                  onClick={v.choose}
+                  aria-pressed={v.on}
+                  className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                    v.on
+                      ? isDarkMode
+                        ? `bg-slate-800 ${v.night}`
+                        : `bg-white shadow-sm ${v.day}`
+                      : isDarkMode
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
             </div>
 
             {/* Day / Night Mode Button */}

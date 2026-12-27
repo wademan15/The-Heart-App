@@ -13,7 +13,7 @@ const PRECACHED_PUBLIC = [
   /^icons\/favicon\.svg$/,
   /^manifest\.webmanifest$/
 ];
-const STORED_ON_FIRST_USE = /^(audio|themes)\/.+\.(mp3|ogg|wav|m4a|webp|avif|png|jpg)$/;
+const STORED_ON_FIRST_USE = /^(audio|themes|heart)\/.+\.(mp3|ogg|wav|m4a|webp|avif|png|jpg|bin)$/;
 
 /** A voice has hundreds of small clips: one revision for the folder keeps sw.js small. */
 const REVISED_AS_FOLDER = /^audio\/voices\/[^/]+\//;

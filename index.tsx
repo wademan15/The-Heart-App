@@ -16,7 +16,12 @@ if (typeof document !== 'undefined') {
 // Suppress benign Chromium ResizeObserver loop notifications emitted by Recharts ResponsiveContainer during grid/drawer transitions
 if (typeof window !== 'undefined') {
   installChunkSkewHandler();
-  registerServiceWorker();
+  if (import.meta.env.VITE_DIAL_IN === '1') {
+    // The private dial-in copy opens on the instrument itself and keeps no offline copy
+    if (!window.location.hash.startsWith('#/')) window.location.hash = '#/lab/mechanics_somatic_suite/seismic';
+  } else {
+    registerServiceWorker();
+  }
   window.addEventListener(
     'error',
     (e: ErrorEvent) => {
