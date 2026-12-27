@@ -733,6 +733,11 @@ export class ProceduralAmbientLoopEngine {
     this.currentMood = 'open_stillness';
   }
 
+  public setPattern(bankIndex: number): void {
+    this.bankIndex = Math.max(0, Math.floor(bankIndex)) % LUMINOUS_PROGRESSIONS.length;
+    this.reset();
+  }
+
   public shufflePattern(): { bankIndex: number } {
     this.bankIndex = (this.bankIndex + 1) % LUMINOUS_PROGRESSIONS.length;
     this.barIndex = 0;

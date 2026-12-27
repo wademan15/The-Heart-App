@@ -1,5 +1,5 @@
 /**
- * What makes the five Horizon sculptures breathe: the shared living air stirred by every beat, and a
+ * What makes the Horizon sculptures breathe: the shared living air stirred by every beat, and a
  * place for each of them to stand in.
  */
 
@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { AlienLookIndex, AlienRenderFrame } from './alienTypes.ts';
 import { createGlassTextures, createLivingAir, createLivingTracker, disposeScene } from './livingGlassKit.ts';
 import { createLandscape } from './scenes/landscape.ts';
-import { createMist, createCloudSea, createWood } from './scenes/places.ts';
+import { createCloudSea, createMist } from './scenes/places.ts';
 
 export function createHorizonLivingLayer() {
   const group = new THREE.Group();
@@ -18,7 +18,7 @@ export function createHorizonLivingLayer() {
 
   // The river in the canyon runs toward the sunrise
   const valley = createLandscape({ water: false, horizon: 0.035, hills: 0.55, sun: true });
-  const places = [createMist(), null, createWood(), valley, createCloudSea()];
+  const places = [createMist(), null, null, valley, createCloudSea()];
   for (const p of places) if (p) group.add(p.mesh);
 
   return {

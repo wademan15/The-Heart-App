@@ -29,9 +29,9 @@ export const createWood = () => fullView(
     for (int k = 0; k < 5; k++) {
       float fk = float(k), many = 5.6 - fk * 1.02, floor_ = -0.30 - fk * 0.15 + 0.05 * noise(vec3(q.x * (1.6 - fk * 0.15), fk * 4.0, 1.0));
       float x = q.x * many + fk * 3.71 + sin(uT * 0.03) * 0.03 * fk, cell = floor(x);
-      float at = 0.5 + (h21(vec2(cell, fk + 2.0)) - 0.5) * 0.36, wide = (0.060 + 0.085 * h21(vec2(cell, fk + 9.0))) * (1.0 + fk * 0.16);
-      wide *= 1.0 + 0.7 * exp(-max(0.0, q.y - floor_) * 9.0) - 0.22 * q.y;
-      float lean = (h21(vec2(cell, fk + 5.0)) - 0.5) * 0.30;
+      float at = 0.5 + (h21(vec2(cell, fk + 2.0)) - 0.5) * (0.40 - fk * 0.08), wide = (0.060 + 0.085 * h21(vec2(cell, fk + 9.0))) * (1.0 + fk * 0.16);
+      wide = min(wide, 0.19); wide *= 1.0 + 0.7 * exp(-max(0.0, q.y - floor_) * 9.0) - 0.22 * q.y;
+      float lean = (h21(vec2(cell, fk + 5.0)) - 0.5) * (0.32 - fk * 0.05);
       float d = (fract(x) - at - lean * q.y - 0.035 * sin(q.y * 2.6 + cell * 2.0)) / wide;
       float trunk = smoothstep(1.0, 0.90 - fk * 0.02, abs(d)) * step(0.28, h21(vec2(cell, fk + 15.0)));
       // A few bare limbs leave each trunk and climb

@@ -1073,6 +1073,13 @@ export class BiofeedbackSampleEngine {
     this.wetBus = null;
   }
 
+  /** Lets go of every recording but these. Decoded audio is large, about 25 MB a minute. */
+  keepOnly(filenames: readonly string[]) {
+    for (const cache of [this.decodedCache, this.rawBytesCache]) {
+      for (const name of [...cache.keys()]) if (!filenames.includes(name)) cache.delete(name);
+    }
+  }
+
   setBreathTrack(filename: string | null) {
     this.syncLoopSlot(this.breathSlot, filename);
   }

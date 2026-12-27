@@ -98,7 +98,7 @@ export function buildChest() {
     /* glsl */ `
       // The chest opens sideways and downward as the breath comes in
       float swell = (uBreath - 0.5) * smoothstep(0.30, 0.75, aAir.x);
-      p.x *= 1.0 + swell * 0.085; p.y -= swell * 0.16 * (0.6 - p.y * 0.25); p.z += swell * 0.12;
+      p.x *= 1.0 + swell * 0.17; p.y -= swell * 0.34 * (0.6 - p.y * 0.25); p.z += swell * 0.22;
       // Air lights the way it has reached: down the windpipe, out to the last sacs, and back
       float reached = smoothstep(-0.18, 0.12, uBreath * 1.12 - aAir.x);
       float edge = exp(-pow((uBreath * 1.12 - aAir.x) / 0.13, 2.0));

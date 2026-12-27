@@ -8,6 +8,7 @@ import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from './alienTy
 import { createGlassTextures, createLivingAir, createLivingTracker, disposeScene, type GlassTextures } from './livingGlassKit.ts';
 import { buildSandPlate, buildTree } from './scenes/cymaticScenes.ts';
 import { buildFlock, buildGreatEye, buildSea } from './scenes/cymaticWorlds.ts';
+import { buildHarp } from './scenes/harp.ts';
 import { buildOrbits } from './scenes/orbits.ts';
 import { buildGlassHeart, buildHeartField, buildStillPool } from './scenes/vesselScenes.ts';
 import { buildBodyOfLight, buildDustFigure } from './scenes/bodyScenes.ts';
@@ -22,7 +23,7 @@ type Builder = (tex: GlassTextures) => GlassScene;
 
 const BUILDERS: Record<AlienChamberId, (Builder | null)[]> = {
   // The rest of the Horizon has a stage of its own
-  horizon: [null, buildOrbits, null, null, null],
+  horizon: [null, buildOrbits, buildHarp, null, null],
   cymatic: [buildSandPlate, buildTree, buildFlock, buildGreatEye, buildSea],
   vessel: [buildHeartField, buildStillPool, buildBodyOfLight, buildDustFigure, buildGlassHeart],
   mind: [buildJellyfish, buildRoseWindow, buildEclipse, buildWaterSong, buildLotus],

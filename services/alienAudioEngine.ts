@@ -15,6 +15,16 @@ import { sensoryCueEngine } from './sensoryCueEngine.ts';
 import { heartbeatAudioEngine, type HeartbeatPresetId } from './heartbeatAudioEngine.ts';
 import type { AlienChamberId } from '../components/alien/alienTypes.ts';
 import {
+  ALIEN_SCENE_SOUNDS,
+  HeartMelody,
+  arrivalMusicLevel,
+  callingPhrase,
+  moteNotes,
+  pentatonicRatio,
+  type AlienSceneSound,
+  type SceneBreath
+} from './alienSceneSound.ts';
+import {
   FractalMusicComposer,
   ProceduralAmbientLoopEngine,
   applyTemperamentRatio,
@@ -234,6 +244,8 @@ export interface AlienAudioMixerConfig {
   turnaroundVolume: number;   // 0.0..1.0
   heartbeatTimbre: AlienHeartbeatTimbre;
   heartbeatVolume: number;    // 0.0..1.0
+  heartMelody?: boolean;      // each beat plays one soft note, pitched by the heart rate
+  sceneBreath?: boolean;      // the open scene's own breath sound, in step with the breath pacer
   goldenChord: GoldenChordVoicing;
   goldenBloom: number;        // 0.0..1.0 (unfolds stacked 5th / add9 / phi extensions)
   musicScale: FractalMusicScale;
@@ -692,6 +704,8 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   turnaroundVolume: 0.30,
   heartbeatTimbre: 'off',
   heartbeatVolume: 0.52,
+  heartMelody: true,
+  sceneBreath: false,
   goldenChord: 'golden_69',
   goldenBloom: 0.68,
   musicScale: 'lydian',
@@ -704,6 +718,15 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   ambientMelodyLoop: 'upright_piano',
   ambientTextureLoop: 'tape_echo'
 };
+
+/** Root, fifth, octave, tenth, twelfth: a full major chord, open at the bottom. */
+const ARRIVAL_CHORD = [1, 1.5, 2, 2.5, 3] as const;
+/** In a scene the synthesized basses are a gentle bed under the voice band, not a rumble. */
+const SCENE_BASS_LEVEL: Partial<Record<AmbientBassLoopId, number>> = { warm_pedal: 0.3, fifth_drift: 0.4, breath_pulse: 0.45, bowed_contrabass: 0.7 };
+const HEART_NOTE_GAIN = 0.075;
+const SOFT_ATTACK_VOICES = new Set<SampledInstrumentId>([
+  'chamber_strings', 'bowed_cello', 'bowed_glass', 'bowed_vibraphone', 'warm_flute', 'warm_clarinet', 'muted_horn', 'bowed_contrabass'
+]);
 
 export interface AlienAudioTelemetry {
   chamber: AlienChamberId;
@@ -729,6 +752,8 @@ export interface AlienAudioTelemetry {
   postureTiltBias?: number; // -1..+1
   geomagneticKpNorm?: number; // 0..1
   signalQualityGate?: number; // 0..1
+  /** How close this scene's own goal is, 0..1. With a scene set, the music opens with it. */
+  sceneGoal?: number;
 }
 
 const CHANNEL_ID = 'alien_meditative_synth';
@@ -1118,6 +1143,8 @@ export function clampAlienAudioMixerConfig(
         ? partial.heartbeatTimbre
         : base.heartbeatTimbre,
     heartbeatVolume: clamp(partial.heartbeatVolume ?? base.heartbeatVolume, 0.0, 1.0),
+    heartMelody: partial.heartMelody ?? base.heartMelody ?? true,
+    sceneBreath: partial.sceneBreath ?? base.sceneBreath ?? false,
     goldenChord: migratedGolden ?? base.goldenChord,
     goldenBloom: clamp(partial.goldenBloom ?? base.goldenBloom, 0.0, 1.0),
     musicScale:
@@ -1399,6 +1426,72 @@ function buildStereoNoiseBuffer(ctx: AudioContext, color: Exclude<AlienNoiseMode
   return buf;
 }
 
+/** A scene's breath as moving air: noise through one resonance that opens upward on the way in and sinks on the way out. */
+class SceneBreathVoice {
+  private readonly src: AudioBufferSourceNode;
+  private readonly wobble: OscillatorNode;
+  private readonly band: BiquadFilterNode;
+  private readonly level: GainNode;
+  private readonly nodes: AudioNode[];
+  private readonly b: SceneBreath;
+
+  constructor(ctx: AudioContext, b: SceneBreath, dry: AudioNode, wet: AudioNode) {
+    this.b = b;
+    const src = ctx.createBufferSource();
+    src.buffer = buildStereoNoiseBuffer(ctx, b.noise);
+    src.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = b.low;
+    band.Q.value = b.focus;
+    const shake = ctx.createGain();
+    shake.gain.value = 1 - b.flutter[1] * 0.5;
+    const wobble = ctx.createOscillator();
+    wobble.frequency.value = b.flutter[0];
+    const depth = ctx.createGain();
+    depth.gain.value = b.flutter[1] * 0.5;
+    const level = ctx.createGain();
+    level.gain.value = 0.0001;
+    const send = ctx.createGain();
+    send.gain.value = 0.3;
+    wobble.connect(depth);
+    depth.connect(shake.gain);
+    src.connect(band);
+    band.connect(shake);
+    shake.connect(level);
+    level.connect(dry);
+    level.connect(send);
+    send.connect(wet);
+    src.start();
+    wobble.start();
+    this.src = src;
+    this.wobble = wobble;
+    this.band = band;
+    this.level = level;
+    this.nodes = [src, wobble, depth, band, shake, level, send];
+  }
+
+  update(now: number, breath: number, direction: number, on: boolean): void {
+    const b = this.b;
+    // The way out is darker than the way in, so the two are never confused
+    const top = direction < 0 ? b.high * 0.62 : b.high;
+    const hz = b.low * Math.pow(Math.max(1.05, top / b.low), breath);
+    this.band.frequency.setTargetAtTime(hz, now, 0.18);
+    // A narrow or low band carries less of the noise, so it is lifted to sit level with the rest
+    const lift = Math.sqrt(Math.max(0.6, b.focus)) * (b.noise === 'white' ? 0.62 : b.noise === 'pink' ? 1 : 1.25);
+    const target = on ? 0.2 * lift * (0.1 + 0.9 * Math.pow(breath, 1.1)) * (direction < 0 ? 0.8 : 1) : 0.0001;
+    this.level.gain.setTargetAtTime(Math.max(0.0001, target), now, on ? 0.2 : 0.5);
+    this.wobble.frequency.setTargetAtTime(b.flutter[0] * (0.7 + 0.6 * breath), now, 0.3);
+  }
+
+  stop(now: number): void {
+    this.level.gain.setTargetAtTime(0.0001, now, 0.12);
+    this.src.onended = () => this.nodes.forEach((n) => n.disconnect());
+    this.src.stop(now + 0.8);
+    this.wobble.stop(now + 0.8);
+  }
+}
+
 class AlienMeditativeAudioEngine {
   private ctx: AudioContext | null = null;
   private running = false;
@@ -1573,6 +1666,19 @@ class AlienMeditativeAudioEngine {
   private cueCtx: AudioContext | null = null;
   private cueCtxTimer: number | null = null;
 
+  // The open Alien scene, and what it does to the sound
+  private scene: AlienSceneSound | null = null;
+  private melody = new HeartMelody();
+  private smoothGoal = 0;
+  private arrivalAt = -1000;
+  private lastMelodyAt = 0;
+  private sceneBeats = 0;
+  private places = new BiofeedbackSampleEngine();
+  private placeGain: GainNode | null = null;
+  private placeRise = 0;
+  private breathVoice: SceneBreathVoice | null = null;
+  private breathRate = 0;
+
   constructor() {
     this.unsubSamples = this.samples.subscribeStatus((st) => {
       this.loadingListeners.forEach((fn) => fn(st));
@@ -1719,7 +1825,8 @@ class AlienMeditativeAudioEngine {
     const activeWeight = breathW + droneW + ambientW + binW + cueW;
     if (this.mixPreEqBus) {
       const headroomTrim = activeWeight > 0.85 ? 1 / (1 + (activeWeight - 0.85) * 0.55) : 1.0;
-      this.mixPreEqBus.gain.setTargetAtTime(headroomTrim, now, 0.12);
+      // Scenes are mixed softer than the plain music, so they are lifted to the same loudness
+      this.mixPreEqBus.gain.setTargetAtTime(this.scene ? 1.75 : headroomTrim, now, 0.12);
     }
     const target = Math.max(
       0.0001,
@@ -1751,6 +1858,240 @@ class AlienMeditativeAudioEngine {
       this.applySpaceAndTapeParameters(now);
       this.applyEffectiveMasterGain(now);
     }
+  }
+
+  /**
+   * Opens an Alien scene ('24' is the Glass Heart), or closes it with null.
+   * While one is open the music follows `sceneGoal`, and `playArrival` marks the goal.
+   */
+  public setScene(key: string | null): void {
+    const next = key ? ALIEN_SCENE_SOUNDS[key] ?? null : null;
+    if (next === this.scene) return;
+    this.scene = next;
+    this.smoothGoal = 0;
+    this.arrivalAt = -1000;
+    this.melody.reset();
+    this.places.setBreathTrack(null);
+    this.places.setLivingDroneTrack(null);
+    if (this.running && this.ctx) {
+      this.openScene(this.ctx, next);
+    }
+  }
+
+  private openScene(ctx: AudioContext, next: AlienSceneSound | null): void {
+    this.breathVoice?.stop(ctx.currentTime);
+    this.breathVoice = null;
+    this.ambientPrimed = false;
+    this.placeRise = 0;
+    if (!next || !this.mixPreEqBus || !this.wetBus) return;
+    this.loopEngine.setPattern(next.chords);
+    this.preloadScene(ctx, next);
+    this.places.keepOnly([next.scattered, next.inTune].flatMap((a) => (a ? [`${a[0]}.mp3`] : [])));
+    this.places.setBreathTrack(next.scattered ? `${next.scattered[0]}.mp3` : null);
+    this.places.setLivingDroneTrack(next.inTune ? `${next.inTune[0]}.mp3` : null);
+    this.breathVoice = new SceneBreathVoice(ctx, next.breath, this.mixPreEqBus, this.wetBus);
+  }
+
+  /** The instruments in use: a scene brings its own, unless the person has built their own mix. */
+  private getMix() {
+    const c = this.config;
+    const own = c.activePresetId !== DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.activePresetId;
+    const s = own ? null : this.scene;
+    return {
+      padLoop: s?.pad ?? c.ambientPadLoop,
+      bassLoop: s?.bass ?? c.ambientBassLoop,
+      melodyLoop: s?.tune ?? c.ambientMelodyLoop,
+      textureLoop: s?.texture ?? c.ambientTextureLoop,
+      style: s?.style ?? c.ambientMusicStyle
+    };
+  }
+
+  /** The scene's places cross over as the goal comes near, and its breath follows the pacer. */
+  private applyScene(now: number, t: AlienAudioTelemetry, dtSec: number): void {
+    const scene = this.scene;
+    if (!this.placeGain) return;
+    if (!scene || audioArbiter.isBlindTrialLocked()) {
+      this.placeGain.gain.setTargetAtTime(0.0001, now, 0.3);
+      this.places.setLivingDroneGain(now, 0.0001, 0.3, 6000);
+      this.breathVoice?.update(now, 0, 0, false);
+      return;
+    }
+    const g = this.smoothGoal;
+    const hush = 0.35 + 0.65 * arrivalMusicLevel(now - this.arrivalAt, g > 0.74);
+    // A place fades in over three seconds, counted from when its recording is ready
+    const loading = this.places.getLoadingState();
+    this.placeRise = loading.breath || loading.drone ? Math.max(0, this.placeRise - dtSec) : Math.min(1, this.placeRise + dtSec / 3);
+    const vol = clamp(this.config.ambientMusicVolume / 0.76, 0, 1.3) * hush * 0.62 * this.placeRise;
+    this.placeGain.gain.setTargetAtTime(Math.max(0.0001, (scene.scattered?.[1] ?? 0) * Math.pow(1 - smoothstep(0.25, 0.85, g), 1.2) * vol), now, 0.5);
+    this.places.setLivingDroneGain(now, (scene.inTune?.[1] ?? 0) * smoothstep(0.4, 0.9, g) * vol, 0.5, 9000, 0.2);
+    this.places.tick(now);
+
+    const phase = t.breathPhaseRad;
+    if (typeof phase === 'number' && this.prevBreathPhaseRad !== null && dtSec > 0) {
+      const step = (phase - this.prevBreathPhaseRad + TAU) % TAU;
+      if (step < 1) this.breathRate += (step / dtSec - this.breathRate) * 0.05;
+    }
+    const inhaling = typeof phase === 'number' ? phase < Math.PI : this.breathRising;
+    this.breathVoice?.update(now, this.smoothBreath, inhaling ? 1 : -1, this.config.sceneBreath === true && now - this.arrivalAt > 5);
+  }
+
+  /** At each turn of the breath, the scene's breath instrument climbs or sinks across the whole half breath. */
+  private playBreathTurn(crest: boolean): void {
+    const b = this.scene?.breath;
+    if (!b || !this.ctx || !this.mixPreEqBus || !this.wetBus || this.config.sceneBreath !== true) return;
+    if (this.ctx.currentTime - this.arrivalAt < 5) return;
+    const half = clamp(this.breathRate > 0.05 ? Math.PI / this.breathRate : 5, 2, 9);
+    const root = foldHzToRange(this.getActiveRootPitch(), 110, 220);
+    const path = crest ? [...b.climb].reverse() : b.climb;
+    path.forEach((ratio, i) => {
+      const span = half / path.length;
+      const along = path.length > 1 ? i / (path.length - 1) : 0;
+      const soft = SOFT_ATTACK_VOICES.has(b.voice);
+      this.instruments.playSampledNote({
+        ctx: this.ctx!,
+        instrument: b.voice,
+        targetHz: root * ratio,
+        peakGain: 0.075 * (crest ? 0.85 - along * 0.4 : 0.55 + along * 0.45),
+        attackSec: soft ? span * 0.55 : 0.05,
+        releaseSec: soft ? span * 1.1 : Math.max(1.6, span * 1.4),
+        lpfHz: crest ? 1700 - along * 700 : 1100 + along * 1300,
+        pan: 0,
+        delaySec: i * span,
+        destBus: this.mixPreEqBus!,
+        wetBus: this.wetBus!,
+        wetSend: 0.4
+      });
+    });
+  }
+
+  private preloadScene(ctx: AudioContext, scene: AlienSceneSound): void {
+    for (const id of new Set<SampledInstrumentId>([scene.voice, scene.breath.voice, ...(scene.motes ? [scene.motes[1]] : []), 'chamber_strings', 'bowed_contrabass'])) {
+      this.instruments.preloadInstrument(ctx, id);
+    }
+  }
+
+  /** One soft note for one real beat. Its pitch is the heart rate, and it warms as the goal comes near. */
+  private playHeartNote(rrMs: number, now: number): void {
+    const scene = this.scene;
+    if (!scene || !this.ctx || !this.mixPreEqBus || !this.wetBus) return;
+    const degree = this.melody.next(rrMs);
+    if (degree === null) return;
+    if (now - this.arrivalAt < 5) return; // the chord stands alone
+    const g = this.smoothGoal;
+    this.sceneBeats++;
+    this.playMotes(scene, rrMs / 1000, g);
+    if (this.config.heartMelody === false) return;
+    if (scene.thump > 0) {
+      const body = foldHzToRange(this.getActiveRootPitch(), 90, 180);
+      // A soft double pulse, as a heart sounds with your ear on someone's chest: rounded, never a knock
+      this.playSlowPadVoice(body, 'sine', 0.05, 0.26, scene.thump * 0.085, 420, 0.16);
+      window.setTimeout(() => this.playSlowPadVoice(body * 1.125, 'sine', 0.045, 0.2, scene.thump * 0.04, 420, 0.16), 320 * Math.sqrt(rrMs / 1000));
+    }
+    const bowed = SOFT_ATTACK_VOICES.has(scene.voice);
+    this.lastMelodyAt = now;
+    this.instruments.playSampledNote({
+      ctx: this.ctx,
+      instrument: scene.voice,
+      targetHz: foldHzToRange(this.getActiveRootPitch() * (scene.voice === 'bowed_cello' ? 1 : 2), 110, 330) * pentatonicRatio(degree),
+      peakGain: HEART_NOTE_GAIN * (bowed ? 0.62 : 1) * (0.5 + 0.5 * g),
+      attackSec: bowed ? 0.18 : 0.03,
+      releaseSec: bowed ? 1.5 : 1.3 + g * 1.5,
+      lpfHz: 1000 + g * 2600,
+      // Scattered, the heart's notes come from far off and all around; in tune they come home to the middle
+      pan: Math.sin(this.sceneBeats * 2.1) * 0.6 * (1 - g) + degree * 0.05,
+      delaySec: 0,
+      destBus: this.mixPreEqBus,
+      wetBus: this.wetBus,
+      wetSend: 0.75 - g * 0.35
+    });
+  }
+
+  /** The unfinished arrival, once a breath: longer and nearer as the heart comes back into tune. */
+  private playCall(scene: AlienSceneSound): void {
+    if (!this.ctx || !this.mixPreEqBus || !this.wetBus || this.ctx.currentTime - this.arrivalAt < 12) return;
+    const g = this.smoothGoal;
+    const root = foldHzToRange(this.getActiveRootPitch(), 100, 200) * 2;
+    const soft = SOFT_ATTACK_VOICES.has(scene.voice);
+    // Far away the notes are slow and spread apart; close to home they gather
+    const gap = 0.95 - g * 0.5;
+    callingPhrase(g).forEach((ratio, i) => {
+      this.instruments.playSampledNote({
+        ctx: this.ctx!,
+        instrument: scene.voice,
+        targetHz: root * ratio,
+        peakGain: 0.05 + g * 0.03,
+        attackSec: soft ? 0.4 : 0.05,
+        releaseSec: 3.2,
+        lpfHz: 1300 + g * 1900,
+        pan: (i % 2 ? 1 : -1) * (0.55 - g * 0.4),
+        delaySec: 0.3 + i * gap,
+        destBus: this.mixPreEqBus!,
+        wetBus: this.wetBus!,
+        wetSend: 0.75 - g * 0.35
+      });
+    });
+  }
+
+  private playMotes(scene: AlienSceneSound, rrSec: number, order: number): void {
+    if (!scene.motes || !this.ctx || !this.mixPreEqBus || !this.wetBus) return;
+    const [count, instrument, octave] = scene.motes;
+    const base = foldHzToRange(this.getActiveRootPitch(), 130, 260) * Math.pow(2, octave);
+    const soft = SOFT_ATTACK_VOICES.has(instrument);
+    for (const m of moteNotes(count, this.sceneBeats, order)) {
+      this.instruments.playSampledNote({
+        ctx: this.ctx,
+        instrument,
+        targetHz: Math.min(1700, base * pentatonicRatio(m.degree)),
+        peakGain: (soft ? 0.016 : 0.022) * m.level,
+        attackSec: soft ? 0.12 : 0.03,
+        releaseSec: 0.5 + order * 0.9,
+        lpfHz: 1500 + order * 2600,
+        pan: Math.sin(this.sceneBeats * 2.4 + m.at * 9) * (0.7 - order * 0.35),
+        delaySec: m.at * rrSec,
+        destBus: this.mixPreEqBus,
+        wetBus: this.wetBus,
+        wetSend: 0.45
+      });
+    }
+  }
+
+  /**
+   * The arrival: the music falls quiet, one full chord rises once, and the music returns softer.
+   * Any instrument in the app can call it. Returns false when it stays silent.
+   */
+  public playArrival(voice?: SampledInstrumentId): boolean {
+    if (audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return false;
+    const root = foldHzToRange(this.getActiveRootPitch(), 100, 200);
+    if (!this.running || !this.ctx || !this.mixPreEqBus || !this.wetBus) {
+      const vol = clamp(this.config.masterVolume, 0.05, 1);
+      this.playStandaloneToneCluster(
+        ARRIVAL_CHORD.map((ratio, i) => ({ hz: root * ratio, gain: vol * (0.1 - i * 0.012), decaySec: 4.5 - i * 0.2, pan: (i % 2 ? 1 : -1) * i * 0.08 }))
+      );
+      return true;
+    }
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    if (now - this.arrivalAt < 12) return false;
+    this.arrivalAt = now;
+    this.lastSyncSwellAt = now;
+    this.lastSyncAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const lead = voice ?? this.scene?.voice ?? 'upright_piano';
+    const play = (instrument: SampledInstrumentId, ratio: number, gain: number, attackSec: number, releaseSec: number, delaySec: number, pan: number, lpfHz: number) => {
+      const done = this.instruments.playSampledNote({
+        ctx, instrument, targetHz: root * ratio, peakGain: gain, attackSec, releaseSec, lpfHz, pan, delaySec,
+        destBus: this.mixPreEqBus!, wetBus: this.wetBus!, wetSend: 0.5
+      });
+      // Recordings still loading: the same note from the built-in strings
+      if (!done) this.playStereoEnsembleVoice(root * ratio, 'triangle', Math.max(0.08, attackSec), releaseSec, gain * 0.3, 1400, pan, delaySec);
+    };
+    // Over two or three seconds, never as a hit: low strings first, then the whole chord opens upward
+    play('bowed_contrabass', 1, 0.24, 1.8, 7, 0.6, 0, 1600);
+    ARRIVAL_CHORD.forEach((ratio, i) => {
+      const pan = (i % 2 ? 1 : -1) * (0.12 + i * 0.09);
+      play('chamber_strings', ratio, 0.24 - i * 0.02, 2.2, 7, 0.7 + i * 0.2, pan, 3200);
+      play(lead, ratio * 2, 0.16 + i * 0.016, SOFT_ATTACK_VOICES.has(lead) ? 0.8 : 0.05, 5.5, 1.9 + i * 0.34, -pan, 3400);
+    });
+    return true;
   }
 
   public getActiveRootHz(): number {
@@ -1817,11 +2158,11 @@ class AlienMeditativeAudioEngine {
       hand_chimes: 'hand_chimes'
     };
     if (this.config.ambientMusicEnabled) {
-      const pInst = padInstMap[this.config.ambientPadLoop];
+      const pInst = padInstMap[this.getMix().padLoop];
       if (pInst) this.instruments.preloadInstrument(ctx, pInst);
-      const bInst = bassInstMap[this.config.ambientBassLoop];
+      const bInst = bassInstMap[this.getMix().bassLoop];
       if (bInst) this.instruments.preloadInstrument(ctx, bInst);
-      const mInst = melInstMap[this.config.ambientMelodyLoop];
+      const mInst = melInstMap[this.getMix().melodyLoop];
       if (mInst) this.instruments.preloadInstrument(ctx, mInst);
     }
     if (this.config.droneTimbre === 'contrabass_fifth') {
@@ -2544,6 +2885,19 @@ class AlienMeditativeAudioEngine {
     this.breathOrbitPanner = breathOrbitPanner;
     this.breathWetSend = breathWetSend;
     this.samples.attach(ctx, hpf, mixPreEqBus, this.wetBus);
+    this.placeGain = ctx.createGain();
+    this.placeGain.gain.setValueAtTime(0.0001, now);
+    // Every place is kept inside the band of a calm voice: no rumble below it, nothing shrill above
+    const placeLow = ctx.createBiquadFilter();
+    placeLow.type = 'highpass';
+    placeLow.frequency.setValueAtTime(140, now);
+    const placeHigh = ctx.createBiquadFilter();
+    placeHigh.type = 'lowpass';
+    placeHigh.frequency.setValueAtTime(4000, now);
+    this.placeGain.connect(placeLow);
+    placeLow.connect(placeHigh);
+    placeHigh.connect(mixPreEqBus);
+    this.places.attach(ctx, this.placeGain, placeLow, this.wetBus);
     this.activeNoiseModel = 'off';
     this.applyNoiseModel(this.config.noiseModel);
 
@@ -2792,6 +3146,9 @@ class AlienMeditativeAudioEngine {
     this.applyAmbientBusShape(now);
     this.preloadActiveSampleCues();
     this.preloadActiveInstrumentSamples();
+    if (this.scene) this.openScene(ctx, this.scene);
+    this.arrivalAt = -1000;
+    this.lastMelodyAt = 0;
     ctx.resume().catch(() => {});
     this.emit();
 
@@ -2811,6 +3168,9 @@ class AlienMeditativeAudioEngine {
       }
     });
     this.samples.detach();
+    this.places.detach();
+    this.placeGain = null;
+    this.breathVoice = null;
     this.instruments.detach();
     audioArbiter.release(CHANNEL_ID);
 
@@ -3328,12 +3688,13 @@ class AlienMeditativeAudioEngine {
       return;
     }
     const s = mode === 'adaptive' ? 1.0 : 0.55;
+    const sceneLow = this.scene ? -7 : 0; // weight sits in the voice, not in the rumble
     const vagal = clamp(this.latestTelemetry?.vagalAirRatio ?? this.smoothLock, 0, 1);
     const exWarmth = clamp(this.config.exhaleWarmth ?? 0.2, 0, 1);
     const lowDb = clamp(((0.5 - vagal) * 2.2 + warmDrive * 2.4) * s, -3.5, 3.5);
     const midDb = clamp((warmDrive * 1.4 - this.smoothLock * 0.6) * s, -2.5, 2.5);
     const highDb = clamp(((vagal - 0.45) * 2.4 - (1 - this.smoothBreath) * exWarmth * 1.8) * s, -3.5, 3.5);
-    this.eqLow.gain.setTargetAtTime(lowDb, now, 0.28);
+    this.eqLow.gain.setTargetAtTime(lowDb + sceneLow, now, 0.28);
     this.eqMid.gain.setTargetAtTime(midDb, now, 0.28);
     this.eqHigh.gain.setTargetAtTime(highDb, now, 0.28);
   }
@@ -3426,7 +3787,7 @@ class AlienMeditativeAudioEngine {
   private applyBreathShape(now: number) {
     if (!this.breathLpf1 || !this.breathLpf2 || !this.breathGain) return;
     const isAuditioning = now < this.breathAuditionUntil;
-    if ((this.config.noiseModel === 'off' && !isAuditioning) || (this.config.breathVolume <= 0.005 && !isAuditioning)) {
+    if ((this.scene && !isAuditioning) || (this.config.noiseModel === 'off' && !isAuditioning) || (this.config.breathVolume <= 0.005 && !isAuditioning)) {
       this.breathGain.gain.setTargetAtTime(0.0001, now, 0.12);
       return;
     }
@@ -3643,8 +4004,13 @@ class AlienMeditativeAudioEngine {
     const maxCut = clamp(2050 - suspension * 680 - arc.darken01 * 520 + this.modOffsets.filter_openness * 380, minCut + 120, 2600);
     const cutoff = minCut + Math.pow(rawBreath, 1.15) * (maxCut - minCut);
     const tidalGain = (0.76 + 0.26 * rawBreath) * arc.sleepGain;
-    this.ambientBreathLpf.frequency.setTargetAtTime(cutoff, now, 0.22);
-    this.ambientBreathGain.gain.setTargetAtTime(Math.max(0.0001, tidalGain), now, 0.22);
+    // In a scene the music is far away and muffled when scattered, close and open near the goal
+    const g = this.smoothGoal;
+    const open = this.scene && !isAuditioning ? 0.55 + g * 1.05 : 1;
+    const near = this.scene && !isAuditioning ? 1 + g * 1.15 : 1;
+    const hush = isAuditioning ? 1 : arrivalMusicLevel(now - this.arrivalAt, Boolean(this.scene) && g > 0.74);
+    this.ambientBreathLpf.frequency.setTargetAtTime(cutoff * open, now, 0.22);
+    this.ambientBreathGain.gain.setTargetAtTime(Math.max(0.0001, tidalGain * near * hush), now, 0.3);
     this.ambientWetGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
     this.ambientShimmerGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
     this.ambientTapeGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
@@ -3730,6 +4096,10 @@ class AlienMeditativeAudioEngine {
     this.smoothBreath += (breath - this.smoothBreath) * alphaBreath;
     this.smoothLock += (combinedLock - this.smoothLock) * alphaLock;
     this.latestAlphaT = clamp(t.alphaT || 1.0, 0.5, 1.5);
+    if (this.scene) {
+      const goal = clamp(t.sceneGoal ?? combinedLock, 0, 1);
+      this.smoothGoal += (goal - this.smoothGoal) * (1 - Math.exp(-dtSec / 1.2));
+    }
 
     const hasPhase =
       typeof t.breathPhaseRad === 'number' && Number.isFinite(t.breathPhaseRad);
@@ -3755,7 +4125,8 @@ class AlienMeditativeAudioEngine {
     );
     this.applyEffectiveMasterGain(now);
 
-    if (!blindLocked) {
+    // With a scene open, only its own goal is rewarded, through playArrival
+    if (!blindLocked && !this.scene) {
       if (t.chamber === 'horizon') {
         const st = evaluateHorizonAudioState(combinedLock, this.horizonIgnited, breath);
         this.horizonIgnited = st.ignited;
@@ -3779,6 +4150,7 @@ class AlienMeditativeAudioEngine {
     this.applyBreathShape(now);
     this.applyDroneParameters(now);
     this.applyAmbientBusShape(now);
+    this.applyScene(now, t, dtSec);
     this.samples.tick(now);
 
     if (!this.breathPrimed) {
@@ -3804,7 +4176,11 @@ class AlienMeditativeAudioEngine {
               this.composer.advanceHarmony(this.smoothLock);
             }
           }
-          this.triggerTurnaroundCue(
+          if (this.scene) {
+            this.playBreathTurn(isCrest);
+            if (!isCrest) this.playCall(this.scene);
+          }
+          else this.triggerTurnaroundCue(
             this.getActiveRootPitch(),
             isCrest,
             this.config.turnaroundVolume * (0.78 + 0.22 * this.smoothLock)
@@ -3840,17 +4216,14 @@ class AlienMeditativeAudioEngine {
       }
 
       // Gentle Golden Chord swell when sustained high coherence (~every 8.5s)
-      if (this.smoothLock >= 0.78 && now - this.lastSyncSwellAt >= 8.5) {
+      if (!this.scene && this.smoothLock >= 0.78 && now - this.lastSyncSwellAt >= 8.5) {
         this.lastSyncSwellAt = now;
         this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
       }
 
       // Breath-phase-locked ambient engine (changes chords on inhale dawn, breathes with smoothBreath)
       const hasAnyLoopLayer =
-        this.config.ambientPadLoop !== 'off' ||
-        this.config.ambientBassLoop !== 'off' ||
-        this.config.ambientMelodyLoop !== 'off' ||
-        this.config.ambientTextureLoop !== 'off';
+        Object.entries(this.getMix()).some(([part, id]) => part !== 'style' && id !== 'off');
       if (
         this.config.ambientMusicEnabled &&
         this.config.ambientMusicVolume > 0.005 &&
@@ -3890,6 +4263,10 @@ class AlienMeditativeAudioEngine {
     if (this.mode === 'air' || audioArbiter.isBlindTrialLocked()) return;
 
     const now = this.ctx.currentTime;
+    if (this.scene && now - this.lastMelodyAt >= 0.28) {
+      const rr = this.latestTelemetry?.rrIntervalMs ?? 60000 / (this.latestTelemetry?.bpm || NaN);
+      this.playHeartNote(rr, now);
+    }
     const hbEnabled = heartbeatAudioEngine.getConfig().enabled;
     const isPulseActive = hbEnabled || this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
     if (!isPulseActive) return;
@@ -3909,6 +4286,7 @@ class AlienMeditativeAudioEngine {
   }
 
   triggerResonanceBloom(chamber: AlienChamberId, _streak = 1, manual = false) {
+    if (this.scene && !manual) return;
     if (!this.running || !this.ctx || this.mode === 'air' || audioArbiter.isBlindTrialLocked()) return;
     this.chamber = chamber;
     const now = this.ctx.currentTime;
@@ -4941,17 +5319,18 @@ class AlienMeditativeAudioEngine {
       }
     }
 
+    const mix = this.getMix();
     const padLoop: AmbientPadLoopId =
-      immediatePreview && this.config.ambientPadLoop === 'off'
+      immediatePreview && mix.padLoop === 'off'
         ? 'chamber_strings'
-        : this.config.ambientPadLoop;
-    const bassLoop = this.config.ambientBassLoop;
+        : mix.padLoop;
+    const bassLoop = mix.bassLoop;
     const melodyLoop: AmbientMelodyLoopId =
-      immediatePreview && this.config.ambientMelodyLoop === 'off'
+      immediatePreview && mix.melodyLoop === 'off'
         ? 'upright_piano'
-        : this.config.ambientMelodyLoop;
-    const textureLoop = this.config.ambientTextureLoop;
-    const style = this.config.ambientMusicStyle;
+        : mix.melodyLoop;
+    const textureLoop = mix.textureLoop;
+    const style = mix.style;
 
     const gravMode = this.config.harmonicGravity ?? 'gentle';
     const harmonicGravityBias =
@@ -4964,7 +5343,8 @@ class AlienMeditativeAudioEngine {
 
     const ev = this.loopEngine.nextStep({
       rootHz: this.getActiveRootPitch(),
-      coherence: this.smoothLock,
+      // Scenes stay in open, major harmony; the suspended minor chords are for the plain mix
+      coherence: this.scene ? 0.56 + 0.44 * this.smoothGoal : this.smoothLock,
       alphaT: this.latestAlphaT,
       bloom: effectiveBloom,
       style,
@@ -5023,7 +5403,7 @@ class AlienMeditativeAudioEngine {
       this.playAmbientPadChord(ev.padFreqsHz, padLoop, baseVol, ev.suspension, delaySec, stepCtx);
     }
     if (ev.bassFreqHz !== null && ev.bassAccent > 0) {
-      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent, ev.suspension, delaySec, style, stepCtx);
+      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent * (this.scene ? SCENE_BASS_LEVEL[bassLoop] ?? 1 : 1), ev.suspension, delaySec, style, stepCtx);
     }
     for (const note of ev.melodyNotes) {
       this.playAmbientMelodyNote(
@@ -5675,8 +6055,8 @@ class AlienMeditativeAudioEngine {
       thudLpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
       const gThud = ctx.createGain();
       gThud.gain.setValueAtTime(0.0001, t0);
-      gThud.gain.linearRampToValueAtTime(peakGain * 0.14, t0 + 0.008);
-      gThud.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.032);
+      gThud.gain.linearRampToValueAtTime(peakGain * 0.12, t0 + 0.024);
+      gThud.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
 
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
@@ -5730,7 +6110,7 @@ class AlienMeditativeAudioEngine {
       oscMain.stop(stopAt);
       oscWarm.stop(stopAt);
       oscOver.stop(stopAt);
-      oscThud.stop(t0 + 0.06);
+      oscThud.stop(t0 + 0.12);
       return;
     }
 
