@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Download, Headphones, Pause, Play, Sparkles, Volume2 } from 'lucide-react';
+import { Download, Headphones, Pause, Play } from 'lucide-react';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import { DualLensPanel, type MetricProvenance } from '../../shared/DualLensCard';
 import { ActionSegmentedControl, ActionToggleButton, ModuleActionStrip } from '../../shared/ModuleTemplatePrimitives';
@@ -9,7 +9,7 @@ import { TYPICAL_QRS_LEAD_MS } from '../../../services/beatAverage';
 import { SEISMIC_LIVE_WINDOW_SEC, type ScgDetectionMode, type SeismicRawSnapshot } from '../../../services/seismicDsp';
 import { valveErrors, type ValveErrors } from '../../../services/valveStats';
 import type { CalmBeat } from '../../../services/valveBeats';
-import { drawAveragedBeat, drawIntervalTrend, drawVisits, mmss, type BeatSplit } from './valveCanvas';
+import { drawAveragedBeat, drawIntervalTrend, drawVisits, type BeatSplit } from './valveCanvas';
 import type { ValveExpertTools, ValveModel } from './valveModel';
 
 interface Row {
@@ -100,8 +100,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
       { LIVE_POLAR_H10_ACC: 'Polar H10', DEMO_SIMULATOR: 'Demo heart', UNVERIFIED_ACC: 'Unverified sensor', DISCONNECTED: 'No signal' }[provenance.sourceMode],
       snap.fs > 0 ? `${Math.round(snap.fs)} Hz` : '',
       `${snap.beats} beats`,
-      evaluation.opState.replace(/_/g, ' ').toLowerCase(),
-      `quiet ${mmss(v.quietSec)}`
+      evaluation.opState.replace(/_/g, ' ').toLowerCase()
     ]
       .filter(Boolean)
       .join(' · ')
@@ -114,7 +113,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
   const drawTrend = useCallback((frame: CanvasDrawContext) => drawIntervalTrend(frame, { history: tools.history }), [tools.history]);
   const drawKept = useCallback((frame: CanvasDrawContext) => drawVisits(frame, { kept: v.kept }), [v.kept]);
   const live = tools.frozen ? 'ondemand' : 'continuous';
-  const key = `${snap.version}-${tools.gain}-${tools.band}-${tools.mode}-${tools.frozen}`;
+  const key = `${snap.version}-${tools.gain}-${tools.mode}-${tools.frozen}`;
   const stage = { isMinimized: isHidden, isPowered } as const;
   const heading = (title: string, note?: React.ReactNode) => (
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -144,13 +143,11 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
               accent="cyan"
               isDarkMode={isDarkMode}
             />
-            <ActionToggleButton active={tools.band} onClick={tools.onBand} icon={<Sparkles className="w-3.5 h-3.5" />} label="Valve band" accent="cyan" isDarkMode={isDarkMode} />
           </>
         }
         right={
           <>
             <ActionToggleButton active={v.listening} onClick={v.onListen} icon={<Headphones className="w-3.5 h-3.5" />} label={v.listening ? 'Listening' : 'Listen'} accent="cyan" isDarkMode={isDarkMode} />
-            <ActionToggleButton onClick={tools.onHearBeat} disabled={!snap.ensemble} icon={<Volume2 className="w-3.5 h-3.5" />} label="Hear the wave" accent="cyan" isDarkMode={isDarkMode} title="Plays the averaged beat itself, carried on a 196 Hz tone" />
             <ActionToggleButton active={tools.frozen} onClick={tools.onFreeze} icon={tools.frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />} label={tools.frozen ? 'Resume' : 'Freeze'} accent="cyan" isDarkMode={isDarkMode} />
             <ActionToggleButton onClick={tools.onExport} icon={<Download className="w-3.5 h-3.5" />} label="Export CSV" accent="cyan" isDarkMode={isDarkMode} />
           </>
@@ -173,7 +170,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-3.5 min-w-0">
+      <div className={`grid grid-cols-1 gap-3.5 min-w-0 ${tools.history.length > 2 ? 'lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : ''}`}>
         <section className={panel}>
           {heading(
             'Averaged beat',
@@ -197,12 +194,14 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
             <CanvasStage themed {...stage} mode="continuous" maxFps={30} onDraw={drawBeat} ariaLabel="Beat-averaged seismocardiogram with valve markers, intervals and 95% band" />
           </div>
         </section>
+        {tools.history.length > 2 && (
         <section className={panel}>
           {heading('This visit')}
           <div className={`h-80 ${well}`}>
             <CanvasStage themed {...stage} mode="ondemand" redrawKey={`${tools.history.length}-${tools.history[tools.history.length - 1]?.tMs ?? 0}`} onDraw={drawTrend} ariaLabel="Ejection time, pre-ejection period and heart rate over this visit" />
           </div>
         </section>
+        )}
       </div>
 
       <section className={panel}>
@@ -211,8 +210,8 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
           <table className="w-full border-collapse text-left text-xs">
             <thead className={muted}>
               <tr>
-                {['Measure', 'Now', 'Error', 'Against your calm beat', 'Reference', 'Source'].map((h, i) => (
-                  <th key={h} scope="col" className={`py-1.5 pr-4 font-medium ${i >= 4 ? 'max-md:hidden' : ''}`}>{h}</th>
+                {['Measure', 'Now', 'Error', ...(v.calm ? ['Against your calm beat'] : []), 'Reference', 'Source'].map(h => (
+                  <th key={h} scope="col" className={`py-1.5 pr-4 font-medium ${h === 'Reference' || h === 'Source' ? 'max-md:hidden' : ''}`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -222,7 +221,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
                   <th scope="row" className={`py-2 pr-4 font-medium ${strong}`}>{r.name}</th>
                   <td className="py-2 pr-4 font-mono text-sm font-semibold tabular-nums whitespace-nowrap" style={{ color: c.heartText }}>{r.value}</td>
                   <td className={`py-2 pr-4 font-mono tabular-nums whitespace-nowrap ${muted}`}>{r.error}</td>
-                  <td className={`py-2 pr-4 font-mono tabular-nums ${muted}`}>{v.calm ? r.calm : '--'}</td>
+                  {v.calm && <td className={`py-2 pr-4 font-mono tabular-nums ${muted}`}>{r.calm}</td>}
                   <td className={`py-2 pr-4 max-md:hidden ${muted}`}>{r.reference}</td>
                   <td className={`py-2 max-md:hidden ${muted}`}>{SOURCE[r.source]}</td>
                 </tr>
@@ -236,19 +235,21 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
         </p>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 min-w-0">
+      <div className={`grid grid-cols-1 gap-3.5 min-w-0 ${v.kept.length > 1 ? 'lg:grid-cols-2' : ''}`}>
         <section className={panel}>
-          {heading('Spectrogram', tools.band ? 'dashed: 15 to 45 Hz valve band' : undefined)}
+          {heading('Spectrogram', 'dashed: 15 to 45 Hz valve band')}
           <div className={`h-64 ${well}`}>
             <CanvasStage themed {...stage} mode={live} redrawKey={key} onDraw={tools.drawSpectrogram} ariaLabel="Spectrogram of chest acceleration" />
           </div>
         </section>
+        {v.kept.length > 1 && (
         <section className={panel}>
           {heading('By visit', `${v.kept.length} kept`)}
           <div className={`h-64 ${well}`}>
             <CanvasStage themed {...stage} mode="ondemand" redrawKey={`${v.kept.length}-${v.kept[v.kept.length - 1]?.quietSec ?? 0}`} onDraw={drawKept} ariaLabel="Ejection index, pre-ejection period and quiet time by visit" />
           </div>
         </section>
+        )}
       </div>
 
       <DualLensPanel

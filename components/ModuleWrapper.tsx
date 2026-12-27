@@ -125,7 +125,7 @@ interface ModuleWrapperProps extends ThemeProps {
     howToUse?: Partial<ModuleHowToGuide>;
     /** The instrument's own number for its journey (config/instrumentJourneys.ts); null while it has none. */
     journeyValue?: number | null;
-    /** Distilled: only the picture. The readout, sound strip and journey strip wait in the other modes. */
+    /** The instrument carries its own goal, sound button and Stop, so the shell's sound strip and journey strip stay away. */
     bare?: boolean;
     /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
     hideAudioButton?: boolean;
@@ -434,7 +434,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             {hasSuiteHeaderRow &&
                 suiteReadoutSlot &&
                 isPowered &&
-                !bare &&
+                headerContent !== undefined &&
                 createPortal(
                     isJourneyOpen ? <JourneyGoalChip id={id} isDarkMode={isDarkMode} readout={headerContent} /> : headerContent,
                     suiteReadoutSlot

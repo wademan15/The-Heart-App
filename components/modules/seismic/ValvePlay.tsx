@@ -8,7 +8,7 @@ import { mmss } from './valveCanvas';
 import { spokenTime } from './valveGuide';
 import type { ValveModel } from './valveModel';
 
-/** The private copy only: a way to move the demo person. */
+/** The private copy only: a demo person who moves first, then settles. */
 const DemoMove = import.meta.env.VITE_DIAL_IN === '1' ? lazy(() => import('./DemoMove')) : null;
 
 const big =
@@ -36,6 +36,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
     if (v.listening) v.onListen();
   };
 
+
   return (
     <ValveHeartStage view={v.view} names={playing && !simple} low={0.1} isHidden={v.isHidden} isPowered={v.isPowered} className={className}>
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-24 text-center text-white">
@@ -52,24 +53,17 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
                   style={{ width: `${Math.min(100, (100 * v.quietSec) / Math.max(1, v.goalSec))}%` }}
                 />
               </div>
-              {!simple && <span className="text-sm tabular-nums text-white/85">{mmss(v.quietSec)} of {goal} still</span>}
+              {!simple && <span className="text-sm tabular-nums text-white/85">{v.quietSec < v.goalSec ? `${mmss(v.quietSec)} of ${goal} still` : `${mmss(v.quietSec)} still`}</span>}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button type="button" onClick={stop} className={small}>
-                <Square size={12} fill="currentColor" aria-hidden="true" />
-                Stop
-              </button>
-              {DemoMove && (
-                <Suspense fallback={null}>
-                  <DemoMove className={simple ? 'hidden' : small} />
-                </Suspense>
-              )}
-            </div>
+            <button type="button" onClick={stop} className={small}>
+              <Square size={12} fill="currentColor" aria-hidden="true" />
+              Stop
+            </button>
           </>
         ) : ended !== null ? (
           <>
             <h3 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-              {ended >= 1 ? spokenTime(ended) : 'Your heart is here when you want it'}
+              {ended >= 1 ? `You were still for ${spokenTime(ended)}` : 'Your heart is here when you want it'}
             </h3>
             <button type="button" onClick={start} className={big}>
               <RotateCcw size={18} aria-hidden="true" />
@@ -89,6 +83,11 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
               Start
             </button>
           </>
+        )}
+        {DemoMove && (
+          <Suspense fallback={null}>
+            <DemoMove settles={playing} />
+          </Suspense>
         )}
         {v.notice && <p className="text-sm text-white/85" role="status">{v.notice}</p>}
       </div>

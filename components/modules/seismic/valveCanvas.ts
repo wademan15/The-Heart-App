@@ -119,36 +119,6 @@ export function stripTimeAt(px: number, width: number, times: ValveTimes): numbe
   return from + Math.max(0, Math.min(1, (px - STRIP_PAD) / (width - 2 * STRIP_PAD))) * (to - from);
 }
 
-/** One averaged beat from each visit, side by side, oldest first. Height above is its quiet time. */
-export function drawKeptBeats(frame: CanvasDrawContext, { kept }: { kept: readonly KeptBeat[] }): void {
-  const { ctx, width: w, height: h } = frame;
-  const c = getChartColors();
-  clear(frame, c);
-  if (kept.length === 0) return wait(frame, c, 'Your first beat is kept here after 30 still seconds with the strap on');
-  const fits = Math.max(1, Math.min(kept.length, Math.floor((w - 24) / 62)));
-  const shown = kept.slice(-fits);
-  const step = Math.min(110, (w - 24) / fits);
-  shown.forEach((beat, i) => {
-    const x0 = 12 + i * step;
-    const mid = h * 0.46;
-    const newest = i === shown.length - 1;
-    ctx.beginPath();
-    beat.shape.forEach((v, k) => ctx.lineTo(x0 + 4 + (k / (beat.shape.length - 1)) * (step - 12), mid - v * h * 0.27));
-    ctx.strokeStyle = newest ? c.heart : c.heartSoft;
-    ctx.lineWidth = newest ? 2.2 : 1.4;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    setChartFont(ctx, 11, 'number', newest ? 600 : 500);
-    ctx.fillStyle = newest ? c.ink : c.muted;
-    ctx.fillText(mmss(beat.quietSec), x0 + step / 2 - 2, h - 22);
-    setChartFont(ctx, 10, 'body', 500);
-    ctx.fillStyle = c.muted;
-    const day = new Date(beat.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    ctx.fillText(newest ? 'latest' : day, x0 + step / 2 - 2, h - 8);
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Empirical
 // ---------------------------------------------------------------------------

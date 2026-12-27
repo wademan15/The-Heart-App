@@ -17,10 +17,8 @@ export interface ValveModel {
   isPowered: boolean;
   snap: SeismicRawSnapshot;
   evaluation: SeismicEvaluation;
-  /** The visit: how far open, quiet time, longest stretch. */
-  open: number;
+  /** The visit: time still. */
   quietSec: number;
-  longestSec: number;
   goalSec: number;
   atGoal: boolean;
   sentence: string;
@@ -28,14 +26,9 @@ export interface ValveModel {
   view: React.MutableRefObject<ValveView>;
   kept: readonly KeptBeat[];
   calm: CalmBeat | null;
-  /** Real strap: this visit is saved. */
-  saves: boolean;
   listening: boolean;
   onListen: () => void;
   notice: string | null;
-  onDismissNotice: () => void;
-  breathing: boolean;
-  onBreathe: (() => void) | null;
 }
 
 export interface ValveExpertTools {
@@ -43,12 +36,9 @@ export interface ValveExpertTools {
   onMode: (mode: ScgDetectionMode) => void;
   gain: 1 | 2 | 4;
   onGain: (gain: 1 | 2 | 4) => void;
-  band: boolean;
-  onBand: () => void;
   frozen: boolean;
   onFreeze: () => void;
   onExport: () => void;
-  onHearBeat: () => void;
   history: readonly SeismicHistoryPoint[];
   drawEcg: (frame: CanvasDrawContext) => void;
   drawChest: (frame: CanvasDrawContext) => void;

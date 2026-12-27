@@ -28,7 +28,6 @@ import { valveTimesOf } from '../../services/valvePlayhead';
 import { calmBeat, keepBeat, loadBeats, shapeOf, type KeptBeat } from '../../services/valveBeats';
 import {
   AccSample,
-  SEISMIC_ENS_STEP_MS,
   SEISMIC_HISTORY_COLS,
   SEISMIC_LIVE_TRACE_COLS,
   SEISMIC_LIVE_WINDOW_SEC,
@@ -89,8 +88,6 @@ interface SeismicModuleProps {
 
 const LIVE_CONVEYOR_LAG_MS = 280; // ~1 BLE packet buffer -> silky 60 fps real-data scroll with zero invented samples
 const HISTORY_MAX_POINTS = 450; // 15 minutes, one point every 2 s
-const GUIDE_BPM = 6.0;
-const GUIDE_INHALE_FRAC = 0.4;
 /** A visit's beat is kept from here on, and again every few seconds as it gets better. */
 const KEEP_FROM_SEC = 30;
 const KEEP_EVERY_MS = 10_000;
@@ -122,10 +119,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   isAccActive,
   epochRejected = false,
   artifactRate = 0,
-  isPacerRunning = false,
-  onSetPacerRate,
-  onStopPacer,
-  onOpenBreathPacer,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -148,12 +141,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
   const [gainZoom, setGainZoom] = useState<1 | 2 | 4>(1);
   const [scgMode, setScgMode] = useState<ScgDetectionMode>('ECG_GATED');
-  const [highlightValveBand, setHighlightValveBand] = useState(true);
   const [isFrozen, setIsFrozen] = useState(false);
   const [listening, setListening] = useState(() => valveSound.isActive());
   const [notice, setNotice] = useState<string | null>(null);
   const [kept, setKept] = useState<KeptBeat[]>(loadBeats);
-  const [visit, setVisit] = useState({ open: 0, quietSec: 0, longestSec: 0 });
+  const [visit, setVisit] = useState({ open: 0, quietSec: 0 });
   const [goalAt, setGoalAt] = useState<number | null>(null);
 
   const [snap, setSnap] = useState<SeismicRawSnapshot>(emptySeismicSnapshot);
@@ -278,7 +270,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const liveCfgRef = useRef({
     gainZoom,
     scgMode,
-    highlightValveBand,
     isFrozen,
     isConnected,
     isSimulating,
@@ -292,7 +283,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   liveCfgRef.current = {
     gainZoom,
     scgMode: isIntuitive ? 'ECG_GATED' : scgMode,
-    highlightValveBand,
     isFrozen,
     isConnected,
     isSimulating,
@@ -332,8 +322,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       valveSession.read(next.snapshot, clear);
       if (clear && nextSnap.ensemble) beatRef.current = { ensemble: nextSnap.ensemble, times: valveTimesOf(nextSnap) };
 
-      const { open, quietSec, longestSec, startedAt } = valveSession;
-      setVisit({ open, quietSec, longestSec });
+      const { open, quietSec, startedAt } = valveSession;
+      setVisit({ open, quietSec });
 
       if (
         clear &&
@@ -449,18 +439,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
   const handleListen = useCallback(() => {
     if (valveSound.isActive()) valveSound.stop();
-    else if (!valveSound.start()) say('The app is muted. Turn its sound on at the top, then tap Listen.');
+    else if (!valveSound.start()) say('The app is muted. Turn its sound on at the top, then start again.');
   }, [say]);
 
-  const handleHearBeat = useCallback(() => {
-    const { ensemble } = liveCfgRef.current.snap;
-    if (!ensemble) return;
-    if (!valveSound.start()) {
-      say('The app is muted. Turn its sound on at the top first.');
-      return;
-    }
-    valveSound.wave(ensemble, SEISMIC_ENS_STEP_MS);
-  }, [say]);
 
   const handleExportCsv = useCallback(() => {
     if (history.length === 0) {
@@ -476,13 +457,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     URL.revokeObjectURL(url);
   }, [history, provenance.sourceMode, effectiveSnap.detectionMode, say]);
 
-  const handleBreathe = useCallback(() => {
-    if (isPacerRunning) {
-      if (onStopPacer) onStopPacer();
-      else onOpenBreathPacer?.();
-    } else if (onSetPacerRate) onSetPacerRate(GUIDE_BPM, true, GUIDE_INHALE_FRAC);
-    else onOpenBreathPacer?.();
-  }, [isPacerRunning, onStopPacer, onSetPacerRate, onOpenBreathPacer]);
 
   // =========================================================================
   // CANVAS 1: Live 60 fps Dorso-Ventral SCG Waveform & Valve-Band Envelope
@@ -608,7 +582,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       }
 
       // 15-45 Hz valve-band energy envelope ribbon (toggled by Valve Band button)
-      if (cfg.highlightValveBand && cfg.snap.bandSupported) {
+      if (cfg.snap.bandSupported) {
         ctx.save();
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, topYs, validCount, false);
@@ -807,7 +781,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const bandOk = an.fs >= 100;
 
     // 15-45 Hz Valve-Band dashed guide across spectrogram & PSD slice
-    if (cfg.highlightValveBand && bandOk) {
+    if (bandOk) {
       const yTop = yOf(SEISMIC_VALVE_HI_HZ);
       const yBot = yOf(SEISMIC_VALVE_LO_HZ);
       ctx.fillStyle = fade(c.heart, 0.10);
@@ -979,6 +953,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       quietSec: visit.quietSec,
       atGoal,
       simple: distilled,
+      sinceStartSec: (nowWallMs - valveSession.startedAt) / 1000,
       sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
       firstVisit: kept.every(b => b.at === valveSession.startedAt)
     }),
@@ -986,13 +961,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     view: viewRef,
     kept,
     calm,
-    saves: provenance.canPersistRecords || DIAL_IN,
     listening,
     onListen: handleListen,
     notice,
-    onDismissNotice: () => setNotice(null),
-    breathing: isPacerRunning,
-    onBreathe: onSetPacerRate || onOpenBreathPacer ? handleBreathe : null
   };
 
   return (
@@ -1003,9 +974,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       subtitle={isIntuitive ? 'Grow still, and your heart opens' : 'Valve timing from chest-wall motion'}
       icon={<Activity className="w-4 h-4" style={{ color: chart.heartText }} />}
       journeyValue={journeyValue}
-      bare={distilled}
+      bare
+      hideAudioButton
       headerContent={
-        <HeaderStatusReadout
+        isIntuitive || distilled ? undefined : <HeaderStatusReadout
           label="Still"
           value={journeyValue === null ? '--' : mmss(visit.quietSec)}
           accentColor={atGoal ? chart.goalText : chart.heartText}
@@ -1046,12 +1018,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
             onMode: setScgMode,
             gain: gainZoom,
             onGain: setGainZoom,
-            band: highlightValveBand,
-            onBand: () => setHighlightValveBand(b => !b),
             frozen: isFrozen,
             onFreeze: () => setIsFrozen(f => !f),
             onExport: handleExportCsv,
-            onHearBeat: handleHearBeat,
             history,
             drawEcg: drawLiveEcg,
             drawChest: drawLiveTrace,

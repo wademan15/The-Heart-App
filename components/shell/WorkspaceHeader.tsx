@@ -117,6 +117,8 @@ interface WorkspaceHeaderProps {
  * - Mobile (<md): Row 1 [Sidebar] + BrandWordmark | BPM | Polar H10; Row 2 Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute
  * - Under-header 3px glowing Breath Tide hairline synchronized to live breathing phase.
  */
+const DIAL_IN = import.meta.env.VITE_DIAL_IN === '1';
+
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   activeTab,
   onSelectTab,
@@ -196,13 +198,25 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const showCadence = !useBridgePacer || Boolean(bridgeSnap?.rateBpm && bridgeSnap.rateBpm > 2);
   const bridgeAction = useBridgePacer ? bridgeSnap?.secondaryAction ?? null : null;
   const isIntuitive = globalLens === 'INTUITIVE';
-  // Distilled shows only while an instrument that has such a picture is open
-  const offersDistilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOffered);
+  // Distilled shows only while an instrument that has such a picture is open. The private dial-in copy
+  // shows it on every screen, and there it leads back to the one instrument that has it.
+  const isOffered = useSyncExternalStore(distilledView.subscribe, distilledView.isOffered);
+  const offersDistilled = isOffered || DIAL_IN;
   const isDistilled = useSyncExternalStore(distilledView.subscribe, distilledView.isOn);
   const chooseLens = (lens: ScienceLens) => {
     distilledView.set(false);
     if (globalLens !== lens) onChangeGlobalLens(lens);
   };
+  const chooseDistilled = () => {
+    if (!isIntuitive) onChangeGlobalLens('INTUITIVE');
+    distilledView.set(true);
+    if (DIAL_IN && !isOffered) window.location.hash = '#/lab/mechanics_somatic_suite/seismic';
+  };
+  // The copy opens in Distilled
+  useEffect(() => {
+    if (DIAL_IN) chooseDistilled();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const views = [
     ...(offersDistilled
       ? [{
@@ -210,10 +224,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           on: isDistilled,
           night: 'text-amber-200',
           day: 'text-amber-800',
-          choose: () => {
-            if (!isIntuitive) onChangeGlobalLens('INTUITIVE');
-            distilledView.set(true);
-          }
+          choose: chooseDistilled
         }]
       : []),
     { label: 'Intuitive', on: isIntuitive && !isDistilled, night: 'text-emerald-300', day: 'text-emerald-700', choose: () => chooseLens('INTUITIVE') },
@@ -977,7 +988,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   className={`${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}${isHrDimmed ? ' opacity-45' : ''}`}
                 >
                   {bpmValue}
-                  <span className="text-[10px] text-slate-500 font-normal ml-0.5 max-[389px]:hidden">BPM</span>
+                  <span className="text-[10px] text-slate-500 font-normal ml-0.5 max-[429px]:hidden">BPM</span>
                 </span>
                 {statusBadge}
               </div>
@@ -985,8 +996,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             </div>
           </div>
 
-          {/* Row 2: Prominent Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute */}
-          <div className="flex items-center gap-1.5">
+          {/* Row 2: Prominent Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute.
+              Distilled leaves it out unless the pacer runs or the app is muted. */}
+          <div className={`flex items-center gap-1.5 ${isDistilled && !effectivePacerRunning && !masterMuted ? 'hidden' : ''}`}>
             <div
               className="relative flex-1 min-w-0 inline-flex items-center"
               ref={mobilePacerPopoverRef}

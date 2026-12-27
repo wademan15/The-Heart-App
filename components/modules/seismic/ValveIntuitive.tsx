@@ -3,7 +3,7 @@ import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import { pictureFromReal } from '../../../services/valvePlayhead';
 import { IntuitiveBentoCard, getIntuitiveBentoSurface } from '../vagalHub/IntuitiveBentoPrimitives';
 import { ValvePlay } from './ValvePlay';
-import { drawKeptBeats, drawOneBeat, stripTimeAt } from './valveCanvas';
+import { drawOneBeat, stripTimeAt } from './valveCanvas';
 import { insideNow } from './valveGuide';
 import type { ValveModel } from './valveModel';
 
@@ -45,7 +45,6 @@ export const ValveIntuitive: React.FC<{ v: ValveModel }> = ({ v }) => {
       drawOneBeat(frame, { beat: v.beat.current, calm: null, ms: v.view.current.ms, held: v.view.current.speed !== 'real' }),
     [v.beat, v.view]
   );
-  const drawKept = useCallback((frame: CanvasDrawContext) => drawKeptBeats(frame, { kept: v.kept }), [v.kept]);
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
@@ -83,14 +82,6 @@ export const ValveIntuitive: React.FC<{ v: ValveModel }> = ({ v }) => {
           <CanvasStage themed onDraw={drawStrip} isMinimized={v.isHidden} isPowered={v.isPowered} ariaLabel="Your averaged beat, with the lub and the dub" />
         </div>
       </IntuitiveBentoCard>
-
-      {v.kept.length > 1 && (
-        <IntuitiveBentoCard title="Your heartbeat on each visit" isDarkMode={isDarkMode}>
-          <div className="h-32">
-            <CanvasStage themed mode="ondemand" redrawKey={`${v.kept.length}-${Math.floor(v.kept[v.kept.length - 1]?.quietSec ?? 0)}`} onDraw={drawKept} ariaLabel="One averaged beat from each visit" />
-          </div>
-        </IntuitiveBentoCard>
-      )}
     </div>
   );
 };

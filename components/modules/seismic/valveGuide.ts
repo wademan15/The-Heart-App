@@ -11,6 +11,8 @@ export interface ValveGuideInput {
   atGoal: boolean;
   /** Seconds since the goal was reached. Null before. */
   sinceGoalSec: number | null;
+  /** Seconds since Start. */
+  sinceStartSec?: number;
   /** No beat has been kept yet: say what is on the screen. */
   firstVisit: boolean;
   /** Distilled: speak only when something changes, then leave them with the heart. */
@@ -31,9 +33,10 @@ export function valveGuide(o: ValveGuideInput): string {
     case 'WARMUP':
       return 'Finding your heartbeat.';
     case 'NO_CLEAR_BEAT':
+      if (o.sinceStartSec !== undefined && o.sinceStartSec < 25) return 'It’s clearing. Stay still.';
       return 'Your taps are faint. Lean back and let a long breath out.';
   }
-  if (o.sinceGoalSec !== null && o.sinceGoalSec < 9) return 'That’s it. You reached your goal.';
+  if (o.sinceGoalSec === null ? o.atGoal : o.sinceGoalSec < 9) return 'That’s it. You reached your goal.';
   if (o.stillness < 45) return o.quietSec > 3 ? 'Static again. Soften, and it comes back.' : 'That static is you moving. Let it settle.';
   if (o.open < QUIET_FROM) return 'It’s clearing. Stay still.';
   if (o.simple && o.quietSec >= 9) return '';
@@ -58,9 +61,9 @@ export function insideNow(ms: number): string {
 
 export const spokenTime = (sec: number): string => {
   const s = Math.floor(sec);
-  if (s < 60) return `${s} still second${s === 1 ? '' : 's'}`;
   const m = Math.floor(s / 60);
   const rest = s % 60;
-  const minutes = `${m === 1 ? 'one' : m} still minute${m === 1 ? '' : 's'}`;
-  return rest === 0 ? minutes : `${m}:${String(rest).padStart(2, '0')} still minutes`;
+  const minutes = `${m === 1 ? 'one' : m} minute${m === 1 ? '' : 's'}`;
+  if (m > 0) return rest === 0 ? minutes : `${m}:${String(rest).padStart(2, '0')}`;
+  return `${s} second${s === 1 ? '' : 's'}`;
 };

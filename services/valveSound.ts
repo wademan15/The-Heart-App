@@ -280,34 +280,12 @@ export class ValveMix {
   }
 
   /** The averaged beat itself, carried on one steady tone so that it can be heard. */
-  wave(ensemble: ArrayLike<number>, stepMs: number): void {
-    const { ctx } = this;
-    const rate = ctx.sampleRate;
-    const n = Math.round((ensemble.length - 1) * (stepMs / 1000) * rate);
-    const buffer = ctx.createBuffer(1, n, rate);
-    const d = buffer.getChannelData(0);
-    let top = 1e-9;
-    for (let k = 0; k < ensemble.length; k++) top = Math.max(top, Math.abs(ensemble[k]));
-    for (let i = 0; i < n; i++) {
-      const x = (i / rate) * (1000 / stepMs);
-      const k = Math.min(ensemble.length - 2, Math.floor(x));
-      const v = ensemble[k] + (ensemble[k + 1] - ensemble[k]) * (x - k);
-      d[i] = (v / top) * Math.sin((2 * Math.PI * 196 * i) / rate) * Math.min(1, i / 1200, (n - i) / 1200);
-    }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    const level = ctx.createGain();
-    level.gain.value = 0.5;
-    source.connect(level).connect(this.master);
-    source.start(ctx.currentTime + 0.01);
-  }
 }
 
 class ValveSoundService {
   private mix: ValveMix | null = null;
   private volume = sensoryCueEngine.getConfig().masterVolume;
   private listeners = new Set<(on: boolean) => void>();
-  private solo: ValveLayer | null = null;
 
   constructor() {
     audioArbiter.register(CHANNEL_ID, 'SOUNDSCAPE', () => this.stop(), { label: 'Valve Motion', moduleId: 'seismic' });
@@ -345,7 +323,6 @@ class ValveSoundService {
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     audioArbiter.claim(CHANNEL_ID, 'SOUNDSCAPE');
     this.mix = new ValveMix(ctx);
-    this.setSolo(this.solo);
     this.mix.volume(this.loudness(), 0.9);
     this.listeners.forEach(fn => fn(true));
     return true;
@@ -375,18 +352,6 @@ class ValveSoundService {
   outflow(inSec: number, seconds: number): void {
     const { mix } = this;
     if (mix && mix.ctx.state === 'running') mix.rushOut(mix.ctx.currentTime + Math.max(0.005, inSec), seconds);
-  }
-
-  wave(ensemble: ArrayLike<number>, stepMs: number): void {
-    this.mix?.wave(ensemble, stepMs);
-  }
-
-  setSolo(layer: ValveLayer | null): void {
-    this.solo = layer;
-    if (!this.mix) return;
-    for (const name of Object.keys(this.mix.level) as ValveLayer[]) {
-      this.mix.level[name] = layer === null || layer === name ? 1 : 0;
-    }
   }
 }
 
