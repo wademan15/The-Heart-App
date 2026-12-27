@@ -1,5 +1,6 @@
 import { audioArbiter, createAudioContext, isMasterMuted } from './audioArbiter.ts';
 import { alienAudioEngine } from './alienAudioEngine.ts';
+import { sensoryCueEngine } from './sensoryCueEngine.ts';
 import { BreathAudioConfig, NoiseColor } from '../types';
 
 export interface NoiseProfileMeta {
@@ -227,6 +228,7 @@ class BreathAudioEngine {
   private sessionFade: number = 1.0;
   private closingBowlUntilMs: number = 0;
   private deferredCloseTimer: number | null = null;
+  private spokePhaseWord: boolean = false;
 
   public setSessionFade(factor: number): void {
     const safeFactor = Number.isFinite(factor) ? factor : 1.0;
@@ -271,17 +273,14 @@ class BreathAudioEngine {
       }
     }
 
-    if (cfg.voiceCues && spoken && !isMasterMuted() && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(spoken);
-        utter.volume = 0.42;
-        utter.rate = 0.88;
-        utter.pitch = 0.94;
-        window.speechSynthesis.speak(utter);
-      } catch {
-        // Ignore blocked speech synthesis
-      }
+    if (
+      cfg.voiceCues &&
+      spoken &&
+      !isMasterMuted() &&
+      !audioArbiter.isActive('session-voice')
+    ) {
+      this.spokePhaseWord = true;
+      sensoryCueEngine.speak(spoken, { interrupt: true, force: true, leadIn: false });
     }
   }
 
@@ -626,13 +625,10 @@ class BreathAudioEngine {
   public stopAmbientOnly(): void {
     this.lastPhaseKey = '';
     this.sessionFade = 1.0;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
+    if (this.spokePhaseWord && !audioArbiter.isActive('session-voice')) {
+      sensoryCueEngine.cancelSpeech();
     }
+    this.spokePhaseWord = false;
     if (this.noiseSource) {
       try {
         this.noiseSource.stop();

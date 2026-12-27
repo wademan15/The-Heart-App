@@ -16,7 +16,10 @@ export interface HeartSwManifest {
   indexHash: string;
   /** Scope-relative URLs stored at install time. */
   precache: string[];
-  /** Scope-relative URL to content revision, for files stored on first use. */
+  /**
+   * Scope-relative URL to content revision, for files stored on first use. A key that ends
+   * in "/" is one revision for every file in that folder, such as a voice's hundreds of clips.
+   */
   media: Record<string, string>;
 }
 
@@ -45,6 +48,12 @@ export function scopePath(url: string, scope: string): string | null {
   }
 }
 
+export function mediaRevision(media: HeartSwManifest['media'], path: string): string | undefined {
+  if (Object.hasOwn(media, path)) return media[path];
+  const folder = path.slice(0, path.lastIndexOf('/') + 1);
+  return folder !== '' && Object.hasOwn(media, folder) ? media[folder] : undefined;
+}
+
 export function classifyRequest(
   req: RequestFacts,
   scope: string,
@@ -59,7 +68,7 @@ export function classifyRequest(
   }
   // Every hashed chunk counts, including one from an older build that another open tab still needs
   if (path.startsWith('assets/') || manifest.precache.includes(path)) return 'precache';
-  return Object.hasOwn(manifest.media, path) ? 'media' : 'network';
+  return mediaRevision(manifest.media, path) !== undefined ? 'media' : 'network';
 }
 
 export function mediaCacheKey(path: string, scope: string, revision: string): string {
@@ -152,11 +161,13 @@ function startWorker(sw: HeartWorkerScope, manifest: HeartSwManifest): void {
 
   const dropOldMedia = async (): Promise<void> => {
     const cache = await caches.open(MEDIA_CACHE);
-    const current = new Set(
-      Object.entries(manifest.media).map(([path, revision]) => mediaCacheKey(path, scope, revision))
-    );
+    const isCurrent = (url: string): boolean => {
+      const path = scopePath(url, scope);
+      const revision = path === null ? undefined : mediaRevision(manifest.media, path);
+      return path !== null && revision !== undefined && mediaCacheKey(path, scope, revision) === url;
+    };
     await Promise.all(
-      (await cache.keys()).filter((req) => !current.has(req.url)).map((req) => cache.delete(req))
+      (await cache.keys()).filter((req) => !isCurrent(req.url)).map((req) => cache.delete(req))
     );
   };
 
@@ -168,7 +179,7 @@ function startWorker(sw: HeartWorkerScope, manifest: HeartSwManifest): void {
 
   const answerMedia = async (event: WorkerFetchEvent): Promise<Response> => {
     const path = scopePath(event.request.url, scope)!;
-    const key = mediaCacheKey(path, scope, manifest.media[path]);
+    const key = mediaCacheKey(path, scope, mediaRevision(manifest.media, path)!);
     const cache = await caches.open(MEDIA_CACHE);
     const hit = await cache.match(key, { ignoreVary: true });
     if (hit) return hit;

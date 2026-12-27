@@ -124,7 +124,7 @@ export const SensoryCueControls: React.FC<SensoryCueControlsProps> = ({
                   : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
             }`}
             aria-expanded={showVoiceStudio}
-            title="Customize voice speaker, speed, pitch, and volume"
+            title="Choose voice, volume, and lead-in chime"
           >
             <span>Voice Style</span>
             <ChevronDown

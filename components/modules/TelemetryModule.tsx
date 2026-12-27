@@ -640,11 +640,41 @@ export const TelemetryModule: React.FC<Props> = ({
     if (toneMonitorOn && !isHidden && isPowered) {
       telemetryMonitorAudio.emitCue(result.pass ? 'check_pass' : 'check_fail', { forceCadence: true });
     }
-    speak(
-      result.pass
-        ? `Signal check passed. Average quality ${Math.round(result.meanSqi)} percent. Data is ready for HRV.`
-        : `Signal check needs attention: ${result.reasons.join(', ')}.`
-    );
+    if (result.pass) {
+      speak(
+        `Signal check passed. Average quality ${Math.round(result.meanSqi)} percent. Data is ready for HRV.`
+      );
+    } else {
+      const spokenReasons: string[] = ['Signal check needs attention.'];
+      if (result.aborted) {
+        if (isSimulating) {
+          spokenReasons.push('Simulator mode cannot pass the hardware signal check.');
+        } else if (!isConnected) {
+          spokenReasons.push('Sensor disconnected.');
+        } else {
+          spokenReasons.push('Not enough live samples collected.');
+        }
+      } else {
+        if (result.meanSqi < 80) {
+          spokenReasons.push(`Average signal quality ${Math.round(result.meanSqi)} percent.`);
+        }
+        if (result.maxArtifact > 5) {
+          spokenReasons.push(`Artifacts peaked at ${result.maxArtifact.toFixed(1)} percent.`);
+        }
+        if (result.gaps > 0) {
+          spokenReasons.push(
+            `${result.gaps} beat ${result.gaps === 1 ? 'gap' : 'gaps'} over two seconds.`
+          );
+        }
+        if (result.contactPoorPct > 10) {
+          spokenReasons.push(`Poor skin contact ${Math.round(result.contactPoorPct)} percent of the time.`);
+        }
+        if (result.gatedPct > 10) {
+          spokenReasons.push(`Signal quality gate active ${Math.round(result.gatedPct)} percent of the check.`);
+        }
+      }
+      speak(spokenReasons.join(' '));
+    }
   }, [
     checkState,
     checkElapsed,
@@ -747,7 +777,7 @@ export const TelemetryModule: React.FC<Props> = ({
       return;
     }
     const srcText = provenance.isRealHardware
-      ? provenance.deviceName
+      ? 'Chest strap'
       : provenance.sourceKind === 'SIMULATOR'
       ? 'Simulator mode'
       : provenance.sourceKind === 'OPTICAL_PPG'

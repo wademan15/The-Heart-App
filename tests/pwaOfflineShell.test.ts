@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { classifyRequest, mediaCacheKey, scopePath } from '../services/pwa/sw.ts';
+import { classifyRequest, mediaCacheKey, mediaRevision, scopePath } from '../services/pwa/sw.ts';
 import {
   UPDATE_RELOAD_COOLDOWN_MS,
   canAutoReload,
@@ -40,6 +40,26 @@ test('each request goes to the right place', () => {
 test('stored sounds and backdrops are keyed by content, so a replaced file is picked up', () => {
   assert.equal(scopePath(`${SCOPE}audio/a%20b.mp3?x=1`, SCOPE), 'audio/a b.mp3');
   assert.notEqual(mediaCacheKey('audio/a.mp3', SCOPE, '1'), mediaCacheKey('audio/a.mp3', SCOPE, '2'));
+});
+
+test('a voice is one entry in the worker, and re-recording any clip renews it', () => {
+  const index = [{ path: 'index.html', content: '<html>' }];
+  const clips = (last: string) => [
+    { path: 'audio/voices/willow/aa.mp3', content: '1' },
+    { path: 'audio/voices/willow/bb.mp3', content: last },
+    { path: 'audio/voices/sage/aa.mp3', content: '3' }
+  ];
+  const before = buildSwManifest(index, clips('2'), 'abc1234').media;
+  const after = buildSwManifest(index, clips('2 again'), 'abc1234').media;
+  assert.deepEqual(Object.keys(before).sort(), ['audio/voices/sage/', 'audio/voices/willow/']);
+  assert.equal(mediaRevision(before, 'audio/voices/willow/aa.mp3'), before['audio/voices/willow/']);
+  assert.notEqual(after['audio/voices/willow/'], before['audio/voices/willow/']);
+  assert.equal(after['audio/voices/sage/'], before['audio/voices/sage/']);
+  assert.equal(mediaRevision(before, 'audio/voices/nobody/aa.mp3'), undefined);
+  const kind = (path: string) =>
+    classifyRequest({ method: 'GET', url: SCOPE + path }, SCOPE, { precache: [], media: before });
+  assert.equal(kind('audio/voices/willow/aa.mp3'), 'media');
+  assert.equal(kind('audio/other.mp3'), 'network');
 });
 
 test('an update never applies while a session is live', () => {

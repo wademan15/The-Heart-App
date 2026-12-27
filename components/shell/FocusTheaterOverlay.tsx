@@ -187,7 +187,7 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
                 }}
                 aria-expanded={voicePopoverOpen}
                 aria-label="Customize voice settings"
-                title="Customize Voice (Speaker, Speed, Pitch, Level)"
+                title="Choose Voice and Level"
                 className={`h-9 sm:h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
                   voicePopoverOpen || cueCfg.voiceEnabled
                     ? isDarkMode

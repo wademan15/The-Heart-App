@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, Square, X } from 'lucide-react';
+import { Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { formatLength } from '../../utils/formatLength';
 
 /**
@@ -37,6 +37,13 @@ export interface SessionStripProps {
   onDismissCompletedSession?: () => void;
   notice?: string | null;
   onDismissNotice?: () => void;
+  voiceActive?: boolean;
+  voiceOn?: boolean;
+  voiceAvailable?: boolean;
+  voiceTitle?: string | null;
+  voiceCaption?: string | null;
+  onToggleVoice?: () => void;
+  onEndVoiceSession?: () => void;
 }
 
 export const SessionStrip: React.FC<SessionStripProps> = ({
@@ -59,11 +66,19 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
   seeCompletedLabel = 'See summary',
   onDismissCompletedSession,
   notice = null,
-  onDismissNotice
+  onDismissNotice,
+  voiceActive = false,
+  voiceOn = false,
+  voiceAvailable = false,
+  voiceTitle = null,
+  voiceCaption = null,
+  onToggleVoice,
+  onEndVoiceSession
 }) => {
+  const hasVoice = Boolean(voiceActive && (voiceOn || voiceTitle));
   const hasCompleted = Boolean(completedSessionMessage);
   const hasNotice = Boolean(notice);
-  if (!isRecordingSession && !isReplaying && !hasCompleted && !hasNotice) return null;
+  if (!hasVoice && !isRecordingSession && !isReplaying && !hasCompleted && !hasNotice) return null;
 
   const isFloating = variant === 'floating';
   const mutedCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -95,8 +110,59 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
 
   return (
     <div data-testid="session-strip" data-heart-chrome="true" className={shellCls}>
+      {hasVoice && (
+        <div
+          data-testid="session-voice-strip"
+          className={`${rowCls} h-[52px] sm:h-11`}
+          role="region"
+          aria-label="Spoken guide"
+        >
+          {voiceTitle && (
+            <span
+              className={`${
+                voiceCaption ? 'hidden sm:inline' : 'inline'
+              } text-xs font-semibold shrink-0 max-w-[200px] truncate ${strongCls}`}
+            >
+              {voiceTitle}
+            </span>
+          )}
+          <span
+            aria-live={voiceOn ? 'off' : 'polite'}
+            className={`text-xs leading-4 line-clamp-2 min-w-0 flex-1 ${strongCls}`}
+          >
+            {voiceCaption ?? ''}
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            {voiceAvailable && onToggleVoice && (
+              <button
+                type="button"
+                aria-pressed={voiceOn}
+                onClick={onToggleVoice}
+                className={btnCls}
+              >
+                {voiceOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>{voiceOn ? 'Voice on' : 'Voice off'}</span>
+              </button>
+            )}
+            {onEndVoiceSession && (
+              <button
+                type="button"
+                onClick={onEndVoiceSession}
+                className={btnCls}
+              >
+                End
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {isRecordingSession && (
-        <div className={rowCls} role="status" aria-label="Raw recording in progress">
+        <div
+          className={`${rowCls} ${hasVoice ? `border-t ${dividerCls}` : ''}`}
+          role="status"
+          aria-label="Raw recording in progress"
+        >
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-rose-500 shrink-0" />
           <span className={`text-xs font-semibold ${strongCls}`}>Recording</span>
           <span className={`text-xs font-mono tabular-nums ${mutedCls}`}>
@@ -122,7 +188,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
 
       {isReplaying && (
         <div
-          className={`${rowCls} ${isRecordingSession ? `border-t ${dividerCls}` : ''}`}
+          className={`${rowCls} ${hasVoice || isRecordingSession ? `border-t ${dividerCls}` : ''}`}
           role="group"
           aria-label="Replay controls"
         >
@@ -165,7 +231,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
       {hasCompleted && (
         <div
           data-testid="session-complete-strip"
-          className={`${rowCls} ${isRecordingSession || isReplaying ? `border-t ${dividerCls}` : ''}`}
+          className={`${rowCls} ${hasVoice || isRecordingSession || isReplaying ? `border-t ${dividerCls}` : ''}`}
           role="status"
           aria-live="polite"
         >
@@ -203,7 +269,7 @@ export const SessionStrip: React.FC<SessionStripProps> = ({
 
       {hasNotice && (
         <div
-          className={`${rowCls} ${isRecordingSession || isReplaying || hasCompleted ? `border-t ${dividerCls}` : ''}`}
+          className={`${rowCls} ${hasVoice || isRecordingSession || isReplaying || hasCompleted ? `border-t ${dividerCls}` : ''}`}
           role="status"
           aria-live="polite"
         >

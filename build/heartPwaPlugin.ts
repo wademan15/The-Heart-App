@@ -15,6 +15,9 @@ const PRECACHED_PUBLIC = [
 ];
 const STORED_ON_FIRST_USE = /^(audio|themes)\/.+\.(mp3|ogg|wav|m4a|webp|avif|png|jpg)$/;
 
+/** A voice has hundreds of small clips: one revision for the folder keeps sw.js small. */
+const REVISED_AS_FOLDER = /^audio\/voices\/[^/]+\//;
+
 export interface ShellFile {
   /** URL relative to the app's scope. */
   path: string;
@@ -34,11 +37,15 @@ export function buildSwManifest(bundled: ShellFile[], publicFiles: ShellFile[], 
   ].sort((a, b) => (a.path < b.path ? -1 : 1));
   const precache = shell.map((file) => file.path);
   const media: Record<string, string> = {};
+  const folders: Record<string, string> = {};
   for (const file of [...publicFiles].sort((a, b) => (a.path < b.path ? -1 : 1))) {
     if (STORED_ON_FIRST_USE.test(file.path) && !precache.includes(file.path)) {
-      media[file.path] = hashOf(file.content).slice(0, 10);
+      const folder = REVISED_AS_FOLDER.exec(file.path)?.[0];
+      if (folder) folders[folder] = `${folders[folder] ?? ''}${file.path}:${hashOf(file.content)}\n`;
+      else media[file.path] = hashOf(file.content).slice(0, 10);
     }
   }
+  for (const [folder, list] of Object.entries(folders)) media[folder] = hashOf(list).slice(0, 10);
   const listHash = hashOf(shell.map((file) => `${file.path}:${hashOf(file.content)}`).join('\n'));
   return { buildId: `${sha}-${listHash.slice(0, 10)}`, sha, indexHash: hashOf(index.content), precache, media };
 }

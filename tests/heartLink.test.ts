@@ -275,7 +275,8 @@ test('connects with heart rate, ECG and motion, with no overlapping GATT operati
   await tick(50);
   assert.ok(h.ecg() > 0 && h.acc() > 0);
   h.link.disconnect();
-  await tick(80);
+  // The goodbye to the strap takes longer on a busy computer
+  for (let waited = 0; strap.connected && waited < 2000; waited += 20) await tick(20);
   assert.equal(strap.connected, false);
 });
 

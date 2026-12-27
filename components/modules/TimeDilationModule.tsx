@@ -770,12 +770,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
     clearRunTimers();
     setLastSaveBlockedNote(null);
 
-    const cfg = sensoryCueEngine.getConfig();
-    const canSpeak =
-      audioPrefsRef.current.spokenGuide &&
-      !audioArbiter.isMuted() &&
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window;
+    const canSpeak = audioPrefsRef.current.spokenGuide && !audioArbiter.isMuted();
     const modeForRun = drillMode;
 
     if (!canSpeak) {
@@ -818,7 +813,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
 
     const estimatedMs = Math.max(
       2000,
-      Math.min(7000, Math.round(((cueText.length / 13) * 1000) / Math.max(0.6, cfg.voiceRate)))
+      Math.min(7000, Math.round((cueText.length / 13) * 1000))
     );
     cueTimersRef.current.fallback = window.setTimeout(finishCue, estimatedMs + 600);
   }, [isHidden, isPowered, clearRunTimers, drillMode, targetSec, enterActiveTiming]);
@@ -906,10 +901,10 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
 
       const dirWord =
         metrics.direction === 'EXPANSION'
-          ? 'time stretched wider'
+          ? 'Time stretched wider'
           : metrics.direction === 'COMPRESSION'
-            ? 'time felt faster'
-            : 'right on the clock';
+            ? 'Time felt faster'
+            : 'Right on the clock';
       speakOptIn(`Recorded ${metrics.objectiveSec.toFixed(1)} real seconds. ${dirWord}.`);
     } else {
       // Analog Absorption Drill: marks every perceived 10-second lap after the 10s visual watch countdown
