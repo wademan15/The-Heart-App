@@ -198,7 +198,7 @@ export function drawVagalAgeHeroDialCanvas({
     ctx.fillText('capturing calm', cx, cy + 23);
   } else if (hasLatest) {
     ctx.fillStyle = c.ink;
-    setChartFont(ctx, ageStr.length > 3 ? 22 : 32, 'number', 700);
+    setChartFont(ctx, ageStr.length > 3 ? 19 : 32, 'number', 700);
     ctx.fillText(ageStr, cx, cy + 4);
     ctx.fillStyle = c.muted;
     setChartFont(ctx, 11, 'body', 600);
@@ -211,7 +211,7 @@ export function drawVagalAgeHeroDialCanvas({
     ctx.fillText(sub, cx, cy + 23);
   } else if (ghostAgeStr && hasLiveSignal && !signalNoisy) {
     ctx.fillStyle = c.ink;
-    setChartFont(ctx, ghostAgeStr.length > 3 ? 22 : 26, 'number', 700);
+    setChartFont(ctx, ghostAgeStr.length > 3 ? 19 : 26, 'number', 700);
     ctx.fillText(aboutAge(ghostAgeStr, ''), cx, cy + 4);
     ctx.fillStyle = c.muted;
     setChartFont(ctx, 11, 'body', 600);

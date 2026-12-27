@@ -1945,7 +1945,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           lv.cycleFrac = Math.max(0, Math.min(1, ps.totalProgress));
           lv.progress = p;
         } else {
-          lv.phaseLabel = isIntuitiveRef.current ? 'Ready to Breathe' : 'Ready';
+          lv.phaseLabel = 'Ready';
           lv.targetScale = 0.46;
           lv.countdownText = `${cSec.toFixed(1)} s`;
           lv.subCaption = isIntuitiveRef.current
