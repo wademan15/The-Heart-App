@@ -1118,7 +1118,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       ctx.fillStyle = c.muted;
       setChartFont(ctx, 10, 'body');
       ctx.textAlign = 'right';
-      ctx.fillText(copy.axisXLabel, width - 10, cy - 6);
+      ctx.fillText(copy.axisXLabel, width - 10, height - 9);
       ctx.textAlign = 'left';
       ctx.fillText(copy.axisYLabel, clamp(cx + 6, 8, width - 115), 14);
 
