@@ -4,6 +4,6 @@ VOICES = {
  "willow": "Woman in her late thirties, warm soft alto, gentle and caring, a slight smile in the voice." + CALM,
  "rowan": "Man in his forties, low grounded baritone, steady, kind and reassuring." + CALM,
  "june": "Woman in her late twenties, clear bright mezzo voice, fresh and encouraging, light and friendly." + CALM,
- "atlas": "Man in his late fifties, very deep resonant bass voice, slow, spacious and calm." + CALM,
+ "atlas": "Man in his sixties, extremely deep basso profundo voice, very low pitch around 70 hertz, large chest resonance, slow, spacious and calm." + CALM,
  "sage": "Woman in her fifties, quiet breathy voice close to a whisper, intimate, tender and very soft." + CALM,
 }

@@ -95,12 +95,12 @@ export function resolveSessionCompleteDemoLabels(isReplaying: boolean): {
 } {
   if (isReplaying) {
     return {
-      sourceBadge: 'Replay Preview · Saved Locally',
+      sourceBadge: 'Replay, not saved',
       trainingNote: 'Replay run, not saved'
     };
   }
   return {
-    sourceBadge: 'Demo Preview · Saved Locally',
+    sourceBadge: 'Demo, not saved',
     trainingNote: 'Demo run, not saved'
   };
 }

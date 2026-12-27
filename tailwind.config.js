@@ -21,6 +21,11 @@ export default {
   ],
   theme: {
     extend: {
+      // The active theme's own faces, so every font-sans and font-mono in the app follows it
+      fontFamily: {
+        sans: ['var(--ht-font-body)'],
+        mono: ['var(--ht-font-mono)']
+      },
       colors: {
         slate: htScale('s'),
         cyan: htScale('p'),

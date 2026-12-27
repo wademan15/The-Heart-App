@@ -28,6 +28,8 @@ import {
 } from '../../services/calmSessionJournal';
 import type { QuickBreathProtocolId } from '../../services/workspacePrefs';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import { SessionReplayView } from '../journey/SessionReplayView';
+import { useLens } from '../shared/lens';
 import { SessionTagRow } from '../journey/SessionTagRow';
 import { useGuideLock, useTrainingState } from '../../hooks/useTraining';
 import { formatZoneTime, swingLine, ZONE_NAMES } from '../../services/coherenceTraining';
@@ -154,6 +156,8 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
     [journal, entry.afterBalance]
   );
 
+  const { t } = useLens();
+  const isDemo = entry.source === 'demo';
   const { lastSummary } = useTrainingState();
   const training = lastSummary?.entryId === entry.id ? lastSummary : null;
   // The label belongs to the finished session, so it must not change when the replay stops.
@@ -218,7 +222,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
+          {!isDemo && <button
             type="button"
             onClick={() => onUndo(entry.id)}
             className={`min-h-[36px] px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-medium ${
@@ -229,7 +233,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           >
             <Undo2 size={13} />
             <span>Undo Save</span>
-          </button>
+          </button>}
           <button
             type="button"
             onClick={onClose}
@@ -245,6 +249,8 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
           </button>
         </div>
       </div>
+
+      {entry.replay && <SessionReplayView key={entry.id} replay={entry.replay} isDarkMode={isDarkMode} />}
 
       {training && training.averageScore !== null && (
         <div className="space-y-1.5">
@@ -263,19 +269,19 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
               </div>
             ))}
           </div>
-          {swing && <p className="text-sm font-medium">{`${swing}.`}</p>}
+          {swing && !entry.replay && <p className="text-sm font-medium">{`${swing}.`}</p>}
         </div>
       )}
 
-      {/* Before -> After Summary */}
-      <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
-        <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Heart Rate (BPM)</div>
+      {/* Before -> After Summary. The replay already holds the heart rate. */}
+      <div className={`grid ${entry.replay ? 'grid-cols-2' : 'grid-cols-3'} gap-2 font-mono tabular-nums`}>
+        {!entry.replay && <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>{t('Heartbeats a minute', 'Heart Rate (BPM)')}</div>
           <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
             {`${entry.beforeBpm > 0 ? entry.beforeBpm : '--'} to ${entry.afterBpm > 0 ? entry.afterBpm : '--'}`}
           </div>
-          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBpm, ' BPM')}</div>
-        </div>
+          <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBpm, t(' beats', ' BPM'))}</div>
+        </div>}
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
           <div className={`text-[10px] font-sans ${mutedCls}`}>Resting Balance (/100)</div>
@@ -286,7 +292,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
         </div>
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Calm HRV (ms)</div>
+          <div className={`text-[10px] font-sans ${mutedCls}`}>{t('Beat-to-beat change (ms)', 'RMSSD (ms)')}</div>
           <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
             {`${entry.beforeHrvMs > 0 ? entry.beforeHrvMs : '--'} to ${entry.afterHrvMs > 0 ? entry.afterHrvMs : '--'}`}
           </div>
@@ -317,6 +323,8 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
 
       <div className={`text-xs ${mutedCls}`}>{band.summaryText}</div>
 
+      {/* Notes belong to a saved session */}
+      {!isDemo && <>
       {/* 1-tap How I Feel */}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={`text-[11px] font-medium mr-1 ${mutedCls}`}>How I Feel:</span>
@@ -354,6 +362,7 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
         onChange={tags => updateCalmEntryMeta(entry.id, { tags })}
         isDarkMode={isDarkMode}
       />
+      </>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className={`text-[11px] ${mutedCls}`}>

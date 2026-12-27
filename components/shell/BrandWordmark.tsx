@@ -16,7 +16,7 @@ export const BrandWordmark: React.FC<{ primaryColor: string }> = ({ primaryColor
       <path d={RIBBON_HEART_PRIMARY_PATH} fill={primaryColor} fillRule="evenodd" />
       <path d={RIBBON_HEART_CONTRAST_PATH} fill="currentColor" fillRule="evenodd" />
     </svg>
-    <span className="leading-none tracking-tight">
+    <span className="leading-none tracking-tight" style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif", wordSpacing: '0.08em' }}>
       <span className="font-normal" style={{ color: primaryColor }}>The </span>
       <span className="font-extrabold" style={{ color: primaryColor }}>He</span>
       <span className="font-extrabold">ART</span>

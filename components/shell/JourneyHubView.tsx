@@ -24,6 +24,9 @@ import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { InstrumentJourneysCard } from '../journey/InstrumentJourneysCard';
 import { instrumentJourney } from '../../services/instrumentJourney';
+import { ReplayThumb } from '../journey/SessionReplayView';
+import { sessionEnding } from '../../services/sessionEnding';
+import { isSessionReplay } from '../../services/sessionReplay';
 import { PatternsCard } from '../journey/PatternsCard';
 import { ProgramCard } from '../journey/ProgramCard';
 import { formatZoneTime, swingLine } from '../../services/coherenceTraining';
@@ -187,7 +190,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>{personalProfile ? 'Your Best Pace' : 'Personal Sweet Spot'}</div>
-              <div className="text-2xl font-mono font-bold tabular-nums" style={{ color: primaryColor }}>
+              <div className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
                 {sweetSpotRate ? `${sweetSpotRate.toFixed(1)} / min` : 'Not found yet'}
               </div>
               <div className={`text-xs leading-snug ${mutedCls}`}>
@@ -212,7 +215,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>7-Day Momentum</div>
-              <div className={`text-2xl font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <div className={`text-2xl font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {`${rhythm.activeDays7d} / 7 days`}
               </div>
               <div className={`text-xs ${mutedCls}`}>
@@ -224,7 +227,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>Comfort Band</div>
-              <div className={`text-2xl font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <div className={`text-2xl font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {comfort.count7d >= 2 ? `${comfort.low}-${comfort.high}` : `${calmJournal.length} logged`}
               </div>
               <div className={`text-xs leading-snug ${mutedCls}`}>{comfort.summaryText}</div>
@@ -444,6 +447,25 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                     </div>
                   </div>
 
+                  <div className="flex items-center gap-2 ml-auto">
+                  {isSessionReplay(entry.replay) && (
+                    <ReplayThumb
+                      replay={entry.replay}
+                      name={entry.protocolLabel}
+                      isDarkMode={isDarkMode}
+                      onOpen={() =>
+                        sessionEnding.open({
+                          kind: 'breath',
+                          id: entry.id,
+                          label: entry.protocolLabel,
+                          durationSec: entry.durationSec,
+                          replay: entry.replay!,
+                          source: entry.source,
+                          isPast: true
+                        })
+                      }
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => onUndoEntry(entry.id)}
@@ -453,6 +475,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
                   >
                     <Trash2 size={13} />
                   </button>
+                  </div>
                 </div>
               ))}
             </div>

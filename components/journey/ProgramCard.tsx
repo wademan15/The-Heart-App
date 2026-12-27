@@ -110,7 +110,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
       <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
         <div className="space-y-0.5">
           <h2 className={`text-xs font-medium ${muted}`}>Four-week program</h2>
-          <div className="heart-display-font text-xl font-semibold" style={{ color: primaryColor }}>
+          <div className="text-xl font-semibold" style={{ color: primaryColor }}>
             Program complete
           </div>
         </div>
@@ -188,7 +188,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
     <div className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
       <div className="space-y-1">
         <h2 className={`text-xs font-medium ${muted}`}>Four-week program</h2>
-        <div className={`heart-display-font text-sm font-semibold ${strong}`}>
+        <div className={`text-sm font-semibold ${strong}`}>
           {`Week ${nextStep.week} of 4: ${nextStep.weekTitle}`}
         </div>
         <p className={`text-xs leading-snug ${muted}`}>{nextStep.aim}</p>

@@ -251,7 +251,7 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
                 </button>
 
                 <div className={`flex items-center justify-between gap-2 pt-2 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'}`}>
-                  <span className={`px-2 py-0.5 rounded-full border text-[10.5px] font-mono ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                  <span className={`px-2 py-0.5 rounded-full border text-[10.5px] ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
                     {`${suite.instruments.length} instruments`}
                   </span>
 

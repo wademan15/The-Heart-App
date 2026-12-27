@@ -159,6 +159,27 @@ def max_internal_silence_sec(audio: np.ndarray, sr: int) -> float:
 
 def calc_max_tokens(max_chars: int) -> int: return math.ceil(CODEC_HZ * (1.0 + 0.13 * max_chars * 1.25))
 
+# Words that sound the same: the checker can only guess the spelling, so either one is right.
+SAME_SOUND = {"wait": "weight", "waits": "weights", "brake": "break", "won": "1", "too": "to", "two": "2", "for": "4", "four": "4"}
+
+
+def wrong_words(want: str, got: str, ear: hear.Ear) -> list[str]:
+    """Words left out, added or swapped. A long line can lose a "not" and still score well by letters."""
+    def words(t: str) -> list[str]:
+        return [SAME_SOUND.get(w, w) for w in (x.strip(".") for x in ear.norm(t).split()) if w]
+    a, b = words(want), words(got)
+    out: list[str] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        x, y = "".join(a[i1:i2]), "".join(b[j1:j2])
+        if op != "equal" and difflib.SequenceMatcher(None, x, y).ratio() < 0.75:
+            out.append(f"{' '.join(a[i1:i2]) or '-'} > {' '.join(b[j1:j2]) or '-'}")
+    return out
+
+
+def same_sound(t: str) -> str:
+    return re.sub(r"[A-Za-z]+", lambda m: SAME_SOUND.get(m.group(0).lower(), m.group(0)), t)
+
+
 def evaluate_take(role: str, spoken_text: str, raw_audio: np.ndarray, cleaned: np.ndarray, sr: int, heard: str, ear: hear.Ear, max_tokens: int, raw_nan: bool = False) -> tuple[bool, float, float, list[str]]:
     if raw_nan or not bool(np.all(np.isfinite(raw_audio))) or not bool(np.all(np.isfinite(cleaned))):
         return False, 0.0, 0.0, ["nan"]
@@ -181,8 +202,10 @@ def evaluate_take(role: str, spoken_text: str, raw_audio: np.ndarray, cleaned: n
             sc = min(0.99, difflib.SequenceMatcher(None, wc.replace(" ", ""), gc_.replace(" ", "")).ratio())
             reasons.append(f"number_mismatch (want={wc!r}, got={gc_!r})")
     else:
-        sc, min_sc = float(ear.score(spoken_text, heard)), (0.92 if role == "sentence" else 0.85)
+        sc, min_sc = float(ear.score(same_sound(spoken_text), same_sound(heard))), (0.92 if role == "sentence" else 0.85)
         if sc < min_sc: reasons.append(f"score ({sc:.3f} < {min_sc:.2f})")
+        bad = wrong_words(spoken_text, heard, ear)
+        if bad: reasons.append(f"words ({'; '.join(bad[:3])})")
     return len(reasons) == 0, sc, dur, reasons
 
 @contextmanager

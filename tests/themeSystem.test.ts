@@ -19,6 +19,7 @@ import {
   resolveThemeId,
   rgbTripletToHex
 } from '../config/themes.ts';
+import { canvasFont } from '../services/themeRuntime.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -179,4 +180,26 @@ test('An accent color used as small text is deepened in Day, lightened in Night,
     assert.ok(contrastRatio(readableOn(accent, night), night) >= 4.5, accent);
   }
   assert.equal(readableOn('#0f3d38', paper), '#0f3d38');
+});
+
+test('The palest Day accents are a wash of the theme paper that colored words still read on', () => {
+  for (const t of HEART_THEMES.filter(t => t.mode === 'light')) {
+    for (const [name, scale] of Object.entries(t.scales)) {
+      if (name === 'slate') continue;
+      const ratio = contrastRatio(rgbTripletToHex(scale[700]), rgbTripletToHex(scale[50]));
+      assert.ok(ratio >= 4.5, `${t.id}: ${name}-700 on ${name}-50 is ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test('The goal gold reads on every theme chart', () => {
+  for (const t of HEART_THEMES) assert.ok(contrastRatio(t.canvas.goal, t.canvas.canvasBg) >= 4.5, `${t.id}: ${t.canvas.goal}`);
+});
+
+test('Font utilities follow the active theme, and canvas text can ask for the same faces', () => {
+  const tailwind = fs.readFileSync(path.join(ROOT, 'tailwind.config.js'), 'utf8');
+  assert.match(tailwind, /sans: \['var\(--ht-font-body\)'\]/);
+  assert.match(tailwind, /mono: \['var\(--ht-font-mono\)'\]/);
+  assert.match(canvasFont(11), /^500 11px 'Plus Jakarta Sans'/);
+  assert.match(canvasFont(10, 'number', 600), /^600 10px 'JetBrains Mono'/);
 });

@@ -2,6 +2,7 @@ import { appendCoherenceSession } from './coherenceMemory.ts';
 import type { AlienChamberId, AlienLookIndex } from '../components/alien/alienTypes.ts';
 import type { CosmicContext } from './cosmicContext.ts';
 import type { QuickBreathProtocolId } from './workspacePrefs.ts';
+import type { SessionReplay } from './sessionReplay.ts';
 
 export type HowIFeelTag = 'Lighter' | 'Steady' | 'Focused' | 'Rested';
 export type PracticeContextTag = 'Work Reset' | 'Morning' | 'Caffeine' | 'Pre-Sleep';
@@ -40,6 +41,8 @@ export interface CalmPracticeEntry {
   swingBpm?: number;
   /** `beforeBalance` and `afterBalance` both come from the resting formula. Older entries mix two scales. */
   restBalance?: true;
+  /** What the heart did, drawn from the session's own beats. */
+  replay?: SessionReplay;
 }
 
 export interface RhythmPathSummary {
@@ -185,11 +188,12 @@ export function subscribeCalmJournal(listener: JournalListener): () => void {
   };
 }
 
-export function appendCalmEntry(
-  input: Omit<CalmPracticeEntry, 'id' | 'timestamp' | 'dateKey'> & { timestamp?: number }
-): { entry: CalmPracticeEntry; entries: CalmPracticeEntry[] } {
+type CalmEntryInput = Omit<CalmPracticeEntry, 'id' | 'timestamp' | 'dateKey'> & { timestamp?: number };
+
+/** A finished session as an entry, without saving it. A demo ends here. */
+export function makeCalmEntry(input: CalmEntryInput): CalmPracticeEntry {
   const ts = typeof input.timestamp === 'number' && Number.isFinite(input.timestamp) ? input.timestamp : Date.now();
-  const entry: CalmPracticeEntry = {
+  return {
     ...input,
     id: `calm-${ts}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: ts,
@@ -201,6 +205,10 @@ export function appendCalmEntry(
     beforeHrvMs: Math.round(Number.isFinite(input.beforeHrvMs) ? input.beforeHrvMs : 0),
     afterHrvMs: Math.round(Number.isFinite(input.afterHrvMs) ? input.afterHrvMs : 0)
   };
+}
+
+export function appendCalmEntry(input: CalmEntryInput): { entry: CalmPracticeEntry; entries: CalmPracticeEntry[] } {
+  const entry = makeCalmEntry(input);
 
   // STRICT HARDWARE ISOLATION: only mirror sessions from a real sensor (strap or camera) into Coherence Memory
   if (isMeasuredSource(entry.source) && entry.kind !== 'retention') {
