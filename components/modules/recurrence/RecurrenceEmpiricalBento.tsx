@@ -23,6 +23,7 @@ import { RQA_SURROGATE_COUNT, type RqaResult, type RqaSettings, type SurrogateRe
 import { RECURRENCE_TRAPPING_THRESHOLD, type RecurrenceEnrichment, type RecurrenceHardwareBaseline, type RecurrenceQualityState } from '../../../services/recurrenceDsp';
 import { readableInk } from '../../../services/themeRuntime';
 import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export type RecurrenceEmpiricalFilter = 'ALL' | 'DET' | 'LAM';
 
@@ -151,17 +152,13 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
   onTrendPointerLeave,
   onTrendDraw
 }) => {
-  const panelCls = isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200';
+  const chart = useChartColors();
+  const cardCls = isDarkMode ? 'heart-bento-card border-slate-800/80' : 'heart-bento-card border-slate-200';
+  const wellBorderCls = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
   const isTouch = useCoarsePointer();
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const detAccent = isDarkMode ? '#22d3ee' : '#0e7490';
-  const lamAccent = isDarkMode ? '#fbbf24' : '#b45309';
-  const detTextCls = isDarkMode ? 'text-cyan-400' : 'text-cyan-700';
-  const lamTextCls = isDarkMode ? 'text-amber-400' : 'text-amber-700';
-  const bothTextCls = isDarkMode ? 'text-emerald-300' : 'text-emerald-700';
-  const diagDotCls = isDarkMode ? 'bg-cyan-400' : 'bg-cyan-600';
-  const vertDotCls = isDarkMode ? 'bg-amber-400' : 'bg-amber-600';
-  const bothDotCls = isDarkMode ? 'bg-emerald-400' : 'bg-emerald-600';
+  const detAccent = chart.heart;
+  const lamAccent = chart.heartSoft;
 
   const fmt = (v: number, d = 1) => (result.ok ? v.toFixed(d) : '--');
   const fmtDeltaPp = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} pp vs rest`;
@@ -192,7 +189,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
           }`}
         >
           <span className="leading-snug break-words min-w-0">Beat stream paused (&gt;8 s since last RR interval) — trend &amp; baseline saving suspended.</span>
-          <span className="font-mono text-[10px] shrink-0">Stale</span>
+          <span className="text-[10px] font-medium shrink-0">Stale</span>
         </div>
       )}
 
@@ -210,7 +207,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
           }`}
         >
           <span className="leading-snug break-words min-w-0">{statusNotice.text}</span>
-          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -243,7 +240,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
                     ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''} · Stop`
                     : 'Pace 6.0/m'
                 }
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -262,7 +259,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
               disabled={!quality.canSaveBaseline}
             />
             {activeBaseline && (
-              <ActionToggleButton active={false} onClick={onClearBaseline} icon={<Trash2 className="w-3.5 h-3.5" />} label="Clear rest" accent="rose" isDarkMode={isDarkMode} />
+              <ActionToggleButton active={false} onClick={onClearBaseline} icon={<Trash2 className="w-3.5 h-3.5" />} label="Clear rest" accent="cyan" isDarkMode={isDarkMode} />
             )}
             <ActionToggleButton
               active={Boolean(frozenSeries)}
@@ -273,15 +270,15 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
               accent="cyan"
               isDarkMode={isDarkMode}
             />
-            <ActionToggleButton active={showSettings} onClick={onToggleSettings} icon={<SlidersHorizontal className="w-3.5 h-3.5" />} label="Settings" accent="violet" isDarkMode={isDarkMode} />
-            <ActionToggleButton active={false} onClick={onExportCsv} disabled={seriesLen === 0} icon={<Download className="w-3.5 h-3.5" />} label="CSV" accent="emerald" isDarkMode={isDarkMode} />
-            <ActionToggleButton active={false} onClick={onExportPng} disabled={!result.ok} icon={<ImageIcon className="w-3.5 h-3.5" />} label="PNG" accent="emerald" isDarkMode={isDarkMode} />
+            <ActionToggleButton active={showSettings} onClick={onToggleSettings} icon={<SlidersHorizontal className="w-3.5 h-3.5" />} label="Settings" accent="cyan" isDarkMode={isDarkMode} />
+            <ActionToggleButton active={false} onClick={onExportCsv} disabled={seriesLen === 0} icon={<Download className="w-3.5 h-3.5" />} label="CSV" accent="cyan" isDarkMode={isDarkMode} />
+            <ActionToggleButton active={false} onClick={onExportPng} disabled={!result.ok} icon={<ImageIcon className="w-3.5 h-3.5" />} label="PNG" accent="cyan" isDarkMode={isDarkMode} />
           </>
         }
       />
 
       {showWarmupStrip && (
-        <div className={`rounded-lg border px-3 py-2 flex flex-col gap-1.5 ${panelCls}`}>
+        <div className={`rounded-lg border px-3 py-2 flex flex-col gap-1.5 ${cardCls}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className={isDarkMode ? 'text-slate-200 font-medium' : 'text-slate-800 font-medium'}>
               {!quality.matrixReady
@@ -299,9 +296,9 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
       )}
 
       {showSettings && (
-        <div className={`rounded-xl border p-3 flex flex-col gap-3 min-w-0 ${panelCls}`}>
+        <div className={`rounded-xl border p-3 flex flex-col gap-3 min-w-0 ${cardCls}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className={`text-[11px] font-mono uppercase tracking-wider ${mutedText}`}>RQA parameters</span>
+            <span className={`text-[11px] uppercase tracking-wider font-medium ${mutedText}`}>RQA parameters</span>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <ActionSegmentedControl<'SD' | 'FIXED_REC'>
                 ariaLabel="Threshold mode"
@@ -311,51 +308,51 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
                 ]}
                 value={settings.epsMode}
                 onChange={v => onUpdateSettings({ epsMode: v })}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
-              <ActionToggleButton active={false} onClick={onResetSettings} icon={<RotateCcw className="w-3.5 h-3.5" />} label="Kubios defaults" accent="violet" isDarkMode={isDarkMode} />
+              <ActionToggleButton active={false} onClick={onResetSettings} icon={<RotateCcw className="w-3.5 h-3.5" />} label="Kubios defaults" accent="cyan" isDarkMode={isDarkMode} />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 min-w-0">
-            <ActionRangeControl label="Embed m" value={settings.m} min={1} max={16} step={1} valueLabel={`${settings.m}`} onChange={v => onUpdateSettings({ m: v })} accent="violet" isDarkMode={isDarkMode} />
-            <ActionRangeControl label="Delay tau" value={settings.tau} min={1} max={6} step={1} valueLabel={`${settings.tau}b`} onChange={v => onUpdateSettings({ tau: v })} accent="violet" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Embed m" value={settings.m} min={1} max={16} step={1} valueLabel={`${settings.m}`} onChange={v => onUpdateSettings({ m: v })} accent="cyan" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Delay tau" value={settings.tau} min={1} max={6} step={1} valueLabel={`${settings.tau}b`} onChange={v => onUpdateSettings({ tau: v })} accent="cyan" isDarkMode={isDarkMode} />
             {settings.epsMode === 'SD' ? (
-              <ActionRangeControl label="eps factor k" value={settings.epsFactor} min={0.3} max={2} step={0.1} valueLabel={`${settings.epsFactor.toFixed(1)}`} onChange={v => onUpdateSettings({ epsFactor: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label="eps factor k" value={settings.epsFactor} min={0.3} max={2} step={0.1} valueLabel={`${settings.epsFactor.toFixed(1)}`} onChange={v => onUpdateSettings({ epsFactor: v })} accent="cyan" isDarkMode={isDarkMode} />
             ) : (
-              <ActionRangeControl label="Target REC" value={settings.recTarget} min={1} max={20} step={0.5} valueLabel={`${settings.recTarget}%`} onChange={v => onUpdateSettings({ recTarget: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label="Target REC" value={settings.recTarget} min={1} max={20} step={0.5} valueLabel={`${settings.recTarget}%`} onChange={v => onUpdateSettings({ recTarget: v })} accent="cyan" isDarkMode={isDarkMode} />
             )}
-            <ActionRangeControl label="Theiler w" value={settings.theiler} min={1} max={20} step={1} valueLabel={`${settings.theiler}b`} onChange={v => onUpdateSettings({ theiler: v })} accent="violet" isDarkMode={isDarkMode} />
-            <ActionRangeControl label="Min diag l" value={settings.lmin} min={2} max={10} step={1} valueLabel={`${settings.lmin}b`} onChange={v => onUpdateSettings({ lmin: v })} accent="violet" isDarkMode={isDarkMode} />
-            <ActionRangeControl label="Min vert v" value={settings.vmin} min={2} max={10} step={1} valueLabel={`${settings.vmin}b`} onChange={v => onUpdateSettings({ vmin: v })} accent="violet" isDarkMode={isDarkMode} />
-            <ActionRangeControl label="Window" value={settings.window} min={100} max={300} step={10} valueLabel={`${settings.window}b`} onChange={v => onUpdateSettings({ window: v })} accent="violet" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Theiler w" value={settings.theiler} min={1} max={20} step={1} valueLabel={`${settings.theiler}b`} onChange={v => onUpdateSettings({ theiler: v })} accent="cyan" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Min diag l" value={settings.lmin} min={2} max={10} step={1} valueLabel={`${settings.lmin}b`} onChange={v => onUpdateSettings({ lmin: v })} accent="cyan" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Min vert v" value={settings.vmin} min={2} max={10} step={1} valueLabel={`${settings.vmin}b`} onChange={v => onUpdateSettings({ vmin: v })} accent="cyan" isDarkMode={isDarkMode} />
+            <ActionRangeControl label="Window" value={settings.window} min={100} max={300} step={10} valueLabel={`${settings.window}b`} onChange={v => onUpdateSettings({ window: v })} accent="cyan" isDarkMode={isDarkMode} />
           </div>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-          <span className={`flex items-center gap-1.5 ${detTextCls}`}><span className={`w-2.5 h-2.5 rounded-xs ${diagDotCls} inline-block shrink-0`} />Diagonal &gt;={settings.lmin}</span>
-          <span className={`flex items-center gap-1.5 ${lamTextCls}`}><span className={`w-2.5 h-2.5 rounded-xs ${vertDotCls} inline-block shrink-0`} />Vertical &gt;={settings.vmin}</span>
-          <span className={`flex items-center gap-1.5 ${bothTextCls}`}><span className={`w-2.5 h-2.5 rounded-xs ${bothDotCls} inline-block shrink-0`} />Both</span>
-          <span className={`flex items-center gap-1.5 ${mutedText}`}><span className="w-2.5 h-2.5 rounded-xs bg-slate-500 inline-block shrink-0" />Isolated</span>
+          <span className="flex items-center gap-1.5" style={{ color: chart.heartText }}><span className="w-2.5 h-2.5 rounded-xs inline-block shrink-0" style={{ backgroundColor: chart.heart }} />Diagonal &gt;={settings.lmin}</span>
+          <span className="flex items-center gap-1.5" style={{ color: chart.heartSoftText }}><span className="w-2.5 h-2.5 rounded-xs inline-block shrink-0" style={{ backgroundColor: chart.heartSoft }} />Vertical &gt;={settings.vmin}</span>
+          <span className="flex items-center gap-1.5" style={{ color: chart.heartText }}><span className="w-2.5 h-2.5 rounded-xs inline-block shrink-0" style={{ backgroundColor: chart.heart }} />Both</span>
+          <span className={`flex items-center gap-1.5 ${mutedText}`}><span className="w-2.5 h-2.5 rounded-xs inline-block shrink-0" style={{ backgroundColor: chart.neutral }} />Isolated</span>
         </div>
         <span style={{ color: readableInk(accent) }} className="font-semibold shrink-0">{stateLabel}</span>
       </div>
 
       <div
         ref={matrixWrapRef}
-        className={`w-full h-72 sm:h-80 rounded-xl border overflow-hidden touch-none cursor-crosshair ${panelCls}`}
+        className={`w-full h-72 sm:h-80 rounded-xl border overflow-hidden touch-none cursor-crosshair ${wellBorderCls}`}
         onPointerMove={onPickCell}
         onPointerDown={onPickCell}
         onPointerLeave={e => {
           if (e.pointerType === 'mouse') onClearHover();
         }}
       >
-        <CanvasStage mode="continuous" maxFps={60} onDraw={onMatrixDraw} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Recurrence plot of embedded RR intervals" />
+        <CanvasStage themed mode="continuous" maxFps={60} onDraw={onMatrixDraw} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Recurrence plot of embedded RR intervals" />
       </div>
 
-      <div className={`text-[11px] font-mono min-h-[1.25rem] leading-snug break-words ${mutedText}`}>
+      <div className={`text-[11px] min-h-[1.25rem] leading-snug break-words ${hoverInfo ? 'font-mono ' : ''}${mutedText}`}>
         {hoverInfo
           ? `i=${hoverInfo.i + 1}, j=${hoverInfo.j + 1} (lag ${hoverInfo.lagBeats}) · RRi ${hoverInfo.rrI.toFixed(0)} ms, RRj ${hoverInfo.rrJ.toFixed(0)} ms · dist ${hoverInfo.d.toFixed(0)} ${hoverInfo.d <= result.eps ? '<=' : '>'} eps ${result.eps.toFixed(0)} · ${hoverInfo.clsName}`
           : result.ok
@@ -364,7 +361,7 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
       </div>
 
       {activeBaseline && !baselineMatchesSettings && (
-        <div className={`text-[10px] font-mono ${mutedText}`}>
+        <div className={`text-[10px] ${mutedText}`}>
           Saved resting baseline uses different embedding/threshold settings — deltas hidden until settings match.
         </div>
       )}
@@ -380,16 +377,16 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
         <MetricReadout label="Line entropy (ENTR)" value={fmt(result.entr, 2)} unit={result.ok ? 'bits' : undefined} provenance={directProv} sublabel={result.ok ? 'Shannon, diagonal' : 'Warming up'} isDarkMode={isDarkMode} />
       </div>
 
-      <div className={`rounded-xl border p-3 flex flex-col gap-3 min-w-0 ${panelCls}`}>
+      <div className={`rounded-xl border p-3 flex flex-col gap-3 min-w-0 ${cardCls}`}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
           <MetricReadout label="Trapping Index" value={result.ok ? trapText : '--'} provenance={exploratoryProv} sublabel={result.ok ? (enrichment.trappingIndex >= RECURRENCE_TRAPPING_THRESHOLD ? `>= ${RECURRENCE_TRAPPING_THRESHOLD} · dwell-dominated` : `< ${RECURRENCE_TRAPPING_THRESHOLD} · orbit-dominated`) : 'Awaiting matrix'} accentColor={result.ok && enrichment.trappingIndex >= RECURRENCE_TRAPPING_THRESHOLD ? lamAccent : detAccent} isDarkMode={isDarkMode} />
           <MetricReadout label="Divergence (DIV)" value={result.ok ? enrichment.divergence.toFixed(3) : '--'} unit={result.ok ? '1/b' : undefined} provenance={exploratoryProv} sublabel={result.ok ? '1 / Lmax · orbital separation proxy' : 'Awaiting matrix'} isDarkMode={isDarkMode} />
           <MetricReadout label="RQA Ratio (DET/REC)" value={result.ok && enrichment.rqaRatio > 0 ? enrichment.rqaRatio.toFixed(2) : '--'} provenance={exploratoryProv} sublabel={result.ok ? 'Webber-Zbilut transition sensitivity' : 'Awaiting matrix'} isDarkMode={isDarkMode} />
         </div>
         <div className="flex flex-col gap-1 min-w-0">
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${mutedText}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${mutedText}`}>
             <span>Laminar Dwell (verticals)</span>
-            <span>{result.ok ? `Orbit vs Dwell balance ${(enrichment.diagVertBalance * 100).toFixed(0)}% · threshold 50%` : 'Collecting phase-space trajectories'}</span>
+            <span className="tabular-nums">{result.ok ? `Orbit vs Dwell balance ${(enrichment.diagVertBalance * 100).toFixed(0)}% · threshold 50%` : 'Collecting phase-space trajectories'}</span>
             <span>Limit-Cycle Flow (diagonals)</span>
           </div>
           <div className={`relative h-2 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -405,20 +402,20 @@ export const RecurrenceEmpiricalBento: React.FC<RecurrenceEmpiricalBentoProps> =
       </div>
 
       <div className="flex flex-col gap-1.5 min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
           <span className={mutedText}>5-min trend · refreshed every 5 s</span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className={detTextCls}>DET</span>
-            <span className={lamTextCls}>LAM</span>
+            <span style={{ color: chart.heartText }}>DET</span>
+            <span style={{ color: chart.heartSoftText }}>LAM</span>
             <span className={mutedText}>REC (dashed)</span>
           </div>
         </div>
         <div
-          className={`w-full h-28 rounded-xl border overflow-hidden cursor-crosshair ${panelCls}`}
+          className={`w-full h-28 rounded-xl border overflow-hidden cursor-crosshair ${wellBorderCls}`}
           onPointerMove={onTrendPointerMove}
           onPointerLeave={onTrendPointerLeave}
         >
-          <CanvasStage mode="continuous" maxFps={60} onDraw={onTrendDraw} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Five-minute trend of determinism, laminarity and recurrence rate" />
+          <CanvasStage themed mode="continuous" maxFps={60} onDraw={onTrendDraw} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Five-minute trend of determinism, laminarity and recurrence rate" />
         </div>
       </div>
 

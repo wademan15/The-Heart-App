@@ -1,5 +1,6 @@
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type {
   ResilienceAnchorRecord,
   ResilienceDisplayState,
@@ -229,12 +230,14 @@ export function drawResilienceDialCanvas(
     warmupPct: number;
     tierTone: ResilienceIntuitiveSummary['tierTone'];
     isDarkMode: boolean;
+    atGoal?: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { ctx, width: w, height: h } = frame;
+  const { pct, warmupPct, tierTone, isDarkMode: _isDarkMode, atGoal = false } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const cx = w / 2;
   const cy = h / 2;
   const r = Math.max(44, Math.min(w, h) * 0.41);
@@ -244,7 +247,7 @@ export function drawResilienceDialCanvas(
   // Outer faint track
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.9)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -252,20 +255,22 @@ export function drawResilienceDialCanvas(
   const startAngle = -Math.PI / 2;
   const endAngle = startAngle + Math.PI * 2 * Math.max(0.02, progress);
 
+  const arcColor =
+    pct === null
+      ? tierTone === 'amber'
+        ? c.attention
+        : c.muted
+      : atGoal
+        ? c.goal
+        : tierTone === 'amber'
+          ? c.attention
+          : tierTone === 'sky'
+            ? c.heartSoft
+            : c.heart;
+
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fbbf24' : '#f59e0b');
-  } else if (tierTone === 'sky') {
-    grad.addColorStop(0, isDarkMode ? '#0ea5e9' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#38bdf8' : '#0284c7');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, startAngle, endAngle);
@@ -274,28 +279,15 @@ export function drawResilienceDialCanvas(
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Gentle breathing sheen arc
-  if (pct !== null && isDarkMode) {
-    const pulse = 0.14 + 0.08 * Math.sin(elapsed * 1.4);
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + trackWidth * 0.65, 0, Math.PI * 2);
-    ctx.strokeStyle =
-      tierTone === 'amber'
-        ? `rgba(251,191,36,${pulse.toFixed(3)})`
-        : `rgba(45,212,191,${pulse.toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
   // Center numeric readout
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(r * 0.56), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.09);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.145))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.145)), 'body', 600);
   ctx.fillText(pct !== null ? 'ADAPTABILITY' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }
@@ -330,9 +322,10 @@ export function drawResilienceHorizonCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { display, activeAnchor, hoverIdx, isDarkMode } = opts;
+  const { display, activeAnchor, hoverIdx, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const compact = w < 440;
   const padL = compact ? 28 : 48;
   const padR = compact ? 28 : 48;
@@ -347,7 +340,7 @@ export function drawResilienceHorizonCanvas(
 
   ctx.save();
   // Subtle horizontal guide lines
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.16)';
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   for (let g = 0; g <= 3; g++) {
     const gy = padT + (plotH * g) / 3;
@@ -370,10 +363,10 @@ export function drawResilienceHorizonCanvas(
     for (let i = 1; i < bandPts.length; i++) ctx.lineTo(bandPts[i].x, bandPts[i].hi);
     for (let i = bandPts.length - 1; i >= 0; i--) ctx.lineTo(bandPts[i].x, bandPts[i].lo);
     ctx.closePath();
-    ctx.fillStyle = isDarkMode ? 'rgba(100,116,139,0.28)' : 'rgba(148,163,184,0.32)';
+    ctx.fillStyle = fade(c.neutral, 0.24);
     ctx.fill();
 
-    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.4)';
+    ctx.strokeStyle = fade(c.neutral, 0.55);
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -383,26 +376,26 @@ export function drawResilienceHorizonCanvas(
     ctx.setLineDash([]);
 
     const midBand = bandPts[Math.floor(bandPts.length / 2)];
-    ctx.fillStyle = isDarkMode ? '#cbd5e1' : '#334155';
-    ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText('Random Shuffled Band', midBand.x, (midBand.lo + midBand.hi) / 2 + 3);
   }
 
-  // Saved Calm Reference dashed amber curve
+  // Saved Calm Reference dashed curve
   if (activeAnchor && activeAnchor.entropy.length >= 5) {
     const refPts = activeAnchor.entropy.slice(0, 5).map((v, i) => ({ x: xAt(i), y: yAt(v) }));
     ctx.beginPath();
     drawSmoothCurve(ctx, refPts);
-    ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.8)' : 'rgba(180,83,9,0.75)';
+    ctx.strokeStyle = c.neutral;
     ctx.lineWidth = 1.8;
     ctx.setLineDash([5, 5]);
     ctx.stroke();
     ctx.setLineDash([]);
 
     const midRef = refPts[2];
-    ctx.fillStyle = isDarkMode ? '#fbbf24' : '#b45309';
-    ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 600);
     ctx.textAlign = 'center';
     ctx.fillText('Saved Calm Reference', midRef.x, Math.min(h - padB - 8, midRef.y + 15));
   }
@@ -422,15 +415,15 @@ export function drawResilienceHorizonCanvas(
     ctx.lineTo(livePts[0].x, h - padB);
     ctx.closePath();
     const fillGrad = ctx.createLinearGradient(0, padT, 0, h - padB);
-    fillGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.16)');
-    fillGrad.addColorStop(1, 'rgba(45,212,191,0.01)');
+    fillGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.22 : 0.16));
+    fillGrad.addColorStop(1, fade(c.heart, 0));
     ctx.fillStyle = fillGrad;
     ctx.fill();
 
     // Main spline line
     ctx.beginPath();
     drawSmoothCurve(ctx, livePts);
-    ctx.strokeStyle = isDarkMode ? '#2dd4bf' : '#0d9488';
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.stroke();
@@ -439,28 +432,28 @@ export function drawResilienceHorizonCanvas(
   // Luminous nodes
   for (const pt of livePts) {
     const isHovered = hoverIdx === pt.i;
-    if (isHovered || isDarkMode) {
+    if (isHovered || c.isDark) {
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, isHovered ? 11 : 8, 0, Math.PI * 2);
-      ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.18)';
+      ctx.fillStyle = fade(c.heart, c.isDark ? 0.22 : 0.18);
       ctx.fill();
     }
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, isHovered ? 5.5 : 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkMode ? '#5eead4' : '#0f766e';
+    ctx.fillStyle = c.heart;
     ctx.fill();
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = isDarkMode ? '#0b1220' : '#ffffff';
+    ctx.strokeStyle = c.surface;
     ctx.stroke();
   }
 
   // Bottom zoom scale labels
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.font = compact ? '500 9px ui-sans-serif, system-ui, sans-serif' : '500 10.5px ui-sans-serif, system-ui, sans-serif';
+  setChartFont(ctx, compact ? 10 : 11, 'body', 500);
   for (let i = 0; i < 5; i++) {
     const lbl = compact ? RESILIENCE_SCALE_LABELS[i].replace('Beat-to-Beat', 'Beats').replace('Breath Wave', 'Breath').replace('10s Rhythm', '10s').replace('20s Flow', '20s').replace('Minute Tide', '1m') : RESILIENCE_SCALE_LABELS[i];
-    ctx.fillStyle = hoverIdx === i ? (isDarkMode ? '#5eead4' : '#0f766e') : isDarkMode ? '#94a3b8' : '#475569';
+    ctx.fillStyle = hoverIdx === i ? c.heartText : c.muted;
     ctx.fillText(lbl, xAt(i), h - padB + 10);
   }
 
@@ -470,19 +463,19 @@ export function drawResilienceHorizonCanvas(
     if (found) {
       const pct = clamp(Math.round((found.v / 2.1) * 100), 0, 100);
       const text = `${RESILIENCE_SCALE_LABELS[found.i]}: ${pct}% richness`;
-      ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
+      setChartFont(ctx, 11, 'body', 600);
       const tw = ctx.measureText(text).width + 16;
       const th = 24;
       const bx = clamp(found.x - tw / 2, 8, w - tw - 8);
       const by = Math.max(6, found.y - th - 12);
-      ctx.fillStyle = isDarkMode ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.95)';
-      ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.45)' : 'rgba(13,148,136,0.45)';
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(bx, by, tw, th, 7);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, bx + tw / 2, by + th / 2);
@@ -501,9 +494,10 @@ export function drawResilienceSavedHistoryCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { log, livePct, isDarkMode } = opts;
+  const { log, livePct, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const padL = 34;
   const padR = 20;
   const padT = 20;
@@ -514,8 +508,8 @@ export function drawResilienceSavedHistoryCanvas(
   const ordered = [...log].reverse().slice(-30);
   if (ordered.length === 0) {
     ctx.save();
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-    ctx.font = '500 12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('No saved check-ins yet — save a rested live sensor reading to start your curve.', w / 2, h / 2);
@@ -530,10 +524,10 @@ export function drawResilienceSavedHistoryCanvas(
   }));
 
   ctx.save();
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
-  ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (const tick of [0, 50, 100]) {
@@ -548,7 +542,7 @@ export function drawResilienceSavedHistoryCanvas(
   if (pts.length >= 2) {
     ctx.beginPath();
     drawSmoothCurve(ctx, pts);
-    ctx.strokeStyle = isDarkMode ? '#38bdf8' : '#0284c7';
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 2.5;
     ctx.stroke();
   }
@@ -556,26 +550,28 @@ export function drawResilienceSavedHistoryCanvas(
   for (const pt of pts) {
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkMode ? '#2dd4bf' : '#0d9488';
+    ctx.fillStyle = c.heart;
     ctx.fill();
   }
 
   if (livePct !== null) {
     const ly = padT + plotH * (1 - livePct / 100);
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.5)' : 'rgba(13,148,136,0.5)';
+    ctx.strokeStyle = fade(c.heart, 0.55);
     ctx.beginPath();
     ctx.moveTo(padL, ly);
     ctx.lineTo(w - padR, ly);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.textAlign = 'right';
-    ctx.fillStyle = isDarkMode ? '#5eead4' : '#0f766e';
+    ctx.fillStyle = c.heartText;
+    setChartFont(ctx, 10, 'number', 600);
     ctx.fillText(`Now ${livePct}%`, w - padR, Math.max(padT + 8, ly - 8));
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.fillText(`${ordered.length} saved check-ins`, padL + plotW / 2, h - 12);
   ctx.restore();
 }

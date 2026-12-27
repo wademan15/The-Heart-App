@@ -83,6 +83,8 @@ import {
 } from '../../services/resilienceDsp';
 import { resilienceCanopyAudio } from '../../services/resilienceAudio';
 import type { CimvaPersonalBaseline } from '../../services/criticalityCimva';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { ResilienceIntuitiveBento } from './resilience/ResilienceIntuitiveBento';
 import { ResilienceEmpiricalBento } from './resilience/ResilienceEmpiricalBento';
 import { computeResilienceIntuitiveSummary } from './resilience/resilienceIntuitiveCanvas';
@@ -144,8 +146,21 @@ interface ResilienceModuleProps {
   isDarkMode?: boolean;
 }
 
-const STATUS_COLORS_DARK: readonly string[] = ['#94a3b8', '#fbbf24', '#38bdf8', '#2dd4bf', '#a78bfa'];
-const STATUS_COLORS_LIGHT: readonly string[] = ['#64748b', '#b45309', '#0284c7', '#0f766e', '#7c3aed'];
+function getResilienceStatusColor(level: number, c: ChartColors): string {
+  switch (level) {
+    case 1:
+      return c.neutral;
+    case 2:
+      return c.heartSoft;
+    case 3:
+      return c.heart;
+    case 4:
+      return c.attention;
+    default:
+      return c.muted;
+  }
+}
+
 const RECOVERY_PACE_BPM = 6.0;
 const RECOVERY_INHALE_FRAC = 0.42;
 
@@ -326,6 +341,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const isIntuitive = globalLens === 'INTUITIVE';
   const lens: 'INTUITIVE' | 'CLASSICAL' = isIntuitive ? 'INTUITIVE' : 'CLASSICAL';
@@ -594,8 +610,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   const personalBand = useMemo(() => computePersonalBand(stored.log), [stored.log]);
 
   const calibrating = display.level === 0 || !quality.isSignalFresh;
-  const palette = isDarkMode ? STATUS_COLORS_DARK : STATUS_COLORS_LIGHT;
-  const statusColor = calibrating ? palette[0] : palette[display.level];
+  const statusColor = calibrating ? chart.muted : getResilienceStatusColor(display.level, chart);
   const statusLabel = calibrating
     ? quality.warmupStage === 'WAITING'
       ? isIntuitive
@@ -633,7 +648,6 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     isFrozen,
     swayOn,
     isDarkMode,
-    statusColor,
     copy,
     lens,
     preparedFuzzy,
@@ -648,7 +662,6 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     isFrozen,
     swayOn,
     isDarkMode,
-    statusColor,
     copy,
     lens,
     preparedFuzzy,
@@ -665,8 +678,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       viewMode: vm,
       isFrozen: frz,
       swayOn: sw,
-      isDarkMode: dark,
-      statusColor: color,
+      isDarkMode: _dark,
       copy: cp,
       lens: activeLens,
       preparedFuzzy: fz,
@@ -679,14 +691,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
 
     ctx.clearRect(0, 0, width, height);
 
+    const c = getChartColors();
     const layout = computeResilienceStageLayout(width, height, vm);
-    const muted = dark ? '#94a3b8' : '#475569';
-    const grid = dark ? 'rgba(148, 163, 184, 0.13)' : 'rgba(15, 23, 42, 0.09)';
-    const dividerStroke = dark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.14)';
-    const teal = dark ? '#2dd4bf' : '#0f766e';
-    const sky = dark ? '#38bdf8' : '#0284c7';
-    const amber = dark ? '#fbbf24' : '#b45309';
-    const rose = dark ? '#fb7185' : '#e11d48';
+    const color = d.level === 0 || !q.isSignalFresh ? c.muted : getResilienceStatusColor(d.level, c);
 
     // ------------------------------------------------------------------
     // VIEW: FUZZY_CSD (20-Scale RC-FuzzyEn + CIMVA Rolling Lag-1 AC)
@@ -710,7 +717,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const mapFx = (scale: number) => p1.x + ((scale - 1) / 19) * p1.w;
       const mapFy = (val: number) => p1.y + p1.h - (Math.min(maxY, Math.max(0, val)) / maxY) * p1.h;
 
-      ctx.strokeStyle = grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.strokeRect(p1.x, p1.y, p1.w, p1.h);
 
@@ -725,9 +732,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
 
       // Shade Area 1-5 vs Area 6-20 split at scale 5
       const x5 = mapFx(5);
-      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.065)' : 'rgba(15, 118, 110, 0.065)';
+      ctx.fillStyle = fade(c.heart, 0.065);
       ctx.fillRect(p1.x, p1.y, x5 - p1.x, p1.h);
-      ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.055)' : 'rgba(2, 132, 199, 0.055)';
+      ctx.fillStyle = fade(c.heartSoft, 0.055);
       ctx.fillRect(x5, p1.y, p1.x + p1.w - x5, p1.h);
 
       if (fz.ready) {
@@ -748,8 +755,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           if (count >= 2) {
             // Subtle area fill under spline
             const grad = ctx.createLinearGradient(0, p1.y, 0, p1.y + p1.h);
-            grad.addColorStop(0, dark ? 'rgba(45, 212, 191, 0.22)' : 'rgba(15, 118, 110, 0.16)');
-            grad.addColorStop(1, 'rgba(45, 212, 191, 0.01)');
+            grad.addColorStop(0, fade(c.heart, c.isDark ? 0.22 : 0.16));
+            grad.addColorStop(1, fade(c.heart, 0));
             ctx.beginPath();
             ctx.moveTo(fl.xs20[0], p1.y + p1.h);
             traceMonotoneSpline(ctx, fl.xs20, fl.ys20, count, true);
@@ -762,8 +769,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             ctx.save();
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
-            ctx.strokeStyle = teal;
-            ctx.globalAlpha = dark ? 0.2 : 0.12;
+            ctx.strokeStyle = c.heart;
+            ctx.globalAlpha = c.isDark ? 0.2 : 0.12;
             ctx.lineWidth = 5;
             ctx.beginPath();
             traceMonotoneSpline(ctx, fl.xs20, fl.ys20, count);
@@ -786,17 +793,17 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           const isHovered = hover?.panel === 'FUZZY' && hover.index === idx;
           ctx.beginPath();
           ctx.arc(x, y, isHovered ? 4.2 : 2.3, 0, Math.PI * 2);
-          ctx.fillStyle = idx < 5 ? teal : sky;
+          ctx.fillStyle = idx < 5 ? c.heart : c.heartSoft;
           ctx.fill();
           if (isHovered) {
-            ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+            ctx.strokeStyle = c.surface;
             ctx.lineWidth = 1.5;
             ctx.stroke();
           }
         }
       } else {
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           activeLens === 'INTUITIVE'
@@ -808,8 +815,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       }
 
       // Panel 1 axis labels
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.fillText('2.6', p1.x - 4, mapFy(2.6) + 4);
       ctx.fillText('1.3', p1.x - 4, mapFy(1.3) + 3);
@@ -819,6 +826,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.fillText(activeLens === 'INTUITIVE' ? `${sc}x` : `τ${sc}`, mapFx(sc), p1.footerY);
       });
       ctx.textAlign = 'left';
+      setChartFont(ctx, 10, 'body', 500);
       const fuzzyHeader = fz.ready
         ? p1.w < 270
           ? `FuzzyEn · A1-5 ${fz.area1to5.toFixed(1)} · A6-20 ${fz.hasScale6Plus ? fz.area6to20.toFixed(1) : '--'}`
@@ -828,7 +836,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
 
       // Divider
       if (layout.divider) {
-        ctx.strokeStyle = dividerStroke;
+        ctx.strokeStyle = c.gridStrong;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(layout.divider.x1, layout.divider.y1);
@@ -837,7 +845,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       }
 
       // --- PANEL 2: CIMVA Rolling Lag-1 AC & Critical Slowing Down ---
-      ctx.strokeStyle = grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.strokeRect(p2.x, p2.y, p2.w, p2.h);
 
@@ -848,7 +856,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const yWarn = mapAcY(0.85);
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.55)' : 'rgba(180, 83, 9, 0.5)';
+      ctx.strokeStyle = c.neutral;
       ctx.beginPath();
       ctx.moveTo(p2.x, yWarn);
       ctx.lineTo(p2.x + p2.w, yWarn);
@@ -873,17 +881,15 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         }
 
         const csdColor =
-          cm.riskLevel === 'TIPPING_RISK'
-            ? rose
-            : cm.riskLevel === 'EARLY_WARNING'
-              ? amber
-              : sky;
+          cm.riskLevel === 'TIPPING_RISK' || cm.riskLevel === 'EARLY_WARNING'
+            ? c.attention
+            : c.heart;
 
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = csdColor;
-        ctx.globalAlpha = dark ? 0.2 : 0.12;
+        ctx.globalAlpha = c.isDark ? 0.2 : 0.12;
         ctx.lineWidth = 5;
         ctx.beginPath();
         traceMonotoneSpline(ctx, fl.cimvaXs, fl.cimvaYs, count);
@@ -903,7 +909,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.arc(lastX, lastY, 3.6, 0, Math.PI * 2);
         ctx.fillStyle = csdColor;
         ctx.fill();
-        ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.25;
         ctx.stroke();
 
@@ -914,13 +920,13 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
           ctx.fillStyle = csdColor;
           ctx.fill();
-          ctx.strokeStyle = dark ? '#ffffff' : '#0f172a';
+          ctx.strokeStyle = c.ink;
           ctx.lineWidth = 1.4;
           ctx.stroke();
         }
       } else {
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           activeLens === 'INTUITIVE' ? 'Building stability memory...' : 'Collecting CIMVA rolling lag-1 AC...',
@@ -929,12 +935,13 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         );
       }
 
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.fillText('1.0', p2.x - 4, mapAcY(1) + 4);
       ctx.fillText('0.0', p2.x - 4, mapAcY(0) + 3);
       ctx.textAlign = 'left';
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(
         `${cp.cimvaTitle} · ${cm.ready ? fl.cimvaLatestAc.toFixed(2) : '--'}`,
         p2.x + 2,
@@ -993,7 +1000,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const mapX = (idx: number) => p1.x + (idx / Math.max(1, n - 1)) * p1.w;
       const mapY = (val: number) => p1.y + p1.h - (Math.min(maxY, Math.max(0, val)) / maxY) * p1.h;
 
-      ctx.strokeStyle = grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       [1, 2, 3].forEach(v => {
         const y = mapY(v);
@@ -1046,24 +1053,24 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             traceMonotoneSpline(ctx, fl.xs5, fl.hiYs5, count);
             traceMonotoneSplineReverse(ctx, fl.xs5, fl.loYs5, count, true);
             ctx.closePath();
-            ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.13)' : 'rgba(71, 85, 105, 0.11)';
+            ctx.fillStyle = fade(c.neutral, 0.14);
             ctx.fill();
           }
         }
 
         ctx.save();
         ctx.setLineDash([2, 4]);
-        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.65)' : 'rgba(71, 85, 105, 0.68)';
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.4;
         strokeDefinedSpline(surVals, d.surValid);
         ctx.restore();
       }
 
-      // Anchor / reference curve (amber dashed monotone spline)
+      // Anchor / reference curve (neutral dashed monotone spline)
       if (base && base.entropy.length === n) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.82)' : 'rgba(180, 83, 9, 0.82)';
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.6;
         strokeDefinedSpline(base.entropy, null);
         ctx.restore();
@@ -1077,9 +1084,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             fl.ys5[i] = mapY(ent[i]);
           }
           const grad = ctx.createLinearGradient(0, p1.y, 0, p1.y + p1.h);
-          grad.addColorStop(0, `${color}${dark ? '3d' : '2c'}`);
-          grad.addColorStop(0.75, `${color}${dark ? '12' : '0c'}`);
-          grad.addColorStop(1, `${color}03`);
+          grad.addColorStop(0, fade(c.heart, c.isDark ? 0.24 : 0.17));
+          grad.addColorStop(0.75, fade(c.heart, c.isDark ? 0.07 : 0.05));
+          grad.addColorStop(1, fade(c.heart, 0));
           ctx.beginPath();
           ctx.moveTo(fl.xs5[0], p1.y + p1.h);
           traceMonotoneSpline(ctx, fl.xs5, fl.ys5, n, true);
@@ -1091,10 +1098,10 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
 
         // Soft outer luminous glow + crisp inner spline
         ctx.save();
-        ctx.strokeStyle = color;
+        ctx.strokeStyle = c.heart;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.globalAlpha = dark ? 0.18 : 0.12;
+        ctx.globalAlpha = c.isDark ? 0.18 : 0.12;
         ctx.lineWidth = 6;
         strokeDefinedSpline(ent, d.valid);
         ctx.globalAlpha = 1;
@@ -1109,7 +1116,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           if (isHovered) {
             ctx.save();
             ctx.setLineDash([2, 3]);
-            ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(51, 65, 85, 0.35)';
+            ctx.strokeStyle = c.cursor;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(x, p1.y);
@@ -1121,27 +1128,27 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           if (d.valid[i]) {
             ctx.beginPath();
             ctx.arc(x, mapY(ent[i]), isHovered ? 5 : 3.5, 0, Math.PI * 2);
-            ctx.fillStyle = color;
+            ctx.fillStyle = c.heart;
             ctx.fill();
-            ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+            ctx.strokeStyle = c.surface;
             ctx.lineWidth = 1.3;
             ctx.stroke();
           } else {
             const y = p1.y + p1.h - 9;
             ctx.beginPath();
             ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-            ctx.strokeStyle = muted;
+            ctx.strokeStyle = c.muted;
             ctx.lineWidth = 1.25;
             ctx.stroke();
-            ctx.fillStyle = muted;
-            ctx.font = '9px monospace';
+            ctx.fillStyle = c.muted;
+            setChartFont(ctx, 10, 'body', 500);
             ctx.textAlign = 'center';
             ctx.fillText(activeLens === 'INTUITIVE' ? 'soon' : 'n/a', x, y - 7);
           }
         }
       } else {
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         const waitText =
           q.warmupStage === 'WAITING'
@@ -1155,8 +1162,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       }
 
       // Axis ticks & title
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.fillText('3.0', p1.x - 5, mapY(3) + 3);
       ctx.fillText('1.5', p1.x - 5, mapY(1.5) + 3);
@@ -1166,11 +1173,12 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.fillText(activeLens === 'INTUITIVE' ? `${i + 1}x` : `τ${i + 1}`, mapX(i), p1.footerY);
       }
       ctx.textAlign = 'left';
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(cp.curveTitle, p1.x + 2, p1.headerY, Math.max(40, p1.w - 4));
     }
 
     if (vm === 'SPLIT' && layout.divider) {
-      ctx.strokeStyle = dividerStroke;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(layout.divider.x1, layout.divider.y1);
@@ -1202,7 +1210,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const trunkLen = Math.min(p2.h * 0.34, p2.w * 0.25) * (0.75 + normCi * 0.3);
       const sway = sw && !frz ? Math.sin(elapsed * 0.6) * 0.032 : 0;
       const spread = 0.34 + normCi * 0.18;
-      const branchColor = dark ? 'rgba(203, 213, 225, 0.72)' : 'rgba(51, 65, 85, 0.72)';
+      const branchColor = fade(c.muted, 0.72);
       const totalLevels = fullDepth + 1;
 
       const drawBranch = (x: number, y: number, len: number, angle: number, level: number) => {
@@ -1225,8 +1233,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       };
       drawBranch(cx, baseY, trunkLen, sway * 0.5, 1);
 
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         defined
@@ -1319,7 +1327,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     band: personalBand,
     anchor: activeAnchor,
     isDarkMode,
-    statusColor
+    level: display.level,
+    calibrating
   });
   trendDrawRef.current = {
     log: logChrono,
@@ -1327,16 +1336,19 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     band: personalBand,
     anchor: activeAnchor,
     isDarkMode,
-    statusColor
+    level: display.level,
+    calibrating
   };
 
   const handleTrendDraw = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     trendSizeRef.current = { width, height };
-    const { log, live, band, anchor: base, isDarkMode: dark, statusColor: color } = trendDrawRef.current;
+    const { log, live, band, anchor: base, isDarkMode: _dark, level, calibrating: cal } = trendDrawRef.current;
     const fl = fluidRef.current;
     const hovered = trendHoverRef.current;
 
     ctx.clearRect(0, 0, width, height);
+    const c = getChartColors();
+    const color = cal ? c.muted : getResilienceStatusColor(level, c);
     const padL = 34;
     const padR = 14;
     const padT = 8;
@@ -1354,13 +1366,12 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     const hi = vals.length ? Math.max(...vals) + 0.5 : 10;
     const mapY = (v: number) => padT + plotH - ((v - lo) / Math.max(0.1, hi - lo)) * plotH;
     const mapX = (i: number) => padL + (i / RESILIENCE_TREND_POINTS) * plotW;
-    const muted = dark ? '#94a3b8' : '#64748b';
 
     if (band) {
-      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.11)' : 'rgba(15, 118, 110, 0.11)';
+      ctx.fillStyle = c.zoneFill;
       const yTop = mapY(band.mean + band.sd);
       ctx.fillRect(padL, yTop, plotW, Math.max(1, mapY(band.mean - band.sd) - yTop));
-      ctx.strokeStyle = dark ? 'rgba(45, 212, 191, 0.4)' : 'rgba(15, 118, 110, 0.42)';
+      ctx.strokeStyle = fade(c.neutral, 0.65);
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, mapY(band.mean));
@@ -1371,7 +1382,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     if (base) {
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.72)' : 'rgba(180, 83, 9, 0.72)';
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, mapY(base.ci));
@@ -1387,7 +1398,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         fl.trendYs[i] = mapY(log[i].ci);
       }
 
-      const lineColor = dark ? 'rgba(203, 213, 225, 0.78)' : 'rgba(51, 65, 85, 0.8)';
+      const lineColor = c.neutral;
       if (count >= 2) {
         ctx.strokeStyle = lineColor;
         ctx.lineWidth = 1.5;
@@ -1403,8 +1414,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.fill();
       }
     } else if (live === null) {
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText('Saved hardware snapshots will appear here', padL + plotW / 2, padT + plotH / 2 + 3);
     }
@@ -1415,13 +1426,13 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       ctx.arc(x, mapY(live), 4, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 1.25;
       ctx.stroke();
     }
 
-    ctx.fillStyle = muted;
-    ctx.font = '9px monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'right';
     ctx.fillText(hi.toFixed(1), padL - 6, padT + 6);
     ctx.fillText(lo.toFixed(1), padL - 6, padT + plotH);
@@ -1756,8 +1767,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   const cimvaRiskColorCls =
     cimvaCsd?.csdRiskLevel === 'TIPPING_RISK'
       ? isDarkMode
-        ? 'text-rose-400'
-        : 'text-rose-700'
+        ? 'text-amber-400'
+        : 'text-amber-700'
       : cimvaCsd?.csdRiskLevel === 'EARLY_WARNING'
         ? isDarkMode
           ? 'text-amber-400'

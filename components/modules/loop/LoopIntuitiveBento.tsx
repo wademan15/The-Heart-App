@@ -272,6 +272,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
               </span>
             </div>
             <SegmentedReserveBar
+              showsJourney
               pct={summary.loopMatchPct !== null ? summary.loopMatchPct : isWarmingUp ? warmupPct : null}
               isDarkMode={isDarkMode}
               ariaLabel="Heartbeat loop shape match gauge"

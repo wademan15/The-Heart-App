@@ -48,6 +48,7 @@ import type {
   DistEntropyMetrics
 } from '../../../types';
 import type { CimvaPersonalBaseline } from '../../../services/criticalityCimva';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export interface ResilienceEmpiricalBentoProps {
   isDarkMode: boolean;
@@ -190,6 +191,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
   onClearLog,
   copy
 }) => {
+  const chart = useChartColors();
   const headingCls = isDarkMode ? 'text-slate-200' : 'text-slate-800';
   const subtleCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const mutedCls = isDarkMode ? 'text-slate-500' : 'text-slate-500';
@@ -249,13 +251,13 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
 
       <div className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${cardSurfaceCls}`}>
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] shrink-0">
+          <span className="inline-flex items-center gap-1.5 text-[10px] shrink-0">
             <ShieldCheck
               className={`w-3.5 h-3.5 ${
                 hardwarePersistable
                   ? isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
+                    ? 'text-teal-400'
+                    : 'text-teal-700'
                   : isDarkMode
                     ? 'text-amber-400'
                     : 'text-amber-700'
@@ -270,7 +272,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
             </span>
           </span>
           {breathCtx.source !== 'NONE' && (
-            <span className={`font-mono text-[10px] leading-snug break-words ${subtleCls}`}>
+            <span className={`text-[10px] leading-snug break-words ${subtleCls}`}>
               ·{' '}
               {breathCtx.isPaced
                 ? `Central Pacer: ${breathCtx.phaseLabel ?? 'Active'}${breathCtx.rateBpm ? ` · ${breathCtx.rateBpm.toFixed(1)}/min` : ''}`
@@ -287,8 +289,8 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                 className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   breathCtx.isPaced
                     ? isDarkMode
-                      ? 'border-violet-500/50 bg-violet-500/15 text-violet-300'
-                      : 'border-violet-400 bg-violet-50 text-violet-800'
+                      ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                      : 'border-sky-400 bg-sky-50 text-sky-800'
                     : isDarkMode
                       ? 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
                       : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
@@ -318,15 +320,15 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
           className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
             statusNotice.tone === 'emerald'
               ? isDarkMode
-                ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200'
-                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                ? 'border-teal-500/40 bg-teal-950/25 text-teal-200'
+                : 'border-teal-300 bg-teal-50 text-teal-900'
               : isDarkMode
                 ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
                 : 'border-amber-300 bg-amber-50 text-amber-900'
           }`}
         >
           <span className="leading-snug break-words">{statusNotice.text}</span>
-          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -344,7 +346,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
             ]}
             value={viewMode}
             onChange={onChangeViewMode}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
           />
         }
@@ -380,7 +382,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
               onClick={onToggleSway}
               icon={<Wind className="w-3.5 h-3.5" />}
               label="Sway"
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
           </>
@@ -389,7 +391,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
 
       <div
         className={`w-full ${stageContainerHeight} rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
         onPointerMove={onStagePointerMove}
         onPointerLeave={onStagePointerLeave}
@@ -400,46 +402,47 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
           onDraw={onDraw}
           isMinimized={isHidden}
           isPowered={isPowered}
+          themed
           ariaLabel="Multiscale Fuzzy Entropy, CIMVA Critical Slowing Down, and RCMSE resilience canopy"
         />
       </div>
 
-      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono min-w-0 ${subtleCls}`}>
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] min-w-0 ${subtleCls}`}>
         {stageHover ? (
           <span className={`font-semibold leading-snug break-words ${headingCls}`}>{stageHover.label}</span>
         ) : viewMode === 'FUZZY_CSD' ? (
           <>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 h-0.5 bg-teal-400" />
+              <span className="inline-block w-3 h-0.5" style={{ background: chart.heart }} />
               Short scales (tau 1-5)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 h-0.5 bg-sky-400" />
+              <span className="inline-block w-3 h-0.5" style={{ background: chart.heartSoft }} />
               Long scales (tau 6-20)
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 border-t border-dashed border-amber-400" />
+              <span className="inline-block w-3 border-t border-dashed" style={{ borderColor: chart.neutral }} />
               CSD warn (AC1 0.85)
             </span>
           </>
         ) : (
           <>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 h-0.5" style={{ background: statusColor }} /> Live
+              <span className="inline-block w-3 h-0.5" style={{ background: chart.heart }} /> Live
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 border-t border-dashed border-slate-400" />
+              <span className="inline-block w-3 border-t border-dashed" style={{ borderColor: chart.neutral }} />
               Shuffled surrogates (n={display.surrogateCount || RESILIENCE_SURROGATES}, min-max)
             </span>
             {activeAnchor && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 border-t border-dashed border-amber-400" />
+                <span className="inline-block w-3 border-t border-dashed" style={{ borderColor: chart.neutral }} />
                 {activeAnchor.ephemeral ? 'Session ref (in-memory)' : 'Anchor'}
               </span>
             )}
           </>
         )}
-        <span className="ml-auto tabular-nums break-words">{qualityLine}</span>
+        <span className="ml-auto font-mono tabular-nums break-words">{qualityLine}</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
@@ -488,9 +491,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
           tooltip="Least-squares slope advantage of RCMSE across scales 1 to 5 vs the shuffled surrogate ensemble."
           accentColor={
             display.persistenceSig && (display.persistence ?? 0) > 0 && quality.isSignalFresh
-              ? isDarkMode
-                ? '#2dd4bf'
-                : '#0f766e'
+              ? chart.heart
               : undefined
           }
           isDarkMode={isDarkMode}
@@ -522,7 +523,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
               }
               provenance={directProvenance}
               sublabel={copy.fuzzySub}
-              accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
+              accentColor={chart.heart}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -534,7 +535,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                   ? `range ${advancedComplexity!.pd2Min.toFixed(1)}-${advancedComplexity!.pd2Max.toFixed(1)}`
                   : copy.pd2Sub
               }
-              accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+              accentColor={chart.heartSoft}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -548,15 +549,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                     : copy.lambdaSubCalm
                   : 'calibrating'
               }
-              accentColor={
-                advancedComplexity?.fatTailBurstFlag
-                  ? isDarkMode
-                    ? '#fbbf24'
-                    : '#b45309'
-                  : isDarkMode
-                    ? '#94a3b8'
-                    : '#64748b'
-              }
+              accentColor={advancedComplexity?.fatTailBurstFlag ? chart.attention : chart.muted}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
@@ -566,16 +559,10 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
               sublabel={formatCriticalityRegime(advancedComplexity?.criticalityRegime, lens)}
               accentColor={
                 advancedComplexity?.criticalityRegime === 'PINK_CRITICAL'
-                  ? isDarkMode
-                    ? '#2dd4bf'
-                    : '#0f766e'
+                  ? chart.heart
                   : advancedComplexity?.criticalityRegime === 'BROWN_RIGID'
-                    ? isDarkMode
-                      ? '#fbbf24'
-                      : '#b45309'
-                    : isDarkMode
-                      ? '#a78bfa'
-                      : '#7c3aed'
+                    ? chart.attention
+                    : chart.heartSoft
               }
               isDarkMode={isDarkMode}
             />
@@ -615,8 +602,8 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                       onClick={onClearCimvaBaseline}
                       className={`px-2 py-0.5 rounded border text-[10px] whitespace-nowrap shrink-0 transition-colors ${
                         isDarkMode
-                          ? 'border-slate-700 text-slate-400 hover:text-rose-400'
-                          : 'border-slate-300 text-slate-600 hover:text-rose-700'
+                          ? 'border-slate-700 text-slate-400 hover:text-amber-400'
+                          : 'border-slate-300 text-slate-600 hover:text-amber-700'
                       }`}
                     >
                       Clear
@@ -624,10 +611,10 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums min-w-0">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] min-w-0">
                 <div className="min-w-0">
                   <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>{copy.lag1Label}</span>
-                  <span className={`font-semibold break-words ${headingCls}`}>
+                  <span className={`font-mono tabular-nums font-semibold break-words ${headingCls}`}>
                     {cimvaCsd.ready ? cimvaCsd.lag1Autocorr.toFixed(2) : '--'}
                     {cimvaCsd.personalAcDeltaPct !== null
                       ? ` (${cimvaCsd.personalAcDeltaPct >= 0 ? '+' : ''}${cimvaCsd.personalAcDeltaPct.toFixed(0)}%)`
@@ -636,7 +623,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                 </div>
                 <div className="min-w-0">
                   <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>{copy.varSkewLabel}</span>
-                  <span className={`font-semibold break-words ${headingCls}`}>
+                  <span className={`font-mono tabular-nums font-semibold break-words ${headingCls}`}>
                     {cimvaCsd.ready
                       ? `${cimvaCsd.varianceShiftPct >= 0 ? '+' : ''}${cimvaCsd.varianceShiftPct.toFixed(0)}% · ${cimvaCsd.skewnessShift.toFixed(2)}`
                       : '--'}
@@ -644,7 +631,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
                 </div>
                 <div className="min-w-0">
                   <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>{copy.flickerLabel}</span>
-                  <span className={`font-semibold break-words ${headingCls}`}>
+                  <span className={`font-mono tabular-nums font-semibold break-words ${headingCls}`}>
                     {cimvaCsd.ready ? cimvaCsd.flickeringIndex.toFixed(2) : '--'}
                   </span>
                 </div>
@@ -690,14 +677,14 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
       )}
 
       <div
-        className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${
-          isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200'
+        className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 heart-bento-card ${
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
       >
         <div className="flex flex-wrap items-center gap-2 justify-between min-w-0">
           <div className={`text-[11px] font-medium min-w-0 leading-snug break-words ${headingCls}`}>
             {isIntuitive ? 'Your history' : 'Saved CI trend'}
-            <span className={`ml-2 font-mono text-[10px] ${subtleCls}`}>
+            <span className={`ml-2 text-[10px] ${subtleCls}`}>
               {trendHover
                 ? `${new Date(trendHover.ts).toLocaleDateString()} ${new Date(trendHover.ts).toLocaleTimeString([], {
                     hour: '2-digit',
@@ -718,7 +705,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
               onClick={onLogSnapshot}
               icon={justLogged ? <Check className="w-3.5 h-3.5" /> : <NotebookPen className="w-3.5 h-3.5" />}
               label={justLogged ? 'Logged' : canLogToMemory ? 'Log to Memory' : 'Log Snapshot'}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               disabled={!persistenceGuard.allowed}
             />
@@ -737,7 +724,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
               onClick={onClearLog}
               icon={<Trash2 className="w-3.5 h-3.5" />}
               label={confirmClear ? 'Confirm Clear' : `Clear Log (${stored.log.length})`}
-              accent="rose"
+              accent="cyan"
               isDarkMode={isDarkMode}
               disabled={stored.log.length === 0}
             />
@@ -756,6 +743,7 @@ export const ResilienceEmpiricalBento: React.FC<ResilienceEmpiricalBentoProps> =
             onDraw={onTrendDraw}
             isMinimized={isHidden}
             isPowered={isPowered}
+            themed
             ariaLabel="Saved complexity index snapshots with personal baseline band and live value"
           />
         </div>

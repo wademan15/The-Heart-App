@@ -31,6 +31,8 @@ import {
 import type { RrBufferFingerprint } from '../../services/poincareDsp';
 import { poincareHarmonicAudio } from '../../services/poincareAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import type { BreathPhase, PoincareExtendedMetrics } from '../../types';
 
 interface PoincareModuleProps {
@@ -171,6 +173,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const plain = globalLens === 'INTUITIVE';
   const lens: 'INTUITIVE' | 'CLASSICAL' = plain ? 'INTUITIVE' : 'CLASSICAL';
@@ -527,53 +530,6 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     }
   };
 
-  // ---- High-contrast Dark + Light canvas palette ----
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            grid: 'rgba(148,163,184,0.13)',
-            frame: 'rgba(148,163,184,0.22)',
-            identity: 'rgba(148,163,184,0.42)',
-            text: '#94a3b8',
-            textMuted: '#64748b',
-            textStrong: '#e2e8f0',
-            sd1: '#2dd4bf',
-            sd1Soft: 'rgba(45,212,191,0.16)',
-            sd2: '#fbbf24',
-            cyan: '#22d3ee',
-            cyanFill: 'rgba(34,211,238,0.08)',
-            ref: 'rgba(251,191,36,0.75)',
-            artifact: 'rgba(244,114,182,0.52)',
-            ratioLine: 'rgba(56,189,248,0.78)',
-            crosshair: 'rgba(226,232,240,0.22)',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.34)',
-            heatLightness: 56
-          }
-        : {
-            grid: 'rgba(15,23,42,0.09)',
-            frame: 'rgba(15,23,42,0.18)',
-            identity: 'rgba(71,85,105,0.42)',
-            text: '#475569',
-            textMuted: '#64748b',
-            textStrong: '#0f172a',
-            sd1: '#0d9488',
-            sd1Soft: 'rgba(13,148,136,0.13)',
-            sd2: '#b45309',
-            cyan: '#0284c7',
-            cyanFill: 'rgba(2,132,199,0.08)',
-            ref: 'rgba(180,83,9,0.72)',
-            artifact: 'rgba(190,24,93,0.50)',
-            ratioLine: 'rgba(2,132,199,0.78)',
-            crosshair: 'rgba(15,23,42,0.18)',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)',
-            heatLightness: 43
-          },
-    [isDarkMode]
-  );
-
   const drawRef = useRef({
     stats,
     ext,
@@ -587,8 +543,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     plain,
     lens,
     frozen: Boolean(frozenRr),
-    linkedPhaseLabel,
-    pal
+    linkedPhaseLabel
   });
   drawRef.current = {
     stats,
@@ -603,8 +558,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     plain,
     lens,
     frozen: Boolean(frozenRr),
-    linkedPhaseLabel,
-    pal
+    linkedPhaseLabel
   };
 
   // ---- Main 60 fps Canvas ----
@@ -616,17 +570,17 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       sd1: s1,
       sd2: s2,
       reference: base,
-      isDarkMode: dark,
+      isDarkMode: _dark,
       showArtifacts: showArt,
       hasLocal: local,
       plain: pl,
       frozen,
-      linkedPhaseLabel: phaseTag,
-      pal: P
+      linkedPhaseLabel: phaseTag
     } = drawRef.current;
 
     const effDt = frozen ? 0 : dt;
     ctx.clearRect(0, 0, width, height);
+    const c = getChartColors();
 
     if (vm === 'MULTILAG_HRVF') {
       const lay = computeMultilagLayout(width, height);
@@ -647,8 +601,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.beginPath();
       ctx.rect(lay.gridHeaderX - 2, 0, lay.gridHeaderMaxW + 4, lay.gridHeaderY + 6);
       ctx.clip();
-      ctx.fillStyle = P.text;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'left';
       ctx.fillText(gridTitle, lay.gridHeaderX, lay.gridHeaderY);
       ctx.restore();
@@ -659,27 +613,24 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           smoothGrid[i] = effDt > 0 ? glide(smoothGrid[i], ex.grid16x16[i], 6.0, effDt) : ex.grid16x16[i];
         }
         for (let r = 0; r < 16; r++) {
-          for (let c = 0; c < 16; c++) {
-            const val = smoothGrid[r * 16 + c];
-            const px = gridRect.x + c * cell;
+          for (let col = 0; col < 16; col++) {
+            const val = smoothGrid[r * 16 + col];
+            const px = gridRect.x + col * cell;
             const py = gridRect.y + (15 - r) * cell;
             if (val > 0.008) {
-              const alpha = Math.min(1, 0.14 + Math.pow(val, 0.65) * 0.86);
-              const hue = 192 - val * 152; // cyan -> amber modal peak
-              ctx.fillStyle = `hsla(${hue.toFixed(0)}, 84%, ${P.heatLightness}%, ${alpha.toFixed(2)})`;
+              const alpha = Math.min(0.92, 0.14 + Math.pow(val, 0.65) * 0.78);
+              ctx.fillStyle = fade(c.ink, alpha);
               ctx.fillRect(px + 0.5, py + 0.5, Math.max(1, cell - 1), Math.max(1, cell - 1));
               if (val > 0.35) {
-                ctx.fillStyle = dark
-                  ? `rgba(255,255,255,${(val * 0.34).toFixed(2)})`
-                  : `rgba(255,255,255,${(val * 0.45).toFixed(2)})`;
+                ctx.fillStyle = fade(c.surface, val * 0.38);
                 ctx.fillRect(px + 1, py + 1, Math.max(1, cell - 2), 1.5);
               }
             }
           }
         }
       } else {
-        ctx.fillStyle = P.textMuted;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           g.pairs.length === 0
@@ -696,20 +647,20 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       }
 
       // Grid border + identity diagonal
-      ctx.strokeStyle = P.frame;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.strokeRect(gridRect.x, gridRect.y, gridRect.size, gridRect.size);
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = P.identity;
+      ctx.strokeStyle = c.gridStrong;
       ctx.beginPath();
       ctx.moveTo(gridRect.x, gridRect.y + gridRect.size);
       ctx.lineTo(gridRect.x + gridRect.size, gridRect.y);
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = P.text;
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         pl ? '0.2s -> beat time -> 1.8s' : '0.2s -> RR_n -> 1.8s',
@@ -718,7 +669,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       );
 
       // Divider
-      ctx.strokeStyle = P.grid;
+      ctx.strokeStyle = c.grid;
       ctx.beginPath();
       ctx.moveTo(divider.x1, divider.y1);
       ctx.lineTo(divider.x2, divider.y2);
@@ -738,13 +689,13 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.beginPath();
       ctx.rect(lay.lagHeaderX - 2, lay.lagHeaderY - 12, lay.lagHeaderMaxW + 4, 18);
       ctx.clip();
-      ctx.fillStyle = P.text;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'left';
       ctx.fillText(lagTitle, lay.lagHeaderX, lay.lagHeaderY);
       ctx.restore();
 
-      ctx.strokeStyle = P.frame;
+      ctx.strokeStyle = c.gridStrong;
       ctx.strokeRect(lagRect.x, lagRect.y, lagRect.w, lagRect.h);
 
       const tgt = lagTargetsRef.current;
@@ -770,7 +721,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           lagRect.y + lagRect.h - (Math.min(maxMs, Math.max(0, v)) / Math.max(1, maxMs)) * lagRect.h;
 
         // Horizontal subtle midline grid
-        ctx.strokeStyle = P.grid;
+        ctx.strokeStyle = c.grid;
         ctx.beginPath();
         const midY = lagRect.y + lagRect.h * 0.5;
         ctx.moveTo(lagRect.x, midY);
@@ -790,8 +741,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ctx.clip();
 
         const sd1Grad = ctx.createLinearGradient(0, lagRect.y, 0, lagRect.y + lagRect.h);
-        sd1Grad.addColorStop(0, P.sd1Soft);
-        sd1Grad.addColorStop(1, 'rgba(0,0,0,0)');
+        sd1Grad.addColorStop(0, fade(c.heart, c.isDark ? 0.16 : 0.13));
+        sd1Grad.addColorStop(1, fade(c.heart, 0));
         ctx.fillStyle = sd1Grad;
         ctx.beginPath();
         ctx.moveTo(bufs.xs[0], lagRect.y + lagRect.h);
@@ -803,7 +754,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         // SD2 dashed spline
         ctx.save();
         ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = P.sd2;
+        ctx.strokeStyle = c.heartSoft;
         ctx.lineWidth = 1.8;
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -812,7 +763,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ctx.restore();
 
         // SD1 solid spline
-        ctx.strokeStyle = P.sd1;
+        ctx.strokeStyle = c.heart;
         ctx.lineWidth = 2.1;
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -821,12 +772,12 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 
         // Data nodes
         for (let i = 0; i < nLags; i++) {
-          ctx.fillStyle = P.sd2;
+          ctx.fillStyle = c.heartSoft;
           ctx.beginPath();
           ctx.arc(bufs.xs[i], bufs.y2[i], 2.4, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.fillStyle = P.sd1;
+          ctx.fillStyle = c.heart;
           ctx.beginPath();
           ctx.arc(bufs.xs[i], bufs.y1[i], 2.7, 0, Math.PI * 2);
           ctx.fill();
@@ -834,8 +785,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ctx.restore();
 
         // Y-axis ticks & X-axis lag labels
-        ctx.fillStyle = P.text;
-        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'right';
         ctx.fillText(calm('lagMax', `${Math.round(maxMs)}`), lagRect.x - 5, lagRect.y + 8);
         ctx.fillText('ms', lagRect.x - 5, lagRect.y + lagRect.h * 0.5 + 3);
@@ -846,8 +797,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           ctx.fillText(`m${i + 1}`, bufs.xs[i], lagRect.y + lagRect.h + 12);
         }
       } else {
-        ctx.fillStyle = P.textMuted;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           g.pairs.length === 0
@@ -877,7 +828,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           const xLo = 200 + col * 100;
           const yLo = 200 + row * 100;
 
-          ctx.strokeStyle = P.textStrong;
+          ctx.strokeStyle = c.ink;
           ctx.lineWidth = 1.25;
           ctx.strokeRect(
             gridRect.x + col * cell + 0.5,
@@ -889,15 +840,15 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           const label = pl
             ? `${xLo}-${xLo + 100} -> ${yLo}-${yLo + 100} ms · ${Math.round(val * 100)}% peak`
             : `Bin ${xLo}-${xLo + 100} x ${yLo}-${yLo + 100} ms · ${(val * 100).toFixed(0)}% peak`;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          setChartFont(ctx, 10, 'number', 500);
           const tw = ctx.measureText(label).width + 12;
           const box = clampBox(hover.x - tw / 2, hover.y - 26, tw, 18, width, height);
-          ctx.fillStyle = P.probeBg;
+          ctx.fillStyle = c.tipBg;
           ctx.fillRect(box.x, box.y, tw, 18);
-          ctx.strokeStyle = P.probeBorder;
+          ctx.strokeStyle = c.tipBorder;
           ctx.lineWidth = 1;
           ctx.strokeRect(box.x, box.y, tw, 18);
-          ctx.fillStyle = P.textStrong;
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, box.x + 6, box.y + 12);
         } else if (
@@ -915,7 +866,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 
           ctx.save();
           ctx.setLineDash([2, 2]);
-          ctx.strokeStyle = P.crosshair;
+          ctx.strokeStyle = c.cursor;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(px, lagRect.y);
@@ -923,7 +874,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           ctx.stroke();
           ctx.restore();
 
-          ctx.strokeStyle = P.textStrong;
+          ctx.strokeStyle = c.ink;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.arc(px, bufs.y1[idx], 4.5, 0, Math.PI * 2);
@@ -935,15 +886,15 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           const label = pl
             ? `Lag ${lagEntry.lag} · Flex ${lagEntry.sd1.toFixed(1)} · Range ${lagEntry.sd2.toFixed(1)} ms`
             : `m=${lagEntry.lag} · SD1 ${lagEntry.sd1.toFixed(1)} · SD2 ${lagEntry.sd2.toFixed(1)} ms · SD12 ${lagEntry.sd12.toFixed(2)}`;
-          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          setChartFont(ctx, 10, 'number', 500);
           const tw = ctx.measureText(label).width + 12;
           const box = clampBox(px - tw / 2, lagRect.y + 4, tw, 18, width, height);
-          ctx.fillStyle = P.probeBg;
+          ctx.fillStyle = c.tipBg;
           ctx.fillRect(box.x, box.y, tw, 18);
-          ctx.strokeStyle = P.probeBorder;
+          ctx.strokeStyle = c.tipBorder;
           ctx.lineWidth = 1;
           ctx.strokeRect(box.x, box.y, tw, 18);
-          ctx.fillStyle = P.textStrong;
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, box.x + 6, box.y + 12);
         }
@@ -981,17 +932,17 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       px >= originX && px <= originX + size && py >= originY && py <= originY + size;
 
     // Frame
-    ctx.strokeStyle = P.frame;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     ctx.strokeRect(originX, originY, size, size);
 
     // Ticks & grid
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = P.text;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     for (let v = Math.ceil(minRr / step) * step; v <= maxRr; v += step) {
       const gx = mapX(v);
       const gy = mapY(v);
-      ctx.strokeStyle = P.grid;
+      ctx.strokeStyle = c.grid;
       ctx.beginPath();
       ctx.moveTo(gx, originY);
       ctx.lineTo(gx, originY + size);
@@ -1005,6 +956,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.fillText(`${v}`, originX - 6, gy + 3);
     }
 
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(pl ? 'This beat (ms)' : 'RR_n (ms)', originX + size / 2, originY + size + 24);
     ctx.save();
@@ -1016,7 +968,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     // Identity diagonal
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = P.identity;
+    ctx.strokeStyle = c.gridStrong;
     ctx.beginPath();
     ctx.moveTo(originX, originY + size);
     ctx.lineTo(originX + size, originY);
@@ -1024,8 +976,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     ctx.restore();
 
     if (g.pairs.length < 3) {
-      ctx.fillStyle = P.textMuted;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         pl ? 'Waiting for a few heartbeats...' : 'Awaiting beat pairs for Poincare return map...',
@@ -1041,13 +993,13 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     ctx.rect(originX, originY, size, size);
     ctx.clip();
 
-    // Reference baseline ellipse (amber dashed)
+    // Reference baseline ellipse (neutral dashed)
     if (base) {
       ctx.save();
       ctx.translate(mapX(base.meanRr), mapY(base.meanRr));
       ctx.rotate(-Math.PI / 4);
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = P.ref;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.ellipse(
@@ -1083,21 +1035,21 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.rotate(-Math.PI / 4);
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fillStyle = P.cyanFill;
+      ctx.fillStyle = fade(c.heart, 0.08);
       ctx.fill();
-      ctx.strokeStyle = P.cyan;
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
       // Longitudinal SD2 axis
-      ctx.strokeStyle = P.sd2;
+      ctx.strokeStyle = c.heartSoft;
       ctx.beginPath();
       ctx.moveTo(-rx, 0);
       ctx.lineTo(rx, 0);
       ctx.stroke();
 
       // Transverse SD1 axis
-      ctx.strokeStyle = P.sd1;
+      ctx.strokeStyle = c.heart;
       ctx.beginPath();
       ctx.moveTo(0, -ry);
       ctx.lineTo(0, ry);
@@ -1113,9 +1065,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       const curP = g.pairs[i];
       if (!prevP.valid || !curP.valid) continue;
       const frac = (i - trailStart + 1) / Math.max(1, total - trailStart);
-      ctx.strokeStyle = dark
-        ? `rgba(34,211,238,${(0.05 + frac * 0.22).toFixed(2)})`
-        : `rgba(2,132,199,${(0.06 + frac * 0.22).toFixed(2)})`;
+      ctx.strokeStyle = fade(c.heart, (c.isDark ? 0.05 : 0.06) + frac * 0.22);
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(mapX(prevP.x), mapY(prevP.y));
@@ -1133,7 +1083,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         if (!showArt) continue;
         ctx.beginPath();
         ctx.arc(px, py, 3, 0, Math.PI * 2);
-        ctx.strokeStyle = P.artifact;
+        ctx.strokeStyle = c.attention;
         ctx.lineWidth = 1.1;
         ctx.stroke();
         continue;
@@ -1141,13 +1091,11 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       const age = i / Math.max(1, total - 1);
       ctx.beginPath();
       ctx.arc(px, py, 2.35, 0, Math.PI * 2);
-      ctx.fillStyle = dark
-        ? `rgba(34,211,238,${(0.22 + age * 0.7).toFixed(2)})`
-        : `rgba(2,132,199,${(0.24 + age * 0.68).toFixed(2)})`;
+      ctx.fillStyle = fade(c.heart, (c.isDark ? 0.22 : 0.24) + age * (c.isDark ? 0.7 : 0.68));
       ctx.fill();
     }
 
-    // Latest beat soft gliding halo
+    // Latest beat dot with surface outline and soft halo
     const last = g.pairs[total - 1];
     const tx = mapX(last.x);
     const ty = mapY(last.y);
@@ -1159,19 +1107,27 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       view.haloY = glide(view.haloY, ty, 5.5, effDt);
     }
     const grad = ctx.createRadialGradient(view.haloX, view.haloY, 0, view.haloX, view.haloY, 11);
-    grad.addColorStop(0, dark ? 'rgba(251,191,36,0.82)' : 'rgba(217,119,6,0.78)');
-    grad.addColorStop(0.45, dark ? 'rgba(251,191,36,0.26)' : 'rgba(217,119,6,0.22)');
-    grad.addColorStop(1, 'rgba(251,191,36,0)');
+    grad.addColorStop(0, fade(c.heart, c.isDark ? 0.65 : 0.55));
+    grad.addColorStop(0.45, fade(c.heart, c.isDark ? 0.24 : 0.2));
+    grad.addColorStop(1, fade(c.heart, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(view.haloX, view.haloY, 11, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.fillStyle = c.heart;
+    ctx.beginPath();
+    ctx.arc(view.haloX, view.haloY, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = c.surface;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
     // Linked Breath Pacer phase cue inside upper-left corner of plot
     if (phaseTag) {
       const isExhale = phaseTag.toLowerCase().includes('exhale');
-      ctx.fillStyle = isExhale ? P.sd1 : P.sd2;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.breathText;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'left';
       ctx.fillText(
         pl
@@ -1200,7 +1156,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           best = i;
         }
       }
-      ctx.strokeStyle = P.crosshair;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hover.x, originY);
@@ -1215,7 +1171,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         const py = mapY(p.y);
         ctx.beginPath();
         ctx.arc(px, py, 5, 0, Math.PI * 2);
-        ctx.strokeStyle = P.textStrong;
+        ctx.strokeStyle = c.ink;
         ctx.stroke();
         const d = p.y - p.x;
         const compact = width < 420;
@@ -1224,15 +1180,15 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           : pl
             ? `This ${Math.round(p.x)} ms · next ${Math.round(p.y)} ms · shift ${d >= 0 ? '+' : ''}${Math.round(d)} ms${p.valid ? '' : ' · glitch'}`
             : `RR_n ${Math.round(p.x)} · RR_{n+1} ${Math.round(p.y)} · dRR ${d >= 0 ? '+' : ''}${Math.round(d)} ms${p.valid ? '' : ' · artifact'}`;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number', 500);
         const tw = ctx.measureText(text).width + 12;
         const desiredY = py - 26 < originY ? py + 10 : py - 26;
         const box = clampBox(px - tw / 2, desiredY, tw, 18, width, height);
-        ctx.fillStyle = P.probeBg;
+        ctx.fillStyle = c.tipBg;
         ctx.fillRect(box.x, box.y, tw, 18);
-        ctx.strokeStyle = P.probeBorder;
+        ctx.strokeStyle = c.tipBorder;
         ctx.strokeRect(box.x, box.y, tw, 18);
-        ctx.fillStyle = P.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(text, box.x + 6, box.y + 12);
       }
@@ -1249,12 +1205,13 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   };
 
   // ---- 60 fps Superfluid Session Trend Strip ----
-  const trendRef = useRef({ trend, isDarkMode, plain, pal, sqiGated: quality.sqiGated });
-  trendRef.current = { trend, isDarkMode, plain, pal, sqiGated: quality.sqiGated };
+  const trendRef = useRef({ trend, isDarkMode, plain, sqiGated: quality.sqiGated });
+  trendRef.current = { trend, isDarkMode, plain, sqiGated: quality.sqiGated };
 
   const drawTrend = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { trend: tr, plain: pl, pal: P, sqiGated } = trendRef.current;
+    const { trend: tr, plain: pl, sqiGated } = trendRef.current;
     ctx.clearRect(0, 0, width, height);
+    const c = getChartColors();
     const padL = 8;
     const padR = 8;
     const padT = 20;
@@ -1262,10 +1219,9 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     const plotW = Math.max(20, width - padL - padR);
     const plotH = Math.max(16, height - padT - padB);
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-
     if (tr.length < 2) {
-      ctx.fillStyle = P.textMuted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.fillText(
         sqiGated
@@ -1306,7 +1262,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     }
 
     // Subtle baseline divider below top header
-    ctx.strokeStyle = P.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, padT);
@@ -1315,8 +1271,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 
     // Soft gradient fill under SD1 spline
     const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    areaGrad.addColorStop(0, P.sd1Soft);
-    areaGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    areaGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.16 : 0.13));
+    areaGrad.addColorStop(1, fade(c.heart, 0));
     ctx.fillStyle = areaGrad;
     ctx.beginPath();
     ctx.moveTo(buf.xs[0], padT + plotH);
@@ -1328,7 +1284,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     // SD1/SD2 ratio dashed spline
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = P.ratioLine;
+    ctx.strokeStyle = c.heartSoft;
     ctx.lineWidth = 1.35;
     ctx.beginPath();
     traceMonotoneSpline(ctx, buf.xs, buf.yRatio, n);
@@ -1336,7 +1292,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     ctx.restore();
 
     // SD1 solid spline
-    ctx.strokeStyle = P.sd1;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     traceMonotoneSpline(ctx, buf.xs, buf.ySd1, n);
@@ -1363,14 +1319,14 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 
         ctx.save();
         ctx.setLineDash([2, 2]);
-        ctx.strokeStyle = P.crosshair;
+        ctx.strokeStyle = c.cursor;
         ctx.beginPath();
         ctx.moveTo(buf.xs[bestIdx], padT);
         ctx.lineTo(buf.xs[bestIdx], padT + plotH);
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = P.sd1;
+        ctx.fillStyle = c.heart;
         ctx.beginPath();
         ctx.arc(buf.xs[bestIdx], buf.ySd1[bestIdx], 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -1378,14 +1334,15 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     }
 
     // Header strip labels (strictly above padT so zero overlap with curves)
-    ctx.fillStyle = P.sd1;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.heartText;
     ctx.textAlign = 'left';
     ctx.fillText(
       `${pl ? 'Flexibility' : 'SD1'} ${displayPt.sd1.toFixed(1)} ms${ageLabel}`,
       padL,
       13
     );
-    ctx.fillStyle = P.text;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.fillText(
       `${pl ? 'flex vs range' : 'SD1/SD2'} ${displayPt.ratio.toFixed(2)}`,
@@ -1465,7 +1422,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     return sd1 >= 40
       ? `Broad transverse SD1 (${sd1.toFixed(1)} ms) across ${stats.validCount} clean pairs indicates strong vagal modulation.`
       : sd1 >= 20
-        ? `Moderate transverse dispersion (SD1 ${sd1.toFixed(1)} ms). Longer exhales widen the teal SD1 axis.`
+        ? `Moderate transverse dispersion (SD1 ${sd1.toFixed(1)} ms). Longer exhales widen the SD1 axis.`
         : `Compact cloud (SD1 ${sd1.toFixed(1)} ms). Save a rest baseline, then lengthen your exhale.`;
   })();
 
@@ -1493,12 +1450,10 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           ? '%'
           : 'ms';
   const headerAccent = quality.sqiGated
-    ? '#f59e0b'
+    ? chart.attention
     : !hasLocal
-      ? '#94a3b8'
-      : isDarkMode
-        ? '#2dd4bf'
-        : '#0d9488';
+      ? chart.muted
+      : chart.heart;
 
   const subtitleText = (() => {
     const modeTag = isSimulating ? ' · Demo' : '';
@@ -1531,8 +1486,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       }
       coachingCue={plain ? undefined : coachingCue}
       coachingPrefix={plain ? undefined : 'Poincare'}
-      coachingAccentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
-      haloAccentHex="#22d3ee"
+      coachingAccentColor={chart.heart}
+      haloAccentHex={chart.heart}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,

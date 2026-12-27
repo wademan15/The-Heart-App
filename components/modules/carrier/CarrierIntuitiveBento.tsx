@@ -318,7 +318,7 @@ export const CarrierIntuitiveBento: React.FC<CarrierIntuitiveBentoProps> = ({
                 {summary.clarityPct !== null ? `${summary.clarityPct}%` : summary.tierLabel}
               </span>
             </div>
-            <SegmentedReserveBar pct={summary.clarityPct} isDarkMode={isDarkMode} ariaLabel="Envelope clarity gauge" />
+            <SegmentedReserveBar showsJourney pct={summary.clarityPct} isDarkMode={isDarkMode} ariaLabel="Envelope clarity gauge" />
           </div>
         </IntuitiveBentoCard>
 

@@ -1,37 +1,19 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import {
-  Activity,
-  Box,
-  Camera,
-  Orbit,
-  RotateCw,
-  Snowflake,
-  Spline,
-  Square,
-  Wind
-} from 'lucide-react';
+import { Orbit } from 'lucide-react';
 import { BreathPhase, LorenzMetrics, TakensInfoFlowMetrics } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { ThreeSceneHandles, ThreeStage } from '../shared/ThreeStage';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout,
-  ScienceLens
-} from '../shared/DualLensCard';
-import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+import { ThreeSceneHandles } from '../shared/ThreeStage';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import {
   SpectrumFluid,
   glide,
   traceMonotoneSpline
 } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   analyzeTakens,
   computeTakensInfoFlow,
@@ -60,8 +42,6 @@ import {
   LORENZ_CAGE,
   LORENZ_KNEE,
   LORENZ_MAX_POINTS,
-  LORENZ_PALETTE_DARK,
-  LORENZ_PALETTE_LIGHT,
   LORENZ_SIGNAL_STALE_MS,
   LORENZ_SOFT_LIMIT,
   persistLorenzHardwareBaseline,
@@ -184,19 +164,96 @@ const FRESHNESS_CHECK_MS = 1000;
 const RESONANCE_PACE_BPM = 6.0;
 const RESONANCE_INHALE_FRAC = 0.42;
 
-const STATE_ACCENT_DARK: Record<TakensState, string> = {
-  ORBIT: '#22d3ee',
-  STRUCTURED: '#34d399',
-  DIFFUSE: '#a78bfa',
-  CALIBRATING: '#94a3b8'
-};
+function stateAccent(state: TakensState, c: ChartColors): string {
+  switch (state) {
+    case 'ORBIT':
+    case 'STRUCTURED':
+      return c.heart;
+    case 'DIFFUSE':
+      return c.heartSoft;
+    case 'CALIBRATING':
+    default:
+      return c.muted;
+  }
+}
 
-const STATE_ACCENT_LIGHT: Record<TakensState, string> = {
-  ORBIT: '#0891b2',
-  STRUCTURED: '#059669',
-  DIFFUSE: '#7c3aed',
-  CALIBRATING: '#64748b'
-};
+function buildLorenzLegendPalette(c: ChartColors): Record<string, string> {
+  return {
+    creationHi: c.heartSoft,
+    dissipHi: c.heart,
+    neutralHi: c.neutral,
+    alphaCore: c.heart,
+    alphaEdge: c.heartSoft,
+    alphaEctopicLo: c.attention,
+    old: c.neutral,
+    mid: c.heartSoft,
+    fresh: c.heart,
+    accel: c.heartSoft,
+    decel: c.heart,
+    steady: c.neutral,
+    ghost: c.neutral,
+    outlier: c.attention
+  };
+}
+
+function parseThemeRgb(color: string): [number, number, number] {
+  if (color.startsWith('#') && color.length === 7) {
+    const n = parseInt(color.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  return [128, 128, 128];
+}
+
+function setThreeColor(target: THREE.Color, color: string): THREE.Color {
+  const [r, g, b] = parseThemeRgb(color);
+  return target.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+}
+
+function pointColorHex(
+  cloud: LorenzPointCloud,
+  i: number,
+  colorMode: LorenzColorMode,
+  infoFlow: TakensInfoFlowMetrics,
+  c: ChartColors
+): string {
+  if (cloud.outlierFlags[i]) return c.attention;
+  const n = cloud.n;
+  if (colorMode === 'infoFlow' && infoFlow.ready && infoFlow.pointDeltaI.length > 0) {
+    const idx =
+      infoFlow.pointDeltaI.length === n
+        ? i
+        : Math.min(
+            infoFlow.pointDeltaI.length - 1,
+            Math.round((i / Math.max(1, n - 1)) * (infoFlow.pointDeltaI.length - 1))
+          );
+    const dI = infoFlow.pointDeltaI[idx] ?? 0;
+    if (dI > 0.05) return c.heartSoft;
+    if (dI < -0.05) return c.heart;
+    return c.neutral;
+  }
+  if (colorMode === 'scalingAlpha' && infoFlow.ready && infoFlow.pointAlphas.length > 0) {
+    const idx =
+      infoFlow.pointAlphas.length === n
+        ? i
+        : Math.min(
+            infoFlow.pointAlphas.length - 1,
+            Math.round((i / Math.max(1, n - 1)) * (infoFlow.pointAlphas.length - 1))
+          );
+    const a = infoFlow.pointAlphas[idx] ?? 1.5;
+    if (a < 0.85) return c.attention;
+    return a < 1.35 ? c.heartSoft : c.heart;
+  }
+  if (colorMode === 'accel') {
+    const nextX = i + 1 < n ? cloud.rawX[i + 1] : cloud.rawY[i];
+    const delta = nextX - cloud.rawX[i];
+    if (delta > 2) return c.heart;
+    if (delta < -2) return c.heartSoft;
+    return c.neutral;
+  }
+  return c.heart;
+}
 
 const STATE_LABEL: Record<'INTUITIVE' | 'CLASSICAL', Record<TakensState, string>> = {
   INTUITIVE: {
@@ -236,18 +293,14 @@ const COACHING: Record<'INTUITIVE' | 'CLASSICAL', Record<TakensState, string>> =
   }
 };
 
-const VERDICT_TOOLTIP =
-  'Compares how predictable your real beats are against 19 look-alike series with the same spectrum and value distribution but no other structure. A pass means "not just filtered noise". A steady breathing rhythm passes too, so it is not proof of chaos. Shown as confirmed only after two passes in a row.';
-
-const hexColor = (hex: string) => new THREE.Color(hex);
-
 function niceStep(span: number): number {
   const steps = [5, 10, 20, 25, 50, 100, 200, 250, 500];
   for (const s of steps) if (span / s <= 5) return s;
   return 1000;
 }
 
-function downloadSnapshot(source: HTMLCanvasElement, lines: string[], isDarkMode: boolean) {
+function downloadSnapshot(source: HTMLCanvasElement, lines: string[], _isDarkMode: boolean) {
+  const c = getChartColors();
   const pad = Math.round(source.width * 0.02);
   const lineH = Math.max(18, Math.round(source.width * 0.022));
   const footer = lineH * lines.length + pad * 2;
@@ -256,19 +309,13 @@ function downloadSnapshot(source: HTMLCanvasElement, lines: string[], isDarkMode
   out.height = source.height + footer;
   const ctx = out.getContext('2d');
   if (!ctx) return;
-  ctx.fillStyle = isDarkMode ? '#07090e' : '#f8fafc';
+  ctx.fillStyle = c.surface;
   ctx.fillRect(0, 0, out.width, out.height);
   ctx.drawImage(source, 0, 0);
-  ctx.font = `${Math.round(lineH * 0.72)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  setChartFont(ctx, Math.max(10, Math.round(lineH * 0.72)), 'number', 500);
   ctx.textBaseline = 'top';
   lines.forEach((line, i) => {
-    ctx.fillStyle = isDarkMode
-      ? i === 0
-        ? '#e2e8f0'
-        : '#94a3b8'
-      : i === 0
-        ? '#0f172a'
-        : '#475569';
+    ctx.fillStyle = i === 0 ? c.ink : c.muted;
     ctx.fillText(line, pad, source.height + pad + i * lineH);
   });
   const a = document.createElement('a');
@@ -319,6 +366,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
@@ -790,17 +838,39 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   // ── 3D WebGL scene (precomputed point cloud, zero per-frame DSP) ──────────
   const handleInit = useCallback(({ scene, controls, isSoftwareGl }: ThreeSceneHandles) => {
+    const initC = getChartColors();
+    const bgTarget = setThreeColor(new THREE.Color(), initC.surface);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.copy(bgTarget);
+    } else {
+      scene.background = bgTarget.clone();
+    }
+    if (scene.fog && 'color' in scene.fog) {
+      (scene.fog as THREE.FogExp2).color.copy(bgTarget);
+    }
+
+    const cageMat = new THREE.LineBasicMaterial({
+      color: setThreeColor(new THREE.Color(), initC.gridStrong),
+      transparent: true,
+      opacity: 0.45
+    });
     const cage = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(LORENZ_CAGE * 2, LORENZ_CAGE * 2, LORENZ_CAGE * 2)),
-      new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.45 })
+      cageMat
     );
     scene.add(cage);
+
+    const diagMat = new THREE.LineBasicMaterial({
+      color: setThreeColor(new THREE.Color(), initC.gridStrong),
+      transparent: true,
+      opacity: 0.45
+    });
     const diag = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(-LORENZ_CAGE, -LORENZ_CAGE, -LORENZ_CAGE),
         new THREE.Vector3(LORENZ_CAGE, LORENZ_CAGE, LORENZ_CAGE)
       ]),
-      new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.45 })
+      diagMat
     );
     scene.add(diag);
 
@@ -814,25 +884,28 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       g.setDrawRange(0, 0);
       return g;
     };
+    const initBlending = initC.isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
     const trajGeo = makeGeo();
-    const traj = new THREE.Line(
-      trajGeo,
-      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 })
-    );
+    const trajMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: initC.isDark ? 0.55 : 0.85,
+      blending: initBlending
+    });
+    const traj = new THREE.Line(trajGeo, trajMat);
     traj.frustumCulled = false;
     root.add(traj);
 
     const cloudGeo = makeGeo();
-    const cloudPoints = new THREE.Points(
-      cloudGeo,
-      new THREE.PointsMaterial({
-        size: 0.075,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.95,
-        sizeAttenuation: true
-      })
-    );
+    const cloudMat = new THREE.PointsMaterial({
+      size: 0.11,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      sizeAttenuation: true,
+      blending: initBlending
+    });
+    const cloudPoints = new THREE.Points(cloudGeo, cloudMat);
     cloudPoints.frustumCulled = false;
     root.add(cloudPoints);
 
@@ -842,34 +915,31 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       new THREE.BufferAttribute(new Float32Array(LORENZ_MAX_POINTS * 3), 3)
     );
     ghostGeo.setDrawRange(0, 0);
-    const ghostCloud = new THREE.Points(
-      ghostGeo,
-      new THREE.PointsMaterial({
-        size: 0.055,
-        color: hexColor(LORENZ_PALETTE_DARK.ghost),
-        transparent: true,
-        opacity: 0.42,
-        sizeAttenuation: true
-      })
-    );
+    const ghostMat = new THREE.PointsMaterial({
+      size: 0.055,
+      color: setThreeColor(new THREE.Color(), initC.neutral),
+      transparent: true,
+      opacity: 0.42,
+      sizeAttenuation: true
+    });
+    const ghostCloud = new THREE.Points(ghostGeo, ghostMat);
     ghostCloud.frustumCulled = false;
     root.add(ghostCloud);
 
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085, 20, 20),
-      new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 0.7,
-        roughness: 0.3,
-        metalness: 0.3
-      })
-    );
+    const headMat = new THREE.MeshStandardMaterial({
+      color: setThreeColor(new THREE.Color(), initC.ink),
+      emissive: setThreeColor(new THREE.Color(), initC.heart),
+      emissiveIntensity: initC.isDark ? 0.55 : 0.2,
+      roughness: 0.3,
+      metalness: 0.25
+    });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 20), headMat);
     head.visible = false;
     root.add(head);
 
     const tmp = new THREE.Color();
     let lastVersion = '';
+    let lastThemeKey = '';
     let lastSettingsKey = '';
     let count = 0;
     let cBuf = 850;
@@ -883,6 +953,34 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const cur = new THREE.Vector3();
     let glideT = 1;
 
+    const applyTheme = (c: ChartColors, handles: ThreeSceneHandles) => {
+      setThreeColor(bgTarget, c.surface);
+      if (handles.scene.background instanceof THREE.Color) {
+        handles.scene.background.copy(bgTarget);
+      } else {
+        handles.scene.background = bgTarget.clone();
+      }
+      if (handles.scene.fog && 'color' in handles.scene.fog) {
+        (handles.scene.fog as THREE.FogExp2).color.copy(bgTarget);
+      }
+      setThreeColor(cageMat.color, c.gridStrong);
+      setThreeColor(diagMat.color, c.gridStrong);
+      setThreeColor(ghostMat.color, c.neutral);
+      setThreeColor(headMat.color, c.ink);
+      setThreeColor(headMat.emissive, c.heart);
+      headMat.emissiveIntensity = c.isDark ? 0.55 : 0.2;
+      trajMat.opacity = c.isDark ? 0.55 : 0.85;
+      const blending = c.isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
+      if (trajMat.blending !== blending) {
+        trajMat.blending = blending;
+        trajMat.needsUpdate = true;
+      }
+      if (cloudMat.blending !== blending) {
+        cloudMat.blending = blending;
+        cloudMat.needsUpdate = true;
+      }
+    };
+
     const setHead = (v: THREE.Vector3) => {
       if (!count) return;
       const tp = trajGeo.attributes.position as THREE.BufferAttribute;
@@ -894,7 +992,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       head.position.copy(v);
     };
 
-    const rewrite = (L: LiveView) => {
+    const rewrite = (L: LiveView, c: ChartColors) => {
       const { cloud, frame } = L;
       const n = cloud.n;
       cBuf = frame.centre;
@@ -911,7 +1009,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       const tc = trajGeo.attributes.color as THREE.BufferAttribute;
       const cp = cloudGeo.attributes.position as THREE.BufferAttribute;
       const cc = cloudGeo.attributes.color as THREE.BufferAttribute;
-      const rgb = cloud.rgbDark;
+      const [sr, sg, sb] = parseThemeRgb(c.surface);
 
       for (let i = 0; i < n; i++) {
         const x = cloud.xs[i];
@@ -919,8 +1017,13 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         const z = cloud.zs[i];
         tp.setXYZ(i, x, y, z);
         cp.setXYZ(i, x, y, z);
-        const off = i * 3;
-        tmp.setRGB(rgb[off] / 255, rgb[off + 1] / 255, rgb[off + 2] / 255, THREE.SRGBColorSpace);
+        const age = n > 1 ? i / (n - 1) : 1;
+        const mix = 0.35 + 0.65 * age;
+        const [tr, tg, tb] = parseThemeRgb(pointColorHex(cloud, i, L.colorMode, L.infoFlow, c));
+        const r = (sr + (tr - sr) * mix) / 255;
+        const g = (sg + (tg - sg) * mix) / 255;
+        const b = (sb + (tb - sb) * mix) / 255;
+        tmp.setRGB(r, g, b, THREE.SRGBColorSpace);
         tc.setXYZ(i, tmp.r, tmp.g, tmp.b);
         cc.setXYZ(i, tmp.r, tmp.g, tmp.b);
       }
@@ -979,15 +1082,31 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     return {
       onFrame: (dt: number, _elapsed: number, handles: ThreeSceneHandles) => {
         const L = liveRef.current;
+        const c = getChartColors();
+        const themeKey = `${c.heart}|${c.surface}|${c.heartSoft}|${c.attention}|${c.neutral}|${c.ink}|${c.gridStrong}|${c.isDark}`;
+        const themeChanged = themeKey !== lastThemeKey;
+        if (themeChanged) {
+          lastThemeKey = themeKey;
+          applyTheme(c, handles);
+        } else if (
+          handles.scene.background instanceof THREE.Color &&
+          !handles.scene.background.equals(bgTarget)
+        ) {
+          handles.scene.background.copy(bgTarget);
+          if (handles.scene.fog && 'color' in handles.scene.fog) {
+            (handles.scene.fog as THREE.FogExp2).color.copy(bgTarget);
+          }
+        }
+
         cage.visible = L.showGrid;
         diag.visible = L.showGrid;
         traj.visible = L.showRibbon;
         controls.autoRotate = L.autoOrbit && !isSoftwareGl;
         controls.autoRotateSpeed = 0.25;
 
-        if (L.version !== lastVersion) {
+        if (L.version !== lastVersion || themeChanged) {
           lastVersion = L.version;
-          rewrite(L);
+          rewrite(L, c);
         }
 
         if (glideT < 1 && count > 0) {
@@ -1017,19 +1136,14 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     };
   }, []);
 
-  // ── 60 fps 2D Phase-Slice Canvas (smooth frame & head glide + hover probe + Dark/Light) ──
+  // ── 60 fps 2D Phase-Slice Canvas (smooth frame & head glide + hover probe + Theme-aware) ──
   const draw2D = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const L = liveRef.current;
-    const dark = L.isDarkMode;
+    const c = getChartColors();
     const lagMul: 1 | 2 = L.view === 'xz' ? 2 : 1;
-    const pal = dark ? LORENZ_PALETTE_DARK : LORENZ_PALETTE_LIGHT;
 
-    if (dark) {
-      ctx.fillStyle = '#07090e';
-      ctx.fillRect(0, 0, width, height);
-    } else {
-      ctx.clearRect(0, 0, width, height);
-    }
+    ctx.fillStyle = c.surface;
+    ctx.fillRect(0, 0, width, height);
 
     const padL = 48;
     const padB = 30;
@@ -1069,13 +1183,13 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const py = (v: number) =>
       y0 + size - ((toU(v) + LORENZ_CAGE) / (2 * LORENZ_CAGE)) * size;
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.lineWidth = 1;
 
     if (L.showGrid) {
       const step = niceStep(2 * scale);
-      ctx.strokeStyle = dark ? 'rgba(51,65,85,0.55)' : 'rgba(148,163,184,0.38)';
-      ctx.fillStyle = dark ? '#64748b' : '#475569';
+      ctx.strokeStyle = c.grid;
+      ctx.fillStyle = c.muted;
       const first = Math.ceil((centre - scale) / step) * step;
       for (let v = first; v <= centre + scale; v += step) {
         const gx = Math.round(px(v)) + 0.5;
@@ -1093,7 +1207,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillText(String(v), x0 - 6, gy);
       }
-      ctx.strokeStyle = dark ? 'rgba(100,116,139,0.6)' : 'rgba(100,116,139,0.5)';
+      ctx.strokeStyle = c.neutral;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(x0, y0 + size);
@@ -1102,10 +1216,11 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       ctx.setLineDash([]);
     }
 
-    ctx.strokeStyle = dark ? 'rgba(71,85,105,0.9)' : 'rgba(148,163,184,0.85)';
+    ctx.strokeStyle = c.gridStrong;
     ctx.strokeRect(x0 + 0.5, y0 + 0.5, size - 1, size - 1);
 
-    ctx.fillStyle = dark ? '#94a3b8' : '#334155';
+    setChartFont(ctx, 10, 'body', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     const plain = L.lens === 'INTUITIVE';
@@ -1126,7 +1241,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     // Ghost comparison baseline
     const g = L.ghost;
     if (g) {
-      ctx.fillStyle = dark ? 'rgba(167,139,250,0.40)' : 'rgba(124,58,237,0.28)';
+      ctx.fillStyle = fade(c.neutral, 0.4);
       const gn = Math.max(0, g.rr.length - 2 * g.tau);
       for (let i = 0; i < gn; i++) {
         ctx.beginPath();
@@ -1138,8 +1253,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const cloud = L.cloud;
     const n = cloud.n;
     if (n === 0) {
-      ctx.fillStyle = dark ? '#64748b' : '#475569';
-      ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
@@ -1169,7 +1284,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     }
 
     if (L.showRibbon && n > 1) {
-      ctx.strokeStyle = dark ? 'rgba(34,211,238,0.24)' : 'rgba(2,132,199,0.22)';
+      ctx.strokeStyle = fade(c.heart, 0.25);
       ctx.lineWidth = 1.15;
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
@@ -1183,12 +1298,12 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       ctx.stroke();
     }
 
-    const rgb = dark ? cloud.rgbDark : cloud.rgbLight;
     for (let i = 0; i < n; i++) {
       const vx = i === hi ? anim.headX : cloud.rawX[i];
       const vy = i === hi ? anim.headY : lagMul === 2 ? cloud.rawZ[i] : cloud.rawY[i];
-      const off = i * 3;
-      ctx.fillStyle = `rgb(${rgb[off]},${rgb[off + 1]},${rgb[off + 2]})`;
+      const age = n > 1 ? i / (n - 1) : 1;
+      const baseHex = pointColorHex(cloud, i, L.colorMode, L.infoFlow, c);
+      ctx.fillStyle = fade(baseHex, 0.35 + 0.65 * age);
       ctx.beginPath();
       ctx.arc(px(vx), py(vy), i === hi ? 3.2 : 2.4, 0, Math.PI * 2);
       ctx.fill();
@@ -1198,15 +1313,13 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const headPx = px(anim.headX);
     const headPy = py(anim.headY);
     if (anim.pulse > 0.01) {
-      ctx.strokeStyle = pal.fresh;
-      ctx.globalAlpha = anim.pulse * 0.5;
+      ctx.strokeStyle = fade(c.heart, anim.pulse * 0.5);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(headPx, headPy, 5.5 + (1 - anim.pulse) * 7, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = pal.fresh;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(headPx, headPy, 5.5, 0, Math.PI * 2);
@@ -1226,7 +1339,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         L.infoFlow
       );
       if (hit) {
-        ctx.strokeStyle = dark ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.35)';
+        ctx.strokeStyle = c.cursor;
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1237,7 +1350,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.strokeStyle = dark ? '#f8fafc' : '#0f172a';
+        ctx.strokeStyle = c.ink;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(hit.px, hit.py, 6, 0, Math.PI * 2);
@@ -1262,7 +1375,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         if (hit.isOutlier) parts.push(plain ? 'far-out beat' : 'compressed outlier');
         const line2 = parts.join(' · ');
 
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number', 500);
         const w1 = ctx.measureText(line1).width;
         const w2 = line2 ? ctx.measureText(line2).width : 0;
         const boxW = Math.max(w1, w2) + 14;
@@ -1270,8 +1383,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         const bx = Math.max(6, Math.min(width - boxW - 6, hit.px + 10));
         const by = Math.max(6, Math.min(height - boxH - 6, hit.py - boxH - 8));
 
-        ctx.fillStyle = dark ? 'rgba(11,14,23,0.94)' : 'rgba(255,255,255,0.96)';
-        ctx.strokeStyle = dark ? 'rgba(148,163,184,0.45)' : 'rgba(15,23,42,0.22)';
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(bx, by, boxW, boxH, 6);
@@ -1280,10 +1393,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+        ctx.fillStyle = c.ink;
         ctx.fillText(line1, bx + 7, by + 5);
         if (line2) {
-          ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+          ctx.fillStyle = c.muted;
           ctx.fillText(line2, bx + 7, by + 19);
         }
       }
@@ -1292,11 +1405,11 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   // ── 60 fps Diagnostic Curve Canvas (SpectrumFluid + traceMonotoneSpline on real Takens curves) ──
   const drawCurves = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { curves: c, curveTab: tab, isDarkMode: dark, lens: curLens, hasSignal } =
-      curvesLiveRef.current;
+    const { curves: cur, curveTab: tab, lens: curLens, hasSignal } = curvesLiveRef.current;
+    const c = getChartColors();
     const plain = curLens === 'INTUITIVE';
 
-    ctx.fillStyle = dark ? '#070a10' : '#f8fafc';
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, width, height);
 
     const padL = 42;
@@ -1308,44 +1421,44 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
     let rawX: number[] = [];
     let rawY: number[] = [];
-    let accent = dark ? '#22d3ee' : '#0891b2';
+    let accent = c.heart;
     let xCaption = '';
     let yCaption = '';
     let slopeBadge = '';
 
-    if (c.ready) {
-      if (tab === 'gp' && c.gpLogR.length >= 2) {
-        rawX = c.gpLogR;
-        rawY = c.gpLogC;
-        accent = dark ? '#22d3ee' : '#0891b2';
+    if (cur.ready) {
+      if (tab === 'gp' && cur.gpLogR.length >= 2) {
+        rawX = cur.gpLogR;
+        rawY = cur.gpLogC;
+        accent = c.heart;
         xCaption = plain ? 'neighborhood size (log scale)' : 'ln r (pair radius)';
         yCaption = plain ? 'density' : 'ln C(r)';
         slopeBadge =
-          c.d2Slope !== null
+          cur.d2Slope !== null
             ? plain
-              ? `complexity slope ${c.d2Slope.toFixed(1)} · fit ${Math.round(c.d2R2 * 100)}%`
-              : `slope D₂ = ${c.d2Slope.toFixed(2)} · R² = ${c.d2R2.toFixed(2)}`
+              ? `complexity slope ${cur.d2Slope.toFixed(1)} · fit ${Math.round(cur.d2R2 * 100)}%`
+              : `slope D₂ = ${cur.d2Slope.toFixed(2)} · R² = ${cur.d2R2.toFixed(2)}`
             : '';
-      } else if (tab === 'ami' && c.amiLags.length >= 2) {
-        rawX = c.amiLags;
-        rawY = c.amiValues;
-        accent = dark ? '#34d399' : '#059669';
+      } else if (tab === 'ami' && cur.amiLags.length >= 2) {
+        rawX = cur.amiLags;
+        rawY = cur.amiValues;
+        accent = c.heart;
         xCaption = plain ? 'beat gap (beats)' : 'lag τ (beats)';
         yCaption = plain ? 'overlap' : 'AMI (nats)';
         slopeBadge = plain
-          ? `selected gap ${c.chosenTau} ${c.chosenTau === 1 ? 'beat' : 'beats'}`
-          : `selected τ = ${c.chosenTau} ${c.chosenTau === 1 ? 'beat' : 'beats'}`;
-      } else if (tab === 'lle' && c.lleSteps.length >= 2) {
-        rawX = c.lleSteps;
-        rawY = c.lleCurve;
-        accent = dark ? '#a78bfa' : '#7c3aed';
+          ? `selected gap ${cur.chosenTau} ${cur.chosenTau === 1 ? 'beat' : 'beats'}`
+          : `selected τ = ${cur.chosenTau} ${cur.chosenTau === 1 ? 'beat' : 'beats'}`;
+      } else if (tab === 'lle' && cur.lleSteps.length >= 2) {
+        rawX = cur.lleSteps;
+        rawY = cur.lleCurve;
+        accent = c.heartSoft;
         xCaption = plain ? 'beats ahead' : 'steps k (beats)';
         yCaption = plain ? 'spread' : '⟨ln d(k)⟩';
         slopeBadge =
-          c.lleSlope !== null
+          cur.lleSlope !== null
             ? plain
-              ? `drift rate ${c.lleSlope.toFixed(2)} / beat`
-              : `initial slope λ₁ = ${c.lleSlope.toFixed(2)} / beat`
+              ? `drift rate ${cur.lleSlope.toFixed(2)} / beat`
+              : `initial slope λ₁ = ${cur.lleSlope.toFixed(2)} / beat`
             : '';
       }
     }
@@ -1353,12 +1466,12 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const fluid = curveFluidRef.current;
     fluid.floor = tab === 'ami' ? 0 : undefined;
 
-    if (!c.ready || rawX.length < 2) {
+    if (!cur.ready || rawX.length < 2) {
       fluid.reset();
-      ctx.strokeStyle = dark ? 'rgba(51,65,85,0.45)' : 'rgba(148,163,184,0.4)';
+      ctx.strokeStyle = c.gridStrong;
       ctx.strokeRect(padL + 0.5, padT + 0.5, plotW - 1, plotH - 1);
-      ctx.fillStyle = dark ? '#64748b' : '#475569';
-      ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
@@ -1401,7 +1514,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const mapY = (v: number) => padT + plotH - ((v - yLo) / Math.max(1e-6, yHi - yLo)) * plotH;
 
     // Subtle horizontal grid
-    ctx.strokeStyle = dark ? 'rgba(51,65,85,0.42)' : 'rgba(148,163,184,0.34)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (let g = 0; g <= 2; g++) {
       const gy = Math.round(padT + (plotH * g) / 2) + 0.5;
@@ -1410,7 +1523,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       ctx.lineTo(padL + plotW, gy);
       ctx.stroke();
     }
-    ctx.strokeStyle = dark ? 'rgba(71,85,105,0.75)' : 'rgba(148,163,184,0.75)';
+    ctx.strokeStyle = c.gridStrong;
     ctx.strokeRect(padL + 0.5, padT + 0.5, plotW - 1, plotH - 1);
 
     const buf = curveDrawBufRef.current;
@@ -1427,14 +1540,14 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     ctx.lineTo(buf.xs[0], padT + plotH);
     ctx.closePath();
     const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, `${accent}33`);
-    grad.addColorStop(1, `${accent}04`);
+    grad.addColorStop(0, fade(accent, 0.22));
+    grad.addColorStop(1, fade(accent, 0));
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.restore();
 
-    // Linear fit overlay for G-P scaling and initial Rosenstein divergence
-    if (tab === 'gp' && c.d2Slope !== null && n >= 2) {
+    // Linear fit overlay for G-P scaling and selected lag marker for AMI
+    if (tab === 'gp' && cur.d2Slope !== null && n >= 2) {
       const x0 = fluid.freqs[0];
       const x1 = fluid.freqs[n - 1];
       let mx = 0;
@@ -1445,18 +1558,18 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       }
       mx /= n;
       my /= n;
-      const b0 = my - c.d2Slope * mx;
-      ctx.strokeStyle = dark ? 'rgba(251,191,36,0.75)' : 'rgba(217,119,6,0.85)';
+      const b0 = my - cur.d2Slope * mx;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.moveTo(mapX(x0), mapY(c.d2Slope * x0 + b0));
-      ctx.lineTo(mapX(x1), mapY(c.d2Slope * x1 + b0));
+      ctx.moveTo(mapX(x0), mapY(cur.d2Slope * x0 + b0));
+      ctx.lineTo(mapX(x1), mapY(cur.d2Slope * x1 + b0));
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (tab === 'ami') {
-      const tx = mapX(Math.max(minX, Math.min(maxX, c.chosenTau)));
-      ctx.strokeStyle = dark ? 'rgba(251,191,36,0.8)' : 'rgba(217,119,6,0.85)';
+      const tx = mapX(Math.max(minX, Math.min(maxX, cur.chosenTau)));
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.25;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -1482,27 +1595,30 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     }
 
     // Labels
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText(yHi.toFixed(1), padL - 5, padT + 4);
     ctx.fillText(yLo.toFixed(1), padL - 5, padT + plotH - 2);
 
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
+    ctx.fillStyle = c.ink;
     ctx.fillText(yCaption, padL + 4, 3);
 
     if (slopeBadge) {
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'right';
       ctx.fillStyle = accent;
       ctx.fillText(slopeBadge, padL + plotW, 3);
     }
 
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.fillStyle = c.muted;
     ctx.fillText(xCaption, padL + plotW / 2, height - 3);
   }, []);
 
@@ -1670,8 +1786,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   const exploratoryProv = resolveLorenzProvenance('EXPLORATORY', isConnected, isSimulating);
 
   const state = summary.state;
-  const accent = isDarkMode ? STATE_ACCENT_DARK[state] : STATE_ACCENT_LIGHT[state];
-  const pal = isDarkMode ? LORENZ_PALETTE_DARK : LORENZ_PALETTE_LIGHT;
+  const accent = stateAccent(state, chart);
+  const pal = useMemo(() => buildLorenzLegendPalette(chart), [chart]);
 
   const d2Text = summary.ready && summary.d2 !== null ? summary.d2.toFixed(isIntuitive ? 1 : 2) : '--';
   const tauDisplayVal =
@@ -1698,16 +1814,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   const verdictAccent =
     verdict === 'DETECTED'
-      ? isDarkMode
-        ? '#34d399'
-        : '#059669'
+      ? chart.heart
       : verdict === 'POSSIBLE'
-        ? isDarkMode
-          ? '#fbbf24'
-          : '#d97706'
-        : isDarkMode
-          ? '#94a3b8'
-          : '#64748b';
+        ? chart.attention
+        : chart.muted;
 
   const verdictValue = !summary.ready
     ? '--'
@@ -1772,28 +1882,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         : STATE_LABEL[lens][state];
 
   const headerAccent = !quality.hasSignal
-    ? isDarkMode
-      ? '#94a3b8'
-      : '#64748b'
+    ? chart.muted
     : quality.sqiGated
-      ? isDarkMode
-        ? '#fbbf24'
-        : '#d97706'
+      ? chart.attention
       : accent;
-
-  const legendMuted = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const swatch = (hex: string) => (
-    <span
-      className="inline-block w-2 h-2 rounded-full align-middle mr-1 shrink-0"
-      style={{ backgroundColor: hex }}
-      aria-hidden="true"
-    />
-  );
-
-  const infoAccentViolet = isDarkMode ? '#a78bfa' : '#7c3aed';
-  const infoAccentCyan = isDarkMode ? '#22d3ee' : '#0891b2';
-  const infoAccentRose = isDarkMode ? '#fb7185' : '#e11d48';
-  const infoAccentTeal = isDarkMode ? '#2dd4bf' : '#0d9488';
 
   const intuitiveSummary = useMemo(
     () =>

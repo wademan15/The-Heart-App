@@ -34,7 +34,9 @@ import {
   type SiMode
 } from '../../../services/distributionDsp';
 import { useCalmAdvice } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
+import { fade } from '../../../services/chartColors';
 import { readableInk } from '../../../services/themeRuntime';
 
 export interface DistributionEmpiricalBentoProps {
@@ -157,6 +159,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
   modelProvenance,
   exploratoryProvenance
 }) => {
+  const chart = useChartColors();
   const panelBg = isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-slate-50 border-slate-200';
   const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const strongText = isDarkMode ? 'text-slate-200' : 'text-slate-800';
@@ -194,7 +197,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           }`}
         >
           <span>Beat stream stalled (&gt;8 s since last RR interval) — trend logging &amp; baseline saving suspended.</span>
-          <span className="font-mono text-[10px] shrink-0">Stale</span>
+          <span className="text-[10px] shrink-0">Stale</span>
         </div>
       )}
 
@@ -224,7 +227,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           }`}
         >
           <span>{statusNotice.text}</span>
-          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissStatusNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -262,7 +265,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
         }
         right={
           <>
-            <ActionToggleButton active={siMode === 'robust'} onClick={onToggleSiMode} icon={<ShieldCheck className="w-3.5 h-3.5" />} label={siMode === 'robust' ? 'Robust SI' : 'Classic SI'} accent="emerald" isDarkMode={isDarkMode} />
+            <ActionToggleButton active={siMode === 'robust'} onClick={onToggleSiMode} icon={<ShieldCheck className="w-3.5 h-3.5" />} label={siMode === 'robust' ? 'Robust SI' : 'Classic SI'} accent="cyan" isDarkMode={isDarkMode} />
             <ActionToggleButton active={showTinn} onClick={onToggleTinn} icon={<Triangle className="w-3.5 h-3.5" />} label="TINN" accent="amber" isDarkMode={isDarkMode} />
             {(canStartLinkedPacer || linkedPacerRunning) && (
               <ActionToggleButton
@@ -270,7 +273,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
                 onClick={onBreathLinkToggle}
                 icon={linkedPacerRunning ? <Square className="w-3 h-3" /> : <Wind className="w-3.5 h-3.5" />}
                 label={linkedPacerRunning ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''} · Stop` : 'Pace 6.0/m'}
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -279,7 +282,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
                 Breath Studio
               </button>
             )}
-            <ActionToggleButton active={Boolean(activeBaseline)} onClick={onToggleBaseline} icon={activeBaseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />} label={activeBaseline ? (isSessionBaseline ? 'Clear Session Ref' : 'Clear Baseline') : 'Mark Baseline'} accent="violet" isDarkMode={isDarkMode} disabled={!activeBaseline && !quality.canSaveBaseline} />
+            <ActionToggleButton active={Boolean(activeBaseline)} onClick={onToggleBaseline} icon={activeBaseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />} label={activeBaseline ? (isSessionBaseline ? 'Clear Session Ref' : 'Clear Baseline') : 'Mark Baseline'} accent="cyan" isDarkMode={isDarkMode} disabled={!activeBaseline && !quality.canSaveBaseline} />
             <ActionToggleButton active={Boolean(frozenRr)} onClick={onToggleFreeze} icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />} label={frozenRr ? 'Resume' : 'Freeze'} accent="cyan" isDarkMode={isDarkMode} />
           </>
         }
@@ -302,15 +305,15 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           <span className="text-3xl font-mono font-semibold tabular-nums leading-none" style={{ color: zoneColor }}>
             {hasData ? formatSiDisplay(displaySi) : '--'}
           </span>
-          <span className={`text-xs font-mono ${subtleText}`}>{siMode === 'robust' ? 'Robust SI' : 'Baevsky SI'}</span>
+          <span className={`text-xs ${subtleText}`}>{siMode === 'robust' ? 'Robust SI' : 'Baevsky SI'}</span>
           {hasData && <span className={`text-xs font-medium ${strongText}`}>{zoneLabel}</span>}
         </div>
-        <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums min-w-0 ${subtleText}`}>
-          <span className="px-2 py-0.5 rounded-md border shrink-0" style={{ color: readableInk(confMeta.color), borderColor: `${confMeta.color}55` }}>
-            {confMeta.label} · {stats.durationMin.toFixed(1)} min
+        <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] min-w-0 ${subtleText}`}>
+          <span className="px-2 py-0.5 rounded-md border shrink-0" style={{ color: readableInk(confMeta.color), borderColor: fade(confMeta.color, 0.35) }}>
+            {confMeta.label} · <span className="font-mono tabular-nums">{stats.durationMin.toFixed(1)} min</span>
           </span>
           {hasData && (
-            <span>
+            <span className="font-mono tabular-nums">
               AMo {stats.baevsky.amo}% · Mo {Math.round(moMs)} ms · {siMode === 'robust' ? `95% span ${Math.round(stats.robustRangeMs)}` : `MxDM ${Math.round(stats.baevsky.mxdm * 1000)}`} ms
             </span>
           )}
@@ -319,7 +322,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
 
       <div
         ref={chartBoxRef}
-        className={`relative w-full h-56 rounded-xl border overflow-hidden cursor-crosshair ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}
+        className={`relative w-full h-56 rounded-xl border overflow-hidden cursor-crosshair ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}
         onPointerMove={onHillPointerMove}
         onPointerLeave={onHillPointerLeave}
       >
@@ -330,6 +333,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           onDraw={onDrawHill}
           isMinimized={isHidden}
           isPowered={isPowered}
+          themed
           ariaLabel="RR interval histogram with 60 fps kernel density curve, TINN triangle, and baseline comparison"
         />
         {hoverBin && (
@@ -344,7 +348,7 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
         )}
       </div>
 
-      <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10px] font-mono ${subtleText} -mt-1.5`}>
+      <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10px] ${subtleText} -mt-1.5`}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
           <span>KDE density</span>
           {showTinn && <span>TINN triangle{stats.geometricValid ? '' : ' (prov.)'}</span>}
@@ -352,34 +356,34 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
           <span>Outliers</span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button type="button" onClick={onExportPng} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono ${isDarkMode ? 'border-slate-800 text-slate-400 hover:text-slate-100' : 'border-slate-200 text-slate-600 hover:text-slate-900'}`}>
+          <button type="button" onClick={onExportPng} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${isDarkMode ? 'border-slate-800 text-slate-400 hover:text-slate-100' : 'border-slate-200 text-slate-600 hover:text-slate-900'}`}>
             <Download className="w-3 h-3" /><span>PNG</span>
           </button>
-          <button type="button" onClick={onExportCsv} disabled={!hasData} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono disabled:opacity-40 ${isDarkMode ? 'border-slate-800 text-slate-400 hover:text-slate-100' : 'border-slate-200 text-slate-600 hover:text-slate-900'}`}>
+          <button type="button" onClick={onExportCsv} disabled={!hasData} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] disabled:opacity-40 ${isDarkMode ? 'border-slate-800 text-slate-400 hover:text-slate-100' : 'border-slate-200 text-slate-600 hover:text-slate-900'}`}>
             <FileSpreadsheet className="w-3 h-3" /><span>CSV</span>
           </button>
         </div>
       </div>
 
       <div className="flex flex-col gap-1 min-w-0">
-        <div ref={trendTitle} className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleText}`}>
+        <div ref={trendTitle} className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleText}`}>
           <span>Session {siMode === 'robust' ? 'Robust SI' : 'SI'} Trend (1 Hz)</span>
           {trendSummary.count >= 2 && (
-            <span>min {trendSummary.minSi} · mean {trendSummary.meanSi} · max {trendSummary.maxSi} · &lt;=100 {trendSummary.calmPct}%{trendDirLabel ? ` · ${trendDirLabel}` : ''}</span>
+            <span className="font-mono tabular-nums">min {trendSummary.minSi} · mean {trendSummary.meanSi} · max {trendSummary.maxSi} · &lt;=100 {trendSummary.calmPct}%{trendDirLabel ? ` · ${trendDirLabel}` : ''}</span>
           )}
         </div>
         <div
-          className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}
+          className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}
           onPointerMove={onTrendPointerMove}
           onPointerLeave={onTrendPointerLeave}
         >
-          <CanvasStage mode={frozenRr ? 'ondemand' : 'continuous'} maxFps={60} redrawKey={`${trendVersion}-${trendHoverVer}-${siMode}-${isDarkMode}-${Boolean(frozenRr)}`} onDraw={onTrendDraw} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Baevsky stress index smooth trend over this session" />
+          <CanvasStage mode={frozenRr ? 'ondemand' : 'continuous'} maxFps={60} redrawKey={`${trendVersion}-${trendHoverVer}-${siMode}-${isDarkMode}-${Boolean(frozenRr)}`} onDraw={onTrendDraw} isMinimized={isHidden} isPowered={isPowered} themed ariaLabel="Baevsky stress index smooth trend over this session" />
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 min-w-0">
-        <MetricReadout label="HTI" value={hasData ? stats.hti.toFixed(1) : '--'} provenance={directProvenance} sublabel={geoNote ?? (stats.hti >= 15 ? 'High dispersion' : 'Low dispersion')} accentColor={stats.geometricValid ? (isDarkMode ? '#38bdf8' : '#0284c7') : '#64748b'} isDarkMode={isDarkMode} />
-        <MetricReadout label="TINN" value={hasData ? Math.round(stats.tinn) : '--'} unit={hasData ? 'ms' : undefined} provenance={modelProvenance} sublabel={geoNote ?? `N ${Math.round(stats.tinnN)} to M ${Math.round(stats.tinnM)}`} accentColor={stats.geometricValid ? (isDarkMode ? '#fbbf24' : '#b45309') : '#64748b'} isDarkMode={isDarkMode} />
+        <MetricReadout label="HTI" value={hasData ? stats.hti.toFixed(1) : '--'} provenance={directProvenance} sublabel={geoNote ?? (stats.hti >= 15 ? 'High dispersion' : 'Low dispersion')} accentColor={stats.geometricValid ? chart.heart : chart.muted} isDarkMode={isDarkMode} />
+        <MetricReadout label="TINN" value={hasData ? Math.round(stats.tinn) : '--'} unit={hasData ? 'ms' : undefined} provenance={modelProvenance} sublabel={geoNote ?? `N ${Math.round(stats.tinnN)} to M ${Math.round(stats.tinnM)}`} accentColor={stats.geometricValid ? chart.heartSoft : chart.muted} isDarkMode={isDarkMode} />
         <MetricReadout label="Decay tau" value={hasData && stats.negExpDecayTauMs > 0 ? Math.round(stats.negExpDecayTauMs) : '--'} unit={hasData && stats.negExpDecayTauMs > 0 ? 'ms' : undefined} provenance={modelProvenance} sublabel={!hasData ? 'Warming up' : stats.bimodalFlag ? 'Bimodal flag' : 'Log-linear |dRR| fit'} isDarkMode={isDarkMode} />
         <MetricReadout label="Skewness" value={hasData ? `${stats.skewness >= 0 ? '+' : ''}${stats.skewness.toFixed(2)}` : '--'} provenance={directProvenance} sublabel={skewLabel} isDarkMode={isDarkMode} />
         <MetricReadout label="Kurtosis" value={hasData ? `${stats.kurtosis >= 0 ? '+' : ''}${stats.kurtosis.toFixed(2)}` : '--'} provenance={directProvenance} sublabel={kurtLabel} isDarkMode={isDarkMode} />
@@ -394,9 +398,9 @@ export const DistributionEmpiricalBento: React.FC<DistributionEmpiricalBentoProp
       )}
 
       <div className={`rounded-lg border p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0 ${panelBg}`}>
-        <MetricReadout label="Shannon Bin Entropy (H)" value={enrichment.shannonEntropyBits !== null ? enrichment.shannonEntropyBits.toFixed(2) : '--'} unit={enrichment.shannonEntropyBits !== null ? 'bits' : undefined} provenance={exploratoryProvenance} sublabel={enrichment.occupiedBins > 0 ? `${enrichment.occupiedBins} active ${binSize} ms bins` : 'Awaiting distribution density'} accentColor={isDarkMode ? '#38bdf8' : '#0284c7'} isDarkMode={isDarkMode} />
-        <MetricReadout label="State-Space Evenness" value={enrichment.evennessPct !== null ? enrichment.evennessPct.toFixed(0) : '--'} unit={enrichment.evennessPct !== null ? '%' : undefined} provenance={exploratoryProvenance} sublabel="H / log2(occupied bins)" accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'} isDarkMode={isDarkMode} />
-        <MetricReadout label="HR-Normalized Bandwidth" value={enrichment.relativeBandwidthPct !== null ? enrichment.relativeBandwidthPct.toFixed(1) : '--'} unit={enrichment.relativeBandwidthPct !== null ? '% Mo' : undefined} provenance={exploratoryProvenance} sublabel="95% span / modal RR" accentColor={isDarkMode ? '#34d399' : '#059669'} isDarkMode={isDarkMode} />
+        <MetricReadout label="Shannon Bin Entropy (H)" value={enrichment.shannonEntropyBits !== null ? enrichment.shannonEntropyBits.toFixed(2) : '--'} unit={enrichment.shannonEntropyBits !== null ? 'bits' : undefined} provenance={exploratoryProvenance} sublabel={enrichment.occupiedBins > 0 ? `${enrichment.occupiedBins} active ${binSize} ms bins` : 'Awaiting distribution density'} accentColor={chart.heart} isDarkMode={isDarkMode} />
+        <MetricReadout label="State-Space Evenness" value={enrichment.evennessPct !== null ? enrichment.evennessPct.toFixed(0) : '--'} unit={enrichment.evennessPct !== null ? '%' : undefined} provenance={exploratoryProvenance} sublabel="H / log2(occupied bins)" accentColor={chart.heartSoft} isDarkMode={isDarkMode} />
+        <MetricReadout label="HR-Normalized Bandwidth" value={enrichment.relativeBandwidthPct !== null ? enrichment.relativeBandwidthPct.toFixed(1) : '--'} unit={enrichment.relativeBandwidthPct !== null ? '% Mo' : undefined} provenance={exploratoryProvenance} sublabel="95% span / modal RR" accentColor={chart.heart} isDarkMode={isDarkMode} />
       </div>
 
       <DualLensPanel

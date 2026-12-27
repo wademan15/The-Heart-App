@@ -1,6 +1,7 @@
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import type { TakensState } from '../../../services/takensAnalytics.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export interface LorenzIntuitiveSummaryInput {
   ready: boolean;
@@ -202,31 +203,21 @@ export function drawLorenzClarityDialCanvas(
     isDarkMode: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { ctx, width: w, height: h } = frame;
+  const { pct, warmupPct, tierTone, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const cx = w / 2;
   const cy = h / 2;
   const r = Math.max(46, Math.min(w, h) * 0.39);
   const trackWidth = Math.max(9, r * 0.16);
 
   ctx.save();
-  // Subtle tilted orbital ring for 3D shape motif
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.35 + Math.sin(elapsed * 0.45) * 0.08);
-  ctx.beginPath();
-  ctx.ellipse(0, 0, r * 1.12, r * 0.44, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(56,189,248,0.18)' : 'rgba(2,132,199,0.16)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
-
   // Base circle track
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.9)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -234,20 +225,20 @@ export function drawLorenzClarityDialCanvas(
   const startAngle = -Math.PI / 2;
   const endAngle = startAngle + Math.PI * 2 * Math.max(0.02, progress);
 
+  const arcColor =
+    pct === null
+      ? c.muted
+      : tierTone === 'teal'
+        ? c.heart
+        : tierTone === 'sky'
+          ? c.heartSoft
+          : tierTone === 'amber'
+            ? c.attention
+            : c.muted;
+
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fbbf24' : '#f59e0b');
-  } else if (tierTone === 'sky') {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#38bdf8' : '#0284c7');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, startAngle, endAngle);
@@ -258,12 +249,12 @@ export function drawLorenzClarityDialCanvas(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.56)), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.08);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.145))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.145)), 'body', 600);
   ctx.fillText(pct !== null ? 'LOOP CLARITY' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }

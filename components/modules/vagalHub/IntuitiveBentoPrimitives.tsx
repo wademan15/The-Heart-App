@@ -159,17 +159,20 @@ export const IntuitiveBentoCard: React.FC<{
 };
 
 /**
- * One quiet line for a card's own score. It stays in the breath colour however high it reads and
- * turns gold only while the open instrument is at its goal (config/instrumentJourneys.ts).
+ * One quiet line for a card's own score. It stays in the breath colour however high it reads.
+ * Only a line that shows the journey's own number (showsJourney) turns gold, while the open
+ * instrument is at its goal (config/instrumentJourneys.ts).
  */
 export const SegmentedReserveBar: React.FC<{
   pct: number | null;
   isDarkMode: boolean;
   ariaLabel?: string;
-}> = ({ pct: livePct, isDarkMode, ariaLabel = 'Score' }) => {
+  showsJourney?: boolean;
+}> = ({ pct: livePct, isDarkMode, ariaLabel = 'Score', showsJourney = false }) => {
   const pct = useCalmReadout(livePct);
   const live = useInstrumentJourney().getLive();
-  const atGoal = live.atGoal && live.id === useContext(ModuleIdContext);
+  const id = useContext(ModuleIdContext);
+  const atGoal = showsJourney && live.atGoal && live.id === id;
   const palette = getActiveThemeCanvasPalette();
   return (
     <div

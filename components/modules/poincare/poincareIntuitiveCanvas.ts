@@ -2,6 +2,7 @@
  * Pure canvas & intuitive translation helpers for PoincareModule (Beat Scatter Map).
  * Zero React/DOM imports so unit tests run directly under Node.
  */
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export interface IntuitiveCloudShapeInfo {
   label: string;
@@ -166,7 +167,7 @@ export function buildPoincareIntuitiveCoachingLine(input: PoincareCoachInput): {
   }
   if (input.sd1Ms >= 18) {
     return {
-      text: 'Moderate beat flexibility. Longer, unhurried out-breaths widen the teal oval cleanly.',
+      text: 'Moderate beat flexibility. Longer, unhurried out-breaths widen the live oval cleanly.',
       tone: 'sky'
     };
   }
@@ -180,7 +181,7 @@ export function drawIntuitiveBeatCloudCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   hasSignal,
   hasLocal,
   meanRr,
@@ -192,10 +193,11 @@ export function drawIntuitiveBeatCloudCanvas({
   ellipseScale,
   trailWindow,
   breathPhaseLabel,
-  elapsed
+  elapsed: _elapsed
 }: IntuitiveCloudCanvasInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padL = 26;
   const padR = 26;
   const padT = 24;
@@ -204,17 +206,8 @@ export function drawIntuitiveBeatCloudCanvas({
   const originX = Math.floor((width - size) * 0.5);
   const originY = Math.floor(padT + (height - padT - padB - size) * 0.5);
 
-  const gridStroke = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
-  const frameStroke = isDarkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.16)';
-  const diagStroke = isDarkMode ? 'rgba(148,163,184,0.24)' : 'rgba(71,85,105,0.24)';
-  const textMuted = isDarkMode ? '#94a3b8' : '#475569';
-  const liveTeal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const liveTealFill = isDarkMode ? 'rgba(45,212,191,0.11)' : 'rgba(13,148,136,0.09)';
-  const refAmber = isDarkMode ? '#fbbf24' : '#d97706';
-  const headAmber = isDarkMode ? '#fbbf24' : '#d97706';
-
   // Soft grid lines
-  ctx.strokeStyle = gridStroke;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   for (let i = 1; i <= 3; i++) {
     const f = i / 4;
@@ -226,13 +219,13 @@ export function drawIntuitiveBeatCloudCanvas({
     ctx.stroke();
   }
 
-  ctx.strokeStyle = frameStroke;
+  ctx.strokeStyle = c.gridStrong;
   ctx.strokeRect(originX, originY, size, size);
 
   // Diagonal identity guide (steady speed)
   ctx.save();
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = diagStroke;
+  ctx.strokeStyle = c.gridStrong;
   ctx.beginPath();
   ctx.moveTo(originX, originY + size);
   ctx.lineTo(originX + size, originY);
@@ -240,8 +233,8 @@ export function drawIntuitiveBeatCloudCanvas({
   ctx.restore();
 
   // Plain corner orientation captions
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = textMuted;
+  setChartFont(ctx, 10, 'body', 600);
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'left';
   ctx.fillText('Faster beats', originX, originY + size + 16);
   ctx.textAlign = 'right';
@@ -249,8 +242,8 @@ export function drawIntuitiveBeatCloudCanvas({
 
   const validPairs = pairs.filter(p => p.valid);
   if (!hasSignal || validPairs.length < 3) {
-    ctx.fillStyle = textMuted;
-    ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       hasSignal ? 'Gathering steady heartbeats...' : 'Connect strap or start Demo mode',
@@ -279,13 +272,13 @@ export function drawIntuitiveBeatCloudCanvas({
   ctx.rect(originX, originY, size, size);
   ctx.clip();
 
-  // Optional saved calm baseline oval (amber dashed)
+  // Optional saved calm baseline oval (neutral dashed)
   if (reference) {
     ctx.save();
     ctx.translate(mapX(reference.meanRr), mapY(reference.meanRr));
     ctx.rotate(-Math.PI / 4);
     ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = refAmber;
+    ctx.strokeStyle = c.neutral;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.ellipse(
@@ -301,19 +294,18 @@ export function drawIntuitiveBeatCloudCanvas({
     ctx.restore();
   }
 
-  // Glowing live teal spread oval
+  // Live spread oval
   if (hasLocal) {
     const rx = Math.max(6, ((sd2 * ellipseScale) / span) * size);
     const ry = Math.max(6, ((sd1 * ellipseScale) / span) * size);
-    const breathPulse = 1 + 0.018 * Math.sin(elapsed * 2.2);
     ctx.save();
     ctx.translate(mapX(meanRr), mapY(meanRr));
     ctx.rotate(-Math.PI / 4);
-    ctx.fillStyle = liveTealFill;
-    ctx.strokeStyle = liveTeal;
+    ctx.fillStyle = fade(c.heart, c.isDark ? 0.11 : 0.09);
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx * breathPulse, ry * breathPulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -327,35 +319,36 @@ export function drawIntuitiveBeatCloudCanvas({
     const ageFrac = (i + 1) / Math.max(1, shown.length);
     const px = mapX(pt.x);
     const py = mapY(pt.y);
-    ctx.fillStyle = isDarkMode
-      ? `rgba(45, 212, 191, ${(0.18 + ageFrac * 0.65).toFixed(2)})`
-      : `rgba(13, 148, 136, ${(0.18 + ageFrac * 0.65).toFixed(2)})`;
+    ctx.fillStyle = fade(c.heart, 0.18 + ageFrac * 0.65);
     ctx.beginPath();
     ctx.arc(px, py, 2 + ageFrac * 1.4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Warm glowing cursor on newest beat pair
+  // Newest beat pair dot with surface outline and soft halo
   const latest = shown[shown.length - 1];
   const lx = mapX(latest.x);
   const ly = mapY(latest.y);
   const aura = ctx.createRadialGradient(lx, ly, 0, lx, ly, 12);
-  aura.addColorStop(0, headAmber);
-  aura.addColorStop(0.5, isDarkMode ? 'rgba(251,191,36,0.28)' : 'rgba(217,119,6,0.22)');
-  aura.addColorStop(1, 'rgba(0,0,0,0)');
+  aura.addColorStop(0, fade(c.heart, c.isDark ? 0.55 : 0.45));
+  aura.addColorStop(0.5, fade(c.heart, c.isDark ? 0.24 : 0.18));
+  aura.addColorStop(1, fade(c.heart, 0));
   ctx.fillStyle = aura;
   ctx.beginPath();
   ctx.arc(lx, ly, 12, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = headAmber;
+  ctx.fillStyle = c.heart;
   ctx.beginPath();
   ctx.arc(lx, ly, 3.6, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = c.surface;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
 
   if (breathPhaseLabel) {
-    ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = liveTeal;
+    setChartFont(ctx, 10, 'body', 600);
+    ctx.fillStyle = c.breathText;
     ctx.textAlign = 'left';
     ctx.fillText(breathPhaseLabel, originX + 8, originY + 15);
   }
@@ -363,14 +356,14 @@ export function drawIntuitiveBeatCloudCanvas({
   ctx.restore();
 
   // Top caption tags strictly above plot frame
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'left';
-  ctx.fillStyle = liveTeal;
+  ctx.fillStyle = c.heartText;
   ctx.fillText('Live Spread', originX, originY - 7);
 
   if (reference) {
     ctx.textAlign = 'right';
-    ctx.fillStyle = refAmber;
+    ctx.fillStyle = c.muted;
     ctx.fillText(referenceLabel, originX + size, originY - 7);
   }
   ctx.textAlign = 'left';
@@ -380,26 +373,24 @@ export function drawIntuitiveFlexSessionCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   sqiGated,
   trend,
   hoverRelX
 }: IntuitiveFlexWaveInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padL = 8;
   const padR = 8;
   const padT = 18;
   const padB = 6;
   const plotW = Math.max(24, width - padL - padR);
   const plotH = Math.max(18, height - padT - padB);
-  const lineCol = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const fillTop = isDarkMode ? 'rgba(45,212,191,0.24)' : 'rgba(13,148,136,0.16)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
 
   if (trend.length < 2) {
-    ctx.font = '11px ui-sans-serif, system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = muted;
+    setChartFont(ctx, 11, 'body', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'center';
     ctx.fillText(
       sqiGated
@@ -423,8 +414,8 @@ export function drawIntuitiveFlexSessionCanvas({
 
   // Fill
   const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  fillGrad.addColorStop(0, fillTop);
-  fillGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  fillGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.24 : 0.16));
+  fillGrad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   ctx.moveTo(pts[0].x, padT + plotH);
   for (let i = 0; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -434,7 +425,7 @@ export function drawIntuitiveFlexSessionCanvas({
   ctx.fill();
 
   // Stroke
-  ctx.strokeStyle = lineCol;
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -446,14 +437,14 @@ export function drawIntuitiveFlexSessionCanvas({
   if (hoverRelX != null && hoverRelX >= 0 && hoverRelX <= 1) {
     shownIdx = Math.max(0, Math.min(pts.length - 1, Math.round(hoverRelX * (pts.length - 1))));
     const hp = pts[shownIdx];
-    ctx.fillStyle = lineCol;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(hp.x, hp.y, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = lineCol;
+  setChartFont(ctx, 10, 'number', 600);
+  ctx.fillStyle = c.heartText;
   ctx.textAlign = 'left';
   ctx.fillText(`Flexibility wave · ${pts[shownIdx].pct}%`, padL, 12);
 }

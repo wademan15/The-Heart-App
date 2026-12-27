@@ -323,10 +323,10 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     howTo: {
       summary:
         'Turns every pair of heartbeats into a live cloud showing Beat Flexibility %, cloud shape, and slowing vs. speeding balance.',
-      target: 'Open teal oval matching or widening past your Saved Calm Oval',
+      target: 'Open live oval matching or widening past your Saved Calm Oval',
       steps: [
-        'Watch the Live Spread teal oval open outward as each breath gives your heart more beat-to-beat room.',
-        'Save a calm baseline to draw the amber dashed Saved Calm Oval behind your live rhythm.',
+        'Watch the Live Spread oval open outward as each breath gives your heart more beat-to-beat room.',
+        'Save a calm baseline to draw the dashed Saved Calm Oval behind your live rhythm.',
         'Slow 6-breaths/min exhales smoothly widen flexibility and tip the slowing-vs-speeding balance toward calm rest.'
       ]
     }
@@ -459,7 +459,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     shortTitle: 'Pattern Echoes',
     howTo: {
       summary: 'Pairs a Rhythm Echo Harmony dial and Flowing vs. Stuck meter with a smooth Rhythm Echo Weave tapestry.',
-      target: 'Parallel teal breathing stripes with few lingering blocks',
+      target: 'Parallel breathing stripes with few lingering blocks',
       steps: [
         'Spotlight All Echoes, Flowing Stripes, or Stuck Blocks directly from the top bar.',
         'Hover over any ribbon on the weave to see how many beats apart your rhythm matches.',

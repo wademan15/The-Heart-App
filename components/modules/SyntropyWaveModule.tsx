@@ -1,39 +1,16 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Waves,
-  BookmarkPlus,
-  Download,
-  Trash2,
-  Pause,
-  Play,
-  ChevronDown,
-  ChevronUp,
-  X,
-  FileJson,
-  RotateCcw,
-  Wind,
-  AlertTriangle,
-  ShieldCheck,
-  VolumeX
-} from 'lucide-react';
+import { Waves } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout,
-  ScienceLens
-} from '../shared/DualLensCard';
-import {
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import {
   glide,
   traceMonotoneSpline,
   traceMonotoneSplineReverse
 } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   ALPHA1_MIN_BEATS,
   ALPHA2_MIN_BEATS,
@@ -146,21 +123,20 @@ const STORAGE_KEY = 'heart_syntropy_horizon_v1';
 const COHERENT_PACE_BPM = 6.0;
 const COHERENT_INHALE_FRAC = 0.42;
 
-const REGIME_COLORS_DARK: Record<SyntropyRegime, string> = {
-  SYNTROPIC_ATTRACTOR: '#22d3ee',
-  BALANCED: '#34d399',
-  ENTROPIC_DISPERSION: '#fb7185',
-  RIGID_LOCK: '#f59e0b',
-  CALIBRATING: '#94a3b8'
-};
-
-const REGIME_COLORS_LIGHT: Record<SyntropyRegime, string> = {
-  SYNTROPIC_ATTRACTOR: '#0891b2',
-  BALANCED: '#059669',
-  ENTROPIC_DISPERSION: '#e11d48',
-  RIGID_LOCK: '#d97706',
-  CALIBRATING: '#64748b'
-};
+function regimeColorFor(regime: SyntropyRegime, c: ChartColors): string {
+  switch (regime) {
+    case 'SYNTROPIC_ATTRACTOR':
+    case 'BALANCED':
+      return c.heart;
+    case 'ENTROPIC_DISPERSION':
+      return c.heartSoft;
+    case 'RIGID_LOCK':
+      return c.attention;
+    case 'CALIBRATING':
+    default:
+      return c.muted;
+  }
+}
 
 const REGIME_LABELS: Record<ScienceLens, Record<SyntropyRegime, string>> = {
   INTUITIVE: {
@@ -474,6 +450,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
@@ -481,7 +458,6 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   const L = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
   const plain = globalLens === 'INTUITIVE';
   const regimeLabels = REGIME_LABELS[globalLens] ?? REGIME_LABELS.CLASSICAL;
-  const regimePalette = isDarkMode ? REGIME_COLORS_DARK : REGIME_COLORS_LIGHT;
 
   const [snapshots, setSnapshots] = useState<SyntropyHorizonEntry[]>(() => loadSavedSnapshots());
   const [isStill, setIsStill] = useState(false);
@@ -910,7 +886,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   }, [isPowered, isHidden, readBreathPacing]);
 
   const signalState = display.signalState;
-  const regimeColor = regimePalette[display.regime] ?? (isDarkMode ? '#94a3b8' : '#64748b');
+  const regimeColor = regimeColorFor(display.regime, chart);
   const beatCount = syntropy.beatCount ?? 0;
   const ready = syntropy.inputsReady;
   const warmingUp = !signalState.alpha2Ready;
@@ -1092,12 +1068,9 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   // ---- Stage 1: 60 fps Dual-Wave Interference Field + Time-Asymmetry Compass ----
   const drawInterference = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
-      const dark = isDarkMode;
-      ctx.clearRect(0, 0, width, height);
-      if (dark) {
-        ctx.fillStyle = '#070a10';
-        ctx.fillRect(0, 0, width, height);
-      }
+      const c = getChartColors();
+      ctx.fillStyle = c.surface;
+      ctx.fillRect(0, 0, width, height);
 
       const s = smoothRef.current;
       const v = visRef.current;
@@ -1146,15 +1119,13 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const convNorm = calibrating ? 0.12 : Math.max(0.08, v.conv / 100);
       const retNorm = calibrating ? 0.12 : Math.max(0.08, v.ret / 100);
 
-      const gridStroke = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.08)';
-      const sepStroke = dark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.14)';
-      const convRgb = dark ? '34, 211, 238' : '8, 145, 178';
-      const retRgb = dark ? '251, 113, 133' : '225, 29, 72';
-      const asymHex = dark ? '#fbbf24' : '#d97706';
-      const asymRgb = dark ? '251, 191, 36' : '217, 119, 6';
-      const sigRgb = dark ? '52, 211, 153' : '5, 150, 105';
-      const mutedInk = dark ? '#94a3b8' : '#475569';
-      const brightInk = dark ? '#e2e8f0' : '#0f172a';
+      const gridStroke = c.grid;
+      const sepStroke = c.gridStrong;
+      const convColor = c.heart;
+      const retColor = c.heartSoft;
+      const asymColor = c.neutral;
+      const mutedInk = c.muted;
+      const brightInk = c.ink;
 
       // Subtle axes in interference field
       ctx.strokeStyle = gridStroke;
@@ -1166,34 +1137,29 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.lineTo(cx, height - 16);
       ctx.stroke();
 
-      // Entropic (retarded / diverging) concentric rings drifting outward
-      const retRings = 5;
+      // Soft shells of light: diverging ones drift outward, converging ones draw in toward the core
       const outDrift = (v.travelPhase / (Math.PI * 2)) % 1;
-      for (let i = 0; i < retRings; i++) {
-        const p = (i + outDrift) / retRings;
+      const drawShell = (r: number, color: string, alpha: number) => {
+        const shell = ctx.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
+        shell.addColorStop(0, fade(color, 0));
+        shell.addColorStop(0.82, fade(color, alpha));
+        shell.addColorStop(1, fade(color, 0));
+        ctx.fillStyle = shell;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      const shells = 3;
+      const dim = noisy ? 0.45 : 1;
+      for (let i = 0; i < shells; i++) {
+        const p = (i + outDrift) / shells;
         const r = (0.22 + p * 0.78) * maxR * (1 + 0.025 * breath);
-        const alpha = (1 - p) * (0.08 + retNorm * (dark ? 0.34 : 0.38)) * (noisy ? 0.45 : 1);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${retRgb}, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([2 + retNorm * 5, 4 + retNorm * 7]);
-        ctx.stroke();
+        drawShell(r, retColor, Math.sin(Math.PI * p) * (0.05 + retNorm * 0.24) * dim);
       }
-      ctx.setLineDash([]);
-
-      // Syntropic (advanced / converging) rings drawing gently inward toward core
-      const convRings = 5;
-      const inDrift = (1 - outDrift) % 1;
-      for (let i = 0; i < convRings; i++) {
-        const p = (i + inDrift) / convRings;
+      for (let i = 0; i < shells; i++) {
+        const p = (i + ((1 - outDrift) % 1)) / shells;
         const r = Math.max(5, (0.18 + p * 0.82) * maxR * (1 - 0.05 * breath * convNorm));
-        const alpha = (0.1 + convNorm * (dark ? 0.44 : 0.48)) * (1 - p * 0.55) * (noisy ? 0.45 : 1);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${convRgb}, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 1.15 + convNorm * 0.85;
-        ctx.stroke();
+        drawShell(r, convColor, Math.sin(Math.PI * p) * (0.08 + convNorm * 0.34) * dim);
       }
 
       // Live equatorial standing dual-wave interference ribbon (zero allocations, monotone spline)
@@ -1228,25 +1194,21 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       // Retarded ghost wave
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, retY, WAVE_GRID_POINTS);
-      ctx.strokeStyle = `rgba(${retRgb}, ${(noisy ? 0.16 : 0.34).toFixed(2)})`;
+      ctx.strokeStyle = fade(retColor, noisy ? 0.16 : 0.34);
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
       // Converging advanced wave
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, convY, WAVE_GRID_POINTS);
-      ctx.strokeStyle = `rgba(${convRgb}, ${(noisy ? 0.22 : 0.48).toFixed(2)})`;
+      ctx.strokeStyle = fade(convColor, noisy ? 0.22 : 0.48);
       ctx.lineWidth = 1.3;
       ctx.stroke();
 
       // Net constructive interference wave
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, netY, WAVE_GRID_POINTS);
-      ctx.strokeStyle = noisy
-        ? `rgba(${asymRgb}, 0.55)`
-        : dark
-          ? 'rgba(226, 232, 240, 0.78)'
-          : 'rgba(15, 23, 42, 0.72)';
+      ctx.strokeStyle = noisy ? fade(c.attention, 0.55) : fade(c.ink, 0.78);
       ctx.lineWidth = 1.7;
       ctx.stroke();
 
@@ -1254,13 +1216,13 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const coreR = (7 + convNorm * 13) * (1 + 0.06 * breath);
       const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreR * 2.2);
       if (noisy) {
-        grad.addColorStop(0, `rgba(${asymRgb}, 0.45)`);
-        grad.addColorStop(0.55, `rgba(${asymRgb}, 0.14)`);
-        grad.addColorStop(1, `rgba(${asymRgb}, 0)`);
+        grad.addColorStop(0, fade(c.attention, 0.45));
+        grad.addColorStop(0.55, fade(c.attention, 0.14));
+        grad.addColorStop(1, fade(c.attention, 0));
       } else {
-        grad.addColorStop(0, `rgba(${convRgb}, ${(0.4 + convNorm * 0.48).toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(${convRgb}, 0.16)`);
-        grad.addColorStop(1, `rgba(${convRgb}, 0)`);
+        grad.addColorStop(0, fade(convColor, 0.4 + convNorm * 0.48));
+        grad.addColorStop(0.55, fade(convColor, 0.16));
+        grad.addColorStop(1, fade(convColor, 0));
       }
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -1268,16 +1230,17 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.fill();
 
       // Top-left live field annotations
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'left';
       if (noisy) {
-        ctx.fillStyle = asymHex;
+        setChartFont(ctx, 10, 'body', 500);
+        ctx.fillStyle = c.attentionText;
         ctx.fillText(
           plain ? 'Signal noise — holding steady' : `SQI gate (${sig.artifactPct}% artifacts)`,
           12,
           17
         );
       } else if (calibrating) {
+        setChartFont(ctx, 10, 'body', 500);
         ctx.fillStyle = mutedInk;
         const waitText = !sig.isSignalFresh
           ? plain
@@ -1288,9 +1251,10 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             : `Calibrating (${Math.min(liveBeats, CORE_MIN_BEATS)}/${CORE_MIN_BEATS} beats)`;
         ctx.fillText(waitText, 12, 17);
       } else {
-        ctx.fillStyle = `rgb(${convRgb})`;
+        setChartFont(ctx, 10, 'number', 500);
+        ctx.fillStyle = c.heartText;
         ctx.fillText(`${L.conv}: ${v.conv.toFixed(0)}%`, 12, 17);
-        ctx.fillStyle = `rgb(${retRgb})`;
+        ctx.fillStyle = c.heartSoftText;
         ctx.fillText(`${L.div}: ${v.ret.toFixed(0)}%`, 12, 31);
       }
 
@@ -1303,8 +1267,9 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             : bp.source === 'RESP_EST'
               ? `${plain ? 'Breath' : 'Resp'} ${bp.bpm.toFixed(1)}/m`
               : `${plain ? 'Calm' : 'Idle'} ${bp.bpm.toFixed(1)}/m`;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
-      ctx.fillStyle = mutedInk;
+      ctx.fillStyle = bp.source === 'PACER' ? c.breathText : mutedInk;
       ctx.fillText(paceTag, fieldW - 10, height - 10);
 
       // ---- Right panel: Time-Asymmetry Compass (Porta vs Guzik) ----
@@ -1321,24 +1286,27 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const rightCy = height * 0.52;
       const compassR = Math.max(24, Math.min(rightW * 0.36, height * 0.32));
 
-      // IAAFT significance glow halo when time irreversibility clears p < 0.05
+      // IAAFT significance ring when time irreversibility clears p < 0.05
       if (!calibrating && !noisy && syntropyRef.current.asymSignificant) {
+        ctx.save();
         ctx.beginPath();
         ctx.arc(rightCx, rightCy, compassR + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${sigRgb}, ${dark ? '0.45' : '0.55'})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = c.neutral;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.5;
         ctx.stroke();
+        ctx.restore();
       }
 
       ctx.beginPath();
       ctx.arc(rightCx, rightCy, compassR, 0, Math.PI * 2);
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.22)';
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(rightCx, rightCy, compassR * 0.5, 0, Math.PI * 2);
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.10)';
+      ctx.strokeStyle = gridStroke;
       ctx.stroke();
 
       ctx.beginPath();
@@ -1367,7 +1335,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
-          ctx.strokeStyle = `rgba(${asymRgb}, ${(0.08 + frac * 0.42).toFixed(3)})`;
+          ctx.strokeStyle = fade(asymColor, 0.08 + frac * 0.42);
           ctx.lineWidth = 1.2;
           ctx.stroke();
         }
@@ -1378,13 +1346,13 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
         ctx.beginPath();
         ctx.moveTo(rightCx, rightCy);
         ctx.lineTo(pt.x, pt.y);
-        ctx.strokeStyle = asymHex;
+        ctx.strokeStyle = asymColor;
         ctx.lineWidth = 2;
         ctx.stroke();
 
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = asymHex;
+        ctx.fillStyle = asymColor;
         ctx.fill();
       } else {
         ctx.beginPath();
@@ -1395,7 +1363,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       // Compass top header (fits cleanly inside right pane width)
       ctx.fillStyle = mutedInk;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       const asymTitle =
         ctx.measureText(L.asym).width <= rightW - 14 ? L.asym : L.asymShort;
@@ -1403,6 +1371,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       // Compass bottom caption (zero clipping across separator!)
       ctx.fillStyle = calibrating ? mutedInk : brightInk;
+      setChartFont(ctx, 10, calibrating ? 'body' : 'number', 500);
       const bottomCaption = calibrating
         ? !sig.isSignalFresh
           ? 'Awaiting data'
@@ -1416,18 +1385,15 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             : `P ${v.porta.toFixed(1)}% · G ${v.guzik.toFixed(1)}%`;
       ctx.fillText(bottomCaption, rightCx, height - 10);
     },
-    [isDarkMode, isStill, L, plain, readBreathPacing]
+    [isStill, L, plain, readBreathPacing]
   );
 
   // ---- Stage 2: 60 fps Fluid Session Trend Strip (Pre-cached Gaussian + Monotone Spline) ----
   const drawTrend = useCallback(
     ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-      const dark = isDarkMode;
-      ctx.clearRect(0, 0, width, height);
-      if (dark) {
-        ctx.fillStyle = '#070a10';
-        ctx.fillRect(0, 0, width, height);
-      }
+      const c = getChartColors();
+      ctx.fillStyle = c.surface;
+      ctx.fillRect(0, 0, width, height);
 
       const cache = trendCacheRef.current;
       const pts = trendRef.current;
@@ -1439,12 +1405,11 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const h = Math.max(16, height - padT - padB);
       trendRectRef.current = { padL, padR, width };
 
-      const axisInk = dark ? '#64748b' : '#475569';
-      const synHex = dark ? '#22d3ee' : '#0891b2';
-      const synRgb = dark ? '34, 211, 238' : '8, 145, 178';
-      const netStroke = dark ? 'rgba(251, 191, 36, 0.80)' : 'rgba(217, 119, 6, 0.85)';
+      const axisInk = c.muted;
+      const synColor = c.heart;
+      const netColor = c.neutral;
 
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       ctx.fillStyle = axisInk;
       ctx.textAlign = 'right';
       ctx.fillText('100', padL - 4, padT + 6);
@@ -1455,8 +1420,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       if (cache.count < 2) {
         ctx.textAlign = 'center';
-        ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         const emptyMsg = !signalStateRef.current.isSignalFresh
           ? plain
             ? 'Session trend starts once heartbeats arrive'
@@ -1475,15 +1440,15 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       // Subtle regime background ribbons
       for (let i = 0; i < pts.length - 1; i++) {
-        const col = regimePalette[pts[i].regime] ?? '#94a3b8';
-        ctx.fillStyle = `${col}${dark ? '16' : '14'}`;
+        const col = regimeColorFor(pts[i].regime, c);
+        ctx.fillStyle = fade(col, 0.085);
         const x0 = xOf(pts[i].t);
         const x1 = xOf(pts[i + 1].t);
         ctx.fillRect(x0, padT, Math.max(1, x1 - x0 + 0.5), h);
       }
 
       // Midline (Net = 0, Syntropy = 50%)
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.14)';
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, padT + h * 0.5);
@@ -1505,8 +1470,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       // Soft Syntropy area fill bounded by monotone spline
       const areaGrad = ctx.createLinearGradient(0, padT, 0, baseLineY);
-      areaGrad.addColorStop(0, `rgba(${synRgb}, ${dark ? '0.24' : '0.18'})`);
-      areaGrad.addColorStop(1, `rgba(${synRgb}, 0.01)`);
+      areaGrad.addColorStop(0, fade(synColor, c.isDark ? 0.24 : 0.18));
+      areaGrad.addColorStop(1, fade(synColor, 0));
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, synYs, n);
       traceMonotoneSplineReverse(ctx, xs, baseYs, n, true);
@@ -1517,14 +1482,14 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       // Net negentropy monotone spline
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, netYs, n);
-      ctx.strokeStyle = netStroke;
+      ctx.strokeStyle = netColor;
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
       // Syntropy index monotone spline
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, synYs, n);
-      ctx.strokeStyle = synHex;
+      ctx.strokeStyle = synColor;
       ctx.lineWidth = 1.85;
       ctx.stroke();
 
@@ -1533,7 +1498,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
         const sn = snapshots[i];
         if (sn.timestamp < t0 || sn.timestamp > cache.tMax) continue;
         const x = xOf(sn.timestamp);
-        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.45)' : 'rgba(15, 23, 42, 0.35)';
+        ctx.strokeStyle = c.neutral;
         ctx.setLineDash([2, 3]);
         ctx.beginPath();
         ctx.moveTo(x, padT);
@@ -1548,17 +1513,17 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const pulse = isStill ? 0 : 0.5 + 0.5 * Math.sin(elapsed * 3.2);
       ctx.beginPath();
       ctx.arc(headX, headY, 3.2 + pulse * 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${synRgb}, ${(0.22 + pulse * 0.2).toFixed(2)})`;
+      ctx.fillStyle = fade(synColor, 0.22 + pulse * 0.2);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(headX, headY, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = synHex;
+      ctx.fillStyle = synColor;
       ctx.fill();
 
       // Optional hover inspection crosshair
       if (hoverXRef.current !== null) {
         const hx = Math.max(padL, Math.min(padL + w, hoverXRef.current));
-        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.30)';
+        ctx.strokeStyle = c.cursor;
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1571,25 +1536,26 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       // Bottom axis labels with collision guard
       const mins = Math.max(1, Math.round(tSpan / 60000));
       const leftLabel = `${mins} min`;
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       ctx.fillStyle = axisInk;
       ctx.textAlign = 'left';
       ctx.fillText(leftLabel, padL, height - 4);
 
       const leftEnd = padL + ctx.measureText(leftLabel).width + 12;
+      setChartFont(ctx, 10, 'body', 500);
       const synLabelW = ctx.measureText(L.syn).width;
       const netLabel = `${L.net} ·`;
       const netLabelW = ctx.measureText(netLabel).width;
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = synHex;
+      ctx.fillStyle = c.heartText;
       ctx.fillText(L.syn, padL + w, height - 4);
       if (padL + w - synLabelW - 8 - netLabelW > leftEnd) {
-        ctx.fillStyle = netStroke;
+        ctx.fillStyle = netColor;
         ctx.fillText(netLabel, padL + w - synLabelW - 6, height - 4);
       }
     },
-    [isDarkMode, isStill, snapshots, L, plain, regimePalette]
+    [isStill, snapshots, L, plain]
   );
 
   const handleTrendPointerMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -1630,15 +1596,6 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   );
 
   const trendStats = trendCacheRef.current.stats;
-
-  // Theme-aware helper classes (full Dark + Light parity)
-  const cardBorder = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
-  const subtleBg = isDarkMode ? 'bg-slate-900/60' : 'bg-slate-50';
-  const btnNeutral = isDarkMode
-    ? 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-    : 'bg-white border-slate-200 text-slate-700 hover:text-slate-950 hover:border-slate-300';
-  const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const primaryText = isDarkMode ? 'text-slate-200' : 'text-slate-900';
 
   const warmupMilestones = [
     { label: plain ? 'Core' : 'Core', min: CORE_MIN_BEATS, met: beatCount >= CORE_MIN_BEATS },
@@ -1727,7 +1684,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       isDarkMode={isDarkMode}
       coachingPrefix={plain ? undefined : coaching.prefix}
       coachingCue={plain ? undefined : coaching.text}
-      coachingAccentColor={signalState.signalNoisy ? (isDarkMode ? '#fbbf24' : '#d97706') : regimeColor}
+      coachingAccentColor={signalState.signalNoisy ? chart.attention : regimeColor}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,
@@ -1749,18 +1706,18 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             accentColor={regimeColor}
           />
         ) : (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
             {signalState.signalNoisy ? (
               <HeaderStatusReadout
                 label="SQI"
                 value="Paused"
-                accentColor={isDarkMode ? '#fbbf24' : '#d97706'}
+                accentColor={chart.attention}
               />
             ) : display.regime === 'CALIBRATING' ? (
               <HeaderStatusReadout
                 label="Cal"
                 value={`${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS}`}
-                accentColor={isDarkMode ? '#94a3b8' : '#64748b'}
+                accentColor={chart.muted}
               />
             ) : (
               <>

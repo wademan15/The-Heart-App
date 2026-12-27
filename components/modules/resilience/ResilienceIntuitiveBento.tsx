@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildResilienceIntuitiveCoaching,
   computeResilienceIntuitiveSummary,
@@ -104,7 +105,8 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
         pct: summary.adaptabilityScorePct,
         warmupPct: quality.warmupPct,
         tierTone: summary.tierTone,
-        isDarkMode
+        isDarkMode,
+        atGoal: instrumentJourney.isAtGoal('resilience')
       });
     },
     [summary.adaptabilityScorePct, summary.tierTone, quality.warmupPct, isDarkMode]
@@ -288,6 +290,7 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
               maxFps={60}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel="Multi-scale adaptability percentage dial"
             />
           </div>
@@ -309,6 +312,7 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
           </div>
 
           <SegmentedReserveBar
+            showsJourney
             pct={summary.adaptabilityScorePct}
             isDarkMode={isDarkMode}
             ariaLabel="Multi-scale adaptability reserve gauge"
@@ -345,6 +349,7 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
                   maxFps={60}
                   isMinimized={isHidden}
                   isPowered={isPowered}
+                  themed
                   ariaLabel={
                     intuitiveView === 'HORIZON'
                       ? 'Five zoom level richness curve compared against random shuffled band'

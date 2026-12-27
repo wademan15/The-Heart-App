@@ -6,6 +6,7 @@ import type {
   RecurrenceQualityState,
   RecurrenceTrendPoint
 } from '../../../services/recurrenceDsp.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type RecurrenceEchoFilter = 'ALL' | 'DET' | 'LAM';
 
@@ -138,7 +139,7 @@ export function buildRecurrenceIntuitiveCoaching(args: {
   if (!quality.hasSignal) {
     return {
       tone: 'neutral',
-      text: 'Connect a strap or run demo mode to watch repeating breathing cycles weave smooth teal stripes.'
+      text: 'Connect a strap or run demo mode to watch repeating breathing cycles weave smooth rhythm stripes.'
     };
   }
   if (!summary.ready) {
@@ -156,13 +157,13 @@ export function buildRecurrenceIntuitiveCoaching(args: {
   if (summary.textureLabel === 'Flowing Breath Stripes') {
     return {
       tone: 'teal',
-      text: 'Parallel teal stripes show your heartbeat repeating smooth breathing waves without getting stuck.'
+      text: 'Parallel rhythm stripes show your heartbeat repeating smooth breathing waves without getting stuck.'
     };
   }
   if (pacerRunning) {
     return {
       tone: 'sky',
-      text: 'Stay with the 6/min Breath Guide — parallel teal stripes strengthen as each cycle matches the last.'
+      text: 'Stay with the 6/min Breath Guide, and parallel rhythm stripes strengthen as each cycle matches the last.'
     };
   }
   return {
@@ -181,9 +182,10 @@ export function drawRecurrenceHarmonyDialCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { pct, warmupPct, tierTone, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const cx = w / 2;
   const cy = h / 2;
   const r = Math.max(44, Math.min(w, h) * 0.41);
@@ -192,7 +194,7 @@ export function drawRecurrenceHarmonyDialCanvas(
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.9)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -200,17 +202,20 @@ export function drawRecurrenceHarmonyDialCanvas(
   const startAngle = -Math.PI / 2;
   const endAngle = startAngle + Math.PI * 2 * Math.max(0.02, progress);
 
+  const arcColor =
+    pct === null
+      ? c.muted
+      : tierTone === 'teal'
+        ? c.heart
+        : tierTone === 'sky'
+          ? c.heartSoft
+          : tierTone === 'amber'
+            ? c.attention
+            : c.muted;
+
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fbbf24' : '#f59e0b');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#38bdf8' : '#0284c7');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, startAngle, endAngle);
@@ -221,12 +226,12 @@ export function drawRecurrenceHarmonyDialCanvas(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.56)), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.08);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.14))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.14)), 'body', 600);
   ctx.fillText(pct !== null ? 'ECHO HARMONY' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }
@@ -248,9 +253,10 @@ export function drawRecurrenceEchoWeaveCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { result, filter, hoverCell, isDarkMode } = opts;
+  const { result, filter, hoverCell, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const padX = 28;
   const padT = 10;
   const padB = 26;
@@ -262,9 +268,9 @@ export function drawRecurrenceEchoWeaveCanvas(
   // Tapestry rounded container
   ctx.beginPath();
   ctx.roundRect(ox, oy, size, size, 12);
-  ctx.fillStyle = isDarkMode ? 'rgba(6,11,20,0.92)' : 'rgba(241,245,249,0.92)';
+  ctx.fillStyle = c.surface;
   ctx.fill();
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.65)' : 'rgba(148,163,184,0.55)';
+  ctx.strokeStyle = c.gridStrong;
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.clip();
@@ -273,8 +279,8 @@ export function drawRecurrenceEchoWeaveCanvas(
   const cells = result.cells;
   if (!result.ok || !cells || n < 2) {
     const maxTextW = Math.max(60, size - 24);
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-    ctx.font = '500 11.5px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11.5, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Weaving repeating', ox + size / 2, oy + size / 2 - 8, maxTextW);
@@ -287,17 +293,17 @@ export function drawRecurrenceEchoWeaveCanvas(
   const py = (j: number) => oy + size - ((j + 0.5) / n) * size;
   const cellPx = size / n;
 
-  // Soft amber laminar blocks (vertical runs)
+  // Soft lingering laminar blocks (vertical runs)
   if (filter === 'ALL' || filter === 'LAM') {
-    ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.42)' : 'rgba(217,119,6,0.38)';
+    ctx.strokeStyle = fade(c.heartSoft, 0.45);
     ctx.lineWidth = Math.max(1.8, cellPx * 1.15);
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       let runStart = -1;
       for (let j = 0; j <= n; j++) {
-        const c = j < n ? cells[i * n + j] : 0;
-        const hit = c === 3 || (filter === 'LAM' && c === 4);
+        const cellVal = j < n ? cells[i * n + j] : 0;
+        const hit = cellVal === 3 || (filter === 'LAM' && cellVal === 4);
         if (hit && runStart === -1) {
           runStart = j;
         } else if (!hit && runStart !== -1) {
@@ -312,10 +318,10 @@ export function drawRecurrenceEchoWeaveCanvas(
     ctx.stroke();
   }
 
-  // Smooth glowing teal/cyan diagonal breathing ribbons
+  // Smooth glowing diagonal breathing ribbons
   if (filter === 'ALL' || filter === 'DET') {
-    const diagGlow = isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.16)';
-    const diagCore = isDarkMode ? 'rgba(45,212,191,0.84)' : 'rgba(13,148,136,0.82)';
+    const diagGlow = fade(c.heart, 0.22);
+    const diagCore = fade(c.heart, 0.86);
 
     const traceDiagonals = () => {
       ctx.beginPath();
@@ -326,8 +332,8 @@ export function drawRecurrenceEchoWeaveCanvas(
         let runStart = -1;
         for (let i = iStart; i <= iEnd + 1; i++) {
           const j = i + d;
-          const c = i <= iEnd ? cells[i * n + j] : 0;
-          const hit = c === 2 || c === 4;
+          const cellVal = i <= iEnd ? cells[i * n + j] : 0;
+          const hit = cellVal === 2 || cellVal === 4;
           if (hit && runStart === -1) {
             runStart = i;
           } else if (!hit && runStart !== -1) {
@@ -359,17 +365,17 @@ export function drawRecurrenceEchoWeaveCanvas(
   ctx.beginPath();
   ctx.moveTo(ox, oy + size);
   ctx.lineTo(ox + size, oy);
-  ctx.strokeStyle = isDarkMode ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.4)';
+  ctx.strokeStyle = c.neutral;
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  // Hover highlight crosshair + glass tooltip
+  // Hover highlight crosshair + tooltip
   if (hoverCell && hoverCell.i >= 0 && hoverCell.j >= 0) {
     const hx = px(hoverCell.i);
     const hy = py(hoverCell.j);
     ctx.beginPath();
     ctx.arc(hx, hy, 5, 0, Math.PI * 2);
-    ctx.strokeStyle = isDarkMode ? '#f8fafc' : '#0f172a';
+    ctx.strokeStyle = c.ink;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -379,19 +385,19 @@ export function drawRecurrenceEchoWeaveCanvas(
         : hoverCell.lagBeats === 0
           ? 'Exact same heartbeat moment'
           : `${hoverCell.lagBeats} beats apart match closely`;
-    ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+    setChartFont(ctx, 10, 'body', 600);
     const tw = ctx.measureText(msg).width + 16;
     const th = 24;
     const bx = clamp(hx - tw / 2, ox + 6, ox + size - tw - 6);
     const by = hy > oy + size * 0.5 ? Math.max(oy + 6, hy - th - 10) : Math.min(oy + size - th - 6, hy + 10);
-    ctx.fillStyle = isDarkMode ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.96)';
-    ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.45)' : 'rgba(13,148,136,0.45)';
+    ctx.fillStyle = c.tipBg;
+    ctx.strokeStyle = c.tipBorder;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(bx, by, tw, th, 7);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(msg, bx + tw / 2, by + th / 2);
@@ -401,8 +407,8 @@ export function drawRecurrenceEchoWeaveCanvas(
 
   // Subtle plain axis captions
   ctx.save();
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillText('Recent Beats', ox + size / 2, oy + size + 8);
@@ -422,9 +428,10 @@ export function drawRecurrenceHarmonyTrendCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { trend, livePct, isDarkMode } = opts;
+  const { trend, livePct, isDarkMode: _isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const padL = 34;
   const padR = 18;
   const padT = 18;
@@ -434,8 +441,8 @@ export function drawRecurrenceHarmonyTrendCanvas(
 
   if (trend.length < 2) {
     ctx.save();
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-    ctx.font = '500 11.5px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11.5, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Collecting 5-minute Echo Harmony curve...', w / 2, h / 2);
@@ -451,9 +458,9 @@ export function drawRecurrenceHarmonyTrendCanvas(
   }));
 
   ctx.save();
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
-  ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.strokeStyle = c.grid;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (const tick of [0, 50, 100]) {
@@ -469,7 +476,7 @@ export function drawRecurrenceHarmonyTrendCanvas(
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.strokeStyle = isDarkMode ? '#2dd4bf' : '#0d9488';
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.stroke();
@@ -478,8 +485,8 @@ export function drawRecurrenceHarmonyTrendCanvas(
   ctx.lineTo(pts[0].x, padT + plotH);
   ctx.closePath();
   const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  fillGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.14)');
-  fillGrad.addColorStop(1, 'rgba(45,212,191,0.01)');
+  fillGrad.addColorStop(0, fade(c.heart, 0.2));
+  fillGrad.addColorStop(1, fade(c.heart, 0));
   ctx.fillStyle = fillGrad;
   ctx.fill();
 
@@ -487,12 +494,13 @@ export function drawRecurrenceHarmonyTrendCanvas(
     const last = pts[pts.length - 1];
     ctx.beginPath();
     ctx.arc(last.x, last.y, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkMode ? '#5eead4' : '#0f766e';
+    ctx.fillStyle = c.heart;
     ctx.fill();
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.fillText('Last 5 Minutes', padL + plotW / 2, h - 10);
   ctx.restore();
 }

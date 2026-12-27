@@ -300,6 +300,7 @@ export const LorenzIntuitiveBento: React.FC<LorenzIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[196px] sm:h-[212px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -371,6 +372,7 @@ export const LorenzIntuitiveBento: React.FC<LorenzIntuitiveBentoProps> = ({
                     onPointerLeave={on2DPointerLeave}
                   >
                     <CanvasStage
+                      themed
                       onDraw={onDraw2D}
                       mode="continuous"
                       maxFps={60}

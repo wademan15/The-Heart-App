@@ -780,7 +780,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#22d3ee",
     concept: {
       description: "Maps real nonlinear HRV complexity (DFA α1/α2, Sample Entropy, Lag-1 Mutual Information, Porta & Guzik Time Irreversibility) onto Luigi Fantappiè and Szent-Györgyi's dual-wave Syntropy vs. Entropy model.",
-      bullet: "Converging cyan waves indicate negentropic coherence; diverging rose waves indicate stochastic dispersion."
+      bullet: "Converging waves indicate negentropic coherence; diverging waves indicate stochastic dispersion."
     },
     system: {
       description: "Balances short-term predictive mutual information and 1/f fractal criticality (α1 ≈ 1.0) against entropic dispersion, with local Horizon Snapshot logging and CSV export.",
@@ -1892,7 +1892,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         ]
     },
     protocol: {
-        target: "Periodic Texture (Cyan Diagonals)",
+        target: "Periodic Texture (Long Diagonals)",
         description: "Breathe rhythmically to create diagonals. Avoid holding breath (blocks).",
         tips: [
             "Use the Breath Pacer.",

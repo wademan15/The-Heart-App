@@ -520,8 +520,8 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     accentColor: '#14b8a6',
     steps: [
       'Sit still. The map appears after about 39 beats and refreshes calmly every 5 seconds; the state label follows at about 100 beats.',
-      'Look for long cyan diagonal stripes during slow, even breathing. Read "DET vs surrogate" rather than raw DET: raw DET is near 90% even for random beats, so only the distance above the shuffled copies shows real order.',
-      'Amber and green blocks (high Laminarity, long Trapping Time) mean the rhythm is lingering or drifting instead of cycling.',
+      'Look for long diagonal stripes during slow, even breathing. Read "DET vs surrogate" rather than raw DET: raw DET is near 90% even for random beats, so only the distance above the shuffled copies shows real order.',
+      'Solid blocks (high Laminarity, long Trapping Time) mean the rhythm is lingering or drifting instead of cycling.',
       'Hover or tap any cell to compare two moments. Open Settings to change embedding, threshold mode, Theiler window or line minimums; "Kubios defaults" restores the standard.'
     ]
   },

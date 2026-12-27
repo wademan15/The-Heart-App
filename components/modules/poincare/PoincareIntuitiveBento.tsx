@@ -12,6 +12,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 import {
   buildPoincareIntuitiveCoachingLine,
   computeBeatFlexibilityPct,
@@ -114,6 +115,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
     validCount: stats.validCount
   });
   const s = getIntuitiveBentoSurface(isDarkMode);
+  const chart = useChartColors();
   const waveHoverRef = useRef<number | null>(null);
 
   const flexPct = computeBeatFlexibilityPct(sd1, hasLocal, hasSignal);
@@ -217,8 +219,8 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
               className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                 linkedPacerRunning
                   ? isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                    : 'border-teal-500 bg-teal-50 text-teal-800'
                   : isDarkMode
                     ? 'border-teal-500/60 bg-teal-950/60 text-teal-200 hover:bg-teal-900/60'
                     : 'border-teal-600/60 bg-teal-600 text-white hover:bg-teal-700'
@@ -382,7 +384,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
           {/* Session Flexibility Wave */}
           <div
             className={`w-full h-[90px] rounded-xl border overflow-hidden cursor-crosshair ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
             onPointerMove={e => {
               const r = e.currentTarget.getBoundingClientRect();
@@ -398,6 +400,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
               onDraw={handleDrawWave}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel="Session flexibility wave"
             />
           </div>
@@ -411,12 +414,12 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
           rightHeader={
             <div className="flex items-center gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1">
-                <span className={`w-2 h-2 rounded-full ${isDarkMode ? 'bg-teal-400' : 'bg-teal-600'}`} />
+                <span className="w-2 h-2 rounded-full" style={{ background: chart.heart }} />
                 <span className={s.subtleText}>Live</span>
               </span>
               {reference && (
                 <span className="inline-flex items-center gap-1">
-                  <span className={`w-2.5 h-0.5 border-t-2 border-dashed ${isDarkMode ? 'border-amber-400' : 'border-amber-600'}`} />
+                  <span className="w-2.5 h-0.5 border-t-2 border-dashed" style={{ borderColor: chart.neutral }} />
                   <span className={s.subtleText}>Saved calm</span>
                 </span>
               )}
@@ -426,7 +429,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
         >
           <div
             className={`w-full h-[296px] rounded-xl border overflow-hidden ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
             <CanvasStage
@@ -435,6 +438,7 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
               onDraw={handleDrawCloud}
               isMinimized={isHidden}
               isPowered={isPowered}
+              themed
               ariaLabel="Live beat-to-beat heartbeat cloud"
             />
           </div>
