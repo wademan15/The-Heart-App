@@ -1,0 +1,21 @@
+{
+  "name": "The HeART App",
+  "short_name": "HeART",
+  "description": "See, hear and train your heartbeat live from a Bluetooth heart strap, your camera or a built-in demo heart.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#130b08",
+  "theme_color": "#130b08",
+  "categories": ["health", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/screenshot-phone.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Home on a phone" },
+    { "src": "icons/screenshot-desktop.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Home on a computer" }
+  ]
+}
