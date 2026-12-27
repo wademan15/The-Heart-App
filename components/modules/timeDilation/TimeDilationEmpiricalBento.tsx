@@ -471,7 +471,7 @@ export const TimeDilationEmpiricalBento: React.FC<TimeDilationEmpiricalBentoProp
                 }`}
               >
                 <VolumeX size={13} className="shrink-0" />
-                <span>Global master mute is active -- all tones, chimes, and spoken prompts stay silent until unmuted.</span>
+                <span>Global master mute is active — all tones, chimes, and spoken prompts stay silent until unmuted.</span>
               </div>
             )}
 
@@ -686,8 +686,8 @@ export const TimeDilationEmpiricalBento: React.FC<TimeDilationEmpiricalBentoProp
             <AlertTriangle size={14} className="shrink-0" />
             <span className="min-w-0 flex-1 break-words">
               {isIntuitive
-                ? `Heartbeat signal is noisy (${signalState.artifactPct}% motion/noise) -- calm tagging and hardware saving are paused until the strap settles.`
-                : `SQI guard active (${epochRejected ? 'epoch rejected' : `artifact rate ${signalState.artifactPct}% > 20%`}) -- physiological sampling, cardiac-phase tagging, and hardware persistence are paused to prevent corrupted baselines.`}
+                ? `Heartbeat signal is noisy (${signalState.artifactPct}% motion/noise) — calm tagging and hardware saving are paused until the strap settles.`
+                : `SQI guard active (${epochRejected ? 'epoch rejected' : `artifact rate ${signalState.artifactPct}% > 20%`}) — physiological sampling, cardiac-phase tagging, and hardware persistence are paused to prevent corrupted baselines.`}
             </span>
           </div>
         )}
@@ -710,8 +710,8 @@ export const TimeDilationEmpiricalBento: React.FC<TimeDilationEmpiricalBentoProp
               <span className="break-words">
                 {pacerActive
                   ? isIntuitive
-                    ? `Central Breath Pacer is running${breathSnap?.rateBpm ? ` (${breathSnap.rateBpm.toFixed(1)}/min)` : ''} -- pause it before a blind test so breathing rhythm does not cue the clock.`
-                    : `Central Breath Pacer active${breathSnap?.rateBpm ? ` (${breathSnap.rateBpm.toFixed(1)} bpm)` : ''} -- external rhythmic pacing can confound unassisted interval production.`
+                    ? `Central Breath Pacer is running${breathSnap?.rateBpm ? ` (${breathSnap.rateBpm.toFixed(1)}/min)` : ''} — pause it before a blind test so breathing rhythm does not cue the clock.`
+                    : `Central Breath Pacer active${breathSnap?.rateBpm ? ` (${breathSnap.rateBpm.toFixed(1)} bpm)` : ''} — external rhythmic pacing can confound unassisted interval production.`
                   : isIntuitive
                     ? 'Want a calm comparison run? Use the central Breath Pacer for 1-2 minutes of slow breathing first.'
                     : 'Calm vs. Baseline A/B: prime high HRV coherence via the unified Breath Pacer, then pause it before blind capture.'}
@@ -774,10 +774,10 @@ export const TimeDilationEmpiricalBento: React.FC<TimeDilationEmpiricalBentoProp
             }`}
           >
             {isSimulating
-              ? 'Simulator active -- trials stay session-only and never overwrite Polar H10 hardware records.'
+              ? 'Simulator active — trials stay session-only and never overwrite Polar H10 hardware records.'
               : lastSaveBlockedNote
                 ? lastSaveBlockedNote
-                : 'Polar H10 disconnected -- trials run in session-only mode and will not persist to localStorage until live hardware is streaming.'}
+                : 'Polar H10 disconnected — trials run in session-only mode and will not persist to localStorage until live hardware is streaming.'}
           </div>
         )}
 

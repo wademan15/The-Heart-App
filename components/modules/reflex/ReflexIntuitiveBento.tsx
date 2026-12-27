@@ -287,6 +287,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Card: Live Action Coach */}
         <IntuitiveBentoCard
+          mobilePrimaryPicture
           title="Live action coach"
           caption={stepMeta.plainInstruction}
           rightHeader={
@@ -374,7 +375,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
                 {completedCount} of {INTUITIVE_REFLEX_STEPS.length} recorded
               </div>
               <div className={`mt-0.5 text-[11px] leading-snug ${s.subtleText}`}>
-                Educational wellness feedback only — retest on a rested morning if anything looks low.
+                Retest on a rested morning if anything looks low.
               </div>
             </div>
           </div>

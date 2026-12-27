@@ -157,13 +157,15 @@ export const TimeDilationIntuitiveBento: React.FC<TimeDilationIntuitiveBentoProp
                 <span>Start Time Check</span>
               </button>
             ) : runPhase === 'ACTIVE' ? (
-              <div className="inline-flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex max-sm:w-full flex-wrap items-center gap-1.5">
+                {/* Eyes are closed: on a phone this has to be found by feel */}
                 <button
                   type="button"
                   onClick={onRecordMark}
-                  className="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+                  className="max-sm:w-full max-sm:h-28 max-sm:text-base rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
                 >
-                  {drillMode === 'BLIND_INTERVAL' ? 'Mark Done (Space)' : 'Mark 10s Lap (Space)'}
+                  {drillMode === 'BLIND_INTERVAL' ? 'Mark Done' : 'Mark Lap'}
+                  <span className="max-sm:hidden font-normal"> (Space)</span>
                 </button>
                 <button
                   type="button"
@@ -479,7 +481,7 @@ export const TimeDilationIntuitiveBento: React.FC<TimeDilationIntuitiveBentoProp
               caption={
                 drillMode === 'BLIND_INTERVAL'
                   ? 'Above the line means time felt slower and wider; below means time flew by.'
-                  : 'Follow the smooth hand for 10 seconds, then close your eyes and tap Spacebar each lap.'
+                  : 'Follow the smooth hand for 10 seconds, then close your eyes and tap Mark Lap each time.'
               }
               rightHeader={
                 <span className={`text-[11px] font-medium tabular-nums ${isRunning ? (isDarkMode ? 'text-amber-300' : 'text-amber-700') : subtleText}`}>

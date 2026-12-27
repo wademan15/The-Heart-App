@@ -232,8 +232,8 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
         >
           <span className="font-medium leading-snug break-words min-w-0">
             {sqiGate.reason === 'EXCESSIVE_MOTION'
-              ? 'Thoracic motion artifact (>0.45 G dynamic RMS) -- standing-wave lock streaks, protocol sampling & PR persistence paused.'
-              : 'Signal quality gate active (>20% beat artifacts or epoch rejection) -- standing-wave streaks & record persistence paused until clean signal returns.'}
+              ? 'Thoracic motion artifact (>0.45 G dynamic RMS) — standing-wave lock streaks, protocol sampling & PR persistence paused.'
+              : 'Signal quality gate active (>20% beat artifacts or epoch rejection) — standing-wave streaks & record persistence paused until clean signal returns.'}
           </span>
           <span className="font-mono text-[10px] shrink-0">
             {sqiGate.reason === 'EXCESSIVE_MOTION'
@@ -267,7 +267,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               label={audioButtonLabel}
               accent={masterMuted ? 'rose' : 'emerald'}
               isDarkMode={isDarkMode}
-              title="Choose optional audio layers -- all audio stays silent until explicitly enabled"
+              title="Choose optional audio layers — all audio stays silent until explicitly enabled"
             />
 
             <ActionToggleButton
@@ -360,7 +360,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
               <span className={`font-semibold ${heading}`}>Opt-In Biofeedback Audio &amp; Halo</span>
               <span className={`text-[10px] leading-snug ${subtle}`}>
                 {masterMuted
-                  ? 'Global app master mute is active -- unmute app audio to hear binaural, voice, or chimes.'
+                  ? 'Global app master mute is active — unmute app audio to hear binaural, voice, or chimes.'
                   : 'All audio layers start silent on load. Enable only the cues you want for eyes-closed practice.'}
               </span>
             </div>
@@ -922,7 +922,7 @@ export const BentovEmpiricalBento: React.FC<BentovEmpiricalBentoProps> = ({
       >
         <ShieldAlert size={14} className={`shrink-0 mt-0.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`} />
         <span className="min-w-0 break-words">
-          Practice note: Exhale-pauses are strictly capped at 10-20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model -- not a medical diagnostic tool.
+          Practice note: Exhale-pauses are strictly capped at 10-20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model — not a medical diagnostic tool.
         </span>
       </div>
 

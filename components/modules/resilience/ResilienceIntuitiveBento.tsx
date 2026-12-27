@@ -174,7 +174,7 @@ export const ResilienceIntuitiveBento: React.FC<ResilienceIntuitiveBentoProps> =
         primary={
           <>
             {canDrivePacer && (
-              <button
+              <button data-breath-twin="true"
                 type="button"
                 onClick={onTogglePacer}
                 className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${

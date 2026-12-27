@@ -423,7 +423,7 @@ export const HvmbEmpiricalBento: React.FC<HvmbEmpiricalBentoProps> = ({
             label={audioButtonLabel}
             accent={masterMuted ? 'rose' : 'emerald'}
             isDarkMode={isDarkMode}
-            title="Opt-in S1/S2 valve sound & stage walkthrough -- silent by default"
+            title="Opt-in S1/S2 valve sound & stage walkthrough — silent by default"
           />
 
           <ActionToggleButton
@@ -450,7 +450,7 @@ export const HvmbEmpiricalBento: React.FC<HvmbEmpiricalBentoProps> = ({
             <span className={`font-semibold leading-snug break-words ${strongText}`}>{copy.audioTitle}</span>
             <span className={`text-[10px] leading-snug break-words ${mutedText}`}>
               {masterMuted
-                ? 'Global app master mute is active -- unmute app audio to hear valve cadence or voice notes.'
+                ? 'Global app master mute is active — unmute app audio to hear valve cadence or voice notes.'
                 : 'All audio stays off by default. Suspends cleanly when minimized, hidden, or powered off.'}
             </span>
           </div>

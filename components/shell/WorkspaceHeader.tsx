@@ -806,20 +806,24 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 {bpmValue} <span className="text-[10.5px] text-slate-500 font-normal">BPM</span>
               </span>
               {statusBadge}
-              <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
-              <span
-                className={
-                  showCoherence && coherenceScore >= 70
-                    ? isDarkMode
-                      ? 'text-emerald-400 font-semibold'
-                      : 'text-emerald-700 font-semibold'
-                    : isDarkMode
-                      ? 'text-slate-300'
-                      : 'text-slate-700'
-                }
-              >
-                {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
-              </span>
+              {!isIntuitive && (
+                <>
+                  <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+                  <span
+                    className={
+                      showCoherence && coherenceScore >= 70
+                        ? isDarkMode
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-emerald-700 font-semibold'
+                        : isDarkMode
+                          ? 'text-slate-300'
+                          : 'text-slate-700'
+                    }
+                  >
+                    Coh {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
+                  </span>
+                </>
+              )}
             </div>
 
             <div

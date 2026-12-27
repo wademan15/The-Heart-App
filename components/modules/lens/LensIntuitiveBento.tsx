@@ -226,7 +226,7 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
         coaching={coach}
         primary={
           pacerLinkAvailable ? (
-            <button
+            <button data-breath-twin="true"
               type="button"
               onClick={onTogglePacer}
               className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${

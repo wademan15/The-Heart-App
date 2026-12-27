@@ -220,7 +220,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
         primary={
           <>
             {canLinkPacer && (
-              <button type="button" onClick={onToggleBreathPacer} className={pacerRunningNow ? btnCls : primaryBtnCls}>
+              <button data-breath-twin="true" type="button" onClick={onToggleBreathPacer} className={pacerRunningNow ? btnCls : primaryBtnCls}>
                 {pacerRunningNow ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
                 {pacerRunningNow
                   ? `Stop Guide${activeBreathBpm ? ` (${activeBreathBpm.toFixed(1)}/m)` : ''}`
@@ -370,7 +370,7 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
                   Main Heart Wave
                 </span>
                 {canLinkPacer && (
-                  <button
+                  <button data-breath-twin="true"
                     type="button"
                     onClick={onToggleBreathPacer}
                     className={`text-[11px] font-semibold hover:underline whitespace-nowrap shrink-0 ${

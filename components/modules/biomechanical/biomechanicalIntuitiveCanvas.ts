@@ -183,7 +183,7 @@ export function buildBiomechanicalIntuitiveCoaching(args: {
   if (!referenced) {
     return {
       tone: 'sky',
-      text: 'Sit how you want to rest, then tap Set Upright in the top bar to save your center.'
+      text: 'Sit how you want to rest, then tap Set Upright to save your center.'
     };
   }
   return {
