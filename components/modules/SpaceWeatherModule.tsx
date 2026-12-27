@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { moduleAudioFocus } from '../../services/moduleAudioFocus';
 import { Globe } from 'lucide-react';
 import type { AlphaMetrics, BreathPhase, SpectralMetrics } from '../../types';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
@@ -1052,6 +1053,15 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
       }),
     [kp, s?.source, s?.fetchedAt, now, guard.reason, guard.warmupRemainingSec]
   );
+
+  // The day's measured field colors this instrument's sound; the outlook and the simulator never do
+  useEffect(() => {
+    if (kp === null || isSimWeather || !isPowered) return;
+    const push = () => moduleAudioFocus.pushModuleModulation('space_weather', { geomagneticKpNorm: kp / 9 });
+    push();
+    const timer = window.setInterval(push, 2000);
+    return () => window.clearInterval(timer);
+  }, [kp, isSimWeather, isPowered]);
 
   return (
     <ModuleWrapper

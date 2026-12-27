@@ -307,7 +307,7 @@ export function resolveLinkedBreathPacer(params: {
   const { bridgeSnap, isPacerRunning, pacerState, breathConfig } = params;
 
   if (bridgeSnap && bridgeSnap.isRunning && Number.isFinite(bridgeSnap.orbScale)) {
-    const volume01 = clamp((bridgeSnap.orbScale - 0.30) / 0.70, 0, 1);
+    const volume01 = clamp((bridgeSnap.orbScale - 0.28) / 0.72, 0, 1);
     let rateBpm = 0;
     if (
       typeof bridgeSnap.rateBpm === 'number' &&

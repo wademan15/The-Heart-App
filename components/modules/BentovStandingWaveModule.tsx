@@ -1962,6 +1962,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
+      journeyValue={telemetryStatus.longestSessionStreakSec > 0 ? Math.round(telemetryStatus.longestSessionStreakSec) : null}
       headerContent={
         <HeaderStatusReadout
           value={

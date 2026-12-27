@@ -1,7 +1,12 @@
 import React, { useCallback, useContext, useEffect, useId, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, X } from 'lucide-react';
-import { EmbeddedInSuiteContext, ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
+import { Check, ChevronDown, Info, X } from 'lucide-react';
+import {
+  EmbeddedInSuiteContext,
+  ModuleFocusContext,
+  ModuleWrapper,
+  SuiteHeaderTitleSlotContext
+} from '../ModuleWrapper';
 import { GlobalLensContext, LensText, pickLens } from '../shared/lens';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import {
@@ -78,6 +83,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId, setFocusedModuleId } = useContext(ModuleFocusContext);
+  const titleSlot = useContext(SuiteHeaderTitleSlotContext);
   const resolvedTab = tabs.find(t => t.id === activeTabId) || tabs[0];
   const resolvedIndex = Math.max(
     0,
@@ -124,7 +130,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [pickerOpen]);
 
-  // Return focus to the mobile picker button after choice, Escape, or outside tap
+  // Return focus to the picker button after choice, Escape, or outside tap
   useEffect(() => {
     if (pickerState.returnFocusSeq === lastFocusSeqRef.current) return;
     lastFocusSeqRef.current = pickerState.returnFocusSeq;
@@ -134,6 +140,34 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
     });
     return () => window.cancelAnimationFrame(rafId);
   }, [pickerState.returnFocusSeq]);
+
+  const pickerButton = (
+    <button
+      ref={pickerTriggerRef}
+      type="button"
+      data-suite-picker="true"
+      data-suite-label={suiteAriaLabel}
+      aria-haspopup="dialog"
+      aria-expanded={pickerOpen}
+      aria-controls={pickerOpen ? pickerDialogId : undefined}
+      aria-label={pickerButtonText}
+      title={`${suiteTitleLabel}: ${tabs.length} instruments`}
+      onClick={() => dispatchPicker({ type: 'TOGGLE' })}
+      className={`min-h-[40px] rounded-lg text-left inline-flex items-center gap-1.5 min-w-0 max-w-full transition-colors ${
+        isDarkMode ? 'text-slate-100 hover:bg-white/5' : 'text-slate-900 hover:bg-slate-900/5'
+      }`}
+    >
+      <span className="heart-instrument-title text-[15px] sm:text-[17px] font-semibold tracking-tight leading-tight line-clamp-2 break-words min-w-0">
+        {activeTabLabel}
+      </span>
+      <ChevronDown
+        size={16}
+        aria-hidden="true"
+        className={`shrink-0 opacity-70 transition-transform ${pickerOpen ? 'rotate-180' : ''}`}
+      />
+      <span className="sr-only">{`, ${resolvedIndex + 1} of ${tabs.length}`}</span>
+    </button>
+  );
 
   return (
     <ModuleWrapper
@@ -158,86 +192,15 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
       isDarkMode={isDarkMode}
     >
       <div className="flex flex-col gap-2 sm:gap-3 min-w-0">
-        {topBanner && <div className="min-w-0 order-3 sm:order-none">{topBanner}</div>}
+        {topBanner && <div className="min-w-0 order-3">{topBanner}</div>}
 
-        {/* Phone (<sm): single instrument picker button opening a portaled list */}
-        <button
-          ref={pickerTriggerRef}
-          type="button"
-          data-suite-picker="true"
-          data-suite-label={suiteAriaLabel}
-          aria-haspopup="dialog"
-          aria-expanded={pickerOpen}
-          aria-controls={pickerOpen ? pickerDialogId : undefined}
-          onClick={() => dispatchPicker({ type: 'TOGGLE' })}
-          className={`sm:hidden order-1 w-full min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 min-w-0 transition-colors ${
-            isDarkMode
-              ? 'border-cyan-500/40 bg-slate-900/75 text-slate-100 hover:border-cyan-400/60'
-              : 'border-cyan-500/55 bg-white text-slate-900 hover:border-cyan-600'
-          }`}
-        >
-          <span className="text-[13px] font-semibold leading-snug truncate min-w-0">
-            {pickerButtonText}
-          </span>
-          <ChevronDown
-            size={16}
-            aria-hidden="true"
-            className={`shrink-0 transition-transform ${pickerOpen ? 'rotate-180' : ''}`}
-          />
-        </button>
-
-        {/* Tablet/Desktop (sm+): full suite tablist */}
-        <div
-          role="tablist"
-          aria-label={suiteAriaLabel}
-          className={`hidden sm:flex flex-wrap items-center gap-1.5 pb-2 border-b ${
-            isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-          }`}
-        >
-          {tabs.map(tab => {
-            const active = resolvedTab?.id === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                data-suite-tab-id={tab.id}
-                aria-selected={active}
-                onClick={() => onSelectTab(tab.id)}
-                className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 max-w-full ${
-                  active
-                    ? isDarkMode
-                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
-                    : isDarkMode
-                      ? 'border-slate-800/80 bg-slate-900/50 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                <span>{resolveLabel(tab.label)}</span>
-                {tab.badge && (
-                  <span
-                    className={`hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                      active
-                        ? isDarkMode
-                          ? 'bg-cyan-500/20 text-cyan-300'
-                          : 'bg-cyan-100 text-cyan-800'
-                        : isDarkMode
-                          ? 'bg-slate-800 text-slate-400'
-                          : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {/* The instrument's name is the title, and opens the list of its suite. On a Lab page
+            it sits in the page's one title row; anywhere else it heads this card. */}
+        {titleSlot ? createPortal(pickerButton, titleSlot) : pickerButton}
 
         {/* Active Sub-Instrument Viewport */}
         {resolvedTab && (
-          <div role="tabpanel" className="min-w-0 flex flex-col gap-2.5 sm:gap-3 order-2 sm:order-none">
+          <div role="tabpanel" className="min-w-0 flex flex-col gap-2.5 sm:gap-3 order-2">
             {isTabFocusedInOverlay ? (
               <div
                 className={`rounded-xl border p-6 text-center text-xs font-mono flex flex-col items-center gap-2 ${
@@ -258,7 +221,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
             ) : (
               <EmbeddedInSuiteContext.Provider value={true}>
                 <div
-                  className="rounded-xl border overflow-hidden min-w-0 heart-inner-well border-[rgb(var(--ht-border-rgb)/0.65)]"
+                  className={titleSlot ? 'min-w-0' : 'rounded-xl border overflow-hidden min-w-0 heart-inner-well border-[rgb(var(--ht-border-rgb)/0.65)]'}
                 >
                   {resolvedTab.render()}
                 </div>
@@ -272,7 +235,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
         )}
       </div>
 
-      {/* Portaled mobile suite instrument picker (never clipped by card overflow) */}
+      {/* Portaled suite instrument picker (never clipped by card overflow) */}
       {pickerOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -307,6 +270,22 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                     {`${tabs.length} instruments`}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatchPicker({ type: 'CLOSE' });
+                    onOpenInfo();
+                  }}
+                  aria-label={`About ${suiteTitleLabel}`}
+                  title={`About ${suiteTitleLabel}`}
+                  className={`h-10 w-10 ml-auto rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors ${
+                    isDarkMode
+                      ? 'border-slate-700 text-slate-300 hover:text-white'
+                      : 'border-slate-200 text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <Info size={16} />
+                </button>
                 <button
                   type="button"
                   onClick={() => dispatchPicker({ type: 'CLOSE' })}

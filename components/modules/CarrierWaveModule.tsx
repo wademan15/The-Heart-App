@@ -356,7 +356,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   } | null => {
     const snap = breathSessionBridge.getSnapshot();
     if (snap && snap.isRunning && Number.isFinite(snap.orbScale)) {
-      const volume = Math.max(0, Math.min(1, (snap.orbScale - 0.3) / 0.7));
+      const volume = Math.max(0, Math.min(1, (snap.orbScale - 0.28) / 0.72));
       let rateBpm = 0;
       if (typeof snap.rateBpm === 'number' && Number.isFinite(snap.rateBpm) && snap.rateBpm > 0) {
         rateBpm = snap.rateBpm;

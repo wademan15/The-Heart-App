@@ -247,7 +247,9 @@ function dayNumberFromKey(dateKey: string): number {
 
 export function computeRhythmPath(
   entries: CalmPracticeEntry[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  /** Days with a saved instrument visit. A day counts once, whatever was done on it. */
+  instrumentDayKeys: readonly string[] = []
 ): RhythmPathSummary {
   const realEntries = entries.filter(e => e.source !== 'demo');
   const todayNum = dayNumberFromKey(toDateKey(nowMs));
@@ -255,6 +257,8 @@ export function computeRhythmPath(
   for (const e of realEntries) {
     activeDayNums.add(dayNumberFromKey(e.dateKey || toDateKey(e.timestamp)));
   }
+
+  for (const key of instrumentDayKeys) activeDayNums.add(dayNumberFromKey(key));
 
   let activeDays7d = 0;
   let activeDays14d = 0;
@@ -304,7 +308,7 @@ export function computeRhythmPath(
   const statusLabel: RhythmPathSummary['statusLabel'] =
     chainDays >= 3 || activeDays7d >= 4
       ? 'Steady Momentum'
-      : activeDays7d >= 1 || realEntries.length > 0
+      : activeDays7d >= 1 || activeDayNums.size > 0
         ? 'Building Rhythm'
         : 'Ready Whenever You Are';
 

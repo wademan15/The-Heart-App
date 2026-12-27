@@ -1305,6 +1305,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       }}
       subtitle={subtitle}
       icon={<RefreshCcw className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />}
+      journeyValue={hasEpisodeNow && m?.elasticity != null && !quality.isCalibrating ? m.elasticity * 100 : null}
       headerContent={
         <HeaderStatusReadout
           label={

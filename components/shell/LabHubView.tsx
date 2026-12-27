@@ -1,10 +1,15 @@
 import React from 'react';
-import { ArrowLeft, Headphones, Info, LayoutGrid, Rows3, Search, VolumeX } from 'lucide-react';
+import { ArrowLeft, Headphones, LayoutGrid, Rows3, Search, VolumeX } from 'lucide-react';
 import { CHAPTER_META, MODULE_MAP } from '../../config/moduleCatalog';
 import { INSTRUMENT_MAP, LAB_INSTRUMENT_COUNT, LAB_SUITE_COUNT } from '../../config/instrumentMap';
 import { type ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import { moduleAudioEngine, type ModuleAudioState } from '../../services/moduleAudioEngine';
-import { SuiteHeaderActionsSlotContext, SuitePageContext } from '../ModuleWrapper';
+import {
+  SuiteHeaderActionsSlotContext,
+  SuiteHeaderReadoutSlotContext,
+  SuiteHeaderTitleSlotContext,
+  SuitePageContext
+} from '../ModuleWrapper';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { useCalmReadout } from '../../hooks/useCalmReadout';
 
@@ -12,7 +17,8 @@ import { useCalmReadout } from '../../hooks/useCalmReadout';
  * Lab answers one question: which instrument do I want?
  *  - Suites: the ten suites, each opening as one page with its instruments as tabs.
  *  - All instruments: every instrument on one long page, grouped by chapter.
- * An open suite has one header: Back, the suite name, and its guide.
+ * An open instrument has one title row, like Home: Back, its name (which opens the list of
+ * its suite), one live number, and its controls. The live picture comes right after.
  */
 export type LabSubView = 'suites' | 'all44';
 
@@ -25,7 +31,6 @@ export interface LabHubViewProps {
   isDarkMode: boolean;
   primaryColor: string;
   onOpenSearch: () => void;
-  onOpenSuiteInfo: (id: ConsolidatedSuiteId) => void;
   gridMode: 'bento' | 'stack';
   onToggleGridMode: () => void;
   activeModuleIds: string[];
@@ -44,7 +49,6 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   isDarkMode,
   primaryColor,
   onOpenSearch,
-  onOpenSuiteInfo,
   gridMode,
   onToggleGridMode,
   activeModuleIds,
@@ -56,7 +60,9 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   const isIntuitive = globalLens === 'INTUITIVE';
   const suiteMetrics = useCalmReadout(liveSuiteMetrics);
   const [audioState, setAudioState] = React.useState<ModuleAudioState>(() => moduleAudioEngine.getState());
-  const [mobileActionsSlot, setMobileActionsSlot] = React.useState<HTMLDivElement | null>(null);
+  const [titleSlot, setTitleSlot] = React.useState<HTMLDivElement | null>(null);
+  const [readoutSlot, setReadoutSlot] = React.useState<HTMLDivElement | null>(null);
+  const [actionsSlot, setActionsSlot] = React.useState<HTMLDivElement | null>(null);
 
   React.useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
 
@@ -72,50 +78,49 @@ export const LabHubView: React.FC<LabHubViewProps> = ({
   if (selectedSuiteId) {
     const suite = INSTRUMENT_MAP.find(s => s.id === selectedSuiteId);
     const displayTitle = suite ? (isIntuitive ? suite.intuitiveTitle : suite.title) : selectedSuiteId;
-    const displaySubtitle = suite ? (isIntuitive ? suite.intuitiveSubtitle : suite.subtitle) : '';
 
     return (
-      <div className="max-w-[1320px] w-full mx-auto space-y-2.5 min-w-0">
-        {/* The one suite header: Back, name, open-instrument actions (mobile) or suite info (sm+) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => onSelectSuite(null)}
-            className={`h-10 px-2.5 sm:px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors ${btnCls}`}
+      <div className="max-w-[1320px] w-full mx-auto min-w-0">
+        <h1 className="sr-only">{displayTitle}</h1>
+        <div className={`rounded-2xl border overflow-hidden min-w-0 ${surfaceCls}`}>
+          <div
+            data-instrument-title-row="true"
+            className="flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-1.5 sm:py-2 border-b border-[rgb(var(--ht-border-rgb)/0.55)] min-w-0"
           >
-            <ArrowLeft size={14} />
-            <span>Lab</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onSelectSuite(null)}
+              aria-label="Back to Lab"
+              title="Back to Lab"
+              className={`h-10 w-10 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors ${btnCls}`}
+            >
+              <ArrowLeft size={15} />
+            </button>
 
-          <div className="min-w-0 flex-1">
-            <h1 className={`text-[13px] sm:text-base font-semibold leading-tight line-clamp-2 break-words ${titleCls}`}>{displayTitle}</h1>
-            {displaySubtitle && (
-              <p className={`hidden md:block text-xs leading-snug truncate ${mutedCls}`}>{displaySubtitle}</p>
-            )}
+            <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-3">
+              <div ref={setTitleSlot} data-instrument-title-slot="true" className="min-w-0 flex" />
+              <div
+                ref={setReadoutSlot}
+                data-instrument-readout-slot="true"
+                className="min-w-0 overflow-hidden empty:hidden flex items-center gap-2.5 max-sm:-mt-1 max-sm:pb-1"
+              />
+            </div>
+
+            <div ref={setActionsSlot} data-instrument-actions-slot="true" className="flex items-center gap-1.5 shrink-0" />
           </div>
 
-          <div
-            ref={setMobileActionsSlot}
-            data-suite-mobile-actions="true"
-            className="flex sm:hidden items-center gap-1 shrink-0"
-          />
-
-          <button
-            type="button"
-            onClick={() => onOpenSuiteInfo(selectedSuiteId)}
-            aria-label={`About ${displayTitle}`}
-            title={`About ${displayTitle}`}
-            className={`hidden sm:inline-flex h-10 w-10 rounded-lg border items-center justify-center shrink-0 transition-colors ${btnCls}`}
-          >
-            <Info size={15} />
-          </button>
+          <SuitePageContext.Provider value={true}>
+            <SuiteHeaderTitleSlotContext.Provider value={titleSlot}>
+              <SuiteHeaderReadoutSlotContext.Provider value={readoutSlot}>
+                <SuiteHeaderActionsSlotContext.Provider value={actionsSlot}>
+                  {titleSlot && readoutSlot && actionsSlot && (
+                    <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
+                  )}
+                </SuiteHeaderActionsSlotContext.Provider>
+              </SuiteHeaderReadoutSlotContext.Provider>
+            </SuiteHeaderTitleSlotContext.Provider>
+          </SuitePageContext.Provider>
         </div>
-
-        <SuitePageContext.Provider value={true}>
-          <SuiteHeaderActionsSlotContext.Provider value={mobileActionsSlot}>
-            <div className="min-w-0 w-full">{renderSuite(selectedSuiteId)}</div>
-          </SuiteHeaderActionsSlotContext.Provider>
-        </SuitePageContext.Provider>
       </div>
     );
   }
