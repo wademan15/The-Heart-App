@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildZeroPointIntuitiveCoaching,
   computeZeroPointIntuitiveSummary,
@@ -101,11 +102,13 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
 
   const handleDrawDial = useCallback(
     (frame: CanvasDrawContext) => {
+      const atGoal = instrumentJourney.isAtGoal('zeropoint');
       drawZeroPointStillnessDialCanvas(frame, {
         pct: summary.restStillnessPct,
         warmupPct: summary.warmupPct,
         tierTone: summary.tierTone,
-        isDarkMode
+        isDarkMode,
+        atGoal
       });
     },
     [summary.restStillnessPct, summary.warmupPct, summary.tierTone, isDarkMode]
@@ -288,6 +291,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
         >
           <div className="w-full h-[184px] sm:h-[200px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -302,7 +306,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
             <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/90' : 'bg-slate-200'}`}>
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  isDarkMode ? 'bg-gradient-to-r from-teal-400 to-amber-400' : 'bg-teal-600'
+                  isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                 }`}
                 style={{ width: `${summary.quietPauseSharePct}%` }}
               />
@@ -311,6 +315,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
           </div>
 
           <SegmentedReserveBar
+            showsJourney
             pct={summary.restStillnessPct}
             isDarkMode={isDarkMode}
             ariaLabel="Rest stillness reserve gauge"
@@ -341,6 +346,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
                 onPointerLeave={view === 'CURVE' ? onTrendPointerLeave : undefined}
               >
                 <CanvasStage
+                  themed
                   onDraw={view === 'POND' ? onDrawHero : onDrawTrend}
                   mode="continuous"
                   maxFps={60}
@@ -348,7 +354,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
                   isPowered={isPowered}
                   ariaLabel={
                     view === 'POND'
-                      ? 'Concentric stillness pond flattening as your heart and body settle'
+                      ? 'Stillness pond settling as your heart and body quiet'
                       : 'Ninety-second rest stillness curve'
                   }
                 />
@@ -365,7 +371,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
             </IntuitiveBentoCard>
 
             <IntuitiveBentoCard title="DEEP STILLNESS STREAK" isDarkMode={isDarkMode}>
-              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${streakSec > 0 ? (isDarkMode ? 'text-amber-300' : 'text-amber-700') : headingText}`}>
+              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${streakSec > 0 ? (isDarkMode ? 'text-teal-300' : 'text-teal-700') : headingText}`}>
                 {summary.streakValue}
               </div>
               <div className={`text-xs ${subtleText}`}>{summary.streakSub}</div>

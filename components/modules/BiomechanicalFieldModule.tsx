@@ -49,6 +49,8 @@ import {
   summarizeStillnessLedger
 } from '../../services/biomechanicalDsp';
 import { biomechanicalAudio } from '../../services/biomechanicalAudio';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 interface AccSummary {
   total: number;
@@ -280,6 +282,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
+  const chart = useChartColors();
 
   const isIntuitive = globalLens === 'INTUITIVE';
   const lens: 'INTUITIVE' | 'CLASSICAL' = isIntuitive ? 'INTUITIVE' : 'CLASSICAL';
@@ -825,50 +828,15 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   const breath = quality.streamActive ? effectiveSnap?.breath : undefined;
   const sway = quality.streamActive ? effectiveSnap?.sway : undefined;
 
-  // Theme-aware color palette (high contrast in both Dark and Light mode)
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            bg: '#070a11',
-            grid: 'rgba(148,163,184,0.14)',
-            gridStrong: 'rgba(148,163,184,0.28)',
-            muted: '#94a3b8',
-            textStrong: '#e2e8f0',
-            teal: '#2dd4bf',
-            tealSoft: 'rgba(45,212,191,0.14)',
-            emerald: '#10b981',
-            cyan: '#22d3ee',
-            cyanSoft: 'rgba(34,211,238,0.16)',
-            sky: '#38bdf8',
-            amber: '#fbbf24',
-            amberSoft: 'rgba(245,158,11,0.14)',
-            violet: '#a78bfa',
-            violetSoft: 'rgba(167,139,250,0.18)',
-            slate: '#64748b',
-            pacer: 'rgba(52,211,153,0.55)'
-          }
-        : {
-            bg: '#f8fafc',
-            grid: 'rgba(15,23,42,0.10)',
-            gridStrong: 'rgba(15,23,42,0.22)',
-            muted: '#475569',
-            textStrong: '#0f172a',
-            teal: '#0d9488',
-            tealSoft: 'rgba(13,148,136,0.12)',
-            emerald: '#059669',
-            cyan: '#0891b2',
-            cyanSoft: 'rgba(8,145,178,0.12)',
-            sky: '#0284c7',
-            amber: '#d97706',
-            amberSoft: 'rgba(217,119,6,0.12)',
-            violet: '#7c3aed',
-            violetSoft: 'rgba(124,58,237,0.13)',
-            slate: '#64748b',
-            pacer: 'rgba(5,150,105,0.55)'
-          },
-    [isDarkMode]
-  );
+  // Meaning-mapped card palette for Empirical readout tiles
+  const pal = {
+    teal: chart.heart,
+    cyan: chart.breath,
+    violet: chart.heartSoft,
+    sky: chart.neutral,
+    amber: chart.attention,
+    slate: chart.muted
+  };
 
   // Action handlers
   const handleToggleDrone = useCallback(() => {
@@ -1000,7 +968,6 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     view,
     toleranceDeg: effectiveToleranceDeg,
     isDarkMode,
-    pal,
     baseline,
     referenced,
     snap: effectiveSnap,
@@ -1014,7 +981,6 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     view,
     toleranceDeg: effectiveToleranceDeg,
     isDarkMode,
-    pal,
     baseline,
     referenced,
     snap: effectiveSnap,
@@ -1027,7 +993,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
   const handleDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const L = liveRef.current;
-    const P = L.pal;
+    const c = getChartColors();
     const a = animRef.current;
     const cache = visualCacheRef.current;
     const snapNow = L.snap;
@@ -1035,12 +1001,12 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     const compact = width < 400;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textBaseline = 'alphabetic';
 
     // Empty / offline / stalled state
     if (!q.streamActive || !snapNow?.hasData) {
-      ctx.fillStyle = P.muted;
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       const msg = L.isStale
         ? L.isIntuitive
@@ -1087,15 +1053,15 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       ctx.arc(cx, cy, tolR, 0, Math.PI * 2);
       ctx.fillStyle =
         !q.postureReady || pose.moving
-          ? P.amberSoft
+          ? fade(c.attention, 0.14)
           : a.tilt <= L.toleranceDeg
-            ? P.tealSoft
-            : P.amberSoft;
+            ? c.zoneFill
+            : fade(c.attention, 0.14);
       ctx.fill();
       ctx.restore();
 
       // Concentric reticle rings & cardinal crosshairs
-      ctx.strokeStyle = P.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       [0.35, 0.68, 1.0].forEach(frac => {
         ctx.beginPath();
@@ -1112,7 +1078,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       // Tolerance gate dashed ring
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = P.amber;
+      ctx.strokeStyle = a.tilt <= L.toleranceDeg ? c.neutral : c.attention;
       ctx.globalAlpha = 0.72;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
@@ -1128,13 +1094,13 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const segLen = Math.max(1, Math.floor((nTr - 1) / chunks));
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        for (let c = 0; c < chunks; c++) {
-          const i0 = c * segLen;
-          const i1 = c === chunks - 1 ? nTr - 1 : Math.min(nTr - 1, (c + 1) * segLen);
+        for (let seg = 0; seg < chunks; seg++) {
+          const i0 = seg * segLen;
+          const i1 = seg === chunks - 1 ? nTr - 1 : Math.min(nTr - 1, (seg + 1) * segLen);
           if (i1 <= i0) continue;
-          const alpha = 0.08 + ((c + 1) / chunks) * 0.48;
+          const alpha = 0.08 + ((seg + 1) / chunks) * 0.48;
           ctx.beginPath();
-          ctx.strokeStyle = P.sky;
+          ctx.strokeStyle = c.heartSoft;
           ctx.globalAlpha = alpha;
           ctx.lineWidth = 1.6;
           ctx.moveTo(cx + clampR(cache.trailRoll[i0] * k), cy + clampR(cache.trailPitch[i0] * k));
@@ -1151,25 +1117,23 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const dx = clampR(a.roll * k);
         const dy = clampR(a.pitch * k);
         const aligned = a.tilt <= L.toleranceDeg && !pose.moving;
-        const dotColor = aligned ? P.teal : P.amber;
+        const dotColor = aligned ? c.heart : c.attention;
 
         // Subtle alignment vector from neutral center
         if (Math.hypot(dx, dy) > 4) {
           ctx.beginPath();
-          ctx.strokeStyle = dotColor;
-          ctx.globalAlpha = 0.45;
+          ctx.strokeStyle = fade(dotColor, 0.45);
           ctx.lineWidth = 1.25;
           ctx.moveTo(cx, cy);
           ctx.lineTo(cx + dx, cy + dy);
           ctx.stroke();
-          ctx.globalAlpha = 1;
         }
 
         // Calm breathing beacon halo
         const haloR = 11 + Math.sin(a.pulsePhase) * 2.2;
         ctx.beginPath();
         ctx.arc(cx + dx, cy + dy, haloR, 0, Math.PI * 2);
-        ctx.fillStyle = aligned ? P.tealSoft : P.amberSoft;
+        ctx.fillStyle = fade(dotColor, 0.16);
         ctx.fill();
 
         // Live posture beacon
@@ -1177,11 +1141,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         ctx.arc(cx + dx, cy + dy, 5.8, 0, Math.PI * 2);
         ctx.fillStyle = dotColor;
         ctx.fill();
-        ctx.strokeStyle = L.isDarkMode ? '#0f172a' : '#ffffff';
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.5;
         ctx.stroke();
       } else {
-        ctx.fillStyle = P.muted;
+        ctx.fillStyle = c.muted;
         ctx.textAlign = 'center';
         ctx.fillText(
           `Settling gravity vector (${Math.round(q.postureWarmupPct)}%)`,
@@ -1191,7 +1155,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       }
 
       // Clean non-overlapping corner & cardinal annotations
-      ctx.fillStyle = P.muted;
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'left';
       ctx.fillText(
         compact
@@ -1206,8 +1171,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       );
       if (L.isIntuitive) {
         ctx.textAlign = 'center';
-        ctx.fillStyle = P.muted;
-        ctx.font = '500 9.5px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.fillText('Forward', cx, Math.max(18, cy - R - 6));
         ctx.fillText('Back', cx, Math.min(height - 6, cy + R + 12));
         ctx.textAlign = 'right';
@@ -1215,6 +1180,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         ctx.textAlign = 'left';
         ctx.fillText('Right', Math.min(width - 28, cx + R + 6), cy + 3);
       } else {
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'right';
         ctx.fillText(`+/-${fullDeg.toFixed(0)} deg`, width - 10, 15);
       }
@@ -1226,7 +1192,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       const ampPx = height * 0.34;
 
       // Baseline & 10 s grid ticks
-      ctx.strokeStyle = P.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, mid);
@@ -1288,7 +1254,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           ctx.setLineDash([5, 4]);
           ctx.beginPath();
           traceMonotoneSpline(ctx, pxs, pys, pxs.length);
-          ctx.strokeStyle = P.pacer;
+          ctx.strokeStyle = c.neutral;
           ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.restore();
@@ -1314,9 +1280,9 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         ctx.lineTo(xs[0], mid);
         ctx.closePath();
         const grad = ctx.createLinearGradient(0, mid - ampPx, 0, mid + ampPx);
-        grad.addColorStop(0, P.cyanSoft);
-        grad.addColorStop(0.5, 'rgba(0,0,0,0)');
-        grad.addColorStop(1, P.cyanSoft);
+        grad.addColorStop(0, fade(c.breath, 0.14));
+        grad.addColorStop(0.5, fade(c.breath, 0));
+        grad.addColorStop(1, fade(c.breath, 0.14));
         ctx.fillStyle = grad;
         ctx.fill();
         ctx.restore();
@@ -1324,7 +1290,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         // Main breathing spline
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, count);
-        ctx.strokeStyle = P.cyan;
+        ctx.strokeStyle = c.breath;
         ctx.lineWidth = 2.1;
         ctx.stroke();
 
@@ -1333,16 +1299,16 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const ly = ys[count - 1];
         ctx.beginPath();
         ctx.arc(lx, ly, 7.5, 0, Math.PI * 2);
-        ctx.fillStyle = P.cyanSoft;
+        ctx.fillStyle = fade(c.breath, 0.16);
         ctx.fill();
         ctx.beginPath();
         ctx.arc(lx, ly, 3.6, 0, Math.PI * 2);
-        ctx.fillStyle = P.cyan;
+        ctx.fillStyle = c.breath;
         ctx.fill();
       }
 
       // Detected breath peak markers (gliding smoothly with exact conveyor continuity)
-      ctx.fillStyle = P.violet;
+      ctx.fillStyle = c.breath;
       for (let i = 0; i < cache.breathPeaks.length; i++) {
         const ageSec =
           (cache.latestT - cache.breathPeaks[i]) / 1000 -
@@ -1356,7 +1322,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       }
 
       // Clean corner labels
-      ctx.fillStyle = P.muted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText(
         L.isIntuitive ? 'Chest rise & fall (30 s)' : 'Thoracic ACC tide (30 s)',
@@ -1365,11 +1332,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       );
       if (L.pacerActive) {
         ctx.textAlign = 'right';
-        ctx.fillStyle = P.emerald;
+        ctx.fillStyle = c.muted;
         ctx.fillText(compact ? '- - Pacer' : '- - Linked Pacer', width - 10, 15);
       } else if (!q.breathReady) {
         ctx.textAlign = 'right';
-        ctx.fillStyle = P.muted;
+        ctx.fillStyle = c.muted;
         ctx.fillText(`Warming ${Math.round(q.breathWarmupPct)}%`, width - 10, 15);
       }
     } else {
@@ -1407,7 +1374,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       const oy = a.ellipsePrimed ? a.ellipseCy : 0;
 
       // Crosshairs & outer scale ring
-      ctx.strokeStyle = P.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(cx, cy, R, 0, Math.PI * 2);
@@ -1421,8 +1388,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       if (a.baseR > 0.01) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = P.amber;
-        ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(cx, cy, Math.min(R * 1.05, a.baseR * k), 0, Math.PI * 2);
@@ -1442,7 +1408,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           v => cx + (v - ox) * k,
           v => cy + (v - oy) * k
         );
-        ctx.strokeStyle = P.violet;
+        ctx.strokeStyle = c.heartSoft;
         ctx.globalAlpha = 0.82;
         ctx.lineWidth = 1.7;
         ctx.stroke();
@@ -1453,7 +1419,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const ly = cy + (cache.swayPitch[nSw - 1] - oy) * k;
         ctx.beginPath();
         ctx.arc(lx, ly, 3.4, 0, Math.PI * 2);
-        ctx.fillStyle = P.violet;
+        ctx.fillStyle = c.heartSoft;
         ctx.fill();
       }
 
@@ -1472,15 +1438,16 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           0,
           Math.PI * 2
         );
-        ctx.fillStyle = P.tealSoft;
+        ctx.fillStyle = fade(c.heart, 0.12);
         ctx.fill();
-        ctx.strokeStyle = P.teal;
+        ctx.strokeStyle = c.heart;
         ctx.lineWidth = 1.75;
         ctx.stroke();
         ctx.restore();
       }
 
-      ctx.fillStyle = P.muted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText(
         L.isIntuitive ? '30 s sway map' : '95% sway ellipse (30 s)',
@@ -1489,7 +1456,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       );
       if (a.baseR > 0.01 && !showSplitSpec) {
         ctx.textAlign = 'right';
-        ctx.fillStyle = P.amber;
+        ctx.fillStyle = c.ink;
         ctx.fillText(L.isIntuitive ? '- - Usual' : '- - Baseline', width - 10, 15);
       }
 
@@ -1502,7 +1469,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const sh = Math.max(40, syBot - syTop);
 
         // Divider line
-        ctx.strokeStyle = P.grid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(mapW, 12);
@@ -1515,11 +1482,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         const xForHz = (f: number) => sx0 + ((f - fMin) / (fMax - fMin)) * sw;
         const mx0 = xForHz(0.08);
         const mx1 = xForHz(0.12);
-        ctx.fillStyle = P.tealSoft;
+        ctx.fillStyle = c.zoneFill;
         ctx.fillRect(mx0, syTop, mx1 - mx0, sh);
 
         // Baseline axis
-        ctx.strokeStyle = P.gridStrong;
+        ctx.strokeStyle = c.gridStrong;
         ctx.beginPath();
         ctx.moveTo(sx0, syBot);
         ctx.lineTo(sx0 + sw, syBot);
@@ -1547,13 +1514,13 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           ctx.lineTo(xs[m - 1], syBot);
           ctx.lineTo(xs[0], syBot);
           ctx.closePath();
-          ctx.fillStyle = P.violetSoft;
+          ctx.fillStyle = fade(c.heartSoft, 0.16);
           ctx.fill();
           ctx.restore();
 
           ctx.beginPath();
           traceMonotoneSpline(ctx, xs, ys, m);
-          ctx.strokeStyle = P.violet;
+          ctx.strokeStyle = c.heartSoft;
           ctx.lineWidth = 1.8;
           ctx.stroke();
 
@@ -1562,11 +1529,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             const py = syBot - Math.min(1, specFluid.sampleAt(spec.peakHz) / ceil) * sh;
             ctx.beginPath();
             ctx.arc(px, py, 3.2, 0, Math.PI * 2);
-            ctx.fillStyle = P.teal;
+            ctx.fillStyle = c.heart;
             ctx.fill();
           }
         } else {
-          ctx.fillStyle = P.muted;
+          ctx.fillStyle = c.muted;
           ctx.textAlign = 'center';
           ctx.fillText(
             L.isIntuitive ? 'Settling rhythm...' : 'Spectrum settling...',
@@ -1576,15 +1543,17 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         }
 
         // Spectrum header & axis ticks
-        ctx.fillStyle = P.muted;
+        setChartFont(ctx, 10, 'body', 500);
+        ctx.fillStyle = c.muted;
         ctx.textAlign = 'left';
         ctx.fillText(L.isIntuitive ? 'Slow sway rhythm' : 'Sway PSD (Hann)', sx0, 15);
+        setChartFont(ctx, 10, 'number', 500);
         ctx.fillText('0.02', sx0, height - 8);
         ctx.textAlign = 'center';
-        ctx.fillStyle = P.teal;
+        ctx.fillStyle = c.zoneText;
         ctx.fillText('0.10 Hz', xForHz(0.1), height - 8);
         ctx.textAlign = 'right';
-        ctx.fillStyle = P.muted;
+        ctx.fillStyle = c.muted;
         ctx.fillText('0.15', sx0 + sw, height - 8);
       }
     }
@@ -1592,12 +1561,12 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     // Non-overlapping movement status chip on canvas
     if (pose.moving) {
       const chipText = L.isIntuitive ? 'MOVING - PAUSED' : 'MOTION > 40 mG';
-      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 700);
       const tw = ctx.measureText(chipText).width + 14;
       const bx = width / 2 - tw / 2;
       const by = 4;
-      ctx.fillStyle = L.isDarkMode ? 'rgba(120,53,15,0.78)' : 'rgba(254,243,199,0.95)';
-      ctx.strokeStyle = P.amber;
+      ctx.fillStyle = fade(c.attention, 0.16);
+      ctx.strokeStyle = c.attention;
       ctx.lineWidth = 1;
       ctx.beginPath();
       if (typeof ctx.roundRect === 'function') {
@@ -1607,7 +1576,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       }
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = L.isDarkMode ? '#fde68a' : '#92400e';
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'center';
       ctx.fillText(chipText, width / 2, by + 11.5);
     }
@@ -1617,12 +1586,12 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
   // ------------------------------------------------------------------ Copy & Provenance
   const accent = !quality.streamActive
-    ? pal.slate
+    ? chart.muted
     : quality.sqiDegraded || moving || isDrifting
-      ? pal.amber
+      ? chart.attention
       : quality.postureReady
-        ? pal.emerald
-        : pal.cyan;
+        ? chart.heart
+        : chart.muted;
 
   const tiltLabel = referenced ? copy.tilt : isIntuitive ? copy.tilt : `${copy.tilt} (abs)`;
 
@@ -1768,8 +1737,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   const sourceBadgeCls =
     sourceDesc.badgeTone === 'emerald'
       ? isDarkMode
-        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-        : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+        ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
+        : 'border-teal-300 bg-teal-50 text-teal-800'
       : sourceDesc.badgeTone === 'cyan'
         ? isDarkMode
           ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
@@ -1784,7 +1753,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
   const sourceDotCls =
     sourceDesc.badgeTone === 'emerald'
-      ? 'bg-emerald-400'
+      ? 'bg-teal-400'
       : sourceDesc.badgeTone === 'cyan'
         ? 'bg-cyan-400'
         : sourceDesc.badgeTone === 'amber'

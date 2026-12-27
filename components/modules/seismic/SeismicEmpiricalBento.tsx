@@ -35,6 +35,7 @@ import {
   type SeismicRawSnapshot
 } from '../../../services/seismicDsp';
 import { BEAT_STANDS_OUT_SE, TYPICAL_QRS_LEAD_MS } from '../../../services/beatAverage';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export type SeismicGainZoom = 1 | 2 | 4;
 export type SeismicViewMode = 'FOCUS' | 'LAB';
@@ -164,12 +165,13 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
   onExportCsv,
   onClearRecords
 }) => {
+  const chart = useChartColors();
   const cardSurface = isDarkMode
     ? 'bg-slate-950/60 border-slate-800/80 text-slate-200'
     : 'bg-white border-slate-200 text-slate-800';
   const canvasFrame = isDarkMode
-    ? 'rounded-xl border border-slate-800/80 overflow-hidden bg-[#05080f]'
-    : 'rounded-xl border border-slate-200 overflow-hidden bg-[#f8fafc]';
+    ? 'rounded-xl border border-slate-800/80 overflow-hidden'
+    : 'rounded-xl border border-slate-200 overflow-hidden';
   const subText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const faintText = isDarkMode ? 'text-slate-500' : 'text-slate-500';
 
@@ -265,19 +267,19 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] ${sourceBadge.cls}`}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] ${sourceBadge.cls}`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${sourceBadge.dot}`} aria-hidden="true" />
             <span className="break-words">{sourceBadge.label}</span>
             <span className="opacity-70 uppercase">({sourceBadge.tag})</span>
           </span>
 
-          <span className={`font-mono text-[10px] ${subText}`}>{stateLabel}</span>
+          <span className={`text-[10px] ${subText}`}>{stateLabel}</span>
 
           {streakSec > 0 && (
             <span
               className={`font-mono text-[10px] tabular-nums ${
-                isDarkMode ? 'text-emerald-300' : 'text-emerald-700'
+                isDarkMode ? 'text-teal-300' : 'text-teal-700'
               }`}
             >
               · Clean streak {fmtDuration(streakSec)}
@@ -293,7 +295,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           )}
           {linkedPacer.running && (
             <span
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] ${
                 isDarkMode
                   ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
                   : 'border-cyan-300 bg-cyan-50 text-cyan-800'
@@ -312,8 +314,8 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                 linkedPacer.running
                   ? isDarkMode
-                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                    : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                    : 'border-cyan-300 bg-cyan-50 text-cyan-700 hover:bg-cyan-100'
                   : isDarkMode
                     ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-600'
                     : 'border-slate-300 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-400'
@@ -341,8 +343,8 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           className={`rounded-lg border px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2 ${
             notice.tone === 'emerald'
               ? isDarkMode
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                ? 'border-teal-500/40 bg-teal-500/10 text-teal-200'
+                : 'border-teal-300 bg-teal-50 text-teal-900'
               : notice.tone === 'cyan'
                 ? isDarkMode
                   ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
@@ -374,8 +376,8 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                 : 'border-sky-300 bg-sky-50 text-sky-900'
               : opState === 'MOTION_ARTIFACT'
                 ? isDarkMode
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                  : 'border-rose-300 bg-rose-50 text-rose-900'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
                 : isDarkMode
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
                   : 'border-amber-300 bg-amber-50 text-amber-900'
@@ -409,18 +411,18 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-1.5 min-w-0">
-          <span className={`text-[10px] font-mono uppercase tracking-wider ${subText}`}>
+          <span className={`text-[10px] uppercase tracking-wider ${subText}`}>
             {L.liveTitle}
           </span>
-          <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] font-mono ${faintText}`}>
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] ${faintText}`}>
             <span>{SEISMIC_LIVE_WINDOW_SEC.toFixed(1)}s window · {gainZoom}x</span>
             {highlightValveBand && effectiveSnap.bandSupported && (
-              <span className={isDarkMode ? 'text-amber-300/90' : 'text-amber-700'}>
+              <span style={{ color: chart.heartSoftText }}>
                 Ribbon: 15-45 Hz envelope
               </span>
             )}
             {scgMode === 'ECG_GATED' && (
-              <span className={isDarkMode ? 'text-sky-300/90' : 'text-sky-700'}>
+              <span style={{ color: chart.muted }}>
                 Dashed: ECG R-peaks
               </span>
             )}
@@ -435,6 +437,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           onMouseLeave={() => onLiveHoverX(null)}
         >
           <CanvasStage
+            themed
             mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={60}
             redrawKey={`${effectiveSnap.version}-${gainZoom}-${highlightValveBand}-${scgMode}-${isFrozen}-${isDarkMode}-CLASSICAL`}
@@ -449,10 +452,10 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 min-w-0">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1.5 min-w-0">
-            <span className={`text-[10px] font-mono uppercase tracking-wider ${subText}`}>
+            <span className={`text-[10px] uppercase tracking-wider ${subText}`}>
               {L.specTitle}
             </span>
-            <span className={`text-[10px] font-mono ${isDarkMode ? 'text-amber-300/85' : 'text-amber-700'}`}>
+            <span className="text-[10px] font-mono tabular-nums" style={{ color: chart.heartText }}>
               {effectiveSnap.bandSupported
                 ? `${SEISMIC_VALVE_LO_HZ}-${Math.min(SEISMIC_VALVE_HI_HZ, Math.floor(effectiveSnap.nyquist))} Hz band`
                 : effectiveSnap.fs > 0
@@ -462,6 +465,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           </div>
           <div className={`w-full h-44 ${canvasFrame}`}>
             <CanvasStage
+              themed
               mode={isFrozen ? 'ondemand' : 'continuous'}
               maxFps={60}
               redrawKey={`${effectiveSnap.version}-${gainZoom}-${highlightValveBand}-${isFrozen}-${isDarkMode}-CLASSICAL`}
@@ -475,10 +479,10 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1.5 min-w-0">
-            <span className={`text-[10px] font-mono uppercase tracking-wider ${subText}`}>
+            <span className={`text-[10px] uppercase tracking-wider ${subText}`}>
               {L.ensTitle}
             </span>
-            <span className={`text-[10px] font-mono ${faintText}`}>
+            <span className={`text-[10px] ${faintText}`}>
               {effectiveSnap.detectionMode === 'ECG_GATED' && effectiveSnap.ecgGatedReady
                 ? 'ECG R-locked AO'
                 : 'Self-gated AO'}
@@ -493,6 +497,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
             onMouseLeave={() => onEnsHoverX(null)}
           >
             <CanvasStage
+              themed
               mode={isFrozen ? 'ondemand' : 'continuous'}
               maxFps={60}
               redrawKey={`${effectiveSnap.version}-${isDarkMode}-CLASSICAL-${opState}`}
@@ -513,7 +518,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           sublabel={L.valveSub}
           tooltip={L.valveTip}
           provenance={accProv}
-          accentColor={isDarkMode ? '#fb923c' : '#ea580c'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -531,12 +536,8 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
             !showStillValue
               ? undefined
               : effectiveSnap.stillness < SEISMIC_STILLNESS_GATE
-                ? isDarkMode
-                  ? '#f87171'
-                  : '#dc2626'
-                : isDarkMode
-                  ? '#34d399'
-                  : '#059669'
+                ? chart.attentionText
+                : chart.heartText
           }
           isDarkMode={isDarkMode}
         />
@@ -546,7 +547,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           sublabel={showConsValue ? `${L.consSub} · Q ${evaluation.quality}` : L.consSub}
           tooltip={L.consTip}
           provenance={accProv}
-          accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -556,7 +557,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           sublabel={L.ivctSub}
           tooltip={L.ivctTip}
           provenance={fidProv}
-          accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -566,7 +567,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
           sublabel={L.lvetSub}
           tooltip={L.lvetTip}
           provenance={fidProv}
-          accentColor={isDarkMode ? '#f472b6' : '#db2777'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -581,7 +582,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
       </div>
 
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-mono tabular-nums min-w-0 ${cardSurface}`}
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs min-w-0 ${cardSurface}`}
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <span className={`text-[10px] uppercase ${faintText}`}>
@@ -590,11 +591,11 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
               : 'Template SCG (+34 ms Modeled EMD)'}
           </span>
           <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] uppercase tracking-wider ${
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wider ${
               pepProv === 'MEASURED'
                 ? isDarkMode
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-emerald-100 text-emerald-800'
+                  ? 'bg-teal-500/15 text-teal-300'
+                  : 'bg-teal-100 text-teal-800'
                 : isDarkMode
                   ? 'bg-cyan-500/15 text-cyan-300'
                   : 'bg-cyan-100 text-cyan-800'
@@ -608,7 +609,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
             ) : effectiveSnap.detectionMode === 'ECG_GATED' && !effectiveSnap.ecgGatedReady ? (
               'Acquiring ECG R-peaks for R-to-AO gating...'
             ) : (
-              <>
+              <span className="font-mono tabular-nums">
                 {effectiveSnap.detectionMode === 'ECG_GATED' ? 'R-AO' : 'Est. PEP'}{' '}
                 {fiducialsValid && effectiveSnap.pepMs !== null
                   ? `${Math.round(effectiveSnap.pepMs)} ms`
@@ -617,7 +618,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                 {fiducialsValid && effectiveSnap.lvetMs !== null
                   ? `${Math.round(effectiveSnap.lvetMs)} ms`
                   : '--'}
-              </>
+              </span>
             )}
           </span>
         </div>
@@ -625,13 +626,13 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
         <div className="flex flex-wrap items-center gap-2 min-w-0 sm:shrink-0">
           <span className={`text-[10px] uppercase ${faintText}`}>PEP/LVET Ratio</span>
           <span
-            className={`font-semibold ${
+            className={`font-mono tabular-nums font-semibold ${
               !fiducialsValid || effectiveSnap.pepLvetRatio === null
                 ? faintText
                 : effectiveSnap.pepLvetRatio <= 0.42
                   ? isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
+                    ? 'text-teal-400'
+                    : 'text-teal-700'
                   : isDarkMode
                     ? 'text-amber-400'
                     : 'text-amber-700'
@@ -651,16 +652,17 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
         <div className="flex flex-col gap-3 min-w-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 min-w-0">
-              <span className={`text-[10px] font-mono uppercase tracking-wider ${subText}`}>
+              <span className={`text-[10px] uppercase tracking-wider ${subText}`}>
                 Rolling Valve-Band Clarity &amp; Stillness Trend
               </span>
-              <div className={`flex flex-wrap items-center gap-3 text-[10px] font-mono ${faintText}`}>
-                <span className={isDarkMode ? 'text-orange-400' : 'text-orange-600'}>Orange: VBR %</span>
-                <span className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>Green: Stillness %</span>
+              <div className={`flex flex-wrap items-center gap-3 text-[10px] ${faintText}`}>
+                <span style={{ color: chart.heartText }}>VBR %</span>
+                <span style={{ color: chart.heartSoftText }}>Stillness %</span>
               </div>
             </div>
             <div className={`w-full h-32 ${canvasFrame}`}>
               <CanvasStage
+                themed
                 mode="ondemand"
                 redrawKey={`${historyVersion}-${isDarkMode}`}
                 onDraw={onDrawLabTrend}
@@ -676,11 +678,11 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-semibold">SCG Resting Baseline &amp; Hardware PRs</span>
                 <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                  className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
                     provenance.canPersistRecords
                       ? isDarkMode
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-teal-500/15 text-teal-300'
+                        : 'bg-teal-100 text-teal-800'
                       : isDarkMode
                         ? 'bg-amber-500/15 text-amber-300'
                         : 'bg-amber-100 text-amber-800'
@@ -695,7 +697,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                   onClick={onCaptureBaseline}
                   icon={<Bookmark className="w-3.5 h-3.5" />}
                   label="Capture Baseline"
-                  accent="emerald"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                   disabled={!fiducialsValid}
                 />
@@ -711,25 +713,25 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                     onClick={onClearRecords}
                     icon={<RotateCcw className="w-3.5 h-3.5" />}
                     label="Reset"
-                    accent="rose"
+                    accent="cyan"
                     isDarkMode={isDarkMode}
                   />
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className={`rounded border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
                 <div className={`text-[10px] ${faintText}`}>Best H10 Clarity</div>
-                <div className="font-semibold mt-0.5">{records.bestValvePct > 0 ? `${records.bestValvePct}%` : '--'}</div>
+                <div className="font-semibold font-mono tabular-nums mt-0.5">{records.bestValvePct > 0 ? `${records.bestValvePct}%` : '--'}</div>
               </div>
               <div className={`rounded border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
                 <div className={`text-[10px] ${faintText}`}>Best H10 Match</div>
-                <div className="font-semibold mt-0.5">{records.bestConsistency > 0 ? `${records.bestConsistency}%` : '--'}</div>
+                <div className="font-semibold font-mono tabular-nums mt-0.5">{records.bestConsistency > 0 ? `${records.bestConsistency}%` : '--'}</div>
               </div>
               <div className={`rounded border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
                 <div className={`text-[10px] ${faintText}`}>Longest Still Streak</div>
-                <div className="font-semibold mt-0.5">
+                <div className="font-semibold font-mono tabular-nums mt-0.5">
                   {records.longestStillStreakSec > 0 ? fmtDuration(records.longestStillStreakSec) : '--'}
                 </div>
               </div>
@@ -737,7 +739,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
                 <div className={`text-[10px] ${faintText}`}>
                   {records.baseline ? 'H10 Baseline LVET' : sessionBaseline ? 'Session Baseline LVET' : 'Baseline LVET'}
                 </div>
-                <div className="font-semibold mt-0.5">
+                <div className="font-semibold font-mono tabular-nums mt-0.5">
                   {activeBaseline?.lvetMs !== null && activeBaseline?.lvetMs !== undefined
                     ? `${activeBaseline.lvetMs} ms`
                     : '--'}
@@ -757,7 +759,7 @@ export const SeismicEmpiricalBento: React.FC<SeismicEmpiricalBentoProps> = ({
       <DualLensPanel
         laymanTitle="Listening to Your Heart's Tiny Valve Taps"
         laymanBody="Every time your heart valves snap shut and push blood into your body, they send a tiny vibration through your chest wall. When you sit still and breathe slowly, the motion sensor inside your chest strap can feel both taps of each heartbeat: the first valve closure (lub) and the second closure (dub), plus the short beat-by-beat pause in between."
-        laymanTakeaway="Keep the chest strap snug, rest your back, and exhale slowly. Watch the orange wave settle into clean repeating pairs and the stillness meter stay well above 35%."
+        laymanTakeaway="Keep the chest strap snug, rest your back, and exhale slowly. Watch the chest wave settle into clean repeating pairs and the stillness meter stay well above 35%."
         classicalTitle="Chest-Wall Seismocardiography (SCG)"
         classicalBody="Continuous 5-45 Hz dorso-ventral (Z-axis) accelerometry paired with 75%-overlapping zero-padded Hann STFT (0-fs/2) and zero-phase Butterworth ensemble averaging. Valve-Band Ratio compares the 15-45 Hz energy that rises above its own median (the sensor hiss) with 1-8 Hz body movement, over 12 s and without the tilt of the breath (requires ACC fs >= 100 Hz). Supports self-gated AO alignment (+34 ms modeled EMD) and raw ECG R-peak-locked gating (measured R-to-AO PEP), with HR-adaptive Weissler AC bounds and automatic stillness/SQI gating. Consumer accelerometer SCG is experimental and non-diagnostic."
         classicalFormula="S(t,f) = |FFT((z[n] - a - b*n) * w_Hann[n])|^2  |  VBR = P_v / (P_v + mean P(1-8 Hz)), P_v = mean - median of P(15-45 Hz) over 12 s  |  LVET_Weissler ~ 413 - 1.7 * HR"

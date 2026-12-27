@@ -1,4 +1,6 @@
 import { fillWrappedCentered } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
@@ -109,29 +111,6 @@ interface FrozenSnapshot {
   acc: { t: number; x: number; y: number; z: number }[];
 }
 
-interface SparkPalette {
-  canvasBg: string;
-  amber: string;
-  amberFill: string;
-  amberLine: string;
-  sky: string;
-  skyFill: string;
-  skyGhost: string;
-  skyLine: string;
-  teal: string;
-  tealBand: string;
-  tealLine: string;
-  slate: string;
-  text: string;
-  muted: string;
-  grid: string;
-  divider: string;
-  sqiBand: string;
-  tooltipBg: string;
-  tooltipBorder: string;
-  markerRing: string;
-}
-
 const CALIBRATION_MS = 60_000;
 const CALM_BREATH_BPM = 6.0;
 const CALM_INHALE_FRAC = 0.42;
@@ -146,64 +125,16 @@ const EPOCH_TIMES_MS = (() => {
   return arr;
 })();
 
-function getSparkPalette(isDarkMode: boolean): SparkPalette {
-  return isDarkMode
-    ? {
-        canvasBg: '#070a11',
-        amber: '#fbbf24',
-        amberFill: 'rgba(251,191,36,0.16)',
-        amberLine: 'rgba(251,191,36,0.72)',
-        sky: '#38bdf8',
-        skyFill: 'rgba(56,189,248,0.16)',
-        skyGhost: 'rgba(56,189,248,0.15)',
-        skyLine: 'rgba(56,189,248,0.72)',
-        teal: '#2dd4bf',
-        tealBand: 'rgba(45,212,191,0.12)',
-        tealLine: 'rgba(45,212,191,0.52)',
-        slate: '#94a3b8',
-        text: '#e2e8f0',
-        muted: '#94a3b8',
-        grid: 'rgba(148,163,184,0.12)',
-        divider: 'rgba(148,163,184,0.18)',
-        sqiBand: 'rgba(245,158,11,0.10)',
-        tooltipBg: 'rgba(10,15,26,0.94)',
-        tooltipBorder: 'rgba(148,163,184,0.34)',
-        markerRing: '#070a11'
-      }
-    : {
-        canvasBg: '#f8fafc',
-        amber: '#b45309',
-        amberFill: 'rgba(217,119,6,0.14)',
-        amberLine: 'rgba(180,83,9,0.68)',
-        sky: '#0284c7',
-        skyFill: 'rgba(2,132,199,0.14)',
-        skyGhost: 'rgba(2,132,199,0.16)',
-        skyLine: 'rgba(2,132,199,0.68)',
-        teal: '#0d9488',
-        tealBand: 'rgba(13,148,136,0.12)',
-        tealLine: 'rgba(13,148,136,0.55)',
-        slate: '#475569',
-        text: '#0f172a',
-        muted: '#475569',
-        grid: 'rgba(15,23,42,0.09)',
-        divider: 'rgba(15,23,42,0.14)',
-        sqiBand: 'rgba(180,83,9,0.09)',
-        tooltipBg: 'rgba(255,255,255,0.96)',
-        tooltipBorder: 'rgba(15,23,42,0.20)',
-        markerRing: '#ffffff'
-      };
-}
-
-function driveColorFor(key: SparkDriveKey, P: SparkPalette): string {
+function driveColorFor(key: SparkDriveKey, c: ChartColors): string {
   switch (key) {
     case 'UP':
-      return P.amber;
+      return c.attention;
     case 'DEEP':
-      return P.sky;
+      return c.heartSoft;
     case 'REST':
-      return P.teal;
+      return c.heart;
     default:
-      return P.slate;
+      return c.muted;
   }
 }
 
@@ -266,7 +197,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
   const isIntuitive = lens === 'INTUITIVE';
-  const palette = useMemo(() => getSparkPalette(isDarkMode), [isDarkMode]);
+  const chart = useChartColors();
 
   // Single unified Breath Pacer linkage (never spawns a duplicate internal pacer)
   const bridgeSnap = useDockedBreathSnapshot();
@@ -701,7 +632,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     () => classifyPepDrive(gate.pepMs, zScore),
     [gate.pepMs, zScore]
   );
-  const driveColor = useMemo(() => driveColorFor(driveKey, palette), [driveKey, palette]);
+  const driveColor = useMemo(() => driveColorFor(driveKey, chart), [driveKey, chart]);
 
   const smoothedTrend = useMemo(() => computeRollingMedianTrend(shownTrend, 5), [shownTrend]);
 
@@ -912,7 +843,6 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     baseline: activeBaseline,
     frozen,
     gate,
-    palette,
     lens,
     isDarkMode
   });
@@ -923,29 +853,28 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     baseline: activeBaseline,
     frozen,
     gate,
-    palette,
     lens,
     isDarkMode
   };
 
   // ---- 60 fps Fluid Ensemble Canvas (Beat-Locked ECG + Bandpassed SCG) ----
-  const drawEnsemble = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const drawEnsemble = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const {
       ensemble: ens,
       ensembleStats: stats,
       gate: g,
-      palette: P,
       lens: activeLens,
       frozen: snap
     } = drawStateRef.current;
 
+    const c = getChartColors();
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
     if (intuitive) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = P.canvasBg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -964,17 +893,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const chH = plotH * 0.19;
 
     // Time grid every 100 ms
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'center';
     for (let ms = -100; ms <= SPARK_EPOCH_POST_MS; ms += 100) {
       const x = xOf(ms);
-      ctx.strokeStyle = ms === 0 ? P.divider : P.grid;
+      ctx.strokeStyle = ms === 0 ? c.gridStrong : c.grid;
       ctx.lineWidth = ms === 0 ? 1.1 : 1;
       ctx.beginPath();
       ctx.moveTo(x, padT);
       ctx.lineTo(x, height - padB);
       ctx.stroke();
-      ctx.fillStyle = P.muted;
+      ctx.fillStyle = c.muted;
       ctx.fillText(
         ms === 0 ? (intuitive ? 'beat' : 'R') : `${ms > 0 ? '+' : ''}${ms}`,
         x,
@@ -984,7 +913,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     ctx.textAlign = 'left';
 
     // Subtle channel divider
-    ctx.strokeStyle = P.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, laneDivY);
@@ -994,8 +923,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     // UNAVAILABLE state (honest standby — zero fabricated waveforms or fake 50 ms fallbacks)
     if (g.phase === 'UNAVAILABLE' || (!ens && !g.hasBothRawStreams)) {
       ctx.textAlign = 'center';
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = P.text;
+      setChartFont(ctx, 11, 'body', 500);
+      ctx.fillStyle = c.ink;
       const headline =
         g.sourceMode === 'BLE_HRM_RR_ONLY'
           ? intuitive
@@ -1014,8 +943,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 : 'Awaiting synchronized Polar H10 ECG + ACC (or Demo Mode)';
       fillWrappedCentered(ctx, headline, width / 2, padT + plotH * 0.44, Math.max(80, width - 32));
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = P.muted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       fillWrappedCentered(
         ctx,
         intuitive
@@ -1036,24 +965,15 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
       const cx = width / 2;
       const cy = padT + plotH * 0.36;
-      const pulse = isFrozenNow ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 2.8);
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, 15 + pulse * 5, 0, Math.PI * 2);
-      ctx.strokeStyle = P.amberLine;
-      ctx.globalAlpha = 0.25 + 0.25 * pulse;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
 
       ctx.beginPath();
       ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = P.amber;
+      ctx.fillStyle = c.heart;
       ctx.fill();
 
       ctx.textAlign = 'center';
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = P.text;
+      setChartFont(ctx, 11, 'body', 500);
+      ctx.fillStyle = c.ink;
       ctx.fillText(
         intuitive
           ? 'Gathering your first calm heartbeats...'
@@ -1065,9 +985,9 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const barW = Math.min(220, plotW * 0.65);
       const barX = cx - barW / 2;
       const barY = cy + 40;
-      ctx.fillStyle = P.grid;
+      ctx.fillStyle = c.track;
       ctx.fillRect(barX, barY, barW, 4);
-      ctx.fillStyle = g.sqiGated ? P.amber : P.teal;
+      ctx.fillStyle = g.sqiGated ? c.attention : c.heart;
       ctx.fillRect(barX, barY, barW * acqProgRef.current, 4);
       ctx.textAlign = 'left';
       return;
@@ -1125,11 +1045,11 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const x1 = xOf(qGlideRef.current);
       const x2 = xOf(aoGlideRef.current);
       if (g.sqiGated) {
-        ctx.fillStyle = P.sqiBand;
+        ctx.fillStyle = fade(c.attention, 0.12);
       } else {
         const grad = ctx.createLinearGradient(x1, 0, x2, 0);
-        grad.addColorStop(0, P.amberFill);
-        grad.addColorStop(1, P.skyFill);
+        grad.addColorStop(0, fade(c.heart, 0.16));
+        grad.addColorStop(1, fade(c.heartSoft, 0.16));
         ctx.fillStyle = grad;
       }
       ctx.fillRect(x1, padT, Math.max(1, x2 - x1), plotH);
@@ -1137,13 +1057,13 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 1.1;
-      ctx.strokeStyle = P.amberLine;
+      ctx.strokeStyle = fade(c.heart, 0.72);
       ctx.beginPath();
       ctx.moveTo(x1, padT);
       ctx.lineTo(x1, padT + plotH);
       ctx.stroke();
 
-      ctx.strokeStyle = P.skyLine;
+      ctx.strokeStyle = fade(c.heartSoft, 0.72);
       ctx.beginPath();
       ctx.moveTo(x2, padT);
       ctx.lineTo(x2, padT + plotH);
@@ -1155,12 +1075,12 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
           ? 'Paused (noisy)'
           : 'SQI gated'
         : `${intuitive ? 'Gap' : 'PEP'} ${Math.round(ens.aoMs! - ens.qOnsetMs!)} ms`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, g.sqiGated ? 'body' : 'number', 500);
       const lw = ctx.measureText(pepLabel).width;
       const rightReserve = 82;
       const maxBadgeX = Math.max(padL + 4, width - padR - rightReserve - lw);
       const badgeX = Math.min(maxBadgeX, Math.max(padL + 4, (x1 + x2) / 2 - lw / 2));
-      ctx.fillStyle = g.sqiGated ? P.amber : P.text;
+      ctx.fillStyle = g.sqiGated ? c.attentionText : c.ink;
       ctx.fillText(pepLabel, badgeX, padT - 7);
     }
 
@@ -1170,7 +1090,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     ctx.rect(padL, laneDivY + 2, plotW, padT + plotH - laneDivY - 2);
     ctx.clip();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = P.skyGhost;
+    ctx.strokeStyle = fade(c.heartSoft, 0.16);
     for (let bIdx = 0; bIdx < ens.recentScg.length; bIdx++) {
       const b = ens.recentScg[bIdx];
       ctx.beginPath();
@@ -1188,14 +1108,14 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     ctx.globalAlpha = g.sqiGated || g.isStale ? 0.58 : 0.96;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ecgYs, n, false);
-    ctx.strokeStyle = P.amber;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.9;
     ctx.stroke();
 
     // Smooth Monotone Spline: SCG ensemble
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, scgYs, n, false);
-    ctx.strokeStyle = P.sky;
+    ctx.strokeStyle = c.heartSoft;
     ctx.lineWidth = 1.95;
     ctx.stroke();
     ctx.restore();
@@ -1204,7 +1124,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const drawDot = (x: number, y: number, fill: string) => {
       ctx.beginPath();
       ctx.arc(x, y, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = P.markerRing;
+      ctx.fillStyle = c.surface;
       ctx.fill();
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
@@ -1213,22 +1133,22 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     };
     if (ens.qOnsetMs !== null && Number.isFinite(qGlideRef.current)) {
       const qi = Math.max(0, Math.min(n - 1, Math.round((qGlideRef.current + SPARK_EPOCH_PRE_MS) / SPARK_GRID_MS)));
-      drawDot(xOf(qGlideRef.current), ecgYs[qi], P.amber);
+      drawDot(xOf(qGlideRef.current), ecgYs[qi], c.heart);
     }
     if (ens.aoMs !== null && Number.isFinite(aoGlideRef.current)) {
       const ai = Math.max(0, Math.min(n - 1, Math.round((aoGlideRef.current + SPARK_EPOCH_PRE_MS) / SPARK_GRID_MS)));
-      drawDot(xOf(aoGlideRef.current), scgYs[ai], P.sky);
+      drawDot(xOf(aoGlideRef.current), scgYs[ai], c.heartSoft);
     }
 
     // Non-overlapping lane legends & right-side mode tag
-    ctx.font = intuitive ? '600 10.5px ui-sans-serif, system-ui, sans-serif' : '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = P.amber;
+    setChartFont(ctx, intuitive ? 10.5 : 10, 'body', intuitive ? 600 : 500);
+    ctx.fillStyle = c.heartText;
     ctx.fillText(
       intuitive ? 'Electrical Spark' : `ECG · ${ens.beats}-beat avg${ens.qOnsetMs !== null ? ' · Q' : ''}`,
       padL + 2,
       padT + 11
     );
-    ctx.fillStyle = P.sky;
+    ctx.fillStyle = c.heartSoftText;
     ctx.fillText(
       intuitive ? 'Chest Beat' : `SCG Z (5-35 Hz) · ${ens.beats}-beat avg · AO`,
       padL + 2,
@@ -1252,7 +1172,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 : '';
     if (statusTag) {
       ctx.textAlign = 'right';
-      ctx.fillStyle = g.sqiGated ? P.amber : g.hwClockLocked ? P.teal : P.muted;
+      ctx.fillStyle = g.sqiGated ? c.attentionText : g.hwClockLocked ? c.heartText : c.muted;
       ctx.fillText(statusTag, width - padR - 2, padT - 7);
       ctx.textAlign = 'left';
     }
@@ -1266,7 +1186,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const tMs = EPOCH_TIMES_MS[idx];
 
       ctx.save();
-      ctx.strokeStyle = P.muted;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
@@ -1275,8 +1195,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawDot(hx, ecgYs[idx], P.amber);
-      drawDot(hx, scgYs[idx], P.sky);
+      drawDot(hx, ecgYs[idx], c.heart);
+      drawDot(hx, scgYs[idx], c.heartSoft);
 
       const inPep =
         ens.qOnsetMs !== null && ens.aoMs !== null && tMs >= ens.qOnsetMs && tMs <= ens.aoMs;
@@ -1284,20 +1204,20 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const line2 = intuitive
         ? `Spark ${ecgFluid.values[idx].toFixed(2)} · Beat ${(scgFluid.values[idx] * 1000).toFixed(1)}`
         : `ECG ${ecgFluid.values[idx].toFixed(2)} mV · SCG ${(scgFluid.values[idx] * 1000).toFixed(1)} mG`;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 14;
       const th = 32;
       const tx = hx + tw + 10 > width - padR ? hx - tw - 8 : hx + 8;
       const ty = Math.max(padT + 14, Math.min(padT + plotH - th - 4, hover.y - th / 2));
 
-      ctx.fillStyle = P.tooltipBg;
-      ctx.strokeStyle = P.tooltipBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       fillStrokeRoundedBox(ctx, tx, ty, tw, th, 6);
 
-      ctx.fillStyle = P.text;
+      ctx.fillStyle = c.ink;
       ctx.fillText(line1, tx + 7, ty + 13);
-      ctx.fillStyle = P.muted;
+      ctx.fillStyle = c.muted;
       ctx.fillText(line2, tx + 7, ty + 25);
       ctx.restore();
     }
@@ -1305,14 +1225,15 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
   // ---- 60 fps Live Dual-Channel Wipe Scope ----
   const drawLive = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { frozen: snap, palette: P, lens: activeLens } = drawStateRef.current;
+    const { frozen: snap, lens: activeLens } = drawStateRef.current;
+    const c = getChartColors();
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
     if (intuitive) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = P.canvasBg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -1322,7 +1243,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const ecgMid = height * 0.27;
     const scgMid = height * 0.75;
 
-    ctx.strokeStyle = P.divider;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, midY);
@@ -1398,10 +1319,10 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       }
     }
     if (ecgPts.length >= 2) {
-      drawWipe(ecgPts, P.amber);
+      drawWipe(ecgPts, c.heart);
     } else {
-      ctx.fillStyle = P.muted;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         intuitive ? 'Waiting for the electrical signal...' : 'Awaiting raw ECG...',
@@ -1422,10 +1343,10 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       }
     }
     if (accPts.length >= 2) {
-      drawWipe(accPts, P.sky);
+      drawWipe(accPts, c.heartSoft);
     } else {
-      ctx.fillStyle = P.muted;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         intuitive ? 'Waiting for the chest motion signal...' : 'Awaiting chest accelerometer (SCG Z)...',
@@ -1440,11 +1361,11 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     if (intuitive) {
       ctx.clearRect(cursorX + 1, 0, wipeW, height);
     } else {
-      ctx.fillStyle = P.canvasBg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(cursorX + 1, 0, wipeW, height);
     }
     if (!isFrozenNow && (ecgPts.length >= 2 || accPts.length >= 2)) {
-      ctx.strokeStyle = P.divider;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(cursorX, 0);
@@ -1452,8 +1373,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.stroke();
     }
 
-    ctx.font = intuitive ? '600 10.5px ui-sans-serif, system-ui, sans-serif' : '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = P.amber;
+    setChartFont(ctx, intuitive ? 10.5 : 10, 'body', intuitive ? 600 : 500);
+    ctx.fillStyle = c.heartText;
     ctx.fillText(
       intuitive
         ? `Electrical Spark${snap ? ' · paused' : ''}`
@@ -1461,7 +1382,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       10,
       14
     );
-    ctx.fillStyle = P.sky;
+    ctx.fillStyle = c.heartSoftText;
     ctx.fillText(intuitive ? 'Chest Beat' : 'CH2 · SCG Z (g)', 10, midY + 14);
   }, [ecgBuffer, accBuffer]);
 
@@ -1471,17 +1392,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       smoothedTrend: pts,
       baseline: base,
       frozen: snap,
-      palette: P,
       lens: activeLens
     } = drawStateRef.current;
 
+    const c = getChartColors();
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
     if (intuitive) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = P.canvasBg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -1501,8 +1422,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     }
 
     if (visible.length < 2) {
-      ctx.fillStyle = P.muted;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       fillWrappedCentered(
         ctx,
         intuitive
@@ -1528,9 +1449,9 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       rawHi = Math.max(rawHi, base.mean + base.sd * 1.5);
     }
     if (rawHi - rawLo < 20) {
-      const c = (rawHi + rawLo) / 2;
-      rawLo = c - 10;
-      rawHi = c + 10;
+      const mid = (rawHi + rawLo) / 2;
+      rawLo = mid - 10;
+      rawHi = mid + 10;
     }
 
     if (!Number.isFinite(trendLoRef.current) || !Number.isFinite(trendHiRef.current) || isFrozenNow) {
@@ -1551,13 +1472,13 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const yTop = Math.max(padT, yOf(base.mean + base.sd));
       const yBot = Math.min(padT + plotH, yOf(base.mean - base.sd));
       if (yBot > yTop) {
-        ctx.fillStyle = P.tealBand;
+        ctx.fillStyle = c.zoneFill;
         ctx.fillRect(padL, yTop, plotW, yBot - yTop);
       }
       const yMean = yOf(base.mean);
       if (yMean >= padT && yMean <= padT + plotH) {
         ctx.save();
-        ctx.strokeStyle = P.tealLine;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1583,18 +1504,18 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     ctx.lineTo(xs[n - 1], padT + plotH);
     ctx.lineTo(xs[0], padT + plotH);
     ctx.closePath();
-    ctx.fillStyle = P.amberFill;
+    ctx.fillStyle = fade(c.heart, 0.14);
     ctx.fill();
 
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, n, false);
-    ctx.strokeStyle = P.amber;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.7;
     ctx.stroke();
 
     // Right margin Y scale labels
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = P.muted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(hi)} ms`, width - 4, padT + 7);
     ctx.fillText(`${Math.round(lo)} ms`, width - 4, height - 4);
@@ -1624,7 +1545,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const label = `${Math.round(pt.pep)} ms${deltaTxt} · ${agoLabel}`;
 
       ctx.save();
-      ctx.strokeStyle = P.muted;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
@@ -1635,17 +1556,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
       ctx.beginPath();
       ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = P.amber;
+      ctx.fillStyle = c.heart;
       ctx.fill();
 
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'number', 500);
       const tw = ctx.measureText(label).width + 12;
       const tx = hx + tw + 8 > padL + plotW ? Math.max(padL, hx - tw - 6) : hx + 6;
       const ty = 4;
-      ctx.fillStyle = P.tooltipBg;
-      ctx.strokeStyle = P.tooltipBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       fillStrokeRoundedBox(ctx, tx, ty, tw, 18, 5);
-      ctx.fillStyle = P.text;
+      ctx.fillStyle = c.ink;
       ctx.fillText(label, tx + 6, ty + 12);
       ctx.restore();
     }
@@ -1827,7 +1748,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       }${!isIntuitive ? ` · ${driveLabel}` : ''}${!isIntuitive && gate.isSimulating && gate.hasBothRawStreams ? ' · Demo Model' : ''}${
         !isIntuitive && gate.hwClockLocked ? ' · H10 Crystal' : ''
       }${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
-      icon={<Zap className="w-4 h-4 text-amber-700 dark:text-amber-400" />}
+      icon={<Zap className="w-4 h-4" style={{ color: chart.heartText }} />}
       journeyValue={gate.pepAvailable ? gate.pepMs : null}
       headerContent={
         isIntuitive ? (
@@ -1990,7 +1911,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
           logged={logged}
           onLogToMemory={logToMemory}
           weissler={weissler}
-          palette={palette}
+          palette={{ amber: chart.attentionText, teal: chart.heartText, slate: chart.muted }}
         />
       )}
     </ModuleWrapper>

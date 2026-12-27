@@ -43,6 +43,8 @@ import {
 import { VascularIntuitiveBento } from './vascular/VascularIntuitiveBento';
 import { VascularEmpiricalBento, VascularViewMode } from './vascular/VascularEmpiricalBento';
 import { computeVascularIntuitiveSummary } from './vascular/vascularIntuitiveCanvas';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 
 export interface VascularTransitModuleProps {
   id: string;
@@ -245,6 +247,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
+  const chart = useChartColors();
 
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
   const isIntuitive = lens === 'INTUITIVE';
@@ -890,7 +893,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     const {
       isCameraActive: camOn,
       hasStrap: strapOn,
-      isDarkMode: dark,
+      isDarkMode: _dark,
       cameraState: camState,
       lens: curLens,
       copy: curCopy,
@@ -899,17 +902,16 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       effectiveSimulating: sim
     } = scopeDrawStateRef.current;
 
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
     const padX = 12;
     const padTop = 24;
     const padBot = 18;
     const plotW = Math.max(10, width - padX * 2);
     const plotH = Math.max(10, height - padTop - padBot);
-    const muted = dark ? '#94a3b8' : '#475569';
-    const gridStroke = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.08)';
 
     // Subtle 1-second vertical grid
-    ctx.strokeStyle = gridStroke;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 5; i++) {
       const x = padX + (plotW * i) / 5;
@@ -929,15 +931,15 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       scopeScaleRef.current = null;
       const cx = width / 2;
       const cy = padTop + plotH / 2;
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(15, 23, 42, 0.18)';
+      ctx.strokeStyle = c.gridStrong;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.arc(cx, cy - 4, 24, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = muted;
-      ctx.font = '11px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       const emptyMsg =
         stage === 'COOLING'
@@ -1021,17 +1023,17 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     ctx.rect(padX, padTop - 4, plotW, plotH + 18);
     ctx.clip();
 
-    const traceColor = dark ? '#fb7185' : '#e11d48';
-    const footColor = dark ? '#2dd4bf' : '#0d9488';
-    const peakColor = dark ? '#fda4af' : '#be123c';
-    const notchColor = dark ? '#fbbf24' : '#d97706';
-    const rPeakColor = dark ? '#38bdf8' : '#0284c7';
+    const traceColor = c.heart;
+    const footColor = c.ink;
+    const peakColor = c.heart;
+    const notchColor = c.heartSoft;
+    const rPeakColor = c.neutral;
 
     if (nPts >= 2) {
       // Under-curve vertical gradient fill bounded by monotone cubic spline
       const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-      grad.addColorStop(0, dark ? 'rgba(244, 63, 94, 0.22)' : 'rgba(225, 29, 72, 0.14)');
-      grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      grad.addColorStop(0, fade(c.heart, c.isDark ? 0.22 : 0.14));
+      grad.addColorStop(1, fade(c.heart, 0));
 
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, nPts, false);
@@ -1076,7 +1078,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
 
     // ECG R-peak vertical reference markers
     ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.38)' : 'rgba(2, 132, 199, 0.35)';
+    ctx.strokeStyle = rPeakColor;
     ctx.lineWidth = 1;
     for (let i = 0; i < win.rPeaks.length; i++) {
       const r = win.rPeaks[i];
@@ -1125,8 +1127,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         ctx.lineTo(bx1, y - 5);
         ctx.stroke();
 
-        ctx.fillStyle = rPeakColor;
-        ctx.font = '10px monospace';
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.textAlign = 'center';
         const patLabel =
           curLens === 'INTUITIVE'
@@ -1143,7 +1145,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       const hx = padX + hoverFrac * plotW;
       const hoverT = leftT + hoverFrac * SCOPE_WINDOW_MS;
       const ageSec = Math.max(0, (rightT - hoverT) / 1000);
-      ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.3)' : 'rgba(15, 23, 42, 0.25)';
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
       ctx.moveTo(hx, padTop);
@@ -1151,8 +1153,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
-      ctx.font = '10px monospace';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = hoverFrac > 0.78 ? 'right' : 'left';
       ctx.fillText(`-${ageSec.toFixed(2)} s`, hoverFrac > 0.78 ? hx - 5 : hx + 5, padTop + 11);
       ctx.textAlign = 'left';
@@ -1161,8 +1163,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     ctx.restore();
 
     // Header label + fiducial legend + source tag
-    ctx.font = '10px monospace';
-    ctx.fillStyle = muted;
+    setChartFont(ctx, 10, 'body', 500);
+    ctx.fillStyle = c.muted;
     ctx.fillText(curCopy.scopeHeading, padX + 2, 14);
 
     const legendEntries: [string, string][] = [
@@ -1184,14 +1186,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             ? 'CAMERA'
             : `CAM · ${camState}`
           : 'IDLE';
-    ctx.fillStyle = frozenScope ? notchColor : muted;
+    ctx.fillStyle = frozenScope ? c.attentionText : c.muted;
     ctx.fillText(srcTag, lx, 14);
     lx -= ctx.measureText(srcTag).width + 10;
 
     if (width >= 460) {
       for (let i = legendEntries.length - 1; i >= 0; i--) {
         const [color, label] = legendEntries[i];
-        ctx.fillStyle = muted;
+        ctx.fillStyle = c.muted;
         ctx.fillText(label, lx, 14);
         lx -= ctx.measureText(label).width + 4;
         ctx.fillStyle = color;
@@ -1241,11 +1243,12 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       bounds,
       calRefMs: calRef,
       baselineRefMs: baseRef,
-      isDarkMode: dark,
+      isDarkMode: _dark,
       lens: curLens,
       pepMeasured: hasPep
     } = trendDrawStateRef.current;
 
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
     const padL = 38;
     const padR = 10;
@@ -1253,14 +1256,11 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     const padBot = 14;
     const w = Math.max(10, width - padL - padR);
     const h = Math.max(10, height - padTop - padBot);
-    const muted = dark ? '#94a3b8' : '#475569';
-    const gridStroke = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.08)';
-    const lineColor = dark ? '#2dd4bf' : '#0d9488';
 
-    ctx.font = '10px monospace';
     if (beats.length < 2) {
       trendScaleRef.current = null;
-      ctx.fillStyle = muted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       fillWrappedCentered(
         ctx,
         curLens === 'INTUITIVE'
@@ -1289,7 +1289,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     const yOf = (v: number) => padTop + h - ((v - lo) / (hi - lo)) * h;
 
     // Horizontal reference guides
-    ctx.strokeStyle = gridStroke;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     [padTop, padTop + h * 0.5, padTop + h].forEach(gy => {
       ctx.beginPath();
@@ -1303,7 +1303,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (breathVals.length >= 2) {
       const bCount = Math.min(beats.length, breathVals.length);
       const bStart = breathVals.length - bCount;
-      ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.07)';
+      ctx.fillStyle = fade(c.breath, c.isDark ? 0.12 : 0.1);
       for (let i = 0; i < bCount; i++) {
         const bv = breathVals[bStart + i];
         if (!Number.isFinite(bv)) continue;
@@ -1316,7 +1316,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     }
 
     // Y-axis bounds labels
-    ctx.fillStyle = muted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(hi)}`, padL - 5, padTop + 4);
     ctx.fillText(`${Math.round(lo)}`, padL - 5, padTop + h + 2);
@@ -1326,13 +1327,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (baseRef > 0) {
       const by = Math.max(padTop, Math.min(padTop + h, yOf(baseRef)));
       ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.42)' : 'rgba(71, 85, 105, 0.38)';
+      ctx.strokeStyle = c.neutral;
       ctx.beginPath();
       ctx.moveTo(padL, by);
       ctx.lineTo(padL + w, by);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = muted;
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(
         curLens === 'INTUITIVE' ? `start ${Math.round(baseRef)} ms` : `base ${Math.round(baseRef)} ms`,
         padL + 4,
@@ -1344,13 +1346,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (calRef > 0) {
       const cy = Math.max(padTop, Math.min(padTop + h, yOf(calRef)));
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = dark ? 'rgba(16, 185, 129, 0.72)' : 'rgba(5, 150, 105, 0.72)';
+      ctx.strokeStyle = c.neutral;
       ctx.beginPath();
       ctx.moveTo(padL, cy);
       ctx.lineTo(padL + w, cy);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = dark ? '#34d399' : '#047857';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'right';
       ctx.fillText(
         curLens === 'INTUITIVE' ? `cuff ${Math.round(calRef)} ms` : `cuff ref ${Math.round(calRef)}`,
@@ -1374,8 +1377,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     }
 
     const grad = ctx.createLinearGradient(0, padTop, 0, padTop + h);
-    grad.addColorStop(0, dark ? 'rgba(45, 212, 191, 0.20)' : 'rgba(13, 148, 136, 0.14)');
-    grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    grad.addColorStop(0, fade(c.heart, c.isDark ? 0.2 : 0.14));
+    grad.addColorStop(1, fade(c.heart, 0));
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, n, false);
     ctx.lineTo(xs[n - 1], padTop + h);
@@ -1386,7 +1389,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
 
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, n, false);
-    ctx.strokeStyle = lineColor;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.8;
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1396,16 +1399,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     const lastX = xs[n - 1];
     const lastY = ys[n - 1];
     if (beatFlashRef.current > 0.02) {
-      ctx.strokeStyle = dark
-        ? `rgba(45, 212, 191, ${(beatFlashRef.current * 0.55).toFixed(2)})`
-        : `rgba(13, 148, 136, ${(beatFlashRef.current * 0.5).toFixed(2)})`;
+      ctx.strokeStyle = fade(c.heart, beatFlashRef.current * (c.isDark ? 0.55 : 0.5));
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(lastX, lastY, 3 + (1 - beatFlashRef.current) * 7, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    ctx.fillStyle = lineColor;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(lastX, lastY, 2.8, 0, Math.PI * 2);
     ctx.fill();
@@ -1426,7 +1427,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       const px = xs[nearestIdx];
       const py = ys[nearestIdx];
       const val = beats[nearestIdx];
-      ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.25)';
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(px, padTop);
@@ -1434,11 +1435,12 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+      ctx.fillStyle = c.ink;
       ctx.beginPath();
       ctx.arc(px, py, 3.6, 0, Math.PI * 2);
       ctx.fill();
 
+      setChartFont(ctx, 10, 'number', 500);
       const beatsAgo = n - 1 - nearestIdx;
       const tip = `${Math.round(val)} ms (${beatsAgo === 0 ? 'latest' : `-${beatsAgo}b`})`;
       ctx.textAlign = px > padL + w * 0.65 ? 'right' : 'left';
@@ -1449,29 +1451,12 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
 
   // --- Derived Display Values & Coaching Copy ------------------------------
   const pttColor = !gate.signalOk
-    ? isDarkMode
-      ? '#94a3b8'
-      : '#64748b'
+    ? chart.muted
     : ptt < 140
-      ? isDarkMode
-        ? '#fbbf24'
-        : '#b45309'
-      : isDarkMode
-        ? '#2dd4bf'
-        : '#0f766e';
+      ? chart.attention
+      : chart.heart;
 
-  const sqiColor =
-    sqi >= 70
-      ? isDarkMode
-        ? '#2dd4bf'
-        : '#0f766e'
-      : sqi >= MIN_PPG_SQI
-        ? isDarkMode
-          ? '#fbbf24'
-          : '#b45309'
-        : isDarkMode
-          ? '#f87171'
-          : '#dc2626';
+  const sqiColor = sqi >= 70 ? chart.heart : chart.attention;
 
   const placementStep = !isCameraActive
     ? -1
@@ -1651,6 +1636,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     [gate, sqi, perfusion, primaryTransitMs, primaryDeltaMs, pwv, sys, dia, isCameraActive, hasStrap, effectiveSimulating]
   );
 
+  const isAttention = gate.thermalCooling || gate.stage === 'NOISY' || gate.stage === 'STALE';
+
   return (
     <ModuleWrapper
       id={id}
@@ -1663,7 +1650,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         intuitive: gate.isCalibrated ? LENS_COPY.INTUITIVE.subtitleCal : LENS_COPY.INTUITIVE.subtitleUncal,
         empirical: gate.isCalibrated ? LENS_COPY.CLASSICAL.subtitleCal : LENS_COPY.CLASSICAL.subtitleUncal
       }}
-      icon={<Droplet className="w-4 h-4 text-rose-500 dark:text-rose-400" />}
+      icon={<Droplet className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1686,8 +1673,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       }}
       coachingCue={isIntuitive ? undefined : coachingCue}
       coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
-      coachingAccentColor={gate.thermalCooling ? '#f59e0b' : '#f43f5e'}
-      haloAccentHex={gate.signalOk ? '#2dd4bf' : '#f43f5e'}
+      coachingAccentColor={isAttention ? chart.attention : chart.heart}
+      haloAccentHex={isAttention ? chart.attention : chart.heart}
       haloIntensity={haloIntensity}
       journeyValue={gate.signalOk && ptt > 0 ? ptt : null}
       headerContent={
@@ -1695,14 +1682,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           <HeaderStatusReadout
             label="Ease"
             value={intuitiveSummary.vesselEasePct !== null ? `${intuitiveSummary.vesselEasePct}%` : '--'}
-            accentColor={gate.thermalCooling ? '#f59e0b' : pttColor}
+            accentColor={gate.thermalCooling ? chart.attention : pttColor}
           />
         ) : (
           <HeaderStatusReadout
             label={headerLabel}
             value={headerValue}
             unit={headerUnit}
-            accentColor={gate.thermalCooling ? '#f59e0b' : pttColor}
+            accentColor={gate.thermalCooling ? chart.attention : pttColor}
           />
         )
       }

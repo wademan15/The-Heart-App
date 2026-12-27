@@ -413,7 +413,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     accentColor: '#f43f5e',
     steps: [
       'Enable the optical camera gate and hold a fingertip gently over the lens (or position your face in steady, bright lighting).',
-      'Wait for the red/green PPG waveform to stabilize with clear systolic peaks.',
+      'Wait for the finger pulse wave (PPG) to stabilize with clear systolic peaks.',
       'Compare the ECG R-peak to optical pulse arrival delay (PTT)—longer transit time generally reflects more relaxed, elastic vessels.'
     ],
     tips: [

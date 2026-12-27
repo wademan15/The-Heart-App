@@ -35,6 +35,14 @@ test('Every Lab instrument has its own journey, and nothing else does', () => {
   assert.deepEqual(Object.keys(INSTRUMENT_JOURNEYS).sort(), ids);
 });
 
+test('Every journey name fits the title row of a phone', () => {
+  for (const [id, spec] of Object.entries(INSTRUMENT_JOURNEYS)) {
+    for (const name of [spec.label.plain, spec.label.exact]) {
+      assert.ok(name.length <= 20, `${id}: "${name}" is longer than 20 letters`);
+    }
+  }
+});
+
 test('Steps: first reading, three days for a normal, then a goal past that normal', () => {
   const spec = INSTRUMENT_JOURNEYS.spectral;
   assert.equal(viewJourney(spec, []).current, 0);

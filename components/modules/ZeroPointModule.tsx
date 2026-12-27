@@ -33,6 +33,8 @@ import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { zeroPointStillnessAudio } from '../../services/zeropointAudio';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
+import { useChartColors } from '../../hooks/useChartColors';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
 import {
   CachedEcgDiastoleTrace,
   EcgPointLike,
@@ -152,7 +154,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensCopy> = {
       STALE: 'Signal Paused',
       SQI_GATED: 'Noisy Signal (Paused)',
       HIGH_BPM: 'Fast Pulse Gate',
-      LOCKED: 'Golden Stillness',
+      LOCKED: 'Deep Stillness',
       RIPPLES: 'Gentle Ripples',
       TURBULENCE: 'Body / Muscle Noise'
     }
@@ -215,6 +217,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
+  const chart = useChartColors();
   const isIntuitive = globalLens === 'INTUITIVE';
   const copy = LENS_COPY[isIntuitive ? 'INTUITIVE' : 'CLASSICAL'];
 
@@ -307,10 +310,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     mech: 0,
     orbitAngle: 0,
     wobblePhase: 0,
-    breathOrb: 0.5,
-    colorR: 148,
-    colorG: 163,
-    colorB: 184
+    breathOrb: 0.5
   });
 
   const flashCueNotice = useCallback(
@@ -431,9 +431,10 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
   // Track clean beat arrivals & warmup; reset cleanly on empty/calibrating/disconnect/no-ECG
   useEffect(() => {
+    // The demo heart has no strap, so being unconnected only empties the page outside the demo
+    const noHeart = !isSimulating && (isConnected === false || pmdEcgActive === false);
     const emptyOrReset =
-      isConnected === false ||
-      pmdEcgActive === false ||
+      noHeart ||
       metrics.status === 'CALIBRATING' ||
       metrics.lastBeatTimestamp <= 0;
 
@@ -444,7 +445,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       lastMilestoneSpokenRef.current = 0;
       setWarmupBeats(0);
       setStreakSec(0);
-      if (isConnected === false || pmdEcgActive === false) {
+      if (noHeart) {
         historyRef.current = [];
         ecgTraceCacheRef.current = null;
         spectrumFluidRef.current.reset();
@@ -460,7 +461,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       setNowWallMs(now);
       setWarmupBeats(prev => (prev < ZP_WARMUP_BEATS ? prev + 1 : prev));
     }
-  }, [metrics.status, metrics.lastBeatTimestamp, isConnected, pmdEcgActive]);
+  }, [metrics.status, metrics.lastBeatTimestamp, isConnected, isSimulating, pmdEcgActive]);
 
   // Clear SpectrumFluid if ACC stream empties cleanly
   useEffect(() => {
@@ -791,52 +792,16 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     [historyVersion]
   );
 
-  // Dark + Light mode compliant palette
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            bgCard: 'bg-slate-900/50 border-slate-800/90',
-            bgCanvas: 'bg-[#070a11] border-slate-800/80',
-            heading: 'text-slate-100',
-            body: 'text-slate-300',
-            muted: 'text-slate-400',
-            divider: 'border-slate-800/70',
-            canvasFg: '#e2e8f0',
-            canvasMuted: '#94a3b8',
-            canvasGrid: 'rgba(148, 163, 184, 0.14)',
-            canvasTrack: 'rgba(148, 163, 184, 0.14)',
-            gold: '#fbbf24',
-            teal: '#2dd4bf',
-            rose: '#f43f5e',
-            orange: '#f97316',
-            sky: '#38bdf8',
-            violet: '#a78bfa',
-            probeBg: 'rgba(15, 23, 42, 0.94)',
-            probeBorder: 'rgba(148, 163, 184, 0.35)'
-          }
-        : {
-            bgCard: 'bg-white border-slate-200',
-            bgCanvas: 'bg-slate-50 border-slate-200',
-            heading: 'text-slate-900',
-            body: 'text-slate-700',
-            muted: 'text-slate-600',
-            divider: 'border-slate-200',
-            canvasFg: '#0f172a',
-            canvasMuted: '#475569',
-            canvasGrid: 'rgba(15, 23, 42, 0.10)',
-            canvasTrack: 'rgba(15, 23, 42, 0.10)',
-            gold: '#d97706',
-            teal: '#0d9488',
-            rose: '#e11d48',
-            orange: '#ea580c',
-            sky: '#0284c7',
-            violet: '#7c3aed',
-            probeBg: 'rgba(255, 255, 255, 0.96)',
-            probeBorder: 'rgba(15, 23, 42, 0.22)'
-          },
-    [isDarkMode]
-  );
+  // Card classes & meaning-mapped colors for Empirical bento
+  const pal = {
+    bgCard: isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-white border-slate-200',
+    bgCanvas: isDarkMode ? 'border-slate-800/80' : 'border-slate-200',
+    heading: isDarkMode ? 'text-slate-100' : 'text-slate-900',
+    muted: isDarkMode ? 'text-slate-400' : 'text-slate-600',
+    gold: chart.heart,
+    teal: chart.heart,
+    sky: chart.heartSoft
+  };
 
   // State badge with full Dark + Light mode contrast
   const stateBadge = useMemo(() => {
@@ -846,9 +811,9 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         return {
           label,
           cls: isDarkMode
-            ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-            : 'bg-amber-50 text-amber-800 border-amber-400',
-          accent: pal.gold
+            ? 'bg-teal-500/15 text-teal-300 border-teal-500/40'
+            : 'bg-teal-50 text-teal-800 border-teal-400',
+          accent: chart.heart
         };
       case 'RIPPLES':
         return {
@@ -856,23 +821,23 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           cls: isDarkMode
             ? 'bg-teal-500/15 text-teal-300 border-teal-500/40'
             : 'bg-teal-50 text-teal-800 border-teal-400',
-          accent: pal.teal
+          accent: chart.heart
         };
       case 'TURBULENCE':
         return {
           label,
           cls: isDarkMode
-            ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-            : 'bg-rose-50 text-rose-800 border-rose-400',
-          accent: pal.rose
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+            : 'bg-amber-50 text-amber-800 border-amber-400',
+          accent: chart.attention
         };
       case 'HIGH_BPM':
         return {
           label,
           cls: isDarkMode
-            ? 'bg-orange-500/15 text-orange-300 border-orange-500/40'
-            : 'bg-orange-50 text-orange-800 border-orange-400',
-          accent: pal.orange
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+            : 'bg-amber-50 text-amber-800 border-amber-400',
+          accent: chart.attention
         };
       case 'SQI_GATED':
       case 'NO_ECG':
@@ -882,7 +847,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           cls: isDarkMode
             ? 'bg-amber-950/50 text-amber-300 border-amber-500/45'
             : 'bg-amber-50 text-amber-900 border-amber-400',
-          accent: pal.gold
+          accent: chart.attention
         };
       case 'DISCONNECTED':
       case 'WARMUP':
@@ -892,10 +857,10 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           cls: isDarkMode
             ? 'bg-slate-800/80 text-slate-300 border-slate-700'
             : 'bg-slate-100 text-slate-700 border-slate-300',
-          accent: isDarkMode ? '#94a3b8' : '#64748b'
+          accent: chart.muted
         };
     }
-  }, [copy.badges, evalState.lockState, isDarkMode, pal]);
+  }, [copy.badges, evalState.lockState, isDarkMode, chart.heart, chart.attention, chart.muted]);
 
   // Lens-calibrated actionable coaching cue
   const coachingText = useMemo(() => {
@@ -956,7 +921,6 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     isDarkMode,
     isIntuitive,
     copy,
-    pal,
     mechStats,
     linkedPacerRunning,
     bridgeOrbScale: bridgeSnap?.orbScale ?? null,
@@ -969,7 +933,6 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     isDarkMode,
     isIntuitive,
     copy,
-    pal,
     mechStats,
     linkedPacerRunning,
     bridgeOrbScale: bridgeSnap?.orbScale ?? null,
@@ -984,15 +947,15 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       evalState: ev,
       provenance: prov,
       phase,
-      isDarkMode: dark,
+      isDarkMode: _dark,
       isIntuitive: intuitive,
       copy: lensCopy,
-      pal: p,
       mechStats: mech,
       linkedPacerRunning: pacerOn,
       bridgeOrbScale
     } = drawRef.current;
 
+    const c = getChartColors();
     const anim = animRef.current;
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
     const pausedVisual = isFrozenRef.current;
@@ -1021,25 +984,6 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       anim.elec = glide(anim.elec, targetElec, 4.5, safeDt);
       anim.mech = glide(anim.mech, targetMech, 4.5, safeDt);
 
-      // Smooth RGB accent morph
-      let tr = dark ? 148 : 100;
-      let tg = dark ? 163 : 116;
-      let tb = dark ? 184 : 139;
-      if (ev.lockState === 'HIGH_BPM') {
-        tr = 249; tg = 115; tb = 22;
-      } else if (ev.lockState === 'SQI_GATED') {
-        tr = 245; tg = 158; tb = 11;
-      } else if (ev.lockState === 'LOCKED') {
-        tr = dark ? 251 : 217; tg = dark ? 191 : 119; tb = dark ? 36 : 6;
-      } else if (ev.lockState === 'RIPPLES') {
-        tr = dark ? 45 : 13; tg = dark ? 212 : 148; tb = dark ? 191 : 136;
-      } else if (ev.lockState === 'TURBULENCE') {
-        tr = dark ? 244 : 225; tg = dark ? 63 : 29; tb = dark ? 94 : 72;
-      }
-      anim.colorR = glide(anim.colorR, tr, 4.5, safeDt);
-      anim.colorG = glide(anim.colorG, tg, 4.5, safeDt);
-      anim.colorB = glide(anim.colorB, tb, 4.5, safeDt);
-
       // Incremental angular velocity integration — zero phase teleporting
       const speedMult = standby ? 0.35 : 1.0;
       anim.orbitAngle += safeDt * speedMult * (0.55 + anim.normRef * 2.0);
@@ -1065,10 +1009,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       anim.breathOrb = glide(anim.breathOrb, Math.max(0, Math.min(1, targetBreath)), 6, safeDt);
     }
 
-    const rC = Math.round(anim.colorR);
-    const gC = Math.round(anim.colorG);
-    const bC = Math.round(anim.colorB);
-    const colRgb = `rgb(${rC}, ${gC}, ${bC})`;
+    const stateColor =
+      ev.lockState === 'HIGH_BPM' ||
+      ev.lockState === 'SQI_GATED' ||
+      ev.lockState === 'TURBULENCE'
+        ? c.attention
+        : ev.lockState === 'LOCKED' || ev.lockState === 'RIPPLES'
+          ? c.heart
+          : c.muted;
 
     ctx.clearRect(0, 0, width, height);
 
@@ -1082,22 +1030,21 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     const normRef = anim.normRef;
     const lockGlow = standby || prov.isSqiGated ? 0 : Math.max(0, Math.min(1, (anim.score - 72) / 22));
 
-    // Golden Zero-Point core aura when holding lock
-    if (lockGlow > 0.02) {
-      const auraGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, maxR * 0.78);
-      auraGrad.addColorStop(0, `rgba(${rC}, ${gC}, ${bC}, ${(0.25 * lockGlow).toFixed(3)})`);
-      auraGrad.addColorStop(1, `rgba(${rC}, ${gC}, ${bC}, 0)`);
-      ctx.fillStyle = auraGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, maxR * 0.78, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // Soft diastolic stillness well (stronger when the pause is still)
+    const wellAlpha = standby || prov.isSqiGated ? 0.14 : 0.22 + lockGlow * 0.16;
+    const wellGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+    wellGrad.addColorStop(0, fade(c.heart, wellAlpha));
+    wellGrad.addColorStop(1, fade(c.heart, 0));
+    ctx.fillStyle = wellGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    ctx.fill();
 
     // Subtle linked Breath Pacer halo ring around the stillness well when central pacer runs
     if (pacerOn) {
       const breathR = maxR * (0.42 + anim.breathOrb * 0.56);
       ctx.save();
-      ctx.strokeStyle = dark ? 'rgba(167, 139, 250, 0.34)' : 'rgba(124, 58, 237, 0.28)';
+      ctx.strokeStyle = c.breath;
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -1106,12 +1053,11 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       ctx.restore();
     }
 
-    // Concentric diastolic gravity well contours — flatten into pure circles as stillness rises
-    for (let ring = 1; ring <= 5; ring++) {
-      const frac = ring / 5;
+    // Outer contour line in c.gridStrong and innermost contour in stateColor
+    const drawContour = (frac: number, stroke: string, lineWidth: number) => {
       const r = maxR * frac;
-      ctx.beginPath();
       const wobble = (standby ? 0.14 : normRef) * 5.2 * frac;
+      ctx.beginPath();
       for (let s = 0; s <= 72; s++) {
         const theta = (s / 72) * Math.PI * 2;
         const dr = Math.sin(theta * 5 + anim.wobblePhase) * wobble;
@@ -1121,22 +1067,19 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         else ctx.lineTo(x, y);
       }
       ctx.closePath();
-      const ringAlpha = standby ? 0.14 : 0.26 - frac * 0.13;
-      ctx.strokeStyle =
-        ring === 1
-          ? colRgb
-          : dark
-            ? `rgba(148, 163, 184, ${ringAlpha.toFixed(2)})`
-            : `rgba(15, 23, 42, ${(ringAlpha * 0.85).toFixed(2)})`;
-      ctx.lineWidth = ring === 1 ? 1.8 : 1;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
       ctx.stroke();
-    }
+    };
+    drawContour(1.0, c.gridStrong, 1);
+    drawContour(0.2, stateColor, 1.8);
 
     // Bentov mechanical zero-velocity rest-point ticks around outer perimeter (~14/s at 7 Hz)
     const inBentovBand = mech.hasAcc && isInBentovRestBand(mech.restPointsPerSec);
     if (mech.hasAcc) {
       const tickCount = Math.max(6, Math.min(20, Math.round(mech.restPointsPerSec || 14)));
       const tickAlpha = 0.28 + (mech.purity / 100) * 0.52;
+      const tickBase = inBentovBand ? c.heartSoft : c.muted;
       for (let i = 0; i < tickCount; i++) {
         const a = (i / tickCount) * Math.PI * 2 - Math.PI / 2;
         const r0 = maxR * 1.05;
@@ -1144,13 +1087,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
         ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-        ctx.strokeStyle = inBentovBand
-          ? dark
-            ? `rgba(251, 191, 36, ${tickAlpha.toFixed(2)})`
-            : `rgba(217, 119, 6, ${tickAlpha.toFixed(2)})`
-          : dark
-            ? `rgba(148, 163, 184, ${tickAlpha.toFixed(2)})`
-            : `rgba(71, 85, 105, ${tickAlpha.toFixed(2)})`;
+        ctx.strokeStyle = fade(tickBase, tickAlpha);
         ctx.lineWidth = 1.4;
         ctx.stroke();
       }
@@ -1158,7 +1095,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       // Honest dashed outer ring when ACC is absent
       ctx.save();
       ctx.setLineDash([2, 5]);
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(71, 85, 105, 0.16)';
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(cx, cy, maxR * 1.08, 0, Math.PI * 2);
@@ -1174,7 +1111,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
       ctx.beginPath();
       ctx.arc(cx, cy, orbitR, anim.orbitAngle - 1.15, anim.orbitAngle);
-      ctx.strokeStyle = `rgba(${rC}, ${gC}, ${bC}, 0.50)`;
+      ctx.strokeStyle = fade(stateColor, 0.5);
       ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -1182,14 +1119,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
       ctx.beginPath();
       ctx.arc(px, py, 8.5, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${rC}, ${gC}, ${bC}, 0.24)`;
+      ctx.fillStyle = fade(stateColor, 0.24);
       ctx.fill();
 
       ctx.beginPath();
       ctx.arc(px, py, 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = colRgb;
+      ctx.fillStyle = stateColor;
       ctx.fill();
-      ctx.strokeStyle = dark ? '#ffffff' : '#0f172a';
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 1.1;
       ctx.stroke();
     }
@@ -1197,8 +1134,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     // Central Zero-Point anchor
     ctx.beginPath();
     ctx.arc(cx, cy, !standby && normRef < 0.18 ? 4.8 : 3.5, 0, Math.PI * 2);
-    ctx.fillStyle =
-      !standby && normRef < 0.18 ? p.gold : dark ? '#475569' : '#94a3b8';
+    ctx.fillStyle = !standby && normRef < 0.18 ? c.heart : c.muted;
     ctx.fill();
 
     // Centered standby/gate pill inside well when not actively measuring
@@ -1222,23 +1158,23 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
               : ev.lockState === 'STALE'
                 ? 'SIGNAL STALLED'
                 : 'STANDBY';
-      ctx.font = '600 10px JetBrains Mono, ui-monospace, monospace';
+      setChartFont(ctx, 10, 'body', 600);
       const tw = ctx.measureText(pillText).width + 16;
       const bx = cx - tw / 2;
       const by = cy - 10;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.fillRect(bx, by, tw, 20);
       ctx.strokeRect(bx, by, tw, 20);
-      ctx.fillStyle = p.canvasFg;
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'center';
       ctx.fillText(pillText, cx, cy + 3.5);
     }
 
     // Top-left header label (never overlaps right-side text)
-    ctx.fillStyle = p.canvasMuted;
-    ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.fillText(
       intuitive ? lensCopy.wellTitle : `${lensCopy.wellTitle} · ${phase}`,
@@ -1258,16 +1194,17 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         barHex: string,
         absentNote?: string
       ) => {
-        ctx.fillStyle = p.canvasMuted;
-        ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         ctx.textAlign = 'left';
         ctx.fillText(label, rx, y);
-        ctx.fillStyle = pct === null ? p.canvasMuted : p.canvasFg;
+        ctx.fillStyle = pct === null ? c.muted : c.ink;
+        setChartFont(ctx, 10, pct === null ? 'body' : 'number', 500);
         ctx.textAlign = 'right';
         ctx.fillText(calm(label, pct === null ? absentNote || '--' : `${Math.round(pct)}%`), rx + barW, y);
 
         const trackY = y + 6;
-        ctx.fillStyle = p.canvasTrack;
+        ctx.fillStyle = c.track;
         ctx.fillRect(rx, trackY, barW, 5);
         if (pct !== null) {
           ctx.fillStyle = barHex;
@@ -1279,25 +1216,25 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         lensCopy.wellRightElec,
         standby ? null : anim.elec,
         topY,
-        p.teal,
+        c.heart,
         ev.lockState === 'NO_ECG' ? (intuitive ? 'Needs Heart Wave' : 'No PMD ECG') : '--'
       );
       drawSubBar(
         lensCopy.wellRightMech,
         standby || ev.mechanicalStillness === null ? null : anim.mech,
         topY + 34,
-        p.gold,
+        c.heartSoft,
         intuitive ? 'Not Active' : 'No ACC'
       );
 
       // Diastolic TP Window + Duty Cycle
       ctx.textAlign = 'left';
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(lensCopy.wellRightWindow, rx, topY + 74);
 
-      ctx.fillStyle = p.canvasFg;
-      ctx.font = '600 13px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 13, 'number', 600);
       const tpLabel =
         !standby && ev.diastoleMs > 0
           ? `${ev.diastoleMs} ms (${ev.diastoleDutyPct.toFixed(0)}% beat)`
@@ -1305,8 +1242,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       ctx.fillText(calm('window', tpLabel), rx, topY + 92);
 
       // Bentov mechanical rest cadence summary
-      ctx.fillStyle = inBentovBand ? p.gold : p.canvasMuted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = inBentovBand ? c.heartSoftText : c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(
         calm(
           'restCadence',
@@ -1324,8 +1261,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
       // Bottom provenance tag inside wide canvas (Empirical mode only)
       if (!intuitive) {
-        ctx.fillStyle = p.canvasMuted;
-        ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 10, 'body', 500);
         const provTag =
           prov.sourceMode === 'LIVE_PMD_FULL'
             ? 'POLAR H10 PMD · 130 Hz ECG + ACC'
@@ -1342,8 +1279,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       }
     } else {
       // Narrow mobile viewport: place compact non-overlapping footer along bottom edge
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
-      ctx.fillStyle = p.canvasFg;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(
         calm(
@@ -1359,7 +1296,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         12,
         height - 10
       );
-      ctx.fillStyle = inBentovBand ? p.gold : p.canvasMuted;
+      ctx.fillStyle = inBentovBand ? c.heartSoftText : c.muted;
       ctx.textAlign = 'right';
       ctx.fillText(
         calm(
@@ -1377,7 +1314,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   // 60 FPS STILLNESS TRAJECTORY CANVAS (Monotone Spline + Gaussian Smoother)
   // =========================================================================
   const handleDrawTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const { pal: p, isDarkMode: dark, isIntuitive: intuitive } = drawRef.current;
+    const { isDarkMode: _dark, isIntuitive: intuitive } = drawRef.current;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
 
     const padL = 32;
@@ -1391,11 +1329,11 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     // Shaded Lock Zone (>= 82%)
     const yLock = yOf(ZP_LOCK_ENTER);
-    ctx.fillStyle = dark ? 'rgba(251, 191, 36, 0.09)' : 'rgba(217, 119, 6, 0.08)';
+    ctx.fillStyle = c.zoneFill;
     ctx.fillRect(padL, padT, w, Math.max(1, yLock - padT));
 
     // Horizontal gridlines (0, 50, 82, 100)
-    ctx.strokeStyle = p.canvasGrid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     [0, 50, 100].forEach(tick => {
       const y = yOf(tick);
@@ -1408,7 +1346,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     // Dashed lock threshold line at 82%
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.55)' : 'rgba(217, 119, 6, 0.55)';
+    ctx.strokeStyle = c.neutral;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, yLock);
@@ -1417,8 +1355,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     ctx.restore();
 
     // Y-axis labels
-    ctx.fillStyle = p.canvasMuted;
-    ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'right';
     ctx.fillText('100', padL - 4, padT + 4);
     ctx.fillText(`${ZP_LOCK_ENTER}`, padL - 4, yLock + 3);
@@ -1426,8 +1364,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     const hist = historyRef.current;
     if (hist.length < 2) {
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       fillWrappedCentered(
         ctx,
         intuitive
@@ -1471,7 +1409,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       ysElec[i] = yOf(tCache.smoothElec[i]);
 
       if (hist[i].sqiGated) {
-        ctx.fillStyle = dark ? 'rgba(245, 158, 11, 0.22)' : 'rgba(217, 119, 6, 0.20)';
+        ctx.fillStyle = fade(c.attention, 0.22);
         const bw = Math.max(2, w / ZP_HISTORY_SLOTS);
         ctx.fillRect(x - bw / 2, padT, bw, h);
       }
@@ -1482,7 +1420,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     }
 
     // Subtle Electrical TP trace
-    ctx.strokeStyle = dark ? 'rgba(45, 212, 191, 0.45)' : 'rgba(13, 148, 136, 0.45)';
+    ctx.strokeStyle = fade(c.heart, 0.45);
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ysElec, n);
@@ -1490,7 +1428,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     // Subtle Mechanical ACC trace (only when ACC present)
     if (mechPtsX.length >= 2) {
-      ctx.strokeStyle = dark ? 'rgba(251, 191, 36, 0.35)' : 'rgba(217, 119, 6, 0.35)';
+      ctx.strokeStyle = fade(c.heartSoft, 0.55);
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       traceMonotoneSpline(ctx, mechPtsX, mechPtsY, mechPtsX.length);
@@ -1499,8 +1437,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     // Composite Stillness area fill + crisp monotone spline stroke
     const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-    grad.addColorStop(0, dark ? 'rgba(251, 191, 36, 0.26)' : 'rgba(217, 119, 6, 0.22)');
-    grad.addColorStop(1, 'rgba(251, 191, 36, 0.01)');
+    grad.addColorStop(0, fade(c.heart, c.isDark ? 0.24 : 0.18));
+    grad.addColorStop(1, fade(c.heart, 0));
     ctx.beginPath();
     ctx.moveTo(xs[0], padT + h);
     traceMonotoneSpline(ctx, xs, ysVac, n, true);
@@ -1509,7 +1447,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     ctx.fillStyle = grad;
     ctx.fill();
 
-    ctx.strokeStyle = p.gold;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 2;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ysVac, n);
@@ -1518,14 +1456,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     // Leading point marker
     const lastX = xs[n - 1];
     const lastY = ysVac[n - 1];
-    ctx.fillStyle = hist[n - 1].locked ? p.gold : p.teal;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
     // Bottom time ticks
-    ctx.fillStyle = p.canvasMuted;
-    ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     ctx.fillText('-90s', padL, height - 4);
     ctx.textAlign = 'center';
@@ -1543,7 +1481,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         const px = xs[idx];
         const py = ysVac[idx];
         ctx.save();
-        ctx.strokeStyle = p.canvasMuted;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, padT);
@@ -1551,7 +1489,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = p.canvasFg;
+        ctx.fillStyle = c.ink;
         ctx.beginPath();
         ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -1563,15 +1501,15 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           : pt.sqiGated
             ? `SQI gated · ${Math.round(pt.vacuumScore)}%`
             : `${Math.round(pt.vacuumScore)}% · ${pt.noiseUv.toFixed(1)} uV · TP ${pt.diastoleMs} ms`;
-        ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
+        setChartFont(ctx, 10, 'body', 500);
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
         const by = padT + 2;
-        ctx.fillStyle = p.probeBg;
-        ctx.strokeStyle = p.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 17);
         ctx.strokeRect(bx, by, tw, 17);
-        ctx.fillStyle = p.canvasFg;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 11.5);
         ctx.restore();
@@ -1584,7 +1522,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   // Uses SpectrumFluid + traceMonotoneSpline from superfluidSpectrum.ts
   // =========================================================================
   const handleDrawSpectrum = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { mechStats: mech, pal: p, isDarkMode: dark } = drawRef.current;
+    const { mechStats: mech, isDarkMode: _dark } = drawRef.current;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
 
     const padL = 34;
@@ -1600,27 +1539,27 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     // Highlight 6.5-7.8 Hz standing-wave corridor
     const xBandL = xOf(BENTOV_BAND_MIN_HZ);
     const xBandR = xOf(BENTOV_BAND_MAX_HZ);
-    ctx.fillStyle = dark ? 'rgba(251, 191, 36, 0.09)' : 'rgba(217, 119, 6, 0.08)';
+    ctx.fillStyle = c.zoneFill;
     ctx.fillRect(xBandL, padT, xBandR - xBandL, h);
 
-    ctx.strokeStyle = p.canvasGrid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
+    setChartFont(ctx, 10, 'number', 500);
     [5, 6, 7, 8, 9].forEach(f => {
       const x = xOf(f);
       ctx.beginPath();
       ctx.moveTo(x, padT);
       ctx.lineTo(x, padT + h);
       ctx.stroke();
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.fillText(`${f} Hz`, x, height - 5);
     });
 
     const fluid = spectrumFluidRef.current;
     if (!mech.hasAcc || mech.spectrum.length < 2) {
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText('Awaiting 3-axis thoracic ACC stream (4.5-9.5 Hz)', padL + w / 2, padT + h / 2 + 3);
       ctx.textAlign = 'left';
@@ -1660,8 +1599,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     // Area + spline
     const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-    grad.addColorStop(0, dark ? 'rgba(251, 191, 36, 0.30)' : 'rgba(217, 119, 6, 0.24)');
-    grad.addColorStop(1, 'rgba(251, 191, 36, 0.01)');
+    grad.addColorStop(0, fade(c.heartSoft, c.isDark ? 0.28 : 0.22));
+    grad.addColorStop(1, fade(c.heartSoft, 0));
     ctx.beginPath();
     ctx.moveTo(xs[0], padT + h);
     traceMonotoneSpline(ctx, xs, ys, xs.length, true);
@@ -1670,7 +1609,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     ctx.fillStyle = grad;
     ctx.fill();
 
-    ctx.strokeStyle = p.gold;
+    ctx.strokeStyle = c.heartSoft;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, xs.length);
@@ -1680,13 +1619,13 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     const pkF = Math.max(fMin, Math.min(fMax, mech.peakFreqHz));
     const pkX = xOf(pkF);
     const pkY = padT + h - Math.min(1, fluid.sampleAt(pkF) / ceil) * h;
-    ctx.fillStyle = p.gold;
+    ctx.fillStyle = c.heart;
     ctx.beginPath();
     ctx.arc(pkX, pkY, 3.4, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = p.canvasFg;
-    ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = pkX > padL + w - 80 ? 'right' : 'left';
     ctx.fillText(
       `${mech.peakFreqHz.toFixed(2)} Hz · Q ${mech.qFactor.toFixed(1)}`,
@@ -1694,7 +1633,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       Math.max(padT + 10, pkY - 4)
     );
 
-    ctx.fillStyle = p.canvasMuted;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.fillText(`${ceil.toFixed(1)}`, padL - 4, padT + 7);
     ctx.fillText('mG', padL - 4, padT + h);
@@ -1706,7 +1645,8 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   // or 1.5 s Bentov Mechanical Rest-Point Acceleration Trace (when ACC active)
   // =========================================================================
   const handleDrawEcgGate = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const { pal: p, isDarkMode: dark, provenance: prov, mechStats: mech } = drawRef.current;
+    const { isDarkMode: _dark, provenance: prov, mechStats: mech } = drawRef.current;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
 
     const padL = 32;
@@ -1731,10 +1671,10 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         const x0 = Math.max(padL, xOf(s0));
         const x1 = Math.min(padL + w, xOf(s1));
         if (x1 > x0) {
-          ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.14)' : 'rgba(13, 148, 136, 0.13)';
+          ctx.fillStyle = c.zoneFill;
           ctx.fillRect(x0, padT, x1 - x0, h);
-          ctx.fillStyle = p.teal;
-          ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+          ctx.fillStyle = c.zoneText;
+          setChartFont(ctx, 10, 'body', 600);
           ctx.textAlign = 'center';
           if (x1 - x0 >= 18) {
             ctx.fillText('TP', (x0 + x1) / 2, padT + 9);
@@ -1744,7 +1684,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
       const yZero = yOf(0);
       if (yZero >= padT && yZero <= padT + h) {
-        ctx.strokeStyle = p.canvasGrid;
+        ctx.strokeStyle = c.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padL, yZero);
@@ -1752,7 +1692,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ctx.stroke();
       }
 
-      ctx.strokeStyle = p.sky;
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let i = 0; i < trace.mv.length; i++) {
@@ -1763,13 +1703,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       }
       ctx.stroke();
 
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.fillText(`${trace.maxMv.toFixed(1)}`, padL - 4, padT + 8);
       ctx.fillText('mV', padL - 4, padT + h);
       ctx.textAlign = 'left';
       ctx.fillText('-3.0s', padL, height - 4);
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'right';
       ctx.fillText('Shaded = Bazett TP rest window · now', padL + w, height - 4);
       ctx.textAlign = 'left';
@@ -1787,7 +1728,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       const scaleY = maxAbs * 1.15;
       const midY = padT + h / 2;
 
-      ctx.strokeStyle = p.canvasGrid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, midY);
@@ -1801,15 +1742,15 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ys[i] = midY - (vt[i] / scaleY) * (h * 0.46);
       }
 
-      ctx.strokeStyle = p.teal;
+      ctx.strokeStyle = c.heartSoft;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, vt.length);
       ctx.stroke();
 
-      // Gold dots at zero-velocity mechanical rest points (v(t) = 0)
+      // Dots at zero-velocity mechanical rest points (v(t) = 0)
       const turns = mech.turningPointIndices || [];
-      ctx.fillStyle = p.gold;
+      ctx.fillStyle = c.heart;
       for (let i = 0; i < turns.length; i++) {
         const idx = turns[i];
         if (idx >= 0 && idx < vt.length) {
@@ -1819,21 +1760,22 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         }
       }
 
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'right';
       ctx.fillText(`+${scaleY.toFixed(0)}`, padL - 4, padT + 8);
       ctx.fillText('mG', padL - 4, padT + h);
       ctx.textAlign = 'left';
       ctx.fillText('-1.5s', padL, height - 4);
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'right';
-      ctx.fillText(`Gold dots = zero-velocity rest points (${mech.restPointsPerSec.toFixed(1)}/s)`, padL + w, height - 4);
+      ctx.fillText(`Dots = zero-velocity rest points (${mech.restPointsPerSec.toFixed(1)}/s)`, padL + w, height - 4);
       ctx.textAlign = 'left';
       return;
     }
 
-    ctx.fillStyle = p.canvasMuted;
-    ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       !prov.canMeasureEcg

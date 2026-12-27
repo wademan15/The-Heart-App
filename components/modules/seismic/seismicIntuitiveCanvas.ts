@@ -1,5 +1,6 @@
 import { beatGlow } from '../../../services/beatGlow.ts';
 import { fillWrappedCentered } from '../../../services/canvasText.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import {
@@ -233,10 +234,12 @@ export function drawSeismicValveClarityDialCanvas(
     warmupPct: number;
     tierTone: SeismicIntuitiveSummary['tierTone'];
     isDarkMode: boolean;
+    atGoal?: boolean;
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { pct, warmupPct, tierTone, atGoal } = opts;
+  const c = getChartColors();
   ctx.clearRect(0, 0, w, h);
 
   const cx = w / 2;
@@ -248,54 +251,44 @@ export function drawSeismicValveClarityDialCanvas(
   // Outer track
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.92)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackW;
   ctx.stroke();
 
-  // Inner ring: lub, then a softer dub 300 ms later, on each beat of this heart
+  // Lub, then a softer dub 300 ms later, on each real beat as extra arc thickness
   const now = performance.now();
   const pulse = Math.max(beatGlow(now), 0.72 * beatGlow(now - 300));
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.76 + pulse * 3, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode
-    ? `rgba(251,146,60,${(0.14 + pulse * 0.22).toFixed(3)})`
-    : `rgba(234,88,12,${(0.12 + pulse * 0.18).toFixed(3)})`;
-  ctx.lineWidth = 2;
-  ctx.stroke();
 
   const progress = pct !== null ? clamp(pct / 100, 0, 1) : clamp(warmupPct / 100, 0, 1);
   const start = -Math.PI / 2;
   const end = start + Math.PI * 2 * Math.max(0.02, progress);
+  const arcColor =
+    pct === null
+      ? c.muted
+      : atGoal
+        ? c.goal
+        : tierTone === 'amber'
+          ? c.attention
+          : c.heart;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fb923c' : '#ea580c');
-  } else if (tierTone === 'sky') {
-    grad.addColorStop(0, isDarkMode ? '#0ea5e9' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#fb923c' : '#ea580c');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, start, end);
   ctx.strokeStyle = grad;
-  ctx.lineWidth = trackW;
+  ctx.lineWidth = trackW + pulse * 2.5;
   ctx.lineCap = 'round';
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(r * 0.56), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.09);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.14))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.14)), 'body', 600);
   ctx.fillText(pct !== null ? 'VALVE CLARITY' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }
@@ -321,7 +314,8 @@ export function drawSeismicSingleBeatCanvas(
   }
 ): void {
   const { ctx, width: w, height: h, calm } = frame;
-  const { snap, activeBaseline, isDarkMode } = opts;
+  const { snap, activeBaseline } = opts;
+  const c = getChartColors();
   ctx.clearRect(0, 0, w, h);
 
   const compact = w < 440;
@@ -336,8 +330,8 @@ export function drawSeismicSingleBeatCanvas(
   const ens = snap.ensemble;
   if (!ens || !snap.hasData) {
     ctx.save();
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-    ctx.font = '500 12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const msg = !snap.hasData
@@ -366,7 +360,7 @@ export function drawSeismicSingleBeatCanvas(
 
   ctx.save();
   // Subtle baseline
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(100,116,139,0.22)';
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(padL, midY);
@@ -380,14 +374,14 @@ export function drawSeismicSingleBeatCanvas(
     const x1 = xOf(aoK);
     const x2 = xOf(acK);
     const spanGrad = ctx.createLinearGradient(x1, 0, x2, 0);
-    spanGrad.addColorStop(0, isDarkMode ? 'rgba(251,146,60,0.14)' : 'rgba(234,88,12,0.10)');
-    spanGrad.addColorStop(1, isDarkMode ? 'rgba(45,212,191,0.14)' : 'rgba(13,148,136,0.10)');
+    spanGrad.addColorStop(0, fade(c.heart, 0.14));
+    spanGrad.addColorStop(1, fade(c.heartSoft, 0.14));
     ctx.fillStyle = spanGrad;
     ctx.fillRect(x1, padT, x2 - x1, plotH);
 
     if (snap.lvetMs !== null && Number.isFinite(snap.lvetMs)) {
-      ctx.fillStyle = isDarkMode ? '#cbd5e1' : '#334155';
-      ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'number', 600);
       ctx.textAlign = 'center';
       ctx.fillText(calm('squeeze', `${Math.round(snap.lvetMs)} ms squeeze`), (x1 + x2) / 2, padT + plotH - 8, Math.max(40, x2 - x1 + 40));
     }
@@ -396,7 +390,7 @@ export function drawSeismicSingleBeatCanvas(
   // Faint ghost beats
   const xs: number[] = [];
   for (let k = 0; k < SEISMIC_ENS_POINTS; k++) xs.push(xOf(k));
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
+  ctx.strokeStyle = fade(c.heartSoft, 0.20);
   ctx.lineWidth = 1;
   for (let t = 0; t < snap.traces.length; t++) {
     const tr = snap.traces[t];
@@ -407,15 +401,11 @@ export function drawSeismicSingleBeatCanvas(
     ctx.stroke();
   }
 
-  // Main glowing amber-to-teal curve
+  // Main chest vibration curve
   const meanYs: number[] = [];
   for (let k = 0; k < SEISMIC_ENS_POINTS; k++) meanYs.push(yOf(ens[k]));
-  const curveGrad = ctx.createLinearGradient(padL, 0, padL + plotW, 0);
-  curveGrad.addColorStop(0, isDarkMode ? '#fb923c' : '#ea580c');
-  curveGrad.addColorStop(0.5, isDarkMode ? '#fbbf24' : '#d97706');
-  curveGrad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
 
-  ctx.strokeStyle = curveGrad;
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -424,10 +414,10 @@ export function drawSeismicSingleBeatCanvas(
 
   // Plain-English Lub & Dub markers (anti-overlap)
   const marks: Array<{ k: number; label: string; color: string }> = [];
-  if (aoK !== null) marks.push({ k: aoK, label: compact ? 'Lub' : 'First Tap (Lub)', color: isDarkMode ? '#fb923c' : '#ea580c' });
-  if (acK !== null) marks.push({ k: acK, label: compact ? 'Dub' : 'Second Tap (Dub)', color: isDarkMode ? '#2dd4bf' : '#0d9488' });
+  if (aoK !== null) marks.push({ k: aoK, label: compact ? 'Lub' : 'First Tap (Lub)', color: c.heart });
+  if (acK !== null) marks.push({ k: acK, label: compact ? 'Dub' : 'Second Tap (Dub)', color: c.heartSoft });
 
-  ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
+  setChartFont(ctx, 10.5, 'body', 600);
   let prevRight = -Infinity;
   for (const m of marks) {
     const x = xOf(m.k);
@@ -447,7 +437,7 @@ export function drawSeismicSingleBeatCanvas(
     ctx.arc(x, y, 4.5, 0, Math.PI * 2);
     ctx.fillStyle = m.color;
     ctx.fill();
-    ctx.strokeStyle = isDarkMode ? '#0b1220' : '#ffffff';
+    ctx.strokeStyle = c.surface;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -455,7 +445,7 @@ export function drawSeismicSingleBeatCanvas(
     let lx = x;
     if (lx - tw / 2 < prevRight + 10) lx = prevRight + 10 + tw / 2;
     lx = clamp(lx, padL + tw / 2, w - padR - tw / 2);
-    ctx.fillStyle = m.color;
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'center';
     ctx.fillText(m.label, lx, 16);
     prevRight = lx + tw / 2;
@@ -464,8 +454,8 @@ export function drawSeismicSingleBeatCanvas(
   // Optional Saved Calm Reference marker
   if (activeBaseline) {
     ctx.textAlign = 'right';
-    ctx.fillStyle = isDarkMode ? '#fbbf24' : '#b45309';
-    ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 10, 'number', 600);
     ctx.fillText(
       `Saved Calm Ref: ${clarityOf(activeBaseline.valvePct, activeBaseline.consistency, activeBaseline.stillness)}%${activeBaseline.lvetMs ? ` | ${Math.round(activeBaseline.lvetMs)} ms` : ''}`,
       w - padR,
@@ -476,14 +466,14 @@ export function drawSeismicSingleBeatCanvas(
 
   // Left footer time hint
   ctx.textAlign = 'left';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
-  ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.fillText(calm('beats', `${snap.beats} clean beats averaged`), padL, h - 8);
 
   // Axis time anchor at 0 ms
   const zeroK = SEISMIC_ENS_PRE_MS / SEISMIC_ENS_STEP_MS;
   const zeroX = xOf(zeroK);
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.14)';
+  ctx.strokeStyle = c.grid;
   ctx.beginPath();
   ctx.moveTo(zeroX, padT);
   ctx.lineTo(zeroX, padT + plotH);
@@ -501,7 +491,8 @@ export function drawSeismicIntuitiveTrendCanvas(
   }
 ): void {
   const { ctx, width: w, height: h } = frame;
-  const { history, activeBaseline, isDarkMode } = opts;
+  const { history, activeBaseline } = opts;
+  const c = getChartColors();
   ctx.clearRect(0, 0, w, h);
 
   const padL = 40;
@@ -513,8 +504,8 @@ export function drawSeismicIntuitiveTrendCanvas(
 
   if (history.length < 2) {
     ctx.save();
-    ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-    ctx.font = '500 12px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     fillWrappedCentered(ctx, 'Your 5-minute valve clarity trend builds as clean beats arrive.', w / 2, h / 2, Math.max(80, w - 32));
@@ -526,10 +517,10 @@ export function drawSeismicIntuitiveTrendCanvas(
   const xOf = (i: number) => padL + (i / Math.max(1, history.length - 1)) * plotW;
 
   ctx.save();
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
-  ctx.font = '500 10px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
+  setChartFont(ctx, 10, 'number', 500);
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (const tick of [0, 50, 100]) {
@@ -544,7 +535,7 @@ export function drawSeismicIntuitiveTrendCanvas(
   if (activeBaseline) {
     const by = yOf(clarityOf(activeBaseline.valvePct, activeBaseline.consistency, activeBaseline.stillness));
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = isDarkMode ? 'rgba(251,191,36,0.6)' : 'rgba(180,83,9,0.55)';
+    ctx.strokeStyle = c.neutral;
     ctx.beginPath();
     ctx.moveTo(padL, by);
     ctx.lineTo(w - padR, by);
@@ -556,8 +547,8 @@ export function drawSeismicIntuitiveTrendCanvas(
   const ys = history.map(p => yOf(clarityOf(p.valvePct, p.consistency, p.stillness)));
 
   const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  fillGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.16)');
-  fillGrad.addColorStop(1, 'rgba(45,212,191,0.01)');
+  fillGrad.addColorStop(0, fade(c.heart, 0.22));
+  fillGrad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   traceSmooth(ctx, xs, ys);
   ctx.lineTo(xs[xs.length - 1], padT + plotH);
@@ -568,12 +559,13 @@ export function drawSeismicIntuitiveTrendCanvas(
 
   ctx.beginPath();
   traceSmooth(ctx, xs, ys);
-  ctx.strokeStyle = isDarkMode ? '#2dd4bf' : '#0d9488';
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textAlign = 'left';
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
+  ctx.fillStyle = c.muted;
   ctx.fillText('Earlier', padL, h - 10);
   ctx.textAlign = 'right';
   ctx.fillText('Now', w - padR, h - 10);

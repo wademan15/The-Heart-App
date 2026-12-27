@@ -38,6 +38,7 @@ import {
   type VascularReading
 } from '../../../services/vascularDsp';
 import { BaselliClosedLoopPanel } from '../research/ResearchTelemetryStrips';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export type VascularViewMode = 'FOCUS' | 'LAB';
 
@@ -186,6 +187,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
   onClearLog,
   onDeleteReading
 }) => {
+  const chart = useChartColors();
   const panelSurface = isDarkMode
     ? 'bg-slate-900/60 border-slate-800'
     : 'bg-slate-50 border-slate-200';
@@ -200,7 +202,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
             <ActionSegmentedControl<VascularViewMode>
               value={viewMode}
               onChange={onChangeViewMode}
-              accent="rose"
+              accent="cyan"
               isDarkMode={isDarkMode}
               ariaLabel="Vascular view mode"
               options={[
@@ -212,7 +214,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
               <ActionToggleButton
                 active={isCameraActive}
                 onClick={onToggleCamera}
-                accent="rose"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 icon={isCameraActive ? <CameraOff size={12} /> : <Camera size={12} />}
                 label={isCameraActive ? 'Stop Camera PPG' : 'Start Camera PPG'}
@@ -255,7 +257,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
             <ActionToggleButton
               active={showCalibrate || gate.isCalibrated}
               onClick={onToggleCalibrate}
-              accent={gate.isCalibrated ? 'emerald' : 'amber'}
+              accent={gate.isCalibrated ? 'cyan' : 'amber'}
               isDarkMode={isDarkMode}
               icon={gate.isCalibrated ? <Lock size={11} /> : <Sliders size={11} />}
               label={gate.isCalibrated ? 'Recalibrate Cuff' : 'Calibrate Cuff'}
@@ -264,7 +266,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] min-w-0">
         <span className={`${subtleText} break-words min-w-0`}>{statusLine}</span>
         <span className="flex flex-wrap items-center gap-2 shrink-0">
           {effectiveSimulating && (
@@ -290,7 +292,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
             </span>
           )}
           {chestRespBpm !== undefined && Number.isFinite(chestRespBpm) && chestRespBpm > 0 && !linkedPacer?.running && (
-            <span className={subtleText}>Resp {chestRespBpm.toFixed(1)}/m</span>
+            <span className={`font-mono tabular-nums ${subtleText}`}>Resp {chestRespBpm.toFixed(1)}/m</span>
           )}
         </span>
       </div>
@@ -317,12 +319,12 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
                 className={`px-2 py-1 rounded-md text-[11px] font-medium border ${
                   i === placementStep
                     ? isDarkMode
-                      ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                      : 'border-rose-400 bg-rose-50 text-rose-800'
+                      ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-400 bg-cyan-50 text-cyan-800'
                     : i < placementStep
                       ? isDarkMode
-                        ? 'border-emerald-500/40 text-emerald-400'
-                        : 'border-emerald-400 text-emerald-700'
+                        ? 'border-teal-500/40 text-teal-400'
+                        : 'border-teal-400 text-teal-700'
                       : isDarkMode
                         ? 'border-slate-700 text-slate-500'
                         : 'border-slate-300 text-slate-500'
@@ -333,7 +335,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className={`text-[11px] font-mono shrink-0 ${subtleText}`}>PPG Quality (SQI)</span>
+            <span className={`text-[11px] shrink-0 ${subtleText}`}>PPG Quality (SQI)</span>
             <div className={`flex-1 min-w-[120px] h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
               <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(2, Math.min(100, sqi))}%`, background: sqiColor }} />
             </div>
@@ -346,7 +348,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
 
       {gate.stage === 'WARMUP' && (
         <div
-          className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
+          className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
             isDarkMode ? 'bg-cyan-950/25 border-cyan-500/35 text-cyan-300' : 'bg-cyan-50 border-cyan-300 text-cyan-900'
           }`}
         >
@@ -375,7 +377,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
       {(effectiveEpochRejected || gate.effectiveArtifactRate > ARTIFACT_GATE_RATE) && (
         <div
           className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-            isDarkMode ? 'bg-rose-950/35 border-rose-500/45 text-rose-300' : 'bg-rose-50 border-rose-300 text-rose-900'
+            isDarkMode ? 'bg-amber-950/35 border-amber-500/45 text-amber-300' : 'bg-amber-50 border-amber-300 text-amber-900'
           }`}
         >
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
@@ -432,12 +434,12 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
             Take a brachial cuff reading, enter it, and lock while optical PPG is clean (SQI &gt;= {MIN_PPG_SQI}%, artifacts &lt;= 20%) for {CAL_SETTLE_SEC} s.
           </p>
           {!isHardwareMode && (
-            <div className={`text-[11px] font-mono px-2.5 py-1.5 rounded border ${isDarkMode ? 'border-amber-500/35 bg-amber-500/10 text-amber-300' : 'border-amber-300 bg-amber-100/70 text-amber-900'}`}>
+            <div className={`text-[11px] px-2.5 py-1.5 rounded border ${isDarkMode ? 'border-amber-500/35 bg-amber-500/10 text-amber-300' : 'border-amber-300 bg-amber-100/70 text-amber-900'}`}>
               {effectiveSimulating ? 'Demo mode active: cuff lock stays in session memory only.' : 'Hardware strap disconnected: cuff anchor will not persist.'}
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className={`text-[11px] font-mono flex flex-col gap-1 ${subtleText}`}>
+            <label className={`text-[11px] flex flex-col gap-1 ${subtleText}`}>
               <span>Systolic (mmHg)</span>
               <input
                 type="number"
@@ -448,7 +450,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
                 className={`px-2.5 py-1.5 rounded border font-mono text-sm ${isDarkMode ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
               />
             </label>
-            <label className={`text-[11px] font-mono flex flex-col gap-1 ${subtleText}`}>
+            <label className={`text-[11px] flex flex-col gap-1 ${subtleText}`}>
               <span>Diastolic (mmHg)</span>
               <input
                 type="number"
@@ -460,7 +462,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
               />
             </label>
           </div>
-          <div className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
+          <div className={`text-[11px] tabular-nums ${subtleText}`}>
             Clean settled signal {Math.min(goodSignalSec, CAL_SETTLE_SEC)}/{CAL_SETTLE_SEC} s{ptt > 0 ? ` · ref PTT ${Math.round(ptt)} ms` : ''}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -473,18 +475,19 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
               Lock reference anchor
             </button>
             {(activeAnchor || gate.isCalibrated) && (
-              <ActionToggleButton onClick={onClearAnchor} accent="rose" isDarkMode={isDarkMode} icon={<Trash2 size={11} />} label="Clear Anchor" />
+              <ActionToggleButton onClick={onClearAnchor} accent="cyan" isDarkMode={isDarkMode} icon={<Trash2 size={11} />} label="Clear Anchor" />
             )}
           </div>
         </div>
       )}
 
       <div
-        className={`w-full h-48 rounded-xl border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'}`}
+        className={`w-full h-48 rounded-xl border overflow-hidden ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}
         onPointerMove={onScopePointerMove}
         onPointerLeave={onScopePointerLeave}
       >
         <CanvasStage
+          themed
           mode="continuous"
           maxFps={60}
           onDraw={onDrawScope}
@@ -501,7 +504,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           unit={gate.baselineReady && primaryDeltaMs !== null ? 'ms' : gate.stage === 'WARMUP' ? 'beats' : undefined}
           sublabel={gate.stage === 'WARMUP' ? 'Baseline warmup' : !gate.signalOk ? 'Gated by SQI/freshness' : 'Primary uncalibrated trend'}
           provenance={gate.directProvenance}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -519,7 +522,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           unit={gate.signalOk ? (gate.isCalibrated && pwv > 0 ? 'm/s' : 'ms') : undefined}
           sublabel={gate.isCalibrated && pwv > 0 ? pwvBandLabel : `Assumed path ${ARTERIAL_PATH_M.toFixed(1)} m`}
           provenance={gate.isCalibrated ? gate.pwvProvenance : gate.directProvenance}
-          accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -528,7 +531,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           unit={gate.canShowMmHg ? 'mmHg' : undefined}
           sublabel={!gate.isCalibrated ? 'No mmHg without cuff anchor' : `Moens-Korteweg model (${Math.max(0, Math.ceil(CAL_STALE_HOURS - gate.anchorAgeHours))} h left)`}
           provenance={gate.bpProvenance}
-          accentColor={gate.canShowMmHg ? (isDarkMode ? '#38bdf8' : '#0369a1') : isDarkMode ? '#94a3b8' : '#64748b'}
+          accentColor={gate.canShowMmHg ? chart.heartSoft : chart.muted}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -563,18 +566,19 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           <ActionToggleButton
             onClick={onSaveReading}
             disabled={!canSaveAnyReading}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
             icon={<Save size={11} />}
             label={gate.canPersistHardware ? 'Save reading' : effectiveSimulating ? 'Log demo reading' : 'Save (Hardware Only)'}
           />
         </div>
         <div
-          className={`w-full h-24 rounded-lg border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'}`}
+          className={`w-full h-24 rounded-lg border overflow-hidden ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}
           onPointerMove={onTrendPointerMove}
           onPointerLeave={onTrendPointerLeave}
         >
           <CanvasStage
+            themed
             mode="continuous"
             maxFps={60}
             onDraw={onDrawTrend}
@@ -590,24 +594,24 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           <div className={`rounded-lg border p-3 flex flex-col gap-2 ${panelSurface}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-xs font-semibold ${strongText}`}>Optical PPG Morphology &amp; Beat Jitter</span>
-              <span className={`text-[10px] font-mono ${subtleText}`}>{gate.isRealHardware ? 'MEASURED OPTICAL' : 'MODELED / STANDBY'}</span>
+              <span className={`text-[10px] ${subtleText}`}>{gate.isRealHardware ? 'MEASURED OPTICAL' : 'MODELED / STANDBY'}</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'}`}>
                 <div className={`text-[10px] ${subtleText}`}>Systolic Rise</div>
-                <div className={`font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && morphology.medianRiseTimeMs !== null ? `${Math.round(morphology.medianRiseTimeMs)} ms` : '--'}</div>
+                <div className={`font-mono tabular-nums font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && morphology.medianRiseTimeMs !== null ? `${Math.round(morphology.medianRiseTimeMs)} ms` : '--'}</div>
               </div>
               <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'}`}>
                 <div className={`text-[10px] ${subtleText}`}>Dicrotic Notch Lag</div>
-                <div className={`font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && morphology.medianNotchDelayMs !== null ? `${Math.round(morphology.medianNotchDelayMs)} ms` : '--'}</div>
+                <div className={`font-mono tabular-nums font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && morphology.medianNotchDelayMs !== null ? `${Math.round(morphology.medianNotchDelayMs)} ms` : '--'}</div>
               </div>
               <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'}`}>
                 <div className={`text-[10px] ${subtleText}`}>PTT Jitter (SD)</div>
-                <div className={`font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && trendStats.count >= 3 ? `${trendStats.sdMs.toFixed(1)} ms` : '--'}</div>
+                <div className={`font-mono tabular-nums font-semibold mt-0.5 ${strongText}`}>{gate.signalOk && trendStats.count >= 3 ? `${trendStats.sdMs.toFixed(1)} ms` : '--'}</div>
               </div>
               <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'}`}>
                 <div className={`text-[10px] ${subtleText}`}>Outlier Rejection</div>
-                <div className={`font-semibold mt-0.5 ${rejectedPct > 20 ? (isDarkMode ? 'text-rose-400' : 'text-rose-700') : strongText}`}>{displayBeats.length > 0 ? `${Math.round(rejectedPct)}%` : '--'}</div>
+                <div className={`font-mono tabular-nums font-semibold mt-0.5 ${rejectedPct > 20 ? (isDarkMode ? 'text-amber-400' : 'text-amber-700') : strongText}`}>{displayBeats.length > 0 ? `${Math.round(rejectedPct)}%` : '--'}</div>
               </div>
             </div>
           </div>
@@ -615,7 +619,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
           {diagnostics && cameraState === 'MEASURING' ? (
             <BaselliClosedLoopPanel metrics={diagnostics} />
           ) : (
-            <div className={`p-3 rounded-lg border font-mono text-xs ${isDarkMode ? 'border-slate-800 bg-[#0c1119] text-slate-400' : 'border-slate-200 bg-white text-slate-600'}`}>
+            <div className={`p-3 rounded-lg border text-xs heart-bento-card ${isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
               <div className="text-[10px] uppercase text-slate-500">Baselli 4-Pole Closed-Loop &amp; Pagani End-Diastolic Foot</div>
               <div className="mt-0.5 text-[11px]">Standby - activates when Camera PPG enters live MEASURING state.</div>
             </div>
@@ -634,7 +638,7 @@ export const VascularEmpiricalBento: React.FC<VascularEmpiricalBentoProps> = ({
                 <Download size={11} />
                 <span>CSV</span>
               </button>
-              <button type="button" onClick={onClearLog} className={`text-[11px] ${confirmClearLog ? (isDarkMode ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold') : subtleText}`}>
+              <button type="button" onClick={onClearLog} className={`text-[11px] ${confirmClearLog ? (isDarkMode ? 'text-amber-400 font-semibold' : 'text-amber-700 font-semibold') : subtleText}`}>
                 {confirmClearLog ? 'Tap again to clear all' : 'Clear all'}
               </button>
             </div>

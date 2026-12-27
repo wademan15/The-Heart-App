@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildSeismicIntuitiveCoaching,
   computeSeismicIntuitiveSummary,
@@ -112,11 +113,13 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
 
   const handleDrawDial = useCallback(
     (frame: CanvasDrawContext) => {
+      const atGoal = instrumentJourney.isAtGoal('seismic');
       drawSeismicValveClarityDialCanvas(frame, {
         pct: summary.valveClarityPct,
         warmupPct: summary.warmupPct,
         tierTone: summary.tierTone,
-        isDarkMode
+        isDarkMode,
+        atGoal
       });
     },
     [summary.valveClarityPct, summary.warmupPct, summary.tierTone, isDarkMode]
@@ -275,6 +278,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[180px] sm:h-[196px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -294,7 +298,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
                 <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/90' : 'bg-slate-200'}`}>
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      isDarkMode ? 'bg-gradient-to-r from-amber-400 to-teal-400' : 'bg-teal-600'
+                      isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                     }`}
                     style={{ width: `${bar.pct ?? 0}%` }}
                   />
@@ -342,6 +346,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
             >
               <div className="w-full h-[212px] sm:h-[232px] shrink-0">
                 <CanvasStage
+                  themed
                   onDraw={view === 'BEAT' ? handleDrawBeat : view === 'WAVE' ? onDrawLiveWave : handleDrawTrend}
                   mode={isFrozen ? 'ondemand' : 'continuous'}
                   maxFps={60}
@@ -362,7 +367,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
             <IntuitiveBentoCard title="LUB-TO-DUB SQUEEZE" isDarkMode={isDarkMode}>
-              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                 {summary.squeezeValue}
               </div>
               <div className={`text-xs ${subtleText}`}>{summary.squeezeSub}</div>

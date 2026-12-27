@@ -272,6 +272,7 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[184px] sm:h-[200px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -286,7 +287,7 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
             <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/90' : 'bg-slate-200'}`}>
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  isDarkMode ? 'bg-gradient-to-r from-amber-400 to-teal-400' : 'bg-teal-600'
+                  isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                 }`}
                 style={{ width: `${summary.clarityPct}%` }}
               />
@@ -347,6 +348,7 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
                 }
               >
                 <CanvasStage
+                  themed
                   onDraw={view === 'BEAT' ? onDrawEnsemble : view === 'LIVE' ? onDrawLive : onDrawTrend}
                   mode={isFrozen ? 'ondemand' : 'continuous'}
                   maxFps={60}
@@ -367,7 +369,7 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
             <IntuitiveBentoCard title="SPARK-TO-BEAT GAP" isDarkMode={isDarkMode}>
-              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+              <div className={`text-xl sm:text-2xl font-bold tracking-tight ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                 {summary.gapValue}
               </div>
               <div className={`text-xs ${subtleText}`}>{summary.gapSub}</div>
