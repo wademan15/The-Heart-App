@@ -67,7 +67,7 @@ export const TrainingPathCard: React.FC<TrainingPathCardProps> = ({ isDarkMode, 
           {`${record.streak} of ${SESSIONS_PER_LEVEL} sessions toward level ${record.level + 1}. `}
           {isIntuitive
             ? 'Each one lasts 3 minutes or longer, with most of it (60%) in sync, three in a row.'
-            : `Goal: 3 min or longer, 60% of counted time at Balance ${thresholds.high} or above, three in a row.`}
+            : `Goal: 3 min or longer, 60% of counted time at a guide score of ${thresholds.high} or above, three in a row.`}
         </p>
       </div>
 

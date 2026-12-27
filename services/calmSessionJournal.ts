@@ -34,6 +34,12 @@ export interface CalmPracticeEntry {
   tags?: string[];
   zoneSec?: { low: number; mid: number; high: number };
   trainingLevel?: number;
+  /** Average score while the guide ran: how much of the heart's movement followed it, 0 to 100. */
+  guideScore?: number;
+  /** Beats a minute the heart swung with each guided breath. */
+  swingBpm?: number;
+  /** `beforeBalance` and `afterBalance` both come from the resting formula. Older entries mix two scales. */
+  restBalance?: true;
 }
 
 export interface RhythmPathSummary {
@@ -202,7 +208,7 @@ export function appendCalmEntry(
       appendCoherenceSession({
         bpm: entry.afterBpm,
         rmssd: entry.afterHrvMs,
-        coherenceScore: entry.afterBalance,
+        coherenceScore: entry.guideScore ?? entry.afterBalance,
         syntropyIndex: 0,
         breathCadenceBpm: entry.cadenceBpm,
         sourceMetricType: 'SPECTRAL',

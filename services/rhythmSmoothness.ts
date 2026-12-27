@@ -230,8 +230,11 @@ export function evaluateRhythmSmoothness(
       fragSeverity = Math.max(fragSeverity, 0.72 + 0.28 * acTerm * turnTerm);
     }
     // Asymmetric ramp/cliff waveforms (trigeminy, quadrigeminy, period-3/4+ sawtooth)
-    if (dirRmsRatio > 1.65) {
-      fragSeverity = Math.max(fragSeverity, clamp((dirRmsRatio - 1.55) / 0.5, 0, 1));
+    // A strong breath does this too: hearts speed up faster than they slow down, up to 4 times in real guided
+    // breathing, but then the rhythm turns twice a breath and not every beat or two.
+    const rampLimit = pip >= 48 ? 1.55 : 4.5;
+    if (dirRmsRatio > rampLimit + 0.1) {
+      fragSeverity = Math.max(fragSeverity, clamp((dirRmsRatio - rampLimit) / 0.5, 0, 1));
     }
     // Plateau + step waveforms (square wave, sporadic ectopic jumps on flat baselines)
     if (zeroFraction > 0.30 || (zeroFraction >= 0.20 && maxStepRatio > 1.68)) {

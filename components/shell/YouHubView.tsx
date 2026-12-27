@@ -335,6 +335,18 @@ export const YouHubView: React.FC<YouHubViewProps> = ({
               The breath pacer, your live heart rate, the Signal menu that chooses where your heartbeat comes from, plain or scientific wording, day or night, and mute.
             </li>
           </ul>
+          <p className={`text-xs leading-relaxed ${mutedCls}`}>
+            The training score was checked on{' '}
+            <a
+              href="https://doi.org/10.5281/zenodo.23820925"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              208 public recordings
+            </a>{' '}
+            of 35 people breathing with a guide.
+          </p>
           <button
             type="button"
             onClick={onOpenGuide}

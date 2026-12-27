@@ -60,6 +60,8 @@ import type {
   SessionDurationSec
 } from '../../services/calmSessionJournal';
 import type { AlienChamberId, AlienLookIndex } from '../alien/alienTypes';
+import { swingLine } from '../../services/coherenceTraining';
+import { useGuideLock } from '../../hooks/useTraining';
 import { TrainingMeter } from './home/TrainingMeter';
 import {
   SessionCompleteCard
@@ -100,7 +102,6 @@ export interface PrimaryBiofeedbackDashboardProps {
   onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
   onStopPacer: () => void;
   onOpenSuite: (suiteId: ConsolidatedSuiteId, tabId?: string) => void;
-  chestRespBpm?: number;
   isConnected: boolean;
   isSimulating: boolean;
   isReplaying?: boolean;
@@ -189,7 +190,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   onSetPacerRate,
   onStopPacer,
   onOpenSuite,
-  chestRespBpm: liveChestRespBpm = 0,
   isConnected,
   isSimulating,
   isReplaying = false,
@@ -255,7 +255,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const spectral = useCalmSnapshot(liveSpectral);
   const mayer = useCalmSnapshot(liveMayer);
   const syntropy = useCalmSnapshot(liveSyntropy);
-  const chestRespBpm = useCalmReadout(liveChestRespBpm);
 
   const [useHrCorrected, setUseHrCorrected] = useState(false);
   const [showHomeHowTo, setShowHomeHowTo] = useState(false);
@@ -363,6 +362,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const [profileSex] = useState(() => loadVagalProfile()?.sex ?? 'pooled');
   const heartAge = vagal.physioAge > 0 ? vagalAgeFromLn(vagal.lnRmssd, profileSex).age || 0 : 0;
 
+  const guideLock = useGuideLock();
   const holisticNow = useMemo(
     () =>
       synthesizeHolisticState({
@@ -374,6 +374,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         syntropy,
         targetBreathBpm: activeBreathBpm,
         pacerActive,
+        guideLock,
         epochRejected,
         artifactRate,
         hasLiveSignal,
@@ -388,6 +389,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       syntropy,
       activeBreathBpm,
       pacerActive,
+      guideLock,
       epochRejected,
       artifactRate,
       hasLiveSignal,
@@ -423,7 +425,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     isDarkMode,
     hasLiveSignal,
     hasFeed: isConnected || isSimulating,
-    chestRespBpm: liveChestRespBpm
+    ownBreathBpm: liveDiagnostics.ownBreathBpm ?? 0
   });
   liveRef.current = {
     bpm,
@@ -435,7 +437,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     isDarkMode,
     hasLiveSignal,
     hasFeed: isConnected || isSimulating,
-    chestRespBpm: liveChestRespBpm
+    ownBreathBpm: liveDiagnostics.ownBreathBpm ?? 0
   };
 
   // Ingest incoming 4 Hz HR waveform into PLL-locked fluid buffer
@@ -547,7 +549,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         lastBreathSampleMsRef.current += breathStepMs;
         const targetRate = Math.max(
           3.5,
-          Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm)
+          Math.min(18, st.pacerActive ? st.activeBreathBpm : st.ownBreathBpm > 3 ? st.ownBreathBpm : st.activeBreathBpm)
         );
         smoothBreathRateRef.current = glide(smoothBreathRateRef.current, targetRate, 0.8, breathStepSec);
         breathPhaseCyclesRef.current =
@@ -1084,13 +1086,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       )
     )
   );
-  const breathRateDisplay = pacerActive
-    ? activeBreathBpm
-    : chestRespBpm > 3
-      ? chestRespBpm
-      : diagnostics.respRate > 3
-        ? diagnostics.respRate
-        : 0;
+  // The person's own breathing, never the guide's pace
+  const breathRateDisplay = diagnostics.ownBreathBpm ?? 0;
+  const swing = holistic.guideSwingBpm ? swingLine(holistic.guideSwingBpm) : null;
 
   const balanceRingR = 44;
   const balanceRingCirc = 2 * Math.PI * balanceRingR;
@@ -1806,16 +1804,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
 
                 <div className={`border-l pl-3 sm:pl-6 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-                  <div className="text-[11px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                  <div className="text-[11px] text-slate-500">{isIntuitive ? (pacerActive ? 'You breathe' : 'Breaths') : 'Resp'}</div>
                   <div className="text-lg sm:text-xl font-bold text-teal-700 dark:text-teal-400 mt-0.5">
                     {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
                     <span className="text-xs font-normal text-slate-500 ml-0.5">/m</span>
                   </div>
+                  {pacerActive && (
+                    <div className="text-[11px] text-slate-500 whitespace-nowrap">{`${isIntuitive ? 'guide' : 'pacer'} ${activeBreathBpm.toFixed(1)}`}</div>
+                  )}
                 </div>
               </div>
 
               <p className={`text-xs leading-relaxed text-center sm:text-left ${mutedText}`}>
                 {isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
+                {isIntuitive && swing && <span className="block mt-1 font-medium">{`${swing}.`}</span>}
               </p>
             </div>
           </div>
@@ -2175,6 +2177,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               />
               <p className={`text-[11px] text-center leading-snug mt-1 px-1 ${mutedText}`}>
                 {isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
+                {isIntuitive && swing && <span className="block mt-1 font-medium">{`${swing}.`}</span>}
               </p>
             </div>
 
@@ -2224,11 +2227,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                <div className="text-[10px] text-slate-500">{isIntuitive ? (pacerActive ? 'You breathe' : 'Breaths') : 'Resp'}</div>
                 <div className="text-base font-bold text-teal-700 dark:text-teal-400">
                   {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
                   <span className="text-[10px] font-normal text-slate-500 ml-0.5">/m</span>
                 </div>
+                {pacerActive && (
+                  <div className="text-[11px] text-slate-500 whitespace-nowrap">{`${isIntuitive ? 'guide' : 'pacer'} ${activeBreathBpm.toFixed(1)}`}</div>
+                )}
               </div>
             </div>
           </div>

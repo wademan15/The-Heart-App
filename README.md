@@ -20,6 +20,10 @@ See, hear and train your heartbeat, live. The HeART App reads a Bluetooth heart 
 | Journey | Your past sessions, recordings and personal best breathing pace |
 | You | Wording, signal sources, sound and haptics |
 
+## The training score
+
+With a breathing guide running, the score is how much of your heart's movement follows the guide. The training score was checked on [208 public recordings](https://doi.org/10.5281/zenodo.23820925) (CC BY 4.0) of 35 people breathing with a guide.
+
 ## Install it and use it offline
 
 Use the install button in the browser's address bar or menu. On iPhone and iPad, tap Share, then Add to Home Screen. After the first visit has finished loading, the app opens without internet. Sounds and backdrops are kept the first time you use them. Live space weather needs a connection.

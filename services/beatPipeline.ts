@@ -12,6 +12,7 @@ import { TYPICAL_QRS_LEAD_MS } from './beatAverage.ts';
 import { turnsAreBreaths } from './rhythmSmoothness.ts';
 import {
   analyzeHRV,
+  breathRateFromBeats,
   CarrierWaveAnalyzer,
   HemodynamicAnalyzer,
   KinematicAnalyzer,
@@ -98,6 +99,7 @@ export interface BeatPipelineState {
   /** Recent readings from the averaged beat. The median is shown, so one odd reading cannot jump on screen. */
   ecgReadings: { t: number; qrsMs: number | null; qrsLeadMs: number | null; qtcMs: number | null }[];
   breath: BreathTracker;
+  chestBreath: BreathTracker;
   tvAr: RecursiveTvArTracker;
   cimva: CimvaCsdEngine;
   hysteresis: { hr: number; hrv: number }[];
@@ -114,6 +116,8 @@ export interface BeatPipelineState {
 
 export interface BeatPipelinePayload {
   rrBuffer: number[];
+  /** How many of the newest beats belong to the breathing going on now. All of them when absent. */
+  breathBeats?: number;
   bpm: number;
   userAge: number;
   tuningSystem: TuningSystem;
@@ -157,6 +161,7 @@ export function createBeatPipelineState(
     lastPmdRPeakMs: 0,
     ecgReadings: [],
     breath: new BreathTracker(),
+    chestBreath: new BreathTracker(),
     tvAr: new RecursiveTvArTracker(8, 0.96),
     cimva: new CimvaCsdEngine(),
     hysteresis: [],
@@ -208,6 +213,7 @@ export function resetBeatPipelineState(
   state.lastPmdRPeakMs = 0;
   state.ecgReadings = [];
   state.breath.reset();
+  state.chestBreath.reset();
   state.tvAr.reset();
   state.cimva.reset();
   state.hysteresis = [];
@@ -234,6 +240,8 @@ export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): b
 }
 
 const ECG_READING_WINDOW_MS = 15_000;
+/** What one clear peak of chest motion counts for in `BreathTracker`. */
+const CHEST_EVIDENCE = 4;
 
 /** Middle one of the readings that could be measured, or 0 when there are none. */
 function medianReading(values: (number | null)[]): number {
@@ -297,6 +305,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     }
     if (accOff) {
       state.kinematic = new KinematicAnalyzer();
+      state.chestBreath.reset();
     }
   }
 
@@ -419,8 +428,22 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const isExercising = effort > 0.6 || (cadence >= 60 && effort > 0.5);
   results.diagnostics.isExercising = isExercising;
   results.diagnostics.effortPct = Math.min(100, effort * 100);
-  const measuredResp = (hasAccTelemetry && mechResp >= 3.5 && !bodyMoving ? mechResp : 0) || ecgBreathBpm || 0;
-  const respBpmNow = measuredResp || results.diagnostics.respRate || 0;
+  const chestT = state.kinematic.timestamps[state.kinematic.timestamps.length - 1] ?? 0;
+  const chestSeen = hasAccTelemetry && mechResp >= 3.5 && !bodyMoving;
+  const chestSettled = hasAccTelemetry
+    ? state.chestBreath.update(chestT, chestSeen ? { hz: mechResp / 60, evidence: CHEST_EVIDENCE } : null)
+    : null;
+  // Where the ECG shows a breath too, the chest has to agree with it, or it is some other movement
+  const chestAgrees =
+    chestSettled !== null &&
+    !bodyMoving &&
+    (ecgBreathBpm === null || Math.abs(chestSettled - ecgBreathBpm) <= Math.max(2, 0.2 * ecgBreathBpm));
+  results.diagnostics.mechRespRate = chestAgrees ? chestSettled : 0;
+  const measuredResp = (chestAgrees ? chestSettled : 0) || ecgBreathBpm || 0;
+  const breathNn = cleanNn.slice(Math.max(0, cleanNn.length - (payload.breathBeats ?? cleanNn.length)));
+  // With a chest strap the beats' own guess is never shown; the marks on the ECG settle within half a minute
+  results.diagnostics.ownBreathBpm = measuredResp || (ecgA ? 0 : breathRateFromBeats(breathNn.slice(-360)));
+  const respBpmNow = results.diagnostics.ownBreathBpm || results.diagnostics.respRate || 0;
   results.diagnostics.respRate = respBpmNow;
   results.diagnostics.breathPhase = ecgA && measuredResp ? state.ecgProc.getBreathPhase(measuredResp) : null;
   if (results.spectral) results.spectral.respRate = respBpmNow;

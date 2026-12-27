@@ -3272,17 +3272,23 @@ export class KinematicAnalyzer {
       }
 
       const { freqs: xFreqs, psd: xPsd } = SpectralAnalyzer.generatePSD(this.accResp4Hz, 4, 0.6);
-      let maxRespP = 0;
-      let respF = 0;
-      for (let i = 0; i < xFreqs.length; i++) {
-        const f = xFreqs[i];
-        if (f >= 0.065 && f <= 0.5 && xPsd[i] > maxRespP) {
-          maxRespP = xPsd[i];
-          respF = f;
-        }
+      let top = -1;
+      for (let i = 1; i + 1 < xFreqs.length; i++) {
+        if (xFreqs[i] >= 0.065 && xFreqs[i] <= 0.5 && (top < 0 || xPsd[i] > xPsd[top])) top = i;
       }
+      const respF = top < 0 ? 0 : xFreqs[top];
+      // Something always moves strongest. It is a breath only when it stands as a peak of its own, holds half
+      // of the movement, and has been seen three times.
+      let near = 0;
+      let all = 0;
+      for (let i = 0; i < xFreqs.length; i++) {
+        if (xFreqs[i] < 0.05) continue;
+        all += xPsd[i];
+        if (Math.abs(xFreqs[i] - respF) <= 0.04) near += xPsd[i];
+      }
+      const isPeak = top > 0 && xPsd[top] >= xPsd[top - 1] && xPsd[top] > xPsd[top + 1];
       // Store in BPM (not Hz) so all callers and Diagnostics match respRate units
-      this.mechRespRate = respF * 60;
+      this.mechRespRate = isPeak && near >= 0.5 * all && (nResp / 4) * respF >= 3 ? respF * 60 : 0;
 
       const { freqs: yFreqs, psd: yPsd } = SpectralAnalyzer.generatePSD(this.accSway4Hz, 4, 0.5);
       let maxSwayP = 0;
@@ -3669,6 +3675,13 @@ export class CPCAnalyzer {
     const coherence = cohBins > 0 ? Math.min(100, (cohSum / cohBins) * 100) : 0;
     return { coherence: safeNum(coherence), spectrum: outSpec };
   }
+}
+
+/** Breaths a minute from beat timing alone, or 0 with under two minutes of beats. */
+export function breathRateFromBeats(rr: readonly number[]): number {
+  if (rr.reduce((a, b) => a + b, 0) < 120_000) return 0;
+  const { psd, freqs } = SpectralAnalyzer.generatePSD(SignalConditioner.resample([...rr], 4), 4);
+  return SpectralAnalyzer.analyze(psd, freqs).respRate;
 }
 
 // MAIN ANALYZER: POWER-GATED & UNIT-CONSISTENT

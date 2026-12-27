@@ -75,8 +75,11 @@ test('tags compare only days where tags were used', () => {
 });
 
 test('demo and tap sessions never become samples', () => {
-  const base = { afterBalance: 70, beforeBalance: 50, timestamp: t0 } as any;
+  const base = { afterBalance: 70, beforeBalance: 50, restBalance: true, timestamp: t0 } as any;
   const sessions = ['demo', 'pulse_tap', 'hardware'].map(source => ({ ...base, source }));
   const gains = buildSamples('session_gain', sessions, []);
   assert.deepEqual(gains.map(g => g.outcome), [20]);
+
+  // Older sessions compared a guided score with a resting one, which is no gain at all
+  assert.deepEqual(buildSamples('session_gain', [{ ...base, source: 'hardware', restBalance: undefined }], []), []);
 });
