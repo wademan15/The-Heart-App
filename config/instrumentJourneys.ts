@@ -49,7 +49,7 @@ const pct = (
 export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
   // Vagal hub
   vagal_dynamics: {
-    label: { plain: 'Brake strength', exact: 'Deceleration capacity' },
+    label: { plain: 'Brake strength', exact: 'Deceleration (DC)' },
     unit: 'ms',
     decimals: 1,
     direction: 'up',
@@ -88,7 +88,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => positive(d.vagalPhysioAge)
   },
   // Measure 2 is the reserve on the instrument's own dial; visits before it followed another number
-  neuro: pct('Focus reserve', 'Cognitive capacitance', 65, { measure: 2 }),
+  neuro: pct('Focus reserve', 'Cognitive reserve', 65, { measure: 2 }),
   reflex_battery: {
     label: { plain: 'Deep breath swing', exact: 'E:I heart-rate swing' },
     unit: 'bpm',
@@ -100,7 +100,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
   },
   // Resonance
   mayer: pct('Slow wave purity', '0.1 Hz Mayer purity', 60, { read: d => positive(d.mayerPurity) }),
-  resonance: pct('How cleanly your heart follows the pace', 'Sweep fit R²', 70, { ownCue: true }),
+  resonance: pct('Following the pace', 'Sweep fit R²', 70, { ownCue: true }),
   spectral: {
     label: { plain: 'One clear wave', exact: 'Coherence ratio' },
     unit: 'ratio',
@@ -110,7 +110,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     minStep: 0.2,
     mode: 'live'
   },
-  cardiopulmonary: pct('Heart and breath together', 'Cardiopulmonary coupling', 60, { ownCue: true }),
+  cardiopulmonary: pct('Breath-heart match', 'Heart-lung coupling', 60, { ownCue: true }),
   pacer: pct('Heart with breath', 'Phase lock', 60, { read: d => positive(d.lissajousLock) }),
   // ECG
   ecg: {
@@ -132,7 +132,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => positive(d.meanHr30s) ?? positive(d.meanHr)
   },
   alternans: {
-    label: { plain: 'Every-other-beat wobble', exact: 'T-wave alternation' },
+    label: { plain: 'Every-other wobble', exact: 'T-wave alternation' },
     unit: 'µV',
     decimals: 1,
     direction: 'range',
@@ -149,7 +149,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => (d.oddBeats && d.oddBeats.beats >= 20 ? (1 - d.oddBeats.odd / d.oddBeats.beats) * 100 : null)
   }),
   // Nonlinear
-  resilience: pct('Adaptability score', 'Multiscale adaptability', 70),
+  resilience: pct('Adaptability score', 'Multiscale score', 70),
   lorenz: {
     label: { plain: 'Orbit complexity', exact: 'Attractor dimension' },
     unit: 'D2',
@@ -165,7 +165,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => (d.rqa && d.rqa.state !== 'CALIBRATING' ? positive(d.rqa.det) : null)
   }),
   distribution: {
-    label: { plain: 'Tension in the rhythm', exact: 'Baevsky stress index' },
+    label: { plain: 'Rhythm tension', exact: 'Baevsky stress index' },
     unit: 'SI',
     decimals: 0,
     direction: 'down',
@@ -209,7 +209,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     ownSensor: true
   },
   tuner: {
-    label: { plain: 'Closeness to Earth tones', exact: 'Schumann lock score' },
+    label: { plain: 'Earth tone match', exact: 'Schumann lock score' },
     unit: '%',
     decimals: 0,
     direction: 'range',
@@ -217,10 +217,10 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     mode: 'live',
     read: d => positive(d.schumannLockScore)
   },
-  harmonics: pct('Musical fit between beats', 'Interval consonance', 70),
+  harmonics: pct('Musical fit', 'Interval consonance', 70),
   // Contemplative
   bentov_wave: {
-    label: { plain: 'Longest steady wave', exact: 'Longest standing-wave lock' },
+    label: { plain: 'Longest steady wave', exact: 'Longest wave lock' },
     unit: 's',
     decimals: 0,
     direction: 'up',
@@ -228,8 +228,8 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     minStep: 3,
     mode: 'result'
   },
-  interoception_lab: pct('Beats felt', 'Heartbeat counting accuracy', 70, { mode: 'result' }),
-  time_dilation: pct('Off from clock time', 'Time production error', 15, {
+  interoception_lab: pct('Beats felt', 'Counting accuracy', 70, { mode: 'result' }),
+  time_dilation: pct('Off from clock time', 'Production error', 15, {
     direction: 'down',
     minStep: 2,
     mode: 'result'
@@ -248,7 +248,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => (d.hvmb && d.hvmb.mobiusState !== 'CALIBRATING' ? positive(d.hvmb.spiralFlow) : null)
   }),
   mcg_dipole: {
-    label: { plain: 'Heart signal strength', exact: 'R-wave amplitude' },
+    label: { plain: 'Signal strength', exact: 'R-wave amplitude' },
     unit: 'mV',
     decimals: 2,
     direction: 'range',
@@ -262,11 +262,11 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
         ? positive(d.heartDna.conformationalCouplingIndex)
         : null
   }),
-  bioinfo_carrier: pct('Track clarity', 'Composite channel quality', 75),
+  bioinfo_carrier: pct('Track clarity', 'Channel quality', 75),
   // Dyadic and memory
   dyadic_sync: pct('Two hearts in step', 'Phase-lock value', 60),
   space_weather: {
-    label: { plain: 'Beat play under the day’s sky', exact: 'RMSSD under the day’s field' },
+    label: { plain: 'Beat play today', exact: 'RMSSD today' },
     unit: 'ms',
     decimals: 0,
     direction: 'range',

@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
  * fixed color codes, so these limits only stop the count from growing. Lower them
  * after a cleanup; never raise them.
  */
-const MAX_FIXED_COLORS_IN_MODULES = 1228;
-const MAX_TEXT_UNDER_10PX = 107;
+const MAX_FIXED_COLORS_IN_MODULES = 904;
+const MAX_TEXT_UNDER_10PX = 100;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

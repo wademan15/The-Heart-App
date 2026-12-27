@@ -1137,31 +1137,6 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.lineTo(cx, height - 16);
       ctx.stroke();
 
-      // Soft shells of light: diverging ones drift outward, converging ones draw in toward the core
-      const outDrift = (v.travelPhase / (Math.PI * 2)) % 1;
-      const drawShell = (r: number, color: string, alpha: number) => {
-        const shell = ctx.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
-        shell.addColorStop(0, fade(color, 0));
-        shell.addColorStop(0.82, fade(color, alpha));
-        shell.addColorStop(1, fade(color, 0));
-        ctx.fillStyle = shell;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      const shells = 3;
-      const dim = noisy ? 0.45 : 1;
-      for (let i = 0; i < shells; i++) {
-        const p = (i + outDrift) / shells;
-        const r = (0.22 + p * 0.78) * maxR * (1 + 0.025 * breath);
-        drawShell(r, retColor, Math.sin(Math.PI * p) * (0.05 + retNorm * 0.24) * dim);
-      }
-      for (let i = 0; i < shells; i++) {
-        const p = (i + ((1 - outDrift) % 1)) / shells;
-        const r = Math.max(5, (0.18 + p * 0.82) * maxR * (1 - 0.05 * breath * convNorm));
-        drawShell(r, convColor, Math.sin(Math.PI * p) * (0.08 + convNorm * 0.34) * dim);
-      }
-
       // Live equatorial standing dual-wave interference ribbon (zero allocations, monotone spline)
       const xs = waveXRef.current;
       const netY = waveNetYRef.current;
@@ -1183,13 +1158,31 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
       const wavePad = 14;
       const waveSpanW = Math.max(20, fieldW - wavePad * 2);
-      const waveAmpPx = Math.min(height * 0.22, maxR * 0.58);
+      const waveAmpPx = Math.min(height * 0.32, maxR * 0.85);
       for (let i = 0; i < WAVE_GRID_POINTS; i++) {
         xs[i] = wavePad + (i / (WAVE_GRID_POINTS - 1)) * waveSpanW;
         convY[i] = cy - convBuf[i] * waveAmpPx;
         retY[i] = cy - retBuf[i] * waveAmpPx * 0.85;
         netY[i] = cy - netBuf[i] * waveAmpPx;
       }
+
+      // Soft light under each wave: brighter with more order, or with more noise
+      const drawLight = (ys: typeof netY, color: string, alpha: number) => {
+        const light = ctx.createLinearGradient(0, cy - waveAmpPx, 0, cy + waveAmpPx);
+        light.addColorStop(0, fade(color, alpha));
+        light.addColorStop(0.5, fade(color, alpha * 0.12));
+        light.addColorStop(1, fade(color, alpha));
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, xs, ys, WAVE_GRID_POINTS);
+        ctx.lineTo(xs[WAVE_GRID_POINTS - 1], cy);
+        ctx.lineTo(xs[0], cy);
+        ctx.closePath();
+        ctx.fillStyle = light;
+        ctx.fill();
+      };
+      const dim = noisy ? 0.45 : 1;
+      drawLight(retY, retColor, (0.06 + retNorm * 0.4) * dim);
+      drawLight(convY, noisy ? c.attention : convColor, (0.1 + convNorm * 0.6) * dim);
 
       // Retarded ghost wave
       ctx.beginPath();
@@ -1211,23 +1204,6 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.strokeStyle = noisy ? fade(c.attention, 0.55) : fade(c.ink, 0.78);
       ctx.lineWidth = 1.7;
       ctx.stroke();
-
-      // Attractor focal core
-      const coreR = (7 + convNorm * 13) * (1 + 0.06 * breath);
-      const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreR * 2.2);
-      if (noisy) {
-        grad.addColorStop(0, fade(c.attention, 0.45));
-        grad.addColorStop(0.55, fade(c.attention, 0.14));
-        grad.addColorStop(1, fade(c.attention, 0));
-      } else {
-        grad.addColorStop(0, fade(convColor, 0.4 + convNorm * 0.48));
-        grad.addColorStop(0.55, fade(convColor, 0.16));
-        grad.addColorStop(1, fade(convColor, 0));
-      }
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, coreR * 2.2, 0, Math.PI * 2);
-      ctx.fill();
 
       // Top-left live field annotations
       ctx.textAlign = 'left';

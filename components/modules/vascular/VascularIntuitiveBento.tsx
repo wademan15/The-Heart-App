@@ -218,8 +218,8 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
                 className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   isCameraActive
                     ? isDarkMode
-                      ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
-                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      ? 'bg-teal-400 text-slate-950 hover:bg-teal-300'
+                      : 'bg-teal-600 text-white hover:bg-teal-700'
                     : isDarkMode
                       ? 'bg-teal-500 text-slate-950 hover:bg-teal-400'
                       : 'bg-teal-600 text-white hover:bg-teal-700'
@@ -416,6 +416,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[184px] sm:h-[200px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -430,7 +431,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
             <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/90' : 'bg-slate-200'}`}>
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  isDarkMode ? 'bg-gradient-to-r from-sky-400 to-teal-400' : 'bg-teal-600'
+                  isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                 }`}
                 style={{ width: `${summary.clarityPct}%` }}
               />
@@ -461,6 +462,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
               onPointerLeave={view === 'WAVE' ? onScopePointerLeave : onTrendPointerLeave}
             >
               <CanvasStage
+                themed
                 onDraw={view === 'WAVE' ? onDrawScope : onDrawTrend}
                 mode={isFrozen ? 'ondemand' : 'continuous'}
                 maxFps={60}

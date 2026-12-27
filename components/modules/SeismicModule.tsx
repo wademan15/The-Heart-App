@@ -1,4 +1,6 @@
 import { fillWrappedCentered } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { BreathPhase, SeismicMetrics } from '../../types';
@@ -42,7 +44,6 @@ import {
   SeismicOperationalState,
   SeismicPersonalRecords,
   SeismicRawSnapshot,
-  buildSeismicLut,
   clearSeismicRecords,
   emptySeismicSnapshot,
   evaluateSeismicState,
@@ -97,8 +98,6 @@ type GainZoom = SeismicGainZoom;
 type ViewMode = SeismicViewMode;
 type NoticeBanner = SeismicNoticeBanner;
 
-const DARK_LUT = buildSeismicLut(true);
-const LIGHT_LUT = buildSeismicLut(false);
 const LIVE_CONVEYOR_LAG_MS = 280; // ~1 BLE packet buffer -> silky 60 fps real-data scroll with zero invented samples
 const HISTORY_MAX_POINTS = 150;
 const GUIDED_SCG_PACER_BPM = 6.0;
@@ -222,29 +221,23 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensLabels> = {
   }
 };
 
-const STATE_ACCENT_DARK: Record<SeismicOperationalState, string> = {
-  DISCONNECTED: '#94a3b8',
-  STALE: '#f59e0b',
-  LOW_RATE: '#fbbf24',
-  SQI_GATED: '#f59e0b',
-  MOTION_ARTIFACT: '#f87171',
-  WARMUP: '#38bdf8',
-  NO_CLEAR_BEAT: '#fbbf24',
-  CRISP_VALVES: '#fb923c',
-  TRACKING: '#fbbf24'
-};
-
-const STATE_ACCENT_LIGHT: Record<SeismicOperationalState, string> = {
-  DISCONNECTED: '#64748b',
-  STALE: '#d97706',
-  LOW_RATE: '#b45309',
-  SQI_GATED: '#d97706',
-  MOTION_ARTIFACT: '#dc2626',
-  WARMUP: '#0284c7',
-  NO_CLEAR_BEAT: '#b45309',
-  CRISP_VALVES: '#ea580c',
-  TRACKING: '#b45309'
-};
+function stateAccentColor(opState: SeismicOperationalState, c: ChartColors): string {
+  switch (opState) {
+    case 'DISCONNECTED':
+    case 'WARMUP':
+      return c.muted;
+    case 'STALE':
+    case 'LOW_RATE':
+    case 'SQI_GATED':
+    case 'MOTION_ARTIFACT':
+    case 'NO_CLEAR_BEAT':
+      return c.attention;
+    case 'CRISP_VALVES':
+      return c.heart;
+    case 'TRACKING':
+      return c.heartSoft;
+  }
+}
 
 export const SeismicModule: React.FC<SeismicModuleProps> = ({
   id,
@@ -283,6 +276,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
   const isIntuitive = lens === 'INTUITIVE';
   const L = LENS_COPY[lens];
+  const chart = useChartColors();
 
   // Controls & view state
   const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
@@ -334,7 +328,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // 60 fps spectrogram offscreen cache & live SpectrumFluid PSD margin refs
   const specOffscreenRef = useRef<HTMLCanvasElement | null>(null);
   const specRenderedSeqRef = useRef<number>(-1);
-  const specRenderedDarkRef = useRef<boolean>(isDarkMode);
+  const specRenderedThemeKeyRef = useRef<string>('');
   const specLastColWallMsRef = useRef<number>(0);
   const psdFluidRef = useRef<SpectrumFluid>(new SpectrumFluid({ omega: 8.5, floor: 0 }));
   const psdXsRef = useRef<Float32Array>(new Float32Array(SEISMIC_MAX_BINS));
@@ -438,7 +432,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const evaluation = useMemo(() => evaluateSeismicState(snap, provenance), [snap, provenance]);
   const effectiveSnap = evaluation.snapshot;
   const opState = evaluation.opState;
-  const statusColor = isDarkMode ? STATE_ACCENT_DARK[opState] : STATE_ACCENT_LIGHT[opState];
+  const statusColor = stateAccentColor(opState, chart);
 
   // Keep latest reactive settings in a ref so 60 fps canvas draw loops & 10 Hz tick never tear down
   const effectiveGainZoom: GainZoom = isIntuitive ? 2 : gainZoom;
@@ -816,22 +810,13 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // =========================================================================
   const drawLiveTrace = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const cfg = liveCfgRef.current;
-    const dark = cfg.isDarkMode;
+    const c = getChartColors();
     const an = analyzerRef.current;
-    const bg = dark ? '#05080f' : '#f8fafc';
-    const gridClr = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.09)';
-    const zeroClr = dark ? 'rgba(148, 163, 184, 0.24)' : 'rgba(15, 23, 42, 0.18)';
-    const textMuted = dark ? '#94a3b8' : '#475569';
-    const waveClr = dark ? '#fb923c' : '#ea580c';
-    const envFill = dark ? 'rgba(251, 146, 60, 0.14)' : 'rgba(234, 88, 12, 0.12)';
-    const envStroke = dark ? 'rgba(251, 191, 36, 0.42)' : 'rgba(217, 119, 6, 0.45)';
-    const aoClr = dark ? '#fbbf24' : '#b45309';
-    const rPeakClr = dark ? '#38bdf8' : '#0284c7';
 
     if (cfg.isIntuitive) {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = bg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -845,8 +830,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     const latestMs = an.getLatestStreamMs();
     if (!cfg.snap.hasData || latestMs <= 0) {
-      ctx.font = cfg.isIntuitive ? '500 12px ui-sans-serif, system-ui, sans-serif' : '11px monospace';
-      ctx.fillStyle = textMuted;
+      setChartFont(ctx, cfg.isIntuitive ? 12 : 11, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       fillWrappedCentered(
         ctx,
@@ -896,16 +881,16 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     liveScaleMgRef.current = Math.max(6, scaleMg);
 
     // Horizontal mG gridlines
-    ctx.strokeStyle = gridClr;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
-    ctx.font = '9px monospace';
-    ctx.fillStyle = textMuted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     const ticks = [-1, -0.5, 0, 0.5, 1];
     for (let ti = 0; ti < ticks.length; ti++) {
       const f = ticks[ti];
       const y = midY - f * (plotH * 0.44);
-      ctx.strokeStyle = f === 0 ? zeroClr : gridClr;
+      ctx.strokeStyle = f === 0 ? c.gridStrong : c.grid;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
@@ -917,7 +902,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     // Vertical time ticks (-4s .. 0s)
-    ctx.strokeStyle = gridClr;
+    ctx.strokeStyle = c.grid;
     ctx.textAlign = 'center';
     const secStep = width < 380 ? 2 : 1;
     for (let s = 0; s <= Math.floor(SEISMIC_LIVE_WINDOW_SEC); s += secStep) {
@@ -956,12 +941,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         traceMonotoneSpline(ctx, xs, topYs, validCount, false);
         traceMonotoneSplineReverse(ctx, xs, botYs, validCount, true);
         ctx.closePath();
-        ctx.fillStyle = envFill;
+        ctx.fillStyle = fade(c.heart, 0.14);
         ctx.fill();
 
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, topYs, validCount, false);
-        ctx.strokeStyle = envStroke;
+        ctx.strokeStyle = c.heartSoft;
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.restore();
@@ -975,8 +960,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, validCount, false);
       ctx.strokeStyle = cfg.opState === 'MOTION_ARTIFACT' || cfg.opState === 'SQI_GATED'
-        ? (dark ? 'rgba(248, 113, 113, 0.72)' : 'rgba(220, 38, 38, 0.72)')
-        : waveClr;
+        ? c.attention
+        : c.heart;
       ctx.lineWidth = 1.65;
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -988,7 +973,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         for (let i = 0; i < aoList.length; i++) {
           const frac = (aoList[i] - leftEdgeMs) / (SEISMIC_LIVE_WINDOW_SEC * 1000);
           const x = padL + frac * plotW;
-          ctx.fillStyle = aoClr;
+          ctx.fillStyle = c.heart;
           ctx.beginPath();
           ctx.moveTo(x, padT + 7);
           ctx.lineTo(x - 3, padT + 1);
@@ -1001,7 +986,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       // Live ECG R-peak ticks when ECG-Gated mode has live ECG
       if (cfg.scgMode === 'ECG_GATED' && ecgProcRef.current.peaks.length > 0) {
         const peaks = ecgProcRef.current.peaks;
-        ctx.strokeStyle = rPeakClr;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 3]);
         for (let i = peaks.length - 1; i >= 0; i--) {
@@ -1028,7 +1013,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           const relSec = -(1 - frac) * SEISMIC_LIVE_WINDOW_SEC;
           const mg = scgBuf[colIdx];
           const envMg = envBuf[colIdx];
-          ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.3)';
+          ctx.strokeStyle = c.cursor;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(hx, padT);
@@ -1036,14 +1021,14 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           ctx.stroke();
 
           const label = `${relSec.toFixed(2)}s  ${mg >= 0 ? '+' : ''}${mg.toFixed(1)} mG  env ${envMg.toFixed(1)}`;
-          ctx.font = '10px monospace';
+          setChartFont(ctx, 10, 'number', 500);
           const tw = ctx.measureText(label).width + 10;
           const bx = Math.min(width - padR - tw, Math.max(padL + 2, hx - tw / 2));
-          ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
-          ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.2)';
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
           ctx.fillRect(bx, padT + 2, tw, 17);
           ctx.strokeRect(bx, padT + 2, tw, 17);
-          ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(label, bx + 5, padT + 14);
         }
@@ -1052,8 +1037,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     // Y-axis unit tag
     if (!cfg.isIntuitive) {
-      ctx.font = '9px monospace';
-      ctx.fillStyle = textMuted;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.fillText('mG', 4, padT + 8);
     }
@@ -1064,18 +1049,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // =========================================================================
   const drawSpectrogram = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const cfg = liveCfgRef.current;
-    const dark = cfg.isDarkMode;
+    const c = getChartColors();
     const an = analyzerRef.current;
     const nyq = an.fs > 0 ? an.fs / 2 : 0;
 
-    const bg = dark ? '#05080f' : '#f8fafc';
-    const gridClr = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)';
-    const textMuted = dark ? '#94a3b8' : '#475569';
-    const bandClr = dark ? 'rgba(251, 146, 60, 0.72)' : 'rgba(234, 88, 12, 0.75)';
-    const bandFill = dark ? 'rgba(251, 146, 60, 0.10)' : 'rgba(234, 88, 12, 0.08)';
-    const dividerClr = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.16)';
-
-    ctx.fillStyle = bg;
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, width, height);
 
     const padL = 36;
@@ -1089,8 +1067,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const psdX = padL + plotW + gapW;
 
     if (nyq <= 0 || an.colCount === 0) {
-      ctx.font = '10px monospace';
-      ctx.fillStyle = textMuted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.fillText(
         cfg.isIntuitive ? 'Waiting for valve heat map...' : 'Awaiting STFT frames...',
@@ -1115,12 +1093,15 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       specRenderedSeqRef.current = -1;
     }
 
-    if (specRenderedSeqRef.current !== an.colSeq || specRenderedDarkRef.current !== dark) {
+    const themeKey = `${c.surface}|${c.heart}`;
+    if (specRenderedSeqRef.current !== an.colSeq || specRenderedThemeKeyRef.current !== themeKey) {
       const off = specOffscreenRef.current;
       const octx = off.getContext('2d');
       if (octx) {
-        const lut = dark ? DARK_LUT : LIGHT_LUT;
-        octx.fillStyle = bg;
+        const lut: string[] = Array.from({ length: 64 }, (_, i) =>
+          fade(c.heart, Math.min(1, Math.pow(i / 63, 0.78) * 0.95))
+        );
+        octx.fillStyle = c.surface;
         octx.fillRect(0, 0, off.width, off.height);
         an.forEachColumn((col, slot) => {
           for (let b = 1; b < bins; b++) {
@@ -1132,7 +1113,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         });
       }
       specRenderedSeqRef.current = an.colSeq;
-      specRenderedDarkRef.current = dark;
+      specRenderedThemeKeyRef.current = themeKey;
     }
 
     // Smooth sub-column horizontal scroll offset at 60 fps
@@ -1158,10 +1139,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     if (cfg.highlightValveBand && bandOk) {
       const yTop = yOf(SEISMIC_VALVE_HI_HZ);
       const yBot = yOf(SEISMIC_VALVE_LO_HZ);
-      ctx.fillStyle = bandFill;
+      ctx.fillStyle = fade(c.heart, 0.10);
       ctx.fillRect(psdX, yTop, psdW, Math.max(1, yBot - yTop));
 
-      ctx.strokeStyle = bandClr;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -1174,10 +1155,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     // Frequency gridlines
-    ctx.strokeStyle = gridClr;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
-    ctx.font = '9px monospace';
-    ctx.fillStyle = textMuted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     const step = niceFreqStep(nyq);
     for (let hz = 0; hz <= nyq + 0.01; hz += step) {
@@ -1190,7 +1171,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     // Divider between spectrogram and right-margin SpectrumFluid PSD profile
-    ctx.strokeStyle = dividerClr;
+    ctx.strokeStyle = c.gridStrong;
     ctx.beginPath();
     ctx.moveTo(psdX, padT);
     ctx.lineTo(psdX, padT + plotH);
@@ -1226,7 +1207,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       }
       ctx.lineTo(psdX, yOf(fluid.freqs[nBins - 1]));
       ctx.closePath();
-      ctx.fillStyle = dark ? 'rgba(251, 146, 60, 0.22)' : 'rgba(234, 88, 12, 0.18)';
+      ctx.fillStyle = fade(c.heart, 0.22);
       ctx.fill();
 
       ctx.beginPath();
@@ -1234,15 +1215,15 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         if (b === 0) ctx.moveTo(pxs[b], pys[b]);
         else ctx.lineTo(pxs[b], pys[b]);
       }
-      ctx.strokeStyle = dark ? '#fb923c' : '#ea580c';
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
     }
 
     // Bottom axis footer
-    ctx.font = '9px monospace';
-    ctx.fillStyle = textMuted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'left';
     const hopSec = an.fs > 0 ? Math.max(4, an.winN >> 2) / an.fs : 0.08;
     const spanS = Math.round(SEISMIC_HISTORY_COLS * hopSec);
@@ -1256,18 +1237,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // =========================================================================
   const drawEnsemble = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const cfg = liveCfgRef.current;
-    const dark = cfg.isDarkMode;
+    const c = getChartColors();
     const s = cfg.snap;
-    const bg = dark ? '#05080f' : '#f8fafc';
-    const gridClr = dark ? 'rgba(148, 163, 184, 0.13)' : 'rgba(15, 23, 42, 0.10)';
-    const textMuted = dark ? '#94a3b8' : '#475569';
-    const ghostClr = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(71, 85, 105, 0.16)';
-    const meanClr = dark ? '#fb923c' : '#ea580c';
-    const mcClr = dark ? '#38bdf8' : '#0284c7';
-    const aoClr = dark ? '#fbbf24' : '#d97706';
-    const acClr = dark ? '#f472b6' : '#db2777';
 
-    ctx.fillStyle = bg;
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, width, height);
 
     const padL = 12;
@@ -1280,8 +1253,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     const ens = s.ensemble;
     if (!ens) {
-      ctx.font = '10px monospace';
-      ctx.fillStyle = textMuted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       const msg = !s.hasData
         ? cfg.isIntuitive
@@ -1328,21 +1301,21 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const yOf = (v: number) => midY - (v / ensScaleRef.current) * (plotH / 2) * 0.88;
 
     // Horizontal zero line & time grid
-    ctx.strokeStyle = gridClr;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padL, midY);
     ctx.lineTo(padL + plotW, midY);
     ctx.stroke();
 
-    ctx.font = '9px monospace';
-    ctx.fillStyle = textMuted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'center';
     const msStep = width < 320 ? 200 : 100;
     for (let ms = -100; ms <= 600; ms += msStep) {
       const k = (ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS;
       const x = xOf(k);
-      ctx.strokeStyle = gridClr;
+      ctx.strokeStyle = c.grid;
       ctx.beginPath();
       ctx.moveTo(x, padT);
       ctx.lineTo(x, padT + plotH);
@@ -1371,11 +1344,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       };
       const { mc, ao, ac } = markerGlideRef.current;
       if (mc !== null && ao !== null && ao > mc) {
-        ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)';
+        ctx.fillStyle = fade(c.heart, 0.08);
         ctx.fillRect(xOf(mc), padT, xOf(ao) - xOf(mc), plotH);
       }
       if (ao !== null && ac !== null && ac > ao) {
-        ctx.fillStyle = dark ? 'rgba(244, 114, 182, 0.07)' : 'rgba(219, 39, 119, 0.07)';
+        ctx.fillStyle = fade(c.heartSoft, 0.09);
         ctx.fillRect(xOf(ao), padT, xOf(ac) - xOf(ao), plotH);
       }
     } else {
@@ -1388,7 +1361,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const gys = ensGhostYsRef.current;
     for (let k = 0; k < SEISMIC_ENS_POINTS; k++) xs[k] = xOf(k);
 
-    ctx.strokeStyle = ghostClr;
+    ctx.strokeStyle = fade(c.heartSoft, 0.20);
     ctx.lineWidth = 1;
     for (let t = 0; t < s.traces.length; t++) {
       const tr = s.traces[t];
@@ -1400,7 +1373,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     // Fluid beat-averaged SCG ensemble spline
     for (let k = 0; k < SEISMIC_ENS_POINTS; k++) ys[k] = yOf(drawn[k]);
-    ctx.strokeStyle = meanClr;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 2.1;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, SEISMIC_ENS_POINTS, false);
@@ -1411,10 +1384,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     if (fidActive) {
       const marks: { k: number; label: string; color: string }[] = [];
       const mg = markerGlideRef.current;
-      if (mg.mc !== null) marks.push({ k: mg.mc, label: labels.mc, color: mcClr });
-      if (mg.ao !== null) marks.push({ k: mg.ao, label: labels.ao, color: aoClr });
-      if (mg.ac !== null) marks.push({ k: mg.ac, label: labels.ac, color: acClr });
+      if (mg.mc !== null) marks.push({ k: mg.mc, label: labels.mc, color: c.heartSoft });
+      if (mg.ao !== null) marks.push({ k: mg.ao, label: labels.ao, color: c.heart });
+      if (mg.ac !== null) marks.push({ k: mg.ac, label: labels.ac, color: c.heartSoft });
 
+      setChartFont(ctx, 10, 'body', 600);
       let prevLabelRight = -Infinity;
       for (let i = 0; i < marks.length; i++) {
         const m = marks[i];
@@ -1440,12 +1414,14 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           lx = prevLabelRight + 6 + lw / 2;
         }
         lx = Math.min(width - padR - lw / 2, Math.max(padL + lw / 2, lx));
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'center';
         ctx.fillText(m.label, lx, 12);
         prevLabelRight = lx + lw / 2;
       }
     } else {
-      ctx.fillStyle = dark ? '#f87171' : '#dc2626';
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.attentionText;
       ctx.textAlign = 'center';
       ctx.fillText(
         cfg.opState === 'SQI_GATED'
@@ -1465,28 +1441,30 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       const k = Math.max(0, Math.min(SEISMIC_ENS_POINTS - 1, Math.round(frac * (SEISMIC_ENS_POINTS - 1))));
       const ms = k * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
       const mgVal = drawn[k] * 1000;
-      ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.3)';
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(xOf(k), padT);
       ctx.lineTo(xOf(k), padT + plotH);
       ctx.stroke();
 
+      setChartFont(ctx, 10, 'number', 500);
       const tip = `${ms >= 0 ? '+' : ''}${ms} ms  ${mgVal >= 0 ? '+' : ''}${mgVal.toFixed(1)} mG`;
       const tw = ctx.measureText(tip).width + 10;
       const bx = Math.min(width - padR - tw, Math.max(padL + 2, xOf(k) - tw / 2));
-      ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.2)';
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.fillRect(bx, padT + 2, tw, 16);
       ctx.strokeRect(bx, padT + 2, tw, 16);
-      ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(tip, bx + 5, padT + 13);
     }
 
     // On the quiet side of the beat, clear of the valves
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'right';
-    ctx.fillStyle = textMuted;
+    ctx.fillStyle = c.muted;
     ctx.fillText(
       cfg.isIntuitive ? `${s.beats} beats averaged` : `${s.beats} beats · ms from AO`,
       padL + plotW - 2,
@@ -1498,15 +1476,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   // CANVAS 4 (LAB ONLY): Rolling Valve Clarity & Stillness Trend
   // =========================================================================
   const drawLabTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const dark = liveCfgRef.current.isDarkMode;
+    const c = getChartColors();
     const pts = historyRef.current;
-    const bg = dark ? '#05080f' : '#f8fafc';
-    const gridClr = dark ? 'rgba(148, 163, 184, 0.13)' : 'rgba(15, 23, 42, 0.10)';
-    const textMuted = dark ? '#94a3b8' : '#475569';
-    const valveClr = dark ? '#fb923c' : '#ea580c';
-    const stillClr = dark ? '#34d399' : '#059669';
 
-    ctx.fillStyle = bg;
+    ctx.fillStyle = c.surface;
     ctx.fillRect(0, 0, width, height);
 
     const padL = 32;
@@ -1516,16 +1489,17 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const plotW = Math.max(20, width - padL - padR);
     const plotH = Math.max(16, height - padT - padB);
 
-    ctx.font = '9px monospace';
     if (pts.length < 2) {
-      ctx.fillStyle = textMuted;
+      setChartFont(ctx, 10, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.fillText('Recording rolling SCG clarity & stillness history...', width / 2, height / 2 + 3);
       return;
     }
 
-    ctx.strokeStyle = gridClr;
-    ctx.fillStyle = textMuted;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.strokeStyle = c.grid;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     for (const pct of [0, 50, 100]) {
       const y = padT + plotH * (1 - pct / 100);
@@ -1538,7 +1512,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     // 35% Stillness gate line
     const yGate = padT + plotH * (1 - SEISMIC_STILLNESS_GATE / 100);
-    ctx.strokeStyle = dark ? 'rgba(248, 113, 113, 0.35)' : 'rgba(220, 38, 38, 0.35)';
+    ctx.strokeStyle = c.neutral;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(padL, yGate);
@@ -1556,13 +1530,13 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       yStill[i] = padT + plotH * (1 - Math.max(0, Math.min(100, pts[i].stillness)) / 100);
     }
 
-    ctx.strokeStyle = stillClr;
+    ctx.strokeStyle = c.heartSoft;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, yStill, n, false);
     ctx.stroke();
 
-    ctx.strokeStyle = valveClr;
+    ctx.strokeStyle = c.heart;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, yValve, n, false);
@@ -1599,9 +1573,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
               : 'Polar H10 PMD ACC',
           tag: 'Measured',
           cls: isDarkMode
-            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-            : 'border-emerald-300 bg-emerald-50 text-emerald-800',
-          dot: 'bg-emerald-400'
+            ? 'border-teal-500/35 bg-teal-500/10 text-teal-300'
+            : 'border-teal-300 bg-teal-50 text-teal-800',
+          dot: 'bg-teal-400'
         };
       case 'DEMO_SIMULATOR':
         return {
@@ -1712,7 +1686,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           ? `Tiny chest vibrations from your heart valves${isFrozen ? ' · Paused' : ''}`
           : `${effectiveSnap.fs > 0 ? `Z-Axis SCG · 0-${Math.round(effectiveSnap.nyquist)} Hz` : 'Z-Axis SCG'} · ${L.states[opState]}${isFrozen ? ' · Frozen' : ''}`
       }
-      icon={<Activity className="w-4 h-4 text-orange-700 dark:text-orange-400" />}
+      icon={<Activity className="w-4 h-4" style={{ color: chart.heartText }} />}
       journeyValue={intuitiveSummary.valveClarityPct}
       headerContent={
         isIntuitive ? (
@@ -1744,7 +1718,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       coachingCue={isIntuitive ? undefined : coachingCue}
       coachingPrefix={isIntuitive ? undefined : 'SCG'}
       coachingAccentColor={statusColor}
-      haloAccentHex="#fb923c"
+      haloAccentHex={chart.heart}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}

@@ -139,12 +139,12 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
     <div className="flex flex-col gap-3.5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono leading-snug break-words ${sourceBadgeCls}`}>
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] leading-snug break-words ${sourceBadgeCls}`}>
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sourceDotCls}`} aria-hidden="true" />
             <span>{sourceLabel}</span>
           </span>
           {pacerActive && (
-            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono leading-snug ${isDarkMode ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300' : 'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] leading-snug ${isDarkMode ? 'border-teal-500/35 bg-teal-500/10 text-teal-300' : 'border-teal-300 bg-teal-50 text-teal-800'}`}>
               <Wind size={11} className="shrink-0" />
               <span>Unified Pacer {pacerRateBpm.toFixed(1)} br/m{pacerPhaseLabel ? ` · ${pacerPhaseLabel}` : ''}</span>
             </span>
@@ -153,7 +153,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
         {canControlPacer && (
           <ActionToggleButton
             active={pacerActive}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
             onClick={onToggleUnifiedPacer}
             icon={<Wind size={12} />}
@@ -204,7 +204,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
               label={referenced ? 'Recalibrate' : 'Calibrate Upright'}
             />
             {referenced && (
-              <ActionToggleButton accent="rose" isDarkMode={isDarkMode} onClick={onClearRef} icon={<RotateCcw size={11} />} label="Clear Ref" />
+              <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={onClearRef} icon={<RotateCcw size={11} />} label="Clear Ref" />
             )}
           </>
         }
@@ -212,7 +212,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
           <>
             <ActionToggleButton
               active={cuesArmed}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               onClick={onToggleCues}
               icon={cuesArmed ? <Volume2 size={12} /> : <VolumeX size={12} />}
@@ -233,9 +233,10 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
         }
       />
 
-      <div className={`w-full rounded-xl border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
+      <div className={`w-full rounded-xl border overflow-hidden ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
         <div className="w-full h-56 sm:h-64">
           <CanvasStage
+            themed
             mode="continuous"
             maxFps={60}
             onDraw={onDraw}
@@ -245,7 +246,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
           />
         </div>
 
-        <div className={`px-3 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono leading-snug ${isDarkMode ? 'border-slate-800/80 bg-slate-950/60 text-slate-400' : 'border-slate-200 bg-white/80 text-slate-600'}`}>
+        <div className={`px-3 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-snug ${isDarkMode ? 'border-slate-800/80 bg-slate-950/60 text-slate-400' : 'border-slate-200 bg-white/80 text-slate-600'}`}>
           {view === 'POSTURE' ? (
             <>
               <span className="break-words">
@@ -258,7 +259,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
                 </CalmText>
               </span>
               {quality.streamActive && effectiveSnap && (
-                <span className="tabular-nums shrink-0">
+                <span className="font-mono tabular-nums shrink-0">
                   <CalmText>{`|a-g| ${effectiveSnap.motionMg.toFixed(1)} mG`}</CalmText>
                 </span>
               )}
@@ -275,7 +276,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
                 </CalmText>
               </span>
               {pacerActive && (
-                <span className={`tabular-nums shrink-0 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                <span className={`font-mono tabular-nums shrink-0 ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                   Pacer {pacerRateBpm.toFixed(1)} br/m
                 </span>
               )}
@@ -290,7 +291,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
                     : 'Awaiting ACC stream'}
               </span>
               {swaySpecMeta.confident && (
-                <span className="tabular-nums shrink-0">0.08-0.12 Hz: {Math.round(swaySpecMeta.mayerBandFraction * 100)}%</span>
+                <span className="font-mono tabular-nums shrink-0">0.08-0.12 Hz: {Math.round(swaySpecMeta.mayerBandFraction * 100)}%</span>
               )}
             </>
           )}
@@ -343,12 +344,12 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
               Stillness session
             </span>
             {!quality.canPersistHardware && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-400' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>
+              <span className={`text-[10px] px-2 py-0.5 rounded border ${isDarkMode ? 'border-slate-700 bg-slate-900 text-slate-400' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>
                 {isSimulating ? 'Demo mode · no localStorage write' : 'Hardware required to save'}
               </span>
             )}
             {sessionPausedBySqi && sessionRemaining !== null && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDarkMode ? 'border-amber-500/40 bg-amber-950/30 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
+              <span className={`text-[10px] px-2 py-0.5 rounded border ${isDarkMode ? 'border-amber-500/40 bg-amber-950/30 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
                 SQI paused
               </span>
             )}
@@ -358,14 +359,14 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
               value={sessionLenMin}
               onChange={v => sessionRemaining === null && onChangeSessionLenMin(v)}
               options={[1, 2, 3, 5].map(m => ({ value: m, label: `${m}m` }))}
-              accent="violet"
+              accent="cyan"
               isDarkMode={isDarkMode}
               ariaLabel="Stillness session length"
             />
             {sessionRemaining === null ? (
-              <ActionToggleButton accent="violet" isDarkMode={isDarkMode} disabled={!quality.streamActive} onClick={onStartSession} icon={<Play size={11} />} label="Start" />
+              <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} disabled={!quality.streamActive} onClick={onStartSession} icon={<Play size={11} />} label="Start" />
             ) : (
-              <ActionToggleButton active accent="rose" isDarkMode={isDarkMode} onClick={onStopSession} icon={<Square size={11} />} label={`Stop · ${fmtCountdown(sessionRemaining)}`} />
+              <ActionToggleButton active accent="cyan" isDarkMode={isDarkMode} onClick={onStopSession} icon={<Square size={11} />} label={`Stop · ${fmtCountdown(sessionRemaining)}`} />
             )}
           </div>
         </div>
@@ -379,7 +380,7 @@ export const BiomechanicalEmpiricalBento: React.FC<BiomechanicalEmpiricalBentoPr
               <div><span className="opacity-65">Sway </span><span className="font-mono font-semibold">{lastResult.record.swayAreaDeg2 !== null ? `${lastResult.record.swayAreaDeg2.toFixed(2)} deg^2` : '--'}</span></div>
             </div>
             {!lastResult.persisted && (
-              <div className={`text-[10px] font-mono leading-snug ${isDarkMode ? 'text-amber-300/90' : 'text-amber-700'}`}>
+              <div className={`text-[10px] leading-snug ${isDarkMode ? 'text-amber-300/90' : 'text-amber-700'}`}>
                 {blockReasonText(lastResult.blockReason)}
               </div>
             )}

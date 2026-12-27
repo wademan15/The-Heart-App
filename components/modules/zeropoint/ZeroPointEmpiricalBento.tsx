@@ -154,7 +154,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
             Raw 130 Hz PMD ECG required (Polar H10) - standard BLE HRS straps send beat-to-beat RR intervals without diastolic TP-segment voltage.
           </span>
         </span>
-        <span className="font-mono text-[10px] shrink-0">RR-Only BLE HRS</span>
+        <span className="text-[10px] shrink-0">RR-Only BLE HRS</span>
       </div>
     )}
 
@@ -163,7 +163,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
         <span className="leading-snug break-words">
           Demo Mode (McSharry-Clifford 130 Hz ODE Simulator) - telemetry is marked Model and personal records are not persisted to local storage.
         </span>
-        <span className="font-mono text-[10px] shrink-0">Simulated · Model</span>
+        <span className="text-[10px] shrink-0">Simulated · Model</span>
       </div>
     )}
 
@@ -172,7 +172,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
         <span className="leading-snug break-words">
           Polar H10 PMD ECG live (ACC inactive) - TP-segment electrical stillness is measured; mechanical stillness awaits 3-axis ACC.
         </span>
-        <span className="font-mono text-[10px] shrink-0">ECG Only</span>
+        <span className="text-[10px] shrink-0">ECG Only</span>
       </div>
     )}
 
@@ -181,7 +181,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
         <span className="leading-snug break-words">
           Sensor disconnected - connect Polar H10 PMD (130 Hz ECG + 200 Hz ACC) for measured diastolic stillness, or open Lab Inspector for Sandbox Preview.
         </span>
-        <span className="font-mono text-[10px] shrink-0">Standby</span>
+        <span className="text-[10px] shrink-0">Standby</span>
       </div>
     )}
 
@@ -193,7 +193,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
             SQI gate active (&gt;20% beat artifacts or rejected epoch) - stillness streaks, lock chimes &amp; PR recording paused.
           </span>
         </span>
-        <span className="font-mono text-[10px] shrink-0">
+        <span className="text-[10px] tabular-nums shrink-0">
           {provenance.artifactPct > 0 ? `${provenance.artifactPct}% artifacts` : 'Epoch gated'}
         </span>
       </div>
@@ -213,16 +213,16 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
               { value: 'LAB', label: 'Lab Inspector' }
             ]}
           />
-          <span className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono font-medium whitespace-nowrap ${stateBadge.cls}`}>
+          <span className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-medium whitespace-nowrap ${stateBadge.cls}`}>
             {stateBadge.label}
           </span>
           {manualRefraction !== null && (
-            <span className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono whitespace-nowrap ${isDarkMode ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-50 border-cyan-400 text-cyan-800'}`}>
+            <span className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] whitespace-nowrap ${isDarkMode ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-50 border-cyan-400 text-cyan-800'}`}>
               Sandbox Preview
             </span>
           )}
           {(streakSec > 0 || bestDisplayStreak > 0) && (
-            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap ${streakSec > 0 ? (isDarkMode ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-amber-50 border-amber-400 text-amber-800') : (isDarkMode ? 'bg-slate-900/50 border-slate-800 text-slate-400' : 'bg-slate-100 border-slate-200 text-slate-700')}`}>
+            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap ${streakSec > 0 ? (isDarkMode ? 'bg-teal-500/15 border-teal-500/40 text-teal-300' : 'bg-teal-50 border-teal-400 text-teal-800') : (isDarkMode ? 'bg-slate-900/50 border-slate-800 text-slate-400' : 'bg-slate-100 border-slate-200 text-slate-700')}`}>
               <Award size={11} />
               <span>{streakSec > 0 ? `Locked ${fmtDuration(streakSec)}` : `Best Lock ${fmtDuration(bestDisplayStreak)}`}</span>
             </span>
@@ -237,7 +237,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
               onClick={onToggleLinkedPacer}
               icon={linkedPacerRunning ? <Square size={10} /> : <Wind size={11} />}
               label={linkedPacerRunning ? (bridgePhaseLabel ? `Pacer · ${bridgePhaseLabel}` : 'Stop Pacer') : 'Exhale Pacer 5.5/m'}
-              accent="violet"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
           )}
@@ -264,7 +264,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
     {cueNotice && (
       <div role="status" aria-live="polite" className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${cueNotice.tone === 'amber' ? (isDarkMode ? 'bg-amber-950/30 border-amber-500/40 text-amber-200' : 'bg-amber-50 border-amber-400 text-amber-900') : (isDarkMode ? 'bg-slate-900/70 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-300 text-slate-800')}`}>
         <span className="leading-snug break-words"><strong className="font-semibold">{cueNotice.title}</strong> · {cueNotice.detail}</span>
-        <button type="button" onClick={onDismissCueNotice} className="text-[10px] font-mono underline shrink-0">Dismiss</button>
+        <button type="button" onClick={onDismissCueNotice} className="text-[10px] underline shrink-0">Dismiss</button>
       </div>
     )}
 
@@ -300,7 +300,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
                   <span className={`text-[10px] leading-snug ${pal.muted}`}>{item.desc}</span>
                 </span>
               </label>
-              <button type="button" onClick={item.onPreview} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 ${isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'}`}>
+              <button type="button" onClick={item.onPreview} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] shrink-0 ${isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'}`}>
                 {item.key === 'lockChime' ? <Bell size={10} /> : <Headphones size={10} />}
                 {item.label}
               </button>
@@ -323,22 +323,22 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
     )}
 
     <div className={`w-full h-56 sm:h-60 rounded-xl border overflow-hidden order-[-20] ${pal.bgCanvas}`}>
-      <CanvasStage mode="continuous" maxFps={60} onDraw={onDrawHero} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Superfluid 60 fps diastolic zero-point stillness well and Bentov mechanical rest-point visualizer" />
+      <CanvasStage themed mode="continuous" maxFps={60} onDraw={onDrawHero} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Superfluid 60 fps diastolic zero-point stillness well and Bentov mechanical rest-point visualizer" />
     </div>
 
     <div className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${pal.bgCard}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
         <span className={`font-medium ${pal.heading}`}>Diastolic Stillness &amp; TP Floor History (90 s)</span>
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
+        <div className="flex flex-wrap items-center gap-2 text-[10px]">
           <span style={{ color: readableInk(pal.gold) }}>Composite</span>
           <span style={{ color: readableInk(pal.teal) }}>TP Quiet</span>
           {mechStats.hasAcc && <span className={pal.muted}>ACC</span>}
-          {sessionSummary.validCount > 0 && <span className={pal.muted}>Lock {Math.round(sessionSummary.timeInLockPct)}%</span>}
+          {sessionSummary.validCount > 0 && <span className={`font-mono tabular-nums ${pal.muted}`}>Lock {Math.round(sessionSummary.timeInLockPct)}%</span>}
           {isFrozen && <span style={{ color: pal.gold }}>Frozen</span>}
         </div>
       </div>
       <div className="w-full h-24 cursor-crosshair" onPointerMove={onTrendPointerMove} onPointerLeave={onTrendPointerLeave}>
-        <CanvasStage mode="continuous" maxFps={60} onDraw={onDrawTrend} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Rolling 90-second diastolic stillness history graph" />
+        <CanvasStage themed mode="continuous" maxFps={60} onDraw={onDrawTrend} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Rolling 90-second diastolic stillness history graph" />
       </div>
     </div>
 
@@ -394,7 +394,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
               </span>
             </div>
             <div className={`w-full h-36 rounded-lg border overflow-hidden ${pal.bgCanvas}`}>
-              <CanvasStage mode="continuous" maxFps={60} onDraw={onDrawSpectrum} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Thoracic accelerometer narrowband spectrum across 4.5 to 9.5 Hz" />
+              <CanvasStage themed mode="continuous" maxFps={60} onDraw={onDrawSpectrum} isMinimized={isHidden} isPowered={isPowered} ariaLabel="Thoracic accelerometer narrowband spectrum across 4.5 to 9.5 Hz" />
             </div>
           </div>
 
@@ -409,7 +409,7 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
               </span>
             </div>
             <div className={`w-full h-36 rounded-lg border overflow-hidden ${pal.bgCanvas}`}>
-              <CanvasStage mode="continuous" maxFps={60} onDraw={onDrawEcgGate} isMinimized={isHidden} isPowered={isPowered} ariaLabel={hasEcgBuffer ? 'Live 3-second ECG trace with shaded Bazett diastolic TP-segment measurement gates' : 'Bandpassed thoracic acceleration trace with highlighted zero-velocity mechanical rest points'} />
+              <CanvasStage themed mode="continuous" maxFps={60} onDraw={onDrawEcgGate} isMinimized={isHidden} isPowered={isPowered} ariaLabel={hasEcgBuffer ? 'Live 3-second ECG trace with shaded Bazett diastolic TP-segment measurement gates' : 'Bandpassed thoracic acceleration trace with highlighted zero-velocity mechanical rest points'} />
             </div>
           </div>
         </div>
@@ -422,11 +422,11 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
                 <span>Refraction Sandbox Preview</span>
               </span>
               {manualRefraction !== null ? (
-                <button type="button" onClick={() => onChangeManualRefraction(null)} className={`inline-flex items-center gap-1 text-[11px] font-mono ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                <button type="button" onClick={() => onChangeManualRefraction(null)} className={`inline-flex items-center gap-1 text-[11px] ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                   <RotateCcw size={11} /> Return to Live
                 </button>
               ) : (
-                <span className={`text-[10px] font-mono ${pal.muted}`}>Following live sensor</span>
+                <span className={`text-[10px] ${pal.muted}`}>Following live sensor</span>
               )}
             </div>
             <div className="flex items-center gap-3">
@@ -442,32 +442,32 @@ export const ZeroPointEmpiricalBento: React.FC<ZeroPointEmpiricalBentoProps> = (
                 <span>Hardware Personal Records</span>
               </span>
               <div className="flex items-center gap-2">
-                <span className={`font-mono text-[10px] ${provenance.canPersistRecords ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700') : pal.muted}`}>
+                <span className={`text-[10px] ${provenance.canPersistRecords ? (isDarkMode ? 'text-teal-400' : 'text-teal-700') : pal.muted}`}>
                   {provenance.canPersistRecords ? 'Saving live Polar H10' : 'Live hardware only'}
                 </span>
                 {(records.bestStreakSec > 0 || records.totalLockedSec > 0) && (
-                  <button type="button" onClick={onResetRecords} className={`inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded border ${isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-300 text-slate-600'}`}>
+                  <button type="button" onClick={onResetRecords} className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border ${isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-300 text-slate-600'}`}>
                     <Trash2 size={10} /> Reset
                   </button>
                 )}
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                <div className={`text-[9px] uppercase ${pal.muted}`}>Best Lock</div>
-                <div className={`text-sm font-semibold ${pal.heading}`}>{records.bestStreakSec > 0 ? fmtDuration(records.bestStreakSec) : '--'}</div>
+                <div className={`text-[10px] uppercase ${pal.muted}`}>Best Lock</div>
+                <div className={`text-sm font-mono tabular-nums font-semibold ${pal.heading}`}>{records.bestStreakSec > 0 ? fmtDuration(records.bestStreakSec) : '--'}</div>
               </div>
               <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                <div className={`text-[9px] uppercase ${pal.muted}`}>Total Lock</div>
-                <div className={`text-sm font-semibold ${pal.heading}`}>{records.totalLockedSec > 0 ? fmtDuration(records.totalLockedSec) : '--'}</div>
+                <div className={`text-[10px] uppercase ${pal.muted}`}>Total Lock</div>
+                <div className={`text-sm font-mono tabular-nums font-semibold ${pal.heading}`}>{records.totalLockedSec > 0 ? fmtDuration(records.totalLockedSec) : '--'}</div>
               </div>
               <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                <div className={`text-[9px] uppercase ${pal.muted}`}>Lowest Floor</div>
-                <div className={`text-sm font-semibold ${pal.heading}`}>{records.lowestNoiseUv !== null ? `${records.lowestNoiseUv.toFixed(1)} uV` : '--'}</div>
+                <div className={`text-[10px] uppercase ${pal.muted}`}>Lowest Floor</div>
+                <div className={`text-sm font-mono tabular-nums font-semibold ${pal.heading}`}>{records.lowestNoiseUv !== null ? `${records.lowestNoiseUv.toFixed(1)} uV` : '--'}</div>
               </div>
               <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                <div className={`text-[9px] uppercase ${pal.muted}`}>Max Diastole</div>
-                <div className={`text-sm font-semibold ${pal.heading}`}>{records.longestDiastoleMs > 0 ? `${records.longestDiastoleMs} ms` : '--'}</div>
+                <div className={`text-[10px] uppercase ${pal.muted}`}>Max Diastole</div>
+                <div className={`text-sm font-mono tabular-nums font-semibold ${pal.heading}`}>{records.longestDiastoleMs > 0 ? `${records.longestDiastoleMs} ms` : '--'}</div>
               </div>
             </div>
           </div>

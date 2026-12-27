@@ -961,7 +961,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         "Warm your hands to dilate capillaries.",
         "Breathe at 6 BPM to trigger baroreflex.",
         "Release tension in the shoulders.",
-        "Watch the Red Wave fall back."
+        "Watch the pulse wave fall back."
       ]
     }
   },
@@ -2004,7 +2004,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#06b6d4", 
     concept: {
         description: "Your body as a magnet. Tension creates 'static' in your field. Flow creates a smooth, doughnut-shaped energy field (Torus).",
-        bullet: "We want Flow (Cyan), not Tension (Red)."
+        bullet: "We want flow, not tension."
     },
     system: {
         description: "Uses accelerometer to detect micro-movements. 'Jerk' (sudden changes in acceleration) indicates sympathetic tension.",

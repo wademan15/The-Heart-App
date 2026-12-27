@@ -10,6 +10,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildBiomechanicalIntuitiveCoaching,
   computeBiomechanicalIntuitiveSummary,
@@ -119,11 +120,13 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
 
   const handleDrawDial = useCallback(
     (frame: CanvasDrawContext) => {
+      const atGoal = instrumentJourney.isAtGoal('biomechanical');
       drawBiomechanicalStillnessDialCanvas(frame, {
         pct: summary.postureCalmPct,
         warmupPct: summary.warmupPct,
         tierTone: summary.tierTone,
-        isDarkMode
+        isDarkMode,
+        atGoal
       });
     },
     [summary.postureCalmPct, summary.warmupPct, summary.tierTone, isDarkMode]
@@ -164,8 +167,8 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
                 onClick={onStopSession}
                 className={`h-8 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   isDarkMode
-                    ? 'bg-rose-500 text-slate-950 hover:bg-rose-400'
-                    : 'bg-rose-600 text-white hover:bg-rose-700'
+                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    : 'bg-amber-600 text-white hover:bg-amber-700'
                 }`}
               >
                 <Square size={11} fill="currentColor" />
@@ -292,6 +295,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
         >
           <div className="w-full h-[180px] sm:h-[196px] shrink-0">
             <CanvasStage
+              themed
               onDraw={handleDrawDial}
               mode="continuous"
               maxFps={60}
@@ -311,7 +315,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
                 <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800/90' : 'bg-slate-200'}`}>
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      isDarkMode ? 'bg-gradient-to-r from-sky-400 to-teal-400' : 'bg-teal-600'
+                      isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
                     }`}
                     style={{ width: `${bar.pct}%` }}
                   />
@@ -361,6 +365,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
             >
               <div className="w-full h-[212px] sm:h-[232px] shrink-0">
                 <CanvasStage
+                  themed
                   onDraw={onDraw}
                   mode="continuous"
                   maxFps={60}

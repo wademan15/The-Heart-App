@@ -1,3 +1,4 @@
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import type { SparkGateState } from '../../../services/sparkDsp.ts';
@@ -236,8 +237,9 @@ export function drawSparkRelaxedDialCanvas(
     isDarkMode: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { ctx, width: w, height: h } = frame;
+  const { pct, warmupPct, tierTone } = opts;
+  const c = getChartColors();
   ctx.clearRect(0, 0, w, h);
 
   const cx = w / 2;
@@ -248,47 +250,22 @@ export function drawSparkRelaxedDialCanvas(
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.92)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackW;
   ctx.stroke();
-
-  // Dual spark orbiting dots along inner guide ring
-  const innerR = r * 0.77;
-  const baseA = elapsed * 0.9 - Math.PI / 2;
-  const sep = pct !== null ? 0.35 + (pct / 100) * 0.5 : 0.45;
-  ctx.beginPath();
-  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(cx + Math.cos(baseA) * innerR, cy + Math.sin(baseA) * innerR, 3.2, 0, Math.PI * 2);
-  ctx.fillStyle = isDarkMode ? '#fbbf24' : '#d97706';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(cx + Math.cos(baseA - sep) * innerR, cy + Math.sin(baseA - sep) * innerR, 3.2, 0, Math.PI * 2);
-  ctx.fillStyle = isDarkMode ? '#38bdf8' : '#0284c7';
-  ctx.fill();
 
   const progress = pct !== null ? clamp(pct / 100, 0, 1) : clamp(warmupPct / 100, 0, 1);
   const start = -Math.PI / 2;
   const end = start + Math.PI * 2 * Math.max(0.02, progress);
+  const arcColor =
+    pct === null
+      ? c.muted
+      : tierTone === 'amber'
+        ? c.attention
+        : c.heart;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fbbf24' : '#f59e0b');
-  } else if (tierTone === 'sky') {
-    grad.addColorStop(0, isDarkMode ? '#0ea5e9' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#38bdf8' : '#0284c7');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, start, end);
@@ -299,12 +276,12 @@ export function drawSparkRelaxedDialCanvas(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(r * 0.56), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.09);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.135))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.135)), 'body', 600);
   ctx.fillText(pct !== null ? 'RELAXED PACING' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }

@@ -24,6 +24,7 @@ import {
   type WeisslerContractility
 } from '../../../services/sparkDsp';
 import type { PepBaseline } from './sparkPepEngine';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 export type SparkViewMode = 'ENSEMBLE' | 'LIVE';
 export type SparkEnsembleN = 8 | 12 | 16;
@@ -136,9 +137,9 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
   onClearBaseline,
   logged,
   onLogToMemory,
-  weissler,
-  palette
+  weissler
 }) => {
+  const chart = useChartColors();
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const subtleCardBg = isDarkMode
     ? 'bg-slate-950/55 border-slate-800/80 text-slate-300'
@@ -182,7 +183,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
           <span className="leading-snug break-words min-w-0">
             ECG + ACC stream stalled (&gt; 5 s without fresh beats) — calibration and persistence paused.
           </span>
-          <span className="font-mono text-[10px] shrink-0">Stale</span>
+          <span className="text-[10px] shrink-0">Stale</span>
         </div>
       )}
 
@@ -205,7 +206,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
                   ? 'Raw ECG is streaming without chest ACC/SCG. PEP stays unavailable until SCG aortic opening is present.'
                   : 'Chest ACC is streaming without raw ECG. PEP stays unavailable until ECG Q-onset is present.'}
             </span>
-            <span className="font-mono text-[10px] shrink-0 uppercase">PEP Gated</span>
+            <span className="text-[10px] shrink-0 uppercase">PEP Gated</span>
           </div>
         )}
 
@@ -226,7 +227,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
           <button
             type="button"
             onClick={onDismissStatusNotice}
-            className="text-[10px] font-mono underline shrink-0"
+            className="text-[10px] underline shrink-0"
           >
             Dismiss
           </button>
@@ -268,7 +269,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
               onClick={onToggleBeatCue}
               icon={beatCueActive ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
               label={beatCueActive ? 'Beat cue on' : 'Beat cue off'}
-              accent="violet"
+              accent="cyan"
               isDarkMode={isDarkMode}
               title="Opt-in stereo spark-to-thud pair on each clean beat (off by default; respects master mute)"
             />
@@ -297,7 +298,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className={`text-[11px] font-mono leading-snug break-words min-w-0 ${mutedText}`}>
+        <div className={`text-[11px] leading-snug break-words min-w-0 ${mutedText}`}>
           {gate.isRealHardware
             ? `Polar H10 PMD · ECG ${gate.ecgSampleRateHz || 130} Hz + ACC ${gate.accSampleRateHz || 200} Hz${
                 gate.hwClockLocked ? ' · hwT locked' : ''
@@ -306,7 +307,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
               ? `Simulated ECG + SCG model · ${gate.beatsUsed} beats · persistence locked`
               : `${gate.deviceName} · ${driveLabel}`}
           {effectiveRespBpm !== null && (
-            <span className="ml-2 tabular-nums">· Resp {effectiveRespBpm.toFixed(1)}/min</span>
+            <span className="ml-2 font-mono tabular-nums">· Resp {effectiveRespBpm.toFixed(1)}/min</span>
           )}
         </div>
 
@@ -315,7 +316,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
             {linkedPacerRunning ? (
               <>
                 <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded-md border ${
+                  className={`text-[10px] px-2 py-0.5 rounded-md border ${
                     isDarkMode
                       ? 'border-teal-500/35 bg-teal-950/25 text-teal-300'
                       : 'border-teal-400 bg-teal-50 text-teal-800'
@@ -330,7 +331,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
                   onClick={onStopLinkedPacer}
                   icon={<Square className="w-3 h-3" />}
                   label="Stop Pacer"
-                  accent="rose"
+                  accent="cyan"
                   isDarkMode={isDarkMode}
                 />
               </>
@@ -339,7 +340,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
                 onClick={onStartCalmBreath}
                 icon={<Wind className="w-3.5 h-3.5" />}
                 label="Pace 6.0/min"
-                accent="emerald"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Link to the unified Breath Pacer at 6.0 breaths/min (42/58 exhale bias) to probe sympathetic PEP lengthening"
               />
@@ -350,13 +351,14 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
 
       <div
         className={`w-full h-56 rounded-xl border overflow-hidden ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
         onMouseMove={onEnsembleMouseMove}
         onMouseLeave={onEnsembleMouseLeave}
       >
         {view === 'ENSEMBLE' ? (
           <CanvasStage
+            themed
             mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={60}
             redrawKey={redrawKeyEnsemble}
@@ -367,6 +369,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
           />
         ) : (
           <CanvasStage
+            themed
             mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={60}
             redrawKey={redrawKeyLive}
@@ -453,12 +456,12 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
           }
           accentColor={
             gate.sqiGated
-              ? palette.amber
+              ? chart.attentionText
               : gate.quality >= 70
-                ? palette.teal
+                ? chart.heartText
                 : gate.quality >= 50
-                  ? palette.amber
-                  : palette.slate
+                  ? chart.attentionText
+                  : chart.muted
           }
           isDarkMode={isDarkMode}
         />
@@ -469,7 +472,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
           <div className={`text-[11px] font-medium leading-snug break-words min-w-0 ${mutedText}`}>
             PEP trend · rolling median
             {slope !== null && (
-              <span className="ml-2 tabular-nums font-mono" style={{ color: palette.slate }}>
+              <span className="ml-2 tabular-nums font-mono" style={{ color: chart.muted }}>
                 · {slope >= 0 ? '+' : ''}
                 {slope.toFixed(1)} ms/min
               </span>
@@ -492,7 +495,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
                       ? 'Recalibrate rest'
                       : 'Calibrate rest (60s)'
               }
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               disabled={!calibActive && !gate.canCalibrate}
             />
@@ -501,7 +504,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
               <ActionToggleButton
                 onClick={onClearBaseline}
                 label={gate.isSimulating ? 'Clear demo ref' : 'Clear baseline'}
-                accent="rose"
+                accent="cyan"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -519,12 +522,13 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
 
         <div
           className={`w-full h-20 rounded-lg border overflow-hidden ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+            isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
           onMouseMove={onTrendMouseMove}
           onMouseLeave={onTrendMouseLeave}
         >
           <CanvasStage
+            themed
             mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={60}
             redrawKey={redrawKeyTrend}
@@ -537,21 +541,21 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
       </div>
 
       <div
-        className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border px-3 py-2 text-xs font-mono tabular-nums min-w-0 ${subtleCardBg}`}
+        className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border px-3 py-2 text-xs min-w-0 ${subtleCardBg}`}
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
           <span className={`text-[10px] uppercase tracking-wider font-semibold ${mutedText}`}>
             Systolic Contractility Index
           </span>
           <span
-            className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider ${
+            className={`inline-flex items-center gap-1 text-[10px] uppercase tracking-wider ${
               isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 opacity-85" aria-hidden="true" />
             {modelProv}
           </span>
-          <span className={`leading-snug break-words ${mutedText}`}>
+          <span className={`font-mono tabular-nums leading-snug break-words ${mutedText}`}>
             PEP {gate.pepAvailable && gate.pepMs !== null ? `${Math.round(gate.pepMs)} ms` : '--'} · Est. LVET (Weissler){' '}
             {weissler.lvetEstMs !== null ? `${Math.round(weissler.lvetEstMs)} ms` : '--'}
           </span>
@@ -560,7 +564,7 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
           <span className={`text-[10px] uppercase ${mutedText}`}>PEP / Est. LVET</span>
           <span
-            className={`font-semibold ${
+            className={`font-mono tabular-nums font-semibold ${
               weissler.pepLvetRatio === null
                 ? mutedText
                 : weissler.state === 'PROLONGED'
@@ -568,8 +572,8 @@ export const SparkEmpiricalBento: React.FC<SparkEmpiricalBentoProps> = ({
                     ? 'text-amber-400'
                     : 'text-amber-700'
                   : isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
+                    ? 'text-teal-400'
+                    : 'text-teal-700'
             }`}
           >
             {weissler.pepLvetRatio !== null ? weissler.pepLvetRatio.toFixed(2) : '--'}

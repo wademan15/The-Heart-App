@@ -2,6 +2,7 @@ import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives';
 import type { BiomechQualityState } from '../../../services/biomechanicalDsp.ts';
 import type { BiomechSnapshot } from '../../../services/biomechanicsTracker.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export interface BiomechanicalIntuitiveSummary {
   sensorMissing: boolean;
@@ -199,12 +200,14 @@ export function drawBiomechanicalStillnessDialCanvas(
     warmupPct: number;
     tierTone: BiomechanicalIntuitiveSummary['tierTone'];
     isDarkMode: boolean;
+    atGoal?: boolean;
   }
 ): void {
-  const { ctx, width: w, height: h, elapsed } = frame;
-  const { pct, warmupPct, tierTone, isDarkMode } = opts;
+  const { ctx, width: w, height: h } = frame;
+  const { pct, warmupPct, tierTone, isDarkMode: _isDarkMode, atGoal = false } = opts;
   ctx.clearRect(0, 0, w, h);
 
+  const c = getChartColors();
   const cx = w / 2;
   const cy = h / 2;
   const r = Math.max(42, Math.min(w, h) * 0.4);
@@ -213,37 +216,25 @@ export function drawBiomechanicalStillnessDialCanvas(
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode ? 'rgba(51,65,85,0.45)' : 'rgba(203,213,225,0.92)';
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackW;
-  ctx.stroke();
-
-  // Gentle breathing inner ring
-  const breath = 0.5 + 0.5 * Math.sin(elapsed * 0.63);
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * (0.7 + breath * 0.08), 0, Math.PI * 2);
-  ctx.strokeStyle = isDarkMode
-    ? 'rgba(45,212,191,0.18)'
-    : 'rgba(13,148,136,0.16)';
-  ctx.lineWidth = 1.6;
   ctx.stroke();
 
   const progress = pct !== null ? clamp(pct / 100, 0, 1) : clamp(warmupPct / 100, 0, 1);
   const start = -Math.PI / 2;
   const end = start + Math.PI * 2 * Math.max(0.02, progress);
+  const toneColor =
+    tierTone === 'amber'
+      ? c.attention
+      : tierTone === 'sky'
+        ? c.heartSoft
+        : tierTone === 'teal'
+          ? c.heart
+          : c.muted;
+  const arcColor = pct === null ? c.muted : atGoal ? c.goal : toneColor;
   const grad = ctx.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-  if (pct === null) {
-    grad.addColorStop(0, isDarkMode ? '#38bdf8' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#64748b' : '#94a3b8');
-  } else if (tierTone === 'amber') {
-    grad.addColorStop(0, isDarkMode ? '#f59e0b' : '#d97706');
-    grad.addColorStop(1, isDarkMode ? '#fbbf24' : '#f59e0b');
-  } else if (tierTone === 'sky') {
-    grad.addColorStop(0, isDarkMode ? '#0ea5e9' : '#0284c7');
-    grad.addColorStop(1, isDarkMode ? '#2dd4bf' : '#0d9488');
-  } else {
-    grad.addColorStop(0, isDarkMode ? '#2dd4bf' : '#0d9488');
-    grad.addColorStop(1, isDarkMode ? '#38bdf8' : '#0284c7');
-  }
+  grad.addColorStop(0, fade(arcColor, 0.55));
+  grad.addColorStop(1, arcColor);
 
   ctx.beginPath();
   ctx.arc(cx, cy, r, start, end);
@@ -254,12 +245,12 @@ export function drawBiomechanicalStillnessDialCanvas(
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(r * 0.56)}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(r * 0.56), 'number', 700);
   ctx.fillText(pct !== null ? `${pct}%` : '--', cx, cy - r * 0.09);
 
-  ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.13))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, Math.max(10, Math.round(r * 0.13)), 'body', 600);
   ctx.fillText(pct !== null ? 'UPRIGHT STILLNESS' : `${Math.round(warmupPct)}% READY`, cx, cy + r * 0.28);
   ctx.restore();
 }
