@@ -234,8 +234,8 @@ class HvmbHeartAudioEngine {
 
     const now = ctx.currentTime;
     const vol = Math.max(0.005, this.masterVolume * 0.16);
-    this.scheduleValveTap(ctx, now + safePep / 1000, 68, 0.085, vol);
-    this.scheduleValveTap(ctx, now + (safePep + safeLvet) / 1000, 112, 0.065, vol * 0.78);
+    this.scheduleValveTap(ctx, now + safePep / 1000, 68, 0.12, vol);
+    this.scheduleValveTap(ctx, now + (safePep + safeLvet) / 1000, 112, 0.1, vol * 0.78);
   }
 
   /**
@@ -256,8 +256,8 @@ class HvmbHeartAudioEngine {
     const now = ctx.currentTime + 0.02;
     const vol = Math.max(0.01, this.masterVolume * 0.18);
 
-    this.scheduleValveTap(ctx, now + safePep / 1000, 68, 0.09, vol);
-    this.scheduleValveTap(ctx, now + (safePep + safeLvet) / 1000, 112, 0.07, vol * 0.8);
+    this.scheduleValveTap(ctx, now + safePep / 1000, 68, 0.12, vol);
+    this.scheduleValveTap(ctx, now + (safePep + safeLvet) / 1000, 112, 0.1, vol * 0.8);
 
     if (!this.active) {
       const suspendAfterMs = Math.round(safePep + safeLvet + 260);
@@ -285,7 +285,7 @@ class HvmbHeartAudioEngine {
       osc.frequency.exponentialRampToValueAtTime(Math.max(36, freqHz * 0.78), startTime + decaySec);
 
       gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.008);
+      gain.gain.linearRampToValueAtTime(peakGain, startTime + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decaySec);
 
       osc.connect(gain);

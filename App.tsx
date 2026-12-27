@@ -130,7 +130,8 @@ import {
 } from './services/guidedSessionUi';
 import { isMotionCalm } from './services/motionPreference';
 import { formatShellRoute, isShellHash, parseShellRoute, shellRoutePageKey, type ShellRoute } from './services/shellRoute';
-import { INSTRUMENT_MAP } from './config/instrumentMap';
+import { doorOf, INSTRUMENT_MAP } from './config/instrumentMap';
+import { DoorViewSwitch } from './components/shell/DoorViewSwitch';
 import { getHeartThemeById, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID } from './config/themes';
 import {
   applyHeartThemeToDocument,
@@ -485,6 +486,8 @@ export const App: React.FC = () => {
     dyadic_memory_suite: 'coherence_memory',
     diagnostics_telemetry_suite: 'telemetry'
   });
+  // On the page of all instruments: the view each shared door shows
+  const [doorViews, setDoorViews] = useState<Record<string, string>>({});
   const [poweredModules, setPoweredModules] = useState<Record<string, boolean>>({});
   const [minimizedModules, setMinimizedModules] = useState<Record<string, boolean>>({});
   const [moduleOrder, setModuleOrder] = useState<string[]>([]);
@@ -1383,6 +1386,8 @@ export const App: React.FC = () => {
       setPoweredModules(prev => ({ ...prev, [id]: true }));
       setMinimizedModules(prev => ({ ...prev, [id]: false }));
       setModuleOrder(prev => (prev.includes(id) ? prev : [id, ...prev]));
+      const door = doorOf(id);
+      if (door) setDoorViews(prev => ({ ...prev, [door.id]: id }));
       window.requestAnimationFrame(() => {
           window.setTimeout(() => {
               const el =
@@ -1450,6 +1455,15 @@ export const App: React.FC = () => {
       if (typeof window === 'undefined') return;
       const syncFromAddress = () => {
           const route = parseShellRoute(window.location.hash);
+          // An instrument that moved suites: rewrite its old address so Back does not stop on it
+          if (route?.tab === 'lab' && route.instrumentId) {
+              const homeId = getParentSuiteId(route.instrumentId);
+              if (homeId && homeId !== route.suiteId) {
+                  route.suiteId = homeId;
+                  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + formatShellRoute(route));
+                  lastShellPageKeyRef.current = shellRoutePageKey(route);
+              }
+          }
           if (route && formatShellRoute(route) !== currentShellHashRef.current) {
               applyShellRouteRef.current(route);
           }
@@ -4096,17 +4110,30 @@ export const App: React.FC = () => {
                           }
                           style={{ gap: `${uiConfig.gap}px` }}
                         >
-                          {moduleOrder.map((id, idx) => {
+                          {moduleOrder.map((slotId, idx) => {
+                            // A shared door keeps one place on the page, whichever view it shows
+                            const door = doorOf(slotId);
+                            if (door && door.id !== slotId) return null;
+                            const id = door ? doorViews[door.id] ?? door.id : slotId;
                             if (focusedModuleId === id) return null;
                             const meta = MODULE_MAP[id];
                             const isWide = !meta || meta.span === 'wide';
                             return (
                               <div
-                                key={id}
+                                key={slotId}
                                 id={`module-slot-${id}`}
                                 style={{ scrollMarginTop: 'calc(var(--shell-header-h, 58px) + 68px)' }}
                                 className={`relative min-w-0 ${gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''}`}
                               >
+                                {door && (
+                                  <DoorViewSwitch
+                                    door={door}
+                                    activeId={id}
+                                    onSelect={viewId => setDoorViews(prev => ({ ...prev, [door.id]: viewId }))}
+                                    isDarkMode={isDarkMode}
+                                    className="mb-2"
+                                  />
+                                )}
                                 {renderModule(id, idx)}
                               </div>
                             );
@@ -4114,10 +4141,12 @@ export const App: React.FC = () => {
                         </div>
                       )}
                       onJumpToChapterModule={(firstId) => {
-                        setMinimizedModules(prev => ({ ...prev, [firstId]: false }));
-                        setPoweredModules(prev => ({ ...prev, [firstId]: true }));
+                        const door = doorOf(firstId);
+                        const shownId = door ? doorViews[door.id] ?? door.id : firstId;
+                        setMinimizedModules(prev => ({ ...prev, [shownId]: false }));
+                        setPoweredModules(prev => ({ ...prev, [shownId]: true }));
                         window.requestAnimationFrame(() => {
-                          const el = document.getElementById(`module-slot-${firstId}`);
+                          const el = document.getElementById(`module-slot-${shownId}`);
                           el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                         });
                       }}

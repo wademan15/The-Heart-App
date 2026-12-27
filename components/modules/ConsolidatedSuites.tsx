@@ -154,28 +154,6 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         render: () => renderLegacyModule('polyvagal')
       },
       {
-        id: 'poincare',
-        label: tabLabelFor('poincare', 'HRVF & Esperer'),
-        badge: !isIntuitive && diagnostics.poincareExtended?.ready ? diagnostics.poincareExtended.espererClass : undefined,
-        render: () => renderLegacyModule('poincare'),
-        footer: isIntuitive
-          ? undefined
-          : () =>
-              diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
-                <div className={smallBannerCls(isDarkMode)}>
-                  <span>
-                    <strong className="text-cyan-700 dark:text-cyan-400">
-                      {`Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
-                    </strong>{' '}
-                    {diagnostics.poincareExtended.espererDescription}
-                  </span>
-                  <span className="text-slate-500">
-                    {`HRVF ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv ${diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}`}
-                  </span>
-                </div>
-              ) : null
-      },
-      {
         id: 'lens',
         label: tabLabelFor('lens', 'Wavefront Continuity'),
         badge: !isIntuitive
@@ -257,8 +235,8 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         {...shellProps}
         title={suiteTitleFor('master_vagal_hub', 'Master Vagal, Bivariate & Network Autonomic Hub')}
         subtitle={{
-          intuitive: 'All 7 vagal labs plus the guided 5-minute reflex checkup in one place',
-          empirical: 'Vagal Brake · Berntson + O-Info/PID · Poincare · Costa HRF · Hysteresis/mHRA · Vagal Age · Reflex Battery',
+          intuitive: 'Six vagal instruments plus the guided 5-minute reflex checkup in one place',
+          empirical: 'Vagal Brake · Berntson + O-Info/PID · Costa HRF · Hysteresis/mHRA · Vagal Age · Reflex Battery',
           frontier: 'HDIG BAND · Short-Term PRSA · Fixed 3-Ch O-Information · Kamath-Gated HRF · Bellavere S/L'
         }}
         icon={<Compass size={16} />}
@@ -387,6 +365,28 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         label: tabLabelFor('resilience', 'Multiscale Criticality'),
         render: () => renderLegacyModule('resilience'),
         footer: isIntuitive ? undefined : () => <MaestriFrontierPanel metrics={diagnostics} />
+      },
+      {
+        id: 'poincare',
+        label: tabLabelFor('poincare', 'HRVF & Esperer'),
+        badge: !isIntuitive && diagnostics.poincareExtended?.ready ? diagnostics.poincareExtended.espererClass : undefined,
+        render: () => renderLegacyModule('poincare'),
+        footer: isIntuitive
+          ? undefined
+          : () =>
+              diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
+                <div className={smallBannerCls(isDarkMode)}>
+                  <span>
+                    <strong className="text-cyan-700 dark:text-cyan-400">
+                      {`Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
+                    </strong>{' '}
+                    {diagnostics.poincareExtended.espererDescription}
+                  </span>
+                  <span className="text-slate-500">
+                    {`HRVF ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv ${diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}`}
+                  </span>
+                </div>
+              ) : null
       },
       {
         id: 'lorenz',
