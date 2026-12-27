@@ -10,6 +10,7 @@ import { decorDt, MotionPreference, motionPreference } from '../services/motionP
 import { computeHarmonicStats, rootRateHz, snapToTemperamentHeld, snapToTemperamentSafe } from '../services/harmonicsDsp.ts';
 import { BioSimEngine } from '../services/simulationEngine.ts';
 import { averagedHeartRate, StrapHeartRate } from '../services/strapHeartRate.ts';
+import { withSeed } from './helpers/seededRandom.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -119,7 +120,7 @@ test('the demo heart reports its rate the way a real Polar H10 does', () => {
 test('the note of a heart that breathes slowly does not change with every breath', () => {
   // The demo heart on its guide: six breaths a minute that swing the rate by sixteen beats
   for (const preset of ['RESONANCE_FLOW', 'DEEP_SYNTROPY'] as const) {
-    const rr = new BioSimEngine(130, preset).warmUp(240);
+    const rr = withSeed(1, () => new BioSimEngine(130, preset).warmUp(240));
     let sounding: { hz: number; note: string } | null = null;
     const notes: string[] = [];
     for (let i = 40; i < rr.length; i++) {
@@ -133,7 +134,7 @@ test('the note of a heart that breathes slowly does not change with every breath
 
 test('the chord of a heart that breathes slowly looks back over a few breaths', () => {
   for (const preset of ['RESONANCE_FLOW', 'DEEP_SYNTROPY'] as const) {
-    const rr = new BioSimEngine(130, preset).warmUp(400);
+    const rr = withSeed(1, () => new BioSimEngine(130, preset).warmUp(400));
     const beats = rr.slice(1).map((ms, i) => ({ beatIndex: i + 1, prevRr: rr[i], rr: ms }));
     const chords: string[] = [];
     for (let n = 40; n <= beats.length; n++) {

@@ -5,6 +5,7 @@ import { EcgProcessor } from '../services/ecgDsp.ts';
 import { SeismicAnalyzer } from '../services/seismicDsp.ts';
 import { BioSimEngine, SIM_PRESET_PROFILES } from '../services/simulationEngine.ts';
 import type { SimPreset } from '../types.ts';
+import { withSeed } from './helpers/seededRandom.ts';
 
 /** A minute of the demo heart, read by the app's own ECG and valve instruments. */
 function read(preset: SimPreset) {
@@ -30,14 +31,16 @@ function read(preset: SimPreset) {
     chest.ingest(motion);
     motion = [];
     chest.updateSpectrogram(1);
+    // The screen looks every half second too, and a faint closing valve that was found once stays
+    chest.updateEnsemble('ECG_GATED', ecg.peaks.map(p => p.trueT ?? p.t));
   }
-  return { ecg: ecg.analyze(), chest: chest.updateEnsemble('ECG_GATED', ecg.peaks.map(p => p.trueT ?? p.t)) };
+  return { ecg: ecg.analyze(), chest: chest.snapshot };
 }
 
 describe('the demo heart', () => {
   for (const preset of Object.keys(SIM_PRESET_PROFILES) as SimPreset[]) {
     test(`${preset} beats like a real resting heart`, () => {
-      const { ecg, chest } = read(preset);
+      const { ecg, chest } = withSeed(1, () => read(preset));
       const within = (name: string, v: number | null, lo: number, hi: number) =>
         assert.ok(v !== null && v >= lo && v <= hi, `${name} ${v} outside ${lo}-${hi}`);
       within('PR', ecg.prMs, 130, 180);

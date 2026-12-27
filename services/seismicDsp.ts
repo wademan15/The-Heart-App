@@ -15,8 +15,11 @@ import { alignSharedHwTime } from './polarPmd.ts';
 import {
   averagedBeatStandardError,
   largestDeflection,
+  outwardTop,
   parabolicOffset,
-  standsOut
+  standsOut,
+  BEAT_STANDS_OUT_SE,
+  BEAT_STAYS_SE
 } from './beatAverage.ts';
 
 export interface AccSample {
@@ -464,7 +467,12 @@ export interface ScgEvidence {
   standardError: Float32Array;
   /** Beats were lined up on their own strongest vibration instead of on the ECG. */
   selfAligned: boolean;
+  /** The valves marked in the average before this one. */
+  before?: SeismicMarkers;
 }
+
+/** A marker that moves no further than this from one average to the next is still the same valve. */
+const SAME_VALVE_MS = 10;
 
 /** Self-aligned beats always agree at the alignment point, so proof has to repeat further away. */
 const ALIGNMENT_EDGE_MS = 60;
@@ -492,12 +500,16 @@ export function detectScgFiducials(
 
   const idx = (ms: number) => Math.round((ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS);
   const height = (i: number) => (i >= 0 ? Math.abs(ensemble[i]) : 0);
-  const clear = (i: number) => evidence === null || standsOut(ensemble, evidence.standardError, i);
+  const clear = (i: number, was: number | null | undefined = null) => {
+    if (evidence === null) return true;
+    const sameValve = typeof was === 'number' && Math.abs(i - was) * SEISMIC_ENS_STEP_MS <= SAME_VALVE_MS;
+    return standsOut(ensemble, evidence.standardError, i, sameValve ? BEAT_STAYS_SE : BEAT_STANDS_OUT_SE);
+  };
 
   // Each valve is timed at its outward (+a_DV) peak whenever that has 60% of the largest deflection. Both the
   // same way: the closing burst has a trough of nearly its size 15 ms earlier, and noise must not pick between them.
   const ao = largestDeflection(ensemble, idx(-35), idx(35), 0.6);
-  if (ao < 0 || height(ao) <= 1e-9 || !clear(ao)) return empty;
+  if (ao < 0 || height(ao) <= 1e-9 || !clear(ao, evidence?.before?.ao)) return empty;
 
   const aoFrac = ao + parabolicOffset(ensemble, ao);
   const aoMs = aoFrac * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
@@ -512,13 +524,15 @@ export function detectScgFiducials(
   }
 
   const lvetWin = computeWeisslerLvetWindow(bpm);
-  const mc = largestDeflection(ensemble, idx(aoMs - 85), idx(aoMs - 20));
+  // The mitral valve closes with a tap of its own. The largest deflection of the window is often its edge, on the
+  // flank of the opening burst, and would read the same 20 ms on every heart.
+  const mc = outwardTop(ensemble, idx(aoMs - 85), idx(aoMs - 20));
   const ac = largestDeflection(ensemble, idx(aoMs + lvetWin.loMs), idx(aoMs + lvetWin.hiMs), 0.6);
 
   const markers: SeismicMarkers = {
     ao,
-    mc: height(mc) > height(ao) * 0.14 && clear(mc) ? mc : null,
-    ac: height(ac) > height(ao) * 0.12 && clear(ac) ? ac : null
+    mc: height(mc) > height(ao) * 0.14 && clear(mc, evidence?.before?.mc) ? mc : null,
+    ac: height(ac) > height(ao) * 0.12 && clear(ac, evidence?.before?.ac) ? ac : null
   };
 
   const mcFrac = markers.mc !== null ? markers.mc + parabolicOffset(ensemble, markers.mc) : null;
@@ -1678,6 +1692,7 @@ export class SeismicAnalyzer {
 
     // 5. Stillness gate & HR-adaptive fiducials
     if (snap.stillness >= SEISMIC_STILLNESS_GATE && snap.ensemble) {
+      if (evidence && this.snapshot.ecgGatedReady === builtEcgGated) evidence.before = this.snapshot.markers;
       const fid = detectScgFiducials(
         snap.ensemble,
         snap.bpm,

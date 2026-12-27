@@ -127,6 +127,8 @@ const EXTRA_BEAT: Wave[] = [
 ];
 /** The QRS starts this long before the R peak. */
 const QRS_LEAD_MS = 40;
+/** From the start of the QRS to the closing of the mitral valve. */
+const MITRAL_DELAY_MS = 34;
 /** QT at one beat a second; it follows the heart rate of the last half minute, not each breath. */
 const QTC_MS = 398;
 const QT_LAG_SEC = 30;
@@ -376,11 +378,15 @@ export class BioSimEngine {
     const x = Math.cos(this.theta);
     const y = Math.sin(this.theta);
 
-    // 5. Seismocardiogram: the aortic valve opens one PEP after the QRS starts and closes after the
-    // ejection time that goes with this heart rate (Weissler)
+    // 5. Seismocardiogram: the mitral valve closes MITRAL_DELAY_MS after the QRS starts, the aortic valve
+    // opens one PEP after it and closes after the ejection time that goes with this heart rate (Weissler)
     const opensAt = this.pepMs - QRS_LEAD_MS;
     const closesAt = opensAt + 413 - 1.7 * (60 / this.slowRr);
-    let accZ = this.scgGain * (tap(afterR - opensAt, 28, 11) + 0.4 * tap(afterR - closesAt, 34, 8));
+    // The mitral tap begins before the R peak, so the coming beat has a part in it too
+    const mitralAt = MITRAL_DELAY_MS - QRS_LEAD_MS;
+    const mitral = tap(afterR - mitralAt, 26, 8) + tap(toNextR - mitralAt, 26, 8);
+    let accZ =
+      this.scgGain * (tap(afterR - opensAt, 28, 11) + 0.4 * tap(afterR - closesAt, 34, 8) + 0.35 * mitral);
 
     // Bentov ~7 Hz aortic half-wavelength standing wave (smooth Q-factor buildup up to ~2.75x during exhale-pause)
     const pauseBoost = 1.0 + this.pauseEnvelope * 1.75;
