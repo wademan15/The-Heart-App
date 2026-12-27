@@ -182,7 +182,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>{personalProfile ? 'Your Best Pace' : 'Personal Sweet Spot'}</div>
-              <div className="text-2xl font-mono font-bold tabular-nums" style={{ color: primaryColor }}>
+              <div className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
                 {sweetSpotRate ? `${sweetSpotRate.toFixed(1)} / min` : 'Not found yet'}
               </div>
               <div className={`text-xs leading-snug ${mutedCls}`}>
@@ -207,7 +207,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>7-Day Momentum</div>
-              <div className={`text-2xl font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <div className={`text-2xl font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {`${rhythm.activeDays7d} / 7 days`}
               </div>
               <div className={`text-xs ${mutedCls}`}>
@@ -219,7 +219,7 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
             <div className={`rounded-2xl border p-4 space-y-1.5 ${cardCls}`}>
               <div className={`text-xs font-medium ${mutedCls}`}>Comfort Band</div>
-              <div className={`text-2xl font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+              <div className={`text-2xl font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {comfort.count7d >= 2 ? `${comfort.low}-${comfort.high}` : `${calmJournal.length} logged`}
               </div>
               <div className={`text-xs leading-snug ${mutedCls}`}>{comfort.summaryText}</div>
