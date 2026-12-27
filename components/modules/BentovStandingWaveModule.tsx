@@ -698,17 +698,16 @@ const StandingWaveOscilloscope: React.FC<{
         'size',
         intuitive ? `size +/-${st.smoothMaxAbs.toFixed(1)}` : `+/-${st.smoothMaxAbs.toFixed(1)} mG`
       );
+      // The card around it already names the wave in plain words
       const fullBadge = intuitive
-        ? 'Standing Wave · Locked in Place'
+        ? ''
         : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
       // Room for one more digit in the size, so the wording never flips as the wave grows
       const badgeRoom = width - 16 - ctx.measureText(`${sizeBadge}0`).width - 10;
       const leftBadge =
         ctx.measureText(fullBadge).width <= badgeRoom
           ? fullBadge
-          : intuitive
-            ? 'Locked Wave'
-            : `${BENTOV_LOCKED_CYCLES} Cycles`;
+          : `${BENTOV_LOCKED_CYCLES} Cycles`;
       ctx.fillText(leftBadge, 8, 13);
       ctx.textAlign = 'right';
       ctx.fillText(sizeBadge, width - 8, 13);
@@ -716,30 +715,28 @@ const StandingWaveOscilloscope: React.FC<{
 
     return (
       <div
-        className={`mt-3 pt-3 border-t ${
-          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-        }`}
+        className={
+          isIntuitive ? '' : `mt-3 pt-3 border-t ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`
+        }
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono">
-          <span className={`leading-snug break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-            {isIntuitive
-              ? 'Standing Chest Wave (Locked in Place) · Dots mark calm turn-around peaks'
-              : 'Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points'}
-          </span>
-          <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
-            <CalmText>
-              {hasActiveSignal && isWarmedUp
-                ? isIntuitive
-                  ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
-                  : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
-                : hasActiveSignal
-                  ? 'Calibrating...'
-                  : '--'}
-            </CalmText>
-          </span>
-        </div>
+        {!isIntuitive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono">
+            <span className={`leading-snug break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+              Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points
+            </span>
+            <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
+              <CalmText>
+                {hasActiveSignal && isWarmedUp
+                  ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
+                  : hasActiveSignal
+                    ? 'Calibrating...'
+                    : '--'}
+              </CalmText>
+            </span>
+          </div>
+        )}
         <div
-          className={`w-full h-24 rounded-lg overflow-hidden border ${
+          className={`w-full ${isIntuitive ? 'h-48' : 'h-24'} rounded-lg overflow-hidden border ${
             isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
           }`}
         >
