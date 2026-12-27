@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useMasterMute } from '../../hooks/useSettled';
+import { useSessionVoice, useTrainingProgram } from '../../hooks/useSessionVoice';
 import {
   Bell,
   Compass,
@@ -16,7 +18,8 @@ import {
 import type { BellType, BreathAudioConfig, BreathPhase, NoiseColor } from '../../types';
 import { NOISE_PROFILES } from '../../services/breathAudioEngine';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
-import { sensoryCueEngine, type SensoryCueConfig } from '../../services/sensoryCueEngine';
+import { sessionVoice } from '../../services/sessionVoice';
+import { programStep } from '../../services/trainingProgram';
 import type { SessionDurationSec } from '../../services/calmSessionJournal';
 import { didPopoverActionStartSession, type PopoverBreathAction } from '../../services/guidedSessionUi';
 
@@ -141,6 +144,7 @@ export interface HeaderBreathPacerPopoverProps {
   onTogglePalmHaptics: () => void;
   onOpenSweetSpot?: () => void;
   onOpenBreathStudio?: () => void;
+  onStartProgramSession?: () => void;
   onClose: () => void;
   onSessionStart?: () => void;
 }
@@ -167,11 +171,15 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
   onTogglePalmHaptics,
   onOpenSweetSpot,
   onOpenBreathStudio,
+  onStartProgramSession,
   onClose,
   onSessionStart
 }) => {
-  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
-  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+  const voiceState = useSessionVoice();
+  const programState = useTrainingProgram();
+  const [masterMuted] = useMasterMute();
+  const nextProgramStep =
+    programState.startedKey !== null ? programStep(programState.done.length) : null;
 
   const bridgeSnap = useDockedBreathSnapshot();
   const useBridgePacer = Boolean(bridgeSnap && bridgeSnap.mode !== 'STANDARD');
@@ -512,6 +520,73 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
         </div>
       </div>
 
+      {/* Spoken guide full-width toggle directly under the orb card */}
+      {voiceState.available && (
+        <button
+          type="button"
+          aria-pressed={voiceState.on}
+          onClick={() => sessionVoice.setOn(!voiceState.on)}
+          className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors ${
+            voiceState.on
+              ? isDarkMode
+                ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100'
+                : 'border-cyan-600 bg-cyan-50 text-cyan-950'
+              : isDarkMode
+                ? 'border-slate-800 bg-slate-900/60 text-slate-200 hover:border-slate-700'
+                : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold leading-tight">Spoken guide</div>
+            <div className={`text-[11px] leading-snug mt-0.5 ${mutedCls}`}>
+              {voiceState.on && masterMuted
+                ? 'On, but all sound is muted.'
+                : 'A calm voice leads you in and out, then goes quiet.'}
+            </div>
+          </div>
+          <span
+            className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold shrink-0 ${
+              voiceState.on
+                ? isDarkMode
+                  ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                  : 'border-cyan-600 bg-cyan-600 text-white'
+                : isDarkMode
+                  ? 'border-slate-700 bg-slate-900 text-slate-400'
+                  : 'border-slate-300 bg-slate-100 text-slate-600'
+            }`}
+          >
+            {voiceState.on ? 'On' : 'Off'}
+          </span>
+        </button>
+      )}
+
+      {/* Next Four-Week Program session row above Patterns */}
+      {nextProgramStep && !effectivePacerRunning && onStartProgramSession && (
+        <div
+          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${subCardCls}`}
+        >
+          <span className="text-xs font-medium leading-snug min-w-0">
+            {`Week ${nextProgramStep.week}, session ${nextProgramStep.session}: ${nextProgramStep.title}, ${Math.round(nextProgramStep.durationSec / 60)} min`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onStartProgramSession();
+              onClose();
+              onSessionStart?.();
+            }}
+            className={`h-10 sm:h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors ${
+              isDarkMode
+                ? 'border-cyan-500/50 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30'
+                : 'border-cyan-600 bg-cyan-600 text-white hover:bg-cyan-700'
+            }`}
+          >
+            <Play size={10} fill="currentColor" />
+            <span>Start</span>
+          </button>
+        </div>
+      )}
+
       {/* 6 One-Tap Patterns */}
       <div className="flex flex-col gap-1.5">
         <div className={`text-[10px] font-semibold uppercase tracking-wider ${mutedCls}`}>
@@ -706,26 +781,6 @@ export const HeaderBreathPacerPopover: React.FC<HeaderBreathPacerPopoverProps> =
             Breath Audio
           </span>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-pressed={cueCfg.voiceEnabled}
-              onClick={() => {
-                const next = !cueCfg.voiceEnabled;
-                sensoryCueEngine.updateConfig({ voiceEnabled: next });
-              }}
-              className={`h-6 px-2 rounded-md border text-[10.5px] font-medium transition-colors whitespace-nowrap ${
-                cueCfg.voiceEnabled
-                  ? isDarkMode
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
-                    : 'border-amber-500 bg-amber-50 text-amber-800'
-                  : isDarkMode
-                    ? 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-                    : 'border-slate-200 bg-white text-slate-600'
-              }`}
-            >
-              {cueCfg.voiceEnabled ? 'Voice On' : 'Voice Off'}
-            </button>
-
             <button
               type="button"
               aria-pressed={audioEnabled}

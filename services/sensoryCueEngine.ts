@@ -378,7 +378,7 @@ class SensoryCueEngineService {
    * Spoken eyes-closed voice cue via browser Web Speech API.
    * Cancels stale queued speech when interrupt=true so phase transitions stay crisp.
    */
-  public speak(text: string, options?: { interrupt?: boolean; force?: boolean }): void {
+  public speak(text: string, options?: { interrupt?: boolean; force?: boolean; leadIn?: boolean }): void {
     if (audioArbiter.isMuted()) return; // Master mute is absolute, even for forced cues
     if (!this.config.voiceEnabled && !options?.force) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -426,7 +426,7 @@ class SensoryCueEngineService {
       }
     };
 
-    if (this.config.voiceLeadInChime && this.config.chimesEnabled) {
+    if (options?.leadIn !== false && this.config.voiceLeadInChime && this.config.chimesEnabled) {
       this.playChime('crystal', { freqHz: 528, gainScale: 0.28, force: options?.force });
       this.leadInTimer = setTimeout(() => {
         this.leadInTimer = null;

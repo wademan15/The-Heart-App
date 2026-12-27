@@ -23,6 +23,7 @@ import { formatLength } from '../../utils/formatLength';
 import type { ScienceLens } from '../shared/DualLensCard';
 import { DailyReadingCard } from '../journey/DailyReadingCard';
 import { PatternsCard } from '../journey/PatternsCard';
+import { ProgramCard } from '../journey/ProgramCard';
 import { formatZoneTime, swingLine } from '../../services/coherenceTraining';
 import { TrainingPathCard } from '../journey/TrainingPathCard';
 import { RecordingsCard } from './RecordingsCard';
@@ -50,6 +51,8 @@ interface JourneyHubViewProps {
   onOpenSweetSpot: () => void;
   onOpenCoherenceMemory: () => void;
   onExportSessionPng: () => void;
+  isPacerRunning: boolean;
+  onStartProgramSession: () => void;
   isConnected: boolean;
   isSimulating: boolean;
   isRecordingSession: boolean;
@@ -76,6 +79,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
   onOpenSweetSpot,
   onOpenCoherenceMemory,
   onExportSessionPng,
+  isPacerRunning,
+  onStartProgramSession,
   isConnected,
   isSimulating,
   isRecordingSession,
@@ -221,6 +226,15 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
               <div className={`text-xs leading-snug ${mutedCls}`}>{comfort.summaryText}</div>
             </div>
           </div>
+
+          <ProgramCard
+            isDarkMode={isDarkMode}
+            primaryColor={primaryColor}
+            hasPersonalPace={Boolean(sweetSpotRate)}
+            isPacerRunning={isPacerRunning}
+            onStartProgramSession={onStartProgramSession}
+            onOpenSweetSpot={onOpenSweetSpot}
+          />
 
           <TrainingPathCard isDarkMode={isDarkMode} primaryColor={primaryColor} />
 

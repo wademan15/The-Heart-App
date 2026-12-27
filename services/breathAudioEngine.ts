@@ -227,6 +227,7 @@ class BreathAudioEngine {
   private sessionFade: number = 1.0;
   private closingBowlUntilMs: number = 0;
   private deferredCloseTimer: number | null = null;
+  private spokePhaseWord: boolean = false;
 
   public setSessionFade(factor: number): void {
     const safeFactor = Number.isFinite(factor) ? factor : 1.0;
@@ -271,13 +272,21 @@ class BreathAudioEngine {
       }
     }
 
-    if (cfg.voiceCues && spoken && !isMasterMuted() && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (
+      cfg.voiceCues &&
+      spoken &&
+      !isMasterMuted() &&
+      !audioArbiter.isActive('session-voice') &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(spoken);
         utter.volume = 0.42;
         utter.rate = 0.88;
         utter.pitch = 0.94;
+        this.spokePhaseWord = true;
         window.speechSynthesis.speak(utter);
       } catch {
         // Ignore blocked speech synthesis
@@ -626,13 +635,14 @@ class BreathAudioEngine {
   public stopAmbientOnly(): void {
     this.lastPhaseKey = '';
     this.sessionFade = 1.0;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (this.spokePhaseWord && !audioArbiter.isActive('session-voice') && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         // Ignore
       }
     }
+    this.spokePhaseWord = false;
     if (this.noiseSource) {
       try {
         this.noiseSource.stop();

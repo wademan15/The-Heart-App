@@ -105,6 +105,7 @@ interface WorkspaceHeaderProps {
   onTogglePalmHaptics?: () => void;
   onOpenSweetSpot?: () => void;
   onOpenBreathStudio?: () => void;
+  onStartProgramSession?: () => void;
   /** Session strip (recording, replay, notices). Rendered inside the sticky shell so --shell-header-h includes it. */
   sessionStrip?: React.ReactNode;
 }
@@ -168,6 +169,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onTogglePalmHaptics,
   onOpenSweetSpot,
   onOpenBreathStudio,
+  onStartProgramSession,
   sessionStrip
 }) => {
   const [pacerPopoverOpen, setPacerPopoverOpen] = useState(false);
@@ -500,6 +502,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       onTogglePalmHaptics={() => onTogglePalmHaptics?.()}
       onOpenSweetSpot={onOpenSweetSpot}
       onOpenBreathStudio={onOpenBreathStudio}
+      onStartProgramSession={onStartProgramSession}
       onClose={() => closePacerPopover(true)}
       onSessionStart={handlePacerSessionStarted}
     />

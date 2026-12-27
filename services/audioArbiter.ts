@@ -11,7 +11,8 @@ export type AudioChannelGroup =
   | 'SOUNDSCAPE'
   | 'BINAURAL'
   | 'PROBE'
-  | 'SOLO_LAB';
+  | 'SOLO_LAB'
+  | 'VOICE';
 
 export interface ActiveAudioLayerDescriptor {
   id: string;

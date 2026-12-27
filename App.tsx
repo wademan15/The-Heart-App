@@ -58,8 +58,10 @@ import { useMasterMute } from './hooks/useSettled';
 import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   appendCalmEntry,
+  isMeasuredSource,
   loadCalmJournal,
   subscribeCalmJournal,
+  toDateKey,
   undoCalmEntry,
   updateCalmEntryMeta,
   type CalmPracticeEntry,
@@ -67,6 +69,20 @@ import {
   type PracticeContextTag,
   type SessionDurationSec
 } from './services/calmSessionJournal';
+import { getPersonalResonanceProfile } from './services/resonanceProfileStore';
+import {
+  countsForProgram,
+  programConfig,
+  programStep,
+  trainingProgram
+} from './services/trainingProgram';
+import {
+  DEFAULT_OPENING,
+  DEFAULT_TIPS,
+  numberToWords,
+  sessionVoice
+} from './services/sessionVoice';
+import { useSessionVoice, useSessionVoiceFeed } from './hooks/useSessionVoice';
 import { publishLiveHeart } from './services/liveHeart';
 import {
   HEART_RATE_STALE_MS,
@@ -437,7 +453,16 @@ export const App: React.FC = () => {
   const [palmHapticsEnabled, setPalmHapticsEnabled] = useState<boolean>(() => palmHaptics.isEnabled());
   const [masterMuted, setMasterMuted] = useMasterMute();
   const sessionStartMsRef = useRef<number | null>(null);
-  const beforeSnapshotRef = useRef<{ bpm: number; balance: number; rmssd: number; protocolId: string; protocolLabel: string; cadenceBpm: number } | null>(null);
+  const beforeSnapshotRef = useRef<{
+    bpm: number;
+    balance: number;
+    rmssd: number;
+    protocolId: string;
+    protocolLabel: string;
+    cadenceBpm: number;
+    programStep?: number;
+  } | null>(null);
+  const showSessionNoticeRef = useRef<(msg: string, showMs?: number) => void>(() => {});
   const [protocolRemainingSec, setProtocolRemainingSec] = useState<number | null>(null);
   const protocolEndsAtRef = useRef<number | null>(null);
   const [activeAlienChamber, setActiveAlienChamber] = useState<AlienChamberId>('horizon');
@@ -596,6 +621,35 @@ export const App: React.FC = () => {
       ...trainingEngine.finish(source) // training zone times, real sessions only
     });
     trainingEngine.commit(entry);
+    const summary = trainingEngine.summaryFor(entry.id);
+    const realSummary = summary && !summary.isDemo ? summary : undefined;
+    const measured = isMeasuredSource(source) && Boolean(realSummary);
+    if (typeof snap?.programStep === 'number') {
+      const step = programStep(snap.programStep);
+      if (step) {
+        if (countsForProgram({ durationSec: elapsedSec, stepSec: step.durationSec })) {
+          const countedSec = realSummary
+            ? realSummary.zoneSec.low + realSummary.zoneSec.mid + realSummary.zoneSec.high
+            : null;
+          trainingProgram.complete({
+            entryId: entry.id,
+            dateKey: entry.dateKey,
+            step: step.index,
+            durationSec: elapsedSec,
+            measured,
+            highSec: measured && realSummary ? realSummary.zoneSec.high : null,
+            countedSec: measured ? countedSec : null,
+            score: measured && realSummary ? realSummary.averageScore : null
+          });
+        } else {
+          showSessionNoticeRef.current('Saved. A program session counts once it runs to its end.');
+        }
+      }
+    }
+    sessionVoice.finish({
+      durationSec: elapsedSec,
+      highSec: measured && realSummary ? realSummary.zoneSec.high : null
+    });
     setCompletedEntry(entry);
     setCompletedBannerId(nextCompletedBannerIdOnFinish(entry.id, footerTabRef.current));
     beforeSnapshotRef.current = null;
@@ -626,6 +680,9 @@ export const App: React.FC = () => {
   // Track active session elapsed seconds, countdown, and optional final-60s sleep fade
   useEffect(() => {
     if (!isPacerRunning) {
+      sessionStartMsRef.current = null;
+      beforeSnapshotRef.current = null;
+      setSessionElapsedSec(prev => (prev === 0 ? prev : 0));
       if (protocolRemainingSec !== null) {
         protocolEndsAtRef.current = null;
         setProtocolRemainingSec(null);
@@ -643,7 +700,8 @@ export const App: React.FC = () => {
       if (endsAt === null) return;
       const remSec = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       setProtocolRemainingSec(remSec);
-      const spec = QUICK_BREATH_PROTOCOLS.find(p => p.id === activeProtocol);
+      const isProgram = beforeSnapshotRef.current?.protocolId === 'program';
+      const spec = isProgram ? undefined : QUICK_BREATH_PROTOCOLS.find(p => p.id === activeProtocol);
       if (spec && spec.fadeOutLastSec > 0 && remSec <= spec.fadeOutLastSec && typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
         (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(
           Math.max(0, Math.min(1, remSec / spec.fadeOutLastSec))
@@ -747,6 +805,10 @@ export const App: React.FC = () => {
       breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
       wasStdPacerAudioRef.current = true;
     }
+    if (isPacerRunningRef.current) {
+      // Switching over from a running session, perhaps a program one
+      sessionVoice.begin({ title: null, voice: 'some', tips: DEFAULT_TIPS, opening: DEFAULT_OPENING });
+    }
     setIsPacerRunning(true);
   }, [sessionDurationSec]);
 
@@ -808,6 +870,7 @@ export const App: React.FC = () => {
 
   const handleUndoEntry = useCallback((id: string) => {
     undoCalmEntry(id);
+    trainingProgram.removeEntry(id);
     setCompletedEntry(prev => (prev && prev.id === id ? null : prev));
     setCompletedBannerId(prev => (prev === id ? null : prev));
   }, []);
@@ -948,6 +1011,42 @@ export const App: React.FC = () => {
   // Training levels: how the heart follows the guide, once a second while a guided breath runs. Replay counts as demo.
   const trainingSource = isPulseTapMode ? null : isSimulating || isReplaying ? 'demo' : isConnected ? getPhoneHeartKind() ?? 'hardware' : null;
   useTrainingFeed(() => ({ running: isPacerRunning, startedAtMs: sessionStartMsRef.current, source: trainingSource, lastBeatAtMs: hrmData.timestamp, diagnostics: diagnosticsMetrics, getBeats: () => (isReplaying && replaySpeed !== 1 ? null : timedBeats(hrmData.rrIntervals, hrmData.timestamp, hrmData.silences)) }));
+
+  // Spoken guide lifecycle: begin at the start of every standard session, then feed at 10 Hz
+  const beginSessionVoice = useCallback(() => {
+    const stepIndex = beforeSnapshotRef.current?.programStep;
+    const step = typeof stepIndex === 'number' ? programStep(stepIndex) : null;
+    if (step) {
+      sessionVoice.begin({
+        title: `Week ${step.week}, session ${step.session}: ${step.title}`,
+        voice: step.voice,
+        tips: step.tips,
+        opening: `Week ${numberToWords(step.week)}, session ${numberToWords(step.session)}. ${step.title}.`
+      });
+    } else {
+      sessionVoice.begin({
+        title: null,
+        voice: 'some',
+        tips: DEFAULT_TIPS,
+        opening: DEFAULT_OPENING
+      });
+    }
+  }, []);
+  useEffect(() => {
+    if (isPacerRunning) beginSessionVoice();
+  }, [isPacerRunning, beginSessionVoice]);
+
+  useSessionVoiceFeed(
+    () => ({
+      cycleStartMs: cycleStartRef.current,
+      sessionStartMs: sessionStartMsRef.current,
+      protocolEndsAtMs: protocolEndsAtRef.current,
+      breathConfig: breathConfigRef.current,
+      measured: trainingSource !== null && isMeasuredSource(trainingSource)
+    }),
+    isPacerRunning
+  );
+  const sessionVoiceState = useSessionVoice();
 
   // Stale heart-rate dimming after strap dropout or prolonged beat silence (never during demo, replay, or cleared values)
   const [hrDropoutBeatAtMs, setHrDropoutBeatAtMs] = useState<number | null>(null);
@@ -1793,6 +1892,7 @@ export const App: React.FC = () => {
           sessionNoticeTimerRef.current = null;
       }, showMs);
   }, []);
+  showSessionNoticeRef.current = showSessionNotice;
 
   const dismissSessionNotice = useCallback(() => {
       if (sessionNoticeTimerRef.current !== null) {
@@ -2471,6 +2571,85 @@ export const App: React.FC = () => {
       }
   }, [activeProtocol]);
 
+  const startProgramSession = useCallback(() => {
+      const snap = breathSessionBridge.getSnapshot();
+      const otherPacerRunning = Boolean(snap && snap.mode !== 'STANDARD' && snap.isRunning);
+      if (isPacerRunningRef.current || otherPacerRunning) return;
+      const currentState = trainingProgram.getState();
+      if (currentState.startedKey === null) {
+          trainingProgram.start(toDateKey(Date.now()));
+      }
+      const step = programStep(trainingProgram.getState().done.length);
+      if (!step) return;
+      const profile = getPersonalResonanceProfile();
+      let personalRate: number | null = profile?.rateBpm ?? null;
+      if (personalRate === null) {
+          try {
+              const opt = computeOptimalResonance(loadCoherenceSessions());
+              if (opt.hasEnoughData && opt.recommendedCadenceBpm > 0) {
+                  personalRate = opt.recommendedCadenceBpm;
+              }
+          } catch {
+              // Ignore coherenceMemory read errors
+          }
+      }
+      const cfg = programConfig(step, personalRate);
+      const cyc = cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut;
+      const rateBpm = cyc > 0 ? Number((60 / cyc).toFixed(1)) : 6.0;
+      const nowMs = Date.now();
+      setBreathConfig({ ...cfg });
+      setResonantFreq(rateBpm);
+      cycleStartRef.current = nowMs;
+      sessionStartMsRef.current = nowMs;
+      setSessionElapsedSec(0);
+      beforeSnapshotRef.current = {
+          bpm: hrmBpmRef.current,
+          balance: getRestingBalance(hrmBpmRef.current, rateBpm),
+          rmssd: Math.round(vagalMetricsRef.current.rmssd || 0),
+          protocolId: 'program',
+          protocolLabel: `Week ${step.week}, session ${step.session}: ${step.title}`,
+          cadenceBpm: rateBpm,
+          programStep: step.index
+      };
+      protocolEndsAtRef.current = nowMs + step.durationSec * 1000;
+      setProtocolRemainingSec(step.durationSec);
+      if (typeof (alienAudioEngine as { setSessionFade?: (v: number) => void }).setSessionFade === 'function') {
+          (alienAudioEngine as { setSessionFade: (v: number) => void }).setSessionFade(1);
+      }
+      if (audioEnabledRef.current) {
+          breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+          wasStdPacerAudioRef.current = true;
+      }
+      setIsPacerRunning(true);
+      recordingKeeper.recordPacer({
+          running: true,
+          rateBpm,
+          phase: 'Inhale',
+          inhale: cfg.inhale,
+          holdIn: cfg.holdIn,
+          exhale: cfg.exhale,
+          holdOut: cfg.holdOut
+      });
+  }, []);
+
+  const handleStartProgramFromJourney = useCallback(() => {
+      const snap = breathSessionBridge.getSnapshot();
+      const otherPacerRunning = Boolean(snap && snap.mode !== 'STANDARD' && snap.isRunning);
+      if (isPacerRunningRef.current || otherPacerRunning) return;
+      startProgramSession();
+      handleSelectFooterTab('home');
+  }, [startProgramSession, handleSelectFooterTab]);
+
+  const handleEndVoiceSession = useCallback(() => {
+      const startedAt = sessionStartMsRef.current;
+      const elapsed = startedAt !== null ? Math.floor((Date.now() - startedAt) / 1000) : sessionElapsedSec;
+      if (elapsed >= 10) {
+          finishCurrentSession();
+      } else if (isPacerRunningRef.current) {
+          togglePacer();
+      }
+  }, [finishCurrentSession, sessionElapsedSec, togglePacer]);
+
   const handleUpdateBreathConfig = useCallback(
       (
           next: { inhale: number; holdIn: number; exhale: number; holdOut: number },
@@ -2942,7 +3121,14 @@ export const App: React.FC = () => {
       onSeeCompletedSummary: handleSeeCompletedSummary,
       onDismissCompletedSession: handleDismissCompletedBanner,
       notice: sessionNotice,
-      onDismissNotice: dismissSessionNotice
+      onDismissNotice: dismissSessionNotice,
+      voiceActive: sessionVoiceState.active,
+      voiceOn: sessionVoiceState.on,
+      voiceAvailable: sessionVoiceState.available,
+      voiceTitle: sessionVoiceState.title,
+      voiceCaption: sessionVoiceState.caption,
+      onToggleVoice: () => sessionVoice.setOn(!sessionVoice.isOn()),
+      onEndVoiceSession: handleEndVoiceSession
   };
 
   const renderModule = (id: string, idx: number) => {
@@ -3632,6 +3818,7 @@ export const App: React.FC = () => {
               onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
               onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
               onOpenBreathStudio={() => handleOpenSuite('resonance_suite', 'pacer')}
+              onStartProgramSession={startProgramSession}
               sessionStrip={<SessionStrip {...sessionStripProps} />}
             />
             )}
@@ -3887,6 +4074,8 @@ export const App: React.FC = () => {
                       onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
                       onOpenCoherenceMemory={() => handleOpenSuite('dyadic_memory_suite', 'coherence_memory')}
                       onExportSessionPng={handleExportSessionPng}
+                      isPacerRunning={isPacerRunning}
+                      onStartProgramSession={handleStartProgramFromJourney}
                       isConnected={isConnected}
                       isSimulating={isSimulating}
                       isRecordingSession={isRecordingSession}
