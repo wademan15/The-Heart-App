@@ -146,12 +146,12 @@ class SeismicAuscultationAudio {
 
       const bodyGain = ctx.createGain();
       bodyGain.gain.setValueAtTime(0.0001, startSec);
-      bodyGain.gain.linearRampToValueAtTime(vol, startSec + 0.009);
+      bodyGain.gain.linearRampToValueAtTime(vol, startSec + 0.02);
       bodyGain.gain.exponentialRampToValueAtTime(0.0001, startSec + durationSec);
 
       const clickGain = ctx.createGain();
       clickGain.gain.setValueAtTime(0.0001, startSec);
-      clickGain.gain.linearRampToValueAtTime(vol * 0.28, startSec + 0.005);
+      clickGain.gain.linearRampToValueAtTime(vol * 0.28, startSec + 0.018);
       clickGain.gain.exponentialRampToValueAtTime(0.0001, startSec + durationSec * 0.55);
 
       const panner =
@@ -212,8 +212,8 @@ class SeismicAuscultationAudio {
     const s2Hz = s1Hz * 1.44;
     const t0 = ctx.currentTime + 0.008;
 
-    this.scheduleValveThump(ctx, t0, s1Hz, 0.085, -0.14, 1.0);
-    this.scheduleValveThump(ctx, t0 + gapSec, s2Hz, 0.062, 0.14, 0.78);
+    this.scheduleValveThump(ctx, t0, s1Hz, 0.12, -0.14, 1.0);
+    this.scheduleValveThump(ctx, t0 + gapSec, s2Hz, 0.1, 0.14, 0.78);
   }
 
   /**
@@ -240,8 +240,8 @@ class SeismicAuscultationAudio {
     const t0 = ctx.currentTime + 0.02;
     for (let b = 0; b < 2; b++) {
       const off = b * rrSec;
-      this.scheduleValveThump(ctx, t0 + off, s1Hz, 0.088, -0.16, 1.0);
-      this.scheduleValveThump(ctx, t0 + off + gapSec, s2Hz, 0.064, 0.16, 0.8);
+      this.scheduleValveThump(ctx, t0 + off, s1Hz, 0.12, -0.16, 1.0);
+      this.scheduleValveThump(ctx, t0 + off + gapSec, s2Hz, 0.1, 0.16, 0.8);
     }
 
     if (!this.active) {

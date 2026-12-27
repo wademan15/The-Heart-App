@@ -108,7 +108,7 @@ class LoopDipoleAudioService {
       if (odd) {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(rootHz * 1.5, now);
-        osc.frequency.exponentialRampToValueAtTime(rootHz * 1.125, now + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(rootHz * 1.125, now + 0.18);
       } else {
         const clampedCorr = Number.isFinite(corr) ? Math.max(0.75, Math.min(1, corr)) : 0.9;
         const norm = (clampedCorr - 0.75) / 0.25; // 0..1
@@ -117,9 +117,9 @@ class LoopDipoleAudioService {
         osc.frequency.setValueAtTime(freq, now);
       }
 
-      const dur = odd ? 0.085 : 0.095;
+      const dur = odd ? 0.2 : 0.24;
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
       osc.connect(gain);

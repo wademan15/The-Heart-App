@@ -9,6 +9,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 const AUDIO_ID = 'ecg_qrs_click';
 
@@ -80,7 +81,7 @@ class EcgBeatAudioService {
   }
 
   /**
-   * Emit a soft, low-fatigue clinical QRS pulse synced to `sensoryCueEngine.masterVolume`.
+   * Emit a soft, warm note in the chosen key on each measured beat, never a monitor beep; volume follows `sensoryCueEngine.masterVolume`.
    */
   public triggerBeat(): void {
     if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
@@ -95,11 +96,11 @@ class EcgBeatAudioService {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.setValueAtTime(alienAudioEngine.getActiveRootHz() * 2, now);
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -114,7 +115,7 @@ class EcgBeatAudioService {
       };
 
       osc.start(now);
-      osc.stop(now + 0.075);
+      osc.stop(now + 0.26);
     } catch {
       // Ignore Web Audio teardown races
     }

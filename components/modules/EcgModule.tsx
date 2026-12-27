@@ -1241,12 +1241,12 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             ? 'Mute Click'
             : 'Mute QRS'
           : plain
-            ? 'Beat Click'
-            : 'QRS Click',
-        profileLabel: plain ? 'Heartbeat Click' : 'QRS Beat Click',
+            ? 'Beat Tone'
+            : 'QRS Tone',
+        profileLabel: plain ? 'Heartbeat Tone' : 'QRS Beat Tone',
         tuningSummary: plain
-          ? 'Soft tick on each heartbeat'
-          : 'Soft 660 Hz pulse on each detected R peak'
+          ? 'Soft tone on each heartbeat'
+          : 'Soft tone in your key on each detected R peak'
       }}
       coachingPrefix={plain ? undefined : isFrozen ? L.frozenPrefix : L.livePrefix}
       coachingAccentColor={accentHr}
@@ -1432,7 +1432,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                     ? plain
                       ? 'Mute beat click'
                       : 'Mute QRS beat click'
-                    : 'Play a soft 660 Hz tick on each detected heartbeat'
+                    : 'Play a soft tone in your key on each detected heartbeat'
                 }
               />
               <ActionToggleButton
