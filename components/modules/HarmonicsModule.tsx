@@ -37,9 +37,9 @@ import {
   recoverRrPairFromInterval,
   resolveHarmonicsProvenance,
   saveHarmonicsRecords,
+  rootRateHz,
   snapToTemperamentHeld
 } from '../../services/harmonicsDsp';
-import { averagedHeartRate } from '../../services/strapHeartRate';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { BreathPhase, DiagnosticsMetrics, HarmonicMetrics, TuningSystem } from '../../types';
 import {
@@ -48,9 +48,6 @@ import {
 } from './harmonics/harmonicsIntuitiveCanvas';
 import { HarmonicsIntuitiveBento } from './harmonics/HarmonicsIntuitiveBento';
 import { HarmonicsEmpiricalBento } from './harmonics/HarmonicsEmpiricalBento';
-
-/** Beats looked back on for the root note; far more than its 10 s average needs. */
-const ROOT_BEATS = 60;
 
 interface Props {
   metrics: HarmonicMetrics;
@@ -259,7 +256,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HarmonicsLensCopy> = {
     },
     tierLabel: ['Open', 'Consonant', 'Pure Lock'],
     tooltips: {
-      dominant: 'Modal scale degree over the last 16 artifact-free RR ratios mapped to the active temperament.',
+      dominant: 'Modal scale degree over the last 16 artifact-free RR ratios mapped to the active temperament. Another degree takes over once it leads by two beats.',
       consonance: 'Exploratory 16-beat EMA of temperament degree consonance weight multiplied by cent tuning precision.',
       lock: 'Share of clean beat pairs falling within +/-10 cents of a degree in the selected temperament.',
       balance: 'Percentage of clean consecutive RR transitions that lengthened (vagal deceleration) vs shortened (acceleration).',
@@ -643,16 +640,14 @@ export const HarmonicsModule: React.FC<Props> = ({
           : { r: 2, g: 132, b: 199 }
         : palette[tier];
 
-  // The drone's root is the heart rate averaged over 10 s, like the rate a strap reports. Following
-  // each beat gave it another note with every breath. No note is made up while there is no heart.
+  // The drone's root is the heart rate over several breaths. Following each beat, or a rate that still
+  // swings with the breath, gave it another note with every breath. No note is made up without a heart.
   const rootInfo = useMemo(() => {
     if (!isFrozenRef.current) {
       const beats = rawBeatsRef.current.length > 0 ? rawBeatsRef.current.map(b => b.rr) : rrIntervals ?? [];
-      const rate = averagedHeartRate(
-        beats.slice(-ROOT_BEATS).filter(rr => rr >= HARMONICS_MIN_RR_MS && rr <= HARMONICS_MAX_RR_MS)
-      );
+      const rate = rootRateHz(beats);
       const reportedHz = metrics.currentInterval ? recoverHeartHzFromValue(metrics.currentInterval.targetHz) : null;
-      if (rate !== null) hrHzRef.current = rate / 60;
+      if (rate !== null) hrHzRef.current = rate;
       else if (reportedHz !== null) hrHzRef.current = reportedHz;
     }
 
@@ -1217,10 +1212,6 @@ export const HarmonicsModule: React.FC<Props> = ({
 
   // ---------- Derived view state ----------
   const isSettled = stats.isWarmedUp && provenance.isFresh;
-  const last = stats.last;
-  const dev = last && !last.isArtifact ? last.deviation : 0;
-  const clampedDev = Math.max(-50, Math.min(50, dev));
-  const devPct = ((clampedDev + 50) / 100) * 100;
   const dominantName =
     opState === 'STANDBY'
       ? copy.statePrefix.STANDBY
@@ -1387,8 +1378,6 @@ export const HarmonicsModule: React.FC<Props> = ({
           provenance={provenance}
           opState={opState}
           isSettled={isSettled}
-          dev={dev}
-          devPct={devPct}
           accentColor={accentColor}
           tier={tier}
           rootInfo={rootInfo}

@@ -430,7 +430,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
             <IntuitiveBentoCard title="YOUR HEART NOTE & CHORD" isDarkMode={isDarkMode}>
               <div className={`text-2xl font-bold leading-tight ${headingText}`}>
-                {summary.noteChordDisplay}
+                {summary.chordDisplay ? `${summary.noteDisplay} · ${summary.chordDisplay}` : summary.noteDisplay}
               </div>
               <p className={`text-xs leading-snug ${subtleText}`}>{summary.noteChordSub}</p>
             </IntuitiveBentoCard>

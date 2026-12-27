@@ -185,6 +185,34 @@ test('computeHarmonicStats enforces warmup threshold and triggers flat-RR conson
   assert.ok(Math.abs(healthyStats.slowPct + healthyStats.speedPct - 100) < 1e-6);
 });
 
+test('two intervals that are about as frequent do not swap the lead every few beats', () => {
+  // Steps of about 90 and 200 cents, up and down, in an irregular order and equally often
+  let seed = 5;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const rrs = [900];
+  for (let i = 0; i < 400; i++) {
+    const cents = random() < 0.5 ? 112 : 204;
+    const last = rrs[rrs.length - 1];
+    const up = last < 800 || (last < 1050 && random() < 0.5);
+    rrs.push(last * 2 ** ((up ? cents : -cents) / 1200));
+  }
+  const beats = makeRawBeats(rrs);
+  const names: string[] = [];
+  const mostCommon: string[] = [];
+  for (let n = 40; n <= beats.length; n++) {
+    const stats = computeHarmonicStats(beats.slice(0, n), 'JUST_INTONATION');
+    names.push(stats.dominant?.name ?? '');
+    const counts = new Map<string, number>();
+    for (const b of stats.beats.filter(x => !x.isArtifact).slice(-16)) counts.set(b.degree.name, (counts.get(b.degree.name) ?? 0) + 1);
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    mostCommon.push(top[0]);
+    // Whoever leads is never more than one beat behind the most frequent one
+    assert.ok((counts.get(names[names.length - 1]) ?? 0) >= top[1] - 1);
+  }
+  const swaps = (list: string[]) => list.filter((x, i) => i > 0 && x !== list[i - 1]).length;
+  assert.ok(swaps(names) * 2 < swaps(mostCommon), `${swaps(names)} swaps, ${swaps(mostCommon)} without the margin`);
+});
+
 test('computeCentHistogram and inspectHistogramBin cache exact bins outside rAF loop', () => {
   // Build known beat pairs: Unison (0 c), +M2 (~204 c), -M2 (~-204 c), and one artifact (excluded)
   const rrs = [800, 800, 900, 800, 1400, 800];

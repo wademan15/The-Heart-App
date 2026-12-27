@@ -6,11 +6,14 @@
  * Strictly zero DOM/React dependencies so unit tests execute directly under
  * `node --experimental-strip-types --test`.
  */
-import type {
-  HarmonicSessionStats,
-  HarmonicsOperationalState,
-  HarmonicsPersonalRecords,
-  HarmonicsProvenance
+import {
+  HARMONICS_LOCK_CENTS,
+  HARMONICS_SMOOTH_BEATS,
+  type BeatClassification,
+  type HarmonicSessionStats,
+  type HarmonicsOperationalState,
+  type HarmonicsPersonalRecords,
+  type HarmonicsProvenance
 } from '../../../services/harmonicsDsp.ts';
 import type { TuningSystem } from '../../../types.ts';
 
@@ -72,7 +75,9 @@ export interface HarmonicsIntuitiveSummary {
   tierTone: HarmonicsCoachingTone;
   tuningOffsetNorm: number;
   tuningLabel: string;
-  noteChordDisplay: string;
+  noteDisplay: string;
+  /** The interval most steps land on, once there is one to name. */
+  chordDisplay: string | null;
   noteChordSub: string;
   streakDisplay: string;
   streakSub: string;
@@ -90,6 +95,18 @@ export interface HarmonicsCoachingInput {
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+
+/** What most of the last steps did. Each single step is shown by the marker, not in words. */
+function usualTuning(beats: readonly BeatClassification[]): string {
+  const steps = beats.filter(b => !b.isArtifact).slice(-HARMONICS_SMOOTH_BEATS);
+  if (steps.length === 0) return 'Listening';
+  const sharp = steps.filter(b => b.deviation > HARMONICS_LOCK_CENTS).length;
+  const flat = steps.filter(b => b.deviation < -HARMONICS_LOCK_CENTS).length;
+  if (2 * (sharp + flat) <= steps.length) return 'Mostly in tune';
+  if (sharp >= 2 * flat) return 'Mostly a little sharp';
+  if (flat >= 2 * sharp) return 'Mostly a little flat';
+  return 'In and out of tune';
+}
 
 export function computeHarmonicsIntuitiveSummary(
   input: HarmonicsIntuitiveSummaryInput
@@ -141,23 +158,12 @@ export function computeHarmonicsIntuitiveSummary(
   const last = input.stats.last;
   const rawDev = last && !last.isArtifact && ready ? last.deviation : 0;
   const tuningOffsetNorm = ready && last && !last.isArtifact ? clamp(rawDev / 50, -1, 1) : 0;
-  const tuningLabel =
-    !ready || !last || last.isArtifact
-      ? 'Listening'
-      : Math.abs(rawDev) <= 10
-        ? 'Right in Tune'
-        : rawDev > 0
-          ? 'Slightly Sharp'
-          : 'Slightly Flat';
+  const tuningLabel = ready ? usualTuning(input.stats.beats) : 'Listening';
 
   const scaleLabel = friendlyScaleLabel(input.tuning);
   const dominant = input.stats.dominant?.name ?? null;
-  const noteChordDisplay =
-    ready && input.rootReady && dominant
-      ? `${input.rootNote} · ${dominant}`
-      : input.rootReady && input.provenance.isFresh
-        ? input.rootNote
-        : 'Waiting for pulse';
+  const chordDisplay = ready && input.rootReady ? dominant : null;
+  const noteDisplay = input.rootReady && (chordDisplay || input.provenance.isFresh) ? input.rootNote : 'Waiting for pulse';
   const noteChordSub = ready
     ? `${tuningLabel} on ${scaleLabel}`
     : input.isAveragedHrOnly
@@ -173,7 +179,8 @@ export function computeHarmonicsIntuitiveSummary(
     tierTone,
     tuningOffsetNorm,
     tuningLabel,
-    noteChordDisplay,
+    noteDisplay,
+    chordDisplay,
     noteChordSub,
     streakDisplay: `${input.stats.currentPureLockStreakBeats} beats in tune`,
     streakSub:

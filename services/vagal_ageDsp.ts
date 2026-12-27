@@ -3,7 +3,7 @@
  *
  * Key guarantees:
  * - Beat-level ectopic filtering (5-beat rolling median, +/-20% tolerance) with gap-safe RMSSD.
- * - True HR stationarity via OLS linear drift (bpm across window) instead of beat-to-beat CV,
+ * - True HR stationarity via linear drift (bpm across window) instead of beat-to-beat CV,
  *   so high-HRV individuals with strong resting RSA are never penalized as "still settling".
  * - Strict real-hardware-only and SQI persistence gating.
  * - Precomputed chart geometry caches (cohort norm splines, O(N) 7-day trend, 60 s live window)
@@ -24,7 +24,7 @@ export interface CaptureBeatMetrics {
   sdnn: number;
   meanHr: number;
   hrCv: number;
-  /** Absolute OLS linear HR drift from start to end of window (bpm); orthogonal to oscillatory RSA. */
+  /** Absolute linear HR drift from start to end of window (bpm), without the swing of the breath. */
   hrDriftBpm: number;
   validCount: number;
   totalCount: number;
@@ -118,25 +118,30 @@ export function coefficientOfVariation(arr: readonly number[]): number {
 }
 
 /**
- * Computes the absolute linear trend drift (in bpm) from first beat to last beat using
- * ordinary least squares regression. Unlike beat-to-beat SD/CV, linear drift isolates
- * non-stationary HR settling (e.g., post-movement recovery) without penalizing healthy
- * stationary Respiratory Sinus Arrhythmia (RSA).
+ * How far the heart rate drifts (bpm) from the first beat to the last: the slope of a straight line
+ * fitted through all beats, with less weight towards both ends. A plain fit takes a slow breath for
+ * a drift: three steady breaths in the window tilt it by up to a third of their swing, up or down
+ * with the moment it is read. The tapered one leaves them out and still reads a real ramp exactly.
  */
 export function computeLinearHrDriftBpm(hrs: readonly number[]): number {
   const n = hrs.length;
   if (n < 4) return 0;
+  const weight = (i: number) => Math.sin((Math.PI * (i + 1)) / (n + 1));
   const meanX = (n - 1) / 2;
+  let sumW = 0;
   let sumY = 0;
-  for (let i = 0; i < n; i++) sumY += hrs[i];
-  const meanY = sumY / n;
+  for (let i = 0; i < n; i++) {
+    sumW += weight(i);
+    sumY += weight(i) * hrs[i];
+  }
+  const meanY = sumY / sumW;
 
   let cov = 0;
   let varX = 0;
   for (let i = 0; i < n; i++) {
     const dx = i - meanX;
-    cov += dx * (hrs[i] - meanY);
-    varX += dx * dx;
+    cov += weight(i) * dx * (hrs[i] - meanY);
+    varX += weight(i) * dx * dx;
   }
   if (!(varX > 0)) return 0;
   const slopePerBeat = cov / varX;
@@ -214,7 +219,7 @@ export function extractNewRrBeats(
 }
 
 /**
- * Ectopic-filtered beat-level RMSSD, SDNN, mean HR, HR CV, and OLS linear HR drift
+ * Ectopic-filtered beat-level RMSSD, SDNN, mean HR, HR CV, and linear HR drift
  * computed directly from raw RR intervals captured inside a target window.
  */
 export function analyzeCapturedBeats(rawRrs: readonly number[]): CaptureBeatMetrics | null {

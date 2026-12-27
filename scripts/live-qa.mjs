@@ -177,7 +177,8 @@ async function analyzeFrames(page, b64Frames, makeStrip, theme) {
       if (themeMode === 'day' && bgLum < 38) flags.push('DARK_IN_DAY');
       if (maxDiff < 0.0003) flags.push('FROZEN');
       if (ySpanMaxStep >= 0.09 || ySpanRange >= 0.22) flags.push('SCALE_PUMP');
-      if (spikeRatio >= 2.8 && maxDiff >= 0.012) flags.push('JUMP_SPIKE');
+      // On a still dial a number that turns over changes up to 1.9 % of the picture; a ring that flips its color 2 to 4 %
+      if (spikeRatio >= 2.8 && maxDiff >= 0.02) flags.push('JUMP_SPIKE');
       if (maxColJump >= 0.55 && maxDiff >= 0.01) flags.push('VERTICAL_CLIFF');
 
       let stripB64 = null;
@@ -227,7 +228,11 @@ async function auditLayout(page) {
       const header = h2.closest('div.border-b');
       const btnRow = header && header.children.length > 1 ? header.children[1] : null;
       const br = btnRow ? btnRow.getBoundingClientRect() : null;
-      if (isMobile && (hr.width < 190 || (br && br.width > 0 && br.top < hr.bottom - 2))) {
+      // A short title that fits on its line is fine, however narrow it is
+      const cutOff = h2.scrollWidth > h2.clientWidth + 1;
+      const wraps = hr.height > 1.5 * (parseFloat(getComputedStyle(h2).lineHeight) || hr.height);
+      const underButtons = br && br.width > 0 && br.top < hr.bottom - 2;
+      if (isMobile && (cutOff || (wraps && hr.width < 190) || underButtons)) {
         squishedHeaders.push({
           title: h2.textContent?.trim(),
           titleWidth: Math.round(hr.width),
