@@ -327,3 +327,10 @@ test('One bumped beat stays out of the average', () => {
   const off = Math.max(...Array.from(bumped.ensemble ?? [], (v, k) => Math.abs(v - (calm.ensemble?.[k] ?? 0))));
   assert.ok(off < 0.001, `the average moved by ${off}`);
 });
+
+test('A phone shows every way to look at an instrument, Distilled included', () => {
+  const src = fs.readFileSync(new URL('../components/shell/WorkspaceHeader.tsx', import.meta.url), 'utf8');
+  const phone = src.slice(src.indexOf('<div className="md:hidden'));
+  assert.match(phone, /\{offersDistilled && viewSwitch\(true\)\}/);
+  assert.match(phone, /\{!offersDistilled && \(/);
+});

@@ -219,6 +219,36 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     { label: 'Intuitive', on: isIntuitive && !isDistilled, night: 'text-emerald-300', day: 'text-emerald-700', choose: () => chooseLens('INTUITIVE') },
     { label: 'Empirical', on: !isIntuitive && !isDistilled, night: 'text-cyan-300', day: 'text-slate-900', choose: () => chooseLens('CLASSICAL') }
   ];
+  /** On a phone the switch gets a row of its own, so that all three ways to look are in plain sight. */
+  const viewSwitch = (wide: boolean) => (
+    <div
+      className={`${wide ? 'flex w-full' : 'inline-flex'} items-center p-0.5 rounded-lg border ${
+        isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
+      }`}
+      role="group"
+      aria-label="Global science lens"
+    >
+      {views.map(v => (
+        <button
+          key={v.label}
+          type="button"
+          onClick={v.choose}
+          aria-pressed={v.on}
+          className={`${wide ? 'h-10 flex-1 text-xs' : 'h-7 px-2 text-[11px]'} font-medium rounded-md transition-colors whitespace-nowrap ${
+            v.on
+              ? isDarkMode
+                ? `bg-slate-800 ${v.night}`
+                : `bg-white shadow-sm ${v.day}`
+              : isDarkMode
+                ? 'text-slate-400 hover:text-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          {v.label}
+        </button>
+      ))}
+    </div>
+  );
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
   const activeTheme = getHeartThemeById(activeThemeId);
@@ -853,33 +883,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
-            <div
-              className={`inline-flex items-center p-0.5 rounded-lg border ${
-                isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
-              }`}
-              role="group"
-              aria-label="Global science lens"
-            >
-              {views.map(v => (
-                <button
-                  key={v.label}
-                  type="button"
-                  onClick={v.choose}
-                  aria-pressed={v.on}
-                  className={`h-7 px-2 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
-                    v.on
-                      ? isDarkMode
-                        ? `bg-slate-800 ${v.night}`
-                        : `bg-white shadow-sm ${v.day}`
-                      : isDarkMode
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
+            {viewSwitch(false)}
 
             {/* Day / Night Mode Button */}
             <button
@@ -1075,18 +1079,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onChangeGlobalLens(isIntuitive ? 'CLASSICAL' : 'INTUITIVE')}
-              className={`h-9 px-2 rounded-lg border text-[11px] font-medium shrink-0 ${
-                isDarkMode
-                  ? 'border-slate-800 bg-slate-900/75 text-emerald-300'
-                  : 'border-slate-200 bg-white text-emerald-700'
-              }`}
-              title="Toggle Intuitive / Empirical lens"
-            >
-              {isIntuitive ? 'Intuitive' : 'Empirical'}
-            </button>
+            {!offersDistilled && (
+              <button
+                type="button"
+                onClick={() => onChangeGlobalLens(isIntuitive ? 'CLASSICAL' : 'INTUITIVE')}
+                className={`h-9 px-2 rounded-lg border text-[11px] font-medium shrink-0 ${
+                  isDarkMode
+                    ? 'border-slate-800 bg-slate-900/75 text-emerald-300'
+                    : 'border-slate-200 bg-white text-emerald-700'
+                }`}
+                title="Toggle Intuitive / Empirical lens"
+              >
+                {isIntuitive ? 'Intuitive' : 'Empirical'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -1122,6 +1128,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {masterMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
           </div>
+
+          {offersDistilled && viewSwitch(true)}
         </div>
       </header>
 

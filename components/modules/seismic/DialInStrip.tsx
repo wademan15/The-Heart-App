@@ -26,13 +26,13 @@ export default function DialInStrip({ onHistory }: { onHistory: () => void }) {
   const [solo, setSolo] = useState<ValveLayer | null>(null);
   const [visit, setVisit] = useState<'first' | 'twelfth'>('first');
   const group = (name: string, children: React.ReactNode) => (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={name}>
+    <div className="flex items-center gap-1.5" role="group" aria-label={name}>
       <span className="mr-1 text-xs text-white/70">{name}</span>
       {children}
     </div>
   );
   return (
-    <section aria-label="Dial-in controls" className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2.5 rounded-2xl bg-black p-3">
+    <section aria-label="Dial-in controls" className="mb-3 flex items-center gap-x-6 gap-y-2.5 overflow-x-auto rounded-2xl bg-black p-2 md:flex-wrap md:p-3 [&>*]:shrink-0">
       {group(
         'The demo person',
         MOVES.map(m => (
