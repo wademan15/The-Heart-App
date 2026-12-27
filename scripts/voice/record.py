@@ -180,6 +180,20 @@ def same_sound(t: str) -> str:
     return re.sub(r"[A-Za-z]+", lambda m: SAME_SOUND.get(m.group(0).lower(), m.group(0)), t)
 
 
+def decode_one_at_a_time(tts: Any) -> None:
+    """Turning a whole batch into sound at once spills out of a 12 GB card and slows everything down."""
+    tok = tts.model.speech_tokenizer
+    whole = tok.decode
+    def decode(encoded: Any) -> tuple[list[np.ndarray], int]:
+        if not isinstance(encoded, list): return whole(encoded)
+        wavs, sr = [], 24000
+        for e in encoded:
+            w, sr = whole([e])
+            wavs.extend(w)
+        return wavs, sr
+    tok.decode = decode
+
+
 def evaluate_take(role: str, spoken_text: str, raw_audio: np.ndarray, cleaned: np.ndarray, sr: int, heard: str, ear: hear.Ear, max_tokens: int, raw_nan: bool = False) -> tuple[bool, float, float, list[str]]:
     if raw_nan or not bool(np.all(np.isfinite(raw_audio))) or not bool(np.all(np.isfinite(cleaned))):
         return False, 0.0, 0.0, ["nan"]
@@ -331,7 +345,9 @@ def run_tts_phase(
     prompt: Any = None
     try:
         from qwen_tts import Qwen3TTSModel
+        torch.cuda.set_per_process_memory_fraction(0.75)  # an error is better than spilling into system memory
         tts = Qwen3TTSModel.from_pretrained(str(base_dir), device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa")
+        decode_one_at_a_time(tts)
         prompt = tts.create_voice_clone_prompt(ref_audio=(ref_audio, ref_sr), ref_text=voices.REF)
         idx = 0
         while idx < len(to_gen):
