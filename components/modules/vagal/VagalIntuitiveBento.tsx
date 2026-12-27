@@ -298,8 +298,8 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
       : 0;
 
   const cardSurface = isDarkMode
-    ? 'bg-[#0b1220]/95 border-slate-800/85'
-    : 'bg-white border-slate-200/95 shadow-xs';
+    ? 'heart-bento-card border-slate-800/85'
+    : 'heart-bento-card border-slate-200/95 shadow-xs';
   const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const headingText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
 
@@ -356,10 +356,10 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               <button
                 type="button"
                 onClick={onStopDrill}
-                className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
+                className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
                   isDarkMode
-                    ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
-                    : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
+                    ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-amber-400/60'
+                    : 'border-teal-500 bg-white text-teal-900 hover:border-amber-500'
                 }`}
               >
                 <span
@@ -371,14 +371,14 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 />
                 <Square size={11} fill="currentColor" className="relative z-10" />
                 <span className="relative z-10">
-                  {minsLeft}:{secsLeft} · Finish
+                  <span className="font-mono tabular-nums">{minsLeft}:{secsLeft}</span> · Finish
                 </span>
               </button>
             ) : gameMode === 'COUNTDOWN' ? (
               <button
                 type="button"
                 onClick={onStopDrill}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
                   isDarkMode
                     ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
                     : 'border-amber-400 bg-amber-50 text-amber-900'
@@ -402,7 +402,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               role="tablist"
               aria-label="Select breathing brake mode"
               className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
-                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+                isDarkMode ? 'heart-inner-well border-slate-800/90' : 'bg-slate-100 border-slate-200'
               }`}
             >
               {DRILL_ORDER.map(dId => {
@@ -435,8 +435,8 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         controls={
           <>
             <div
-              className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
-                isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+              className={`inline-flex items-center rounded-xl border text-xs ${
+                isDarkMode ? 'heart-inner-well border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
               }`}
             >
               <button
@@ -454,7 +454,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 title={customCadenceBpm !== null ? 'Tap to reset to default pace' : 'Target breath pace'}
                 className="px-1.5 text-[11px] whitespace-nowrap"
               >
-                {targetCadenceBpm.toFixed(1)} <span className={subtleText}>/m</span>
+                <span className="font-mono tabular-nums">{targetCadenceBpm.toFixed(1)}</span> <span className={subtleText}>/m</span>
               </button>
               <button
                 type="button"
@@ -471,7 +471,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               role="group"
               aria-label="Session length"
               className={`inline-flex items-center p-0.5 rounded-xl border ${
-                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+                isDarkMode ? 'heart-inner-well border-slate-800/90' : 'bg-slate-100 border-slate-200'
               }`}
             >
               {DURATION_OPTIONS.map(opt => {
@@ -483,7 +483,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                     onClick={() => onSelectDuration(opt.sec)}
                     disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
                     aria-pressed={active}
-                    className={`px-2 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                    className={`px-2 py-1 text-[11px] rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
                       active
                         ? isDarkMode
                           ? 'bg-slate-800 text-teal-300'
@@ -512,7 +512,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                   ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
                   : 'bg-teal-50 border-teal-400 text-teal-800'
                 : isDarkMode
-                  ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'heart-inner-well border-slate-800 text-slate-400 hover:text-slate-200'
                   : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -536,7 +536,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
           <button
             type="button"
             onClick={onDismissAudioNotice}
-            className="text-[11px] font-mono shrink-0 hover:underline"
+            className="text-[11px] shrink-0 hover:underline"
           >
             Dismiss
           </button>
@@ -558,6 +558,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
           <div className="w-full h-[218px] sm:h-[234px] lg:h-[248px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
@@ -636,8 +637,8 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 />
               </div>
 
-              <div className="relative h-4 text-[10px] font-mono tabular-nums">
-                <span className={`absolute left-0 top-0 ${subtleText}`}>0</span>
+              <div className="relative h-4 text-[10px]">
+                <span className={`absolute left-0 top-0 font-mono tabular-nums ${subtleText}`}>0</span>
                 <span
                   className={`absolute top-0 -translate-x-1/2 font-semibold whitespace-nowrap ${
                     goalMet
@@ -648,16 +649,16 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                   }`}
                   style={{ left: `${goalPct}%` }}
                 >
-                  -{goalDrop} calm zone
+                  <span className="font-mono tabular-nums">-{goalDrop}</span> calm zone
                 </span>
-                <span className={`absolute right-0 top-0 ${subtleText}`}>-30+ bpm</span>
+                <span className={`absolute right-0 top-0 font-mono tabular-nums ${subtleText}`}>-30+ bpm</span>
               </div>
             </div>
           </div>
 
           {isSoundActive && (
             <div
-              className={`pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-mono ${
+              className={`pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] ${
                 isDarkMode ? 'border-slate-800/80 text-teal-300' : 'border-slate-200 text-teal-700'
               }`}
             >
@@ -678,7 +679,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                     Last 4 Breaths
                   </span>
                   <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                    className={`text-[10px] px-1.5 py-0.5 rounded border ${
                       isDarkMode
                         ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
                         : 'border-teal-600/25 bg-teal-50 text-teal-800'
@@ -688,31 +689,36 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs font-mono tabular-nums shrink-0">
-                  <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
+                <div className="flex items-center gap-2 text-xs shrink-0">
+                  <span className={isDarkMode ? 'text-sky-300 font-mono font-semibold tabular-nums' : 'text-sky-700 font-mono font-semibold tabular-nums'}>
                     {shownBreathRate > 0 ? `${shownBreathRate.toFixed(1)} / min` : `${targetCadenceBpm.toFixed(1)} / min`}
                   </span>
                   <span className={subtleText}>·</span>
                   <span className={isDarkMode ? 'text-teal-300 font-semibold' : 'text-teal-700 font-semibold'}>
-                    {gate.hasFreshSignal && beats.length >= 8
-                      ? `${smoothnessPct}% ${smoothnessLabel}`
-                      : 'Warming up'}
+                    {gate.hasFreshSignal && beats.length >= 8 ? (
+                      <>
+                        <span className="font-mono tabular-nums">{smoothnessPct}%</span> {smoothnessLabel}
+                      </>
+                    ) : (
+                      'Warming up'
+                    )}
                   </span>
                 </div>
               </div>
               <p className={`text-[11px] leading-snug ${subtleText}`}>
-                Amber peaks = inhale lift · Green shaded zone = deep calming exhale.
+                Peaks = inhale lift · Shaded zone = deep calming exhale.
               </p>
             </div>
 
             <div className="w-full h-[188px] sm:h-[204px]">
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawCurve}
                 isMinimized={isHidden}
                 isPowered={isPowered}
-                ariaLabel="Last 4 Breaths curve showing live heart waves dipping into the green calm zone"
+                ariaLabel="Last 4 Breaths curve showing live heart waves dipping into the shaded calm zone"
               />
             </div>
           </div>
@@ -738,7 +744,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 </span>
               </div>
 
-              {/* 10 Segmented Sky-to-Teal Reserve Bars */}
+              {/* Ten reserve segments, one color: they are one quantity */}
               <div className="grid grid-cols-10 gap-1.5" role="img" aria-label="Calm reserve gauge">
                 {Array.from({ length: 10 }, (_, idx) => {
                   const lit = idx < filledReserveSegs;
@@ -746,17 +752,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                     <div
                       key={idx}
                       className={`h-6 rounded-md transition-colors duration-300 ${
-                        lit
-                          ? idx >= 6
-                            ? isDarkMode
-                              ? 'bg-teal-400'
-                              : 'bg-teal-600'
-                            : isDarkMode
-                              ? 'bg-sky-400'
-                              : 'bg-sky-600'
-                          : isDarkMode
-                            ? 'bg-slate-800/80'
-                            : 'bg-slate-200'
+                        lit ? (isDarkMode ? 'bg-teal-400' : 'bg-teal-600') : isDarkMode ? 'bg-slate-800/80' : 'bg-slate-200'
                       }`}
                     />
                   );
@@ -818,7 +814,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                   )}
                 </div>
                 <span className={`text-[11px] leading-snug ${subtleText}`}>
-                  Exhales that smoothly reached the green calm zone.
+                  Exhales that smoothly reached the shaded calm zone.
                 </span>
               </div>
             </div>
@@ -830,7 +826,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
       {gameMode === 'SUMMARY' && summary && (
         <div
           className={`rounded-2xl border p-4 flex flex-col gap-3 min-w-0 ${
-            isDarkMode ? 'bg-[#0b1626] border-teal-500/35' : 'bg-teal-50/80 border-teal-300'
+            isDarkMode ? 'heart-bento-card border-teal-500/35' : 'bg-teal-50/80 border-teal-300'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -845,7 +841,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 </span>
               )}
               {summary.demoUnsaved && (
-                <span className={`text-[11px] font-mono font-normal ${subtleText}`}>
+                <span className={`text-[11px] font-normal ${subtleText}`}>
                   · {isSimulating ? 'Demo stream' : isConnected === false ? 'Sensor disconnected' : 'Signal settling'}
                 </span>
               )}
@@ -887,26 +883,26 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
-              <span className={`block font-sans text-[11px] ${subtleText}`}>Avg / Best Drop</span>
-              <span className={headingText}>
+              <span className={`block text-[11px] ${subtleText}`}>Avg / Best Drop</span>
+              <span className={`font-mono tabular-nums ${headingText}`}>
                 -{summary.meanDropBpm.toFixed(1)} / -{summary.maxDropBpm.toFixed(1)} bpm
               </span>
             </div>
             <div>
-              <span className={`block font-sans text-[11px] ${subtleText}`}>Best Streak</span>
-              <span className={headingText}>{summary.bestStreak} breaths</span>
+              <span className={`block text-[11px] ${subtleText}`}>Best Streak</span>
+              <span className={`font-mono tabular-nums ${headingText}`}>{summary.bestStreak} breaths</span>
             </div>
             <div>
-              <span className={`block font-sans text-[11px] ${subtleText}`}>Calm Reserve</span>
-              <span className={headingText}>
+              <span className={`block text-[11px] ${subtleText}`}>Calm Reserve</span>
+              <span className={`font-mono tabular-nums ${headingText}`}>
                 {computeCalmReservePct(summary.meanRmssd, 0, summary.meanRmssd > 0) ?? '--'}%
               </span>
             </div>
             <div>
-              <span className={`block font-sans text-[11px] ${subtleText}`}>Smoothness</span>
-              <span className={headingText}>{summary.meanSmoothness.toFixed(0)}%</span>
+              <span className={`block text-[11px] ${subtleText}`}>Smoothness</span>
+              <span className={`font-mono tabular-nums ${headingText}`}>{summary.meanSmoothness.toFixed(0)}%</span>
             </div>
           </div>
         </div>

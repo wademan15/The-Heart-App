@@ -35,6 +35,7 @@ import {
 } from '../../../services/lensDsp';
 import type { DiagnosticsMetrics } from '../../../types';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 import { useSteadyHeight } from '../../../hooks/useSteadyHeight';
 
 interface LensEmpiricalBentoProps {
@@ -137,13 +138,14 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
   onTrendPointerMove,
   onTrendPointerLeave
 }) => {
+  const chart = useChartColors();
   const trendSummary = useCalmReadout(liveTrendSummary);
   const trendTitle = useSteadyHeight<HTMLDivElement>(hoveredTrendPoint ?? trendSummary);
   const fullHrfReady = quality.calibrated && !usingLegacy;
   const showPas = (v: number, digits = 1) => (quality.calibrated ? v.toFixed(digits) : '--');
   const showFullMetric = (v: number, digits = 1) => (fullHrfReady ? v.toFixed(digits) : '--');
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const cardBg = isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200';
+  const cardBg = isDarkMode ? 'heart-bento-card border-slate-800/80' : 'heart-bento-card border-slate-200';
   const stripBg = isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-slate-50 border-slate-200';
 
   return (
@@ -225,7 +227,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
             ]}
             value={windowMode}
             onChange={onChangeWindowMode}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
           />
         }
@@ -239,7 +241,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
               step={5}
               valueLabel={`${alertGate}%`}
               onChange={onChangeAlertGate}
-              accent="rose"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
             {pacerLinkAvailable && (
@@ -248,7 +250,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
                 onClick={onToggleLinkedPacer}
                 icon={linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
                 label={linkedPacerRunning ? 'Stop Pacer' : 'Pace 6.0/m'}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Link to the single central Breath Pacer at 6.0 breaths/min (42/58) to restore smooth multi-beat RSA waves"
               />
@@ -276,7 +278,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
               disabled={!quality.calibrated && trendCount === 0}
               icon={<Download className="w-3.5 h-3.5" />}
               label="CSV"
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
           </>
@@ -285,12 +287,12 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
 
       {linkedPacerRunning && (
         <div
-          className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0 ${
-            isDarkMode ? 'border-violet-500/35 bg-violet-950/20 text-violet-200' : 'border-violet-300 bg-violet-50 text-violet-900'
+          className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
+            isDarkMode ? 'border-sky-500/35 bg-sky-950/20 text-sky-200' : 'border-sky-300 bg-sky-50 text-sky-900'
           }`}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <Wind size={12} className="shrink-0 text-violet-700 dark:text-violet-400" />
+            <Wind size={12} className="shrink-0 text-sky-700 dark:text-sky-400" />
             <span>
               Unified Breath Pacer Linked
               {linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/min` : ''}
@@ -307,10 +309,10 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
         <div className={`w-full rounded-xl border overflow-hidden flex flex-col min-w-0 ${cardBg}`}>
-          <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
+          <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] min-w-0">
             <span className={subtle}>{LENS_RING_BEATS}-beat HRF ring · inner = dNN · outer = PIP (66.7% tick)</span>
             {hoveredBeatInfo && (
-              <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
+              <span className={`font-mono tabular-nums ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
                 -{hoveredBeatInfo.beatsAgo}b · {hoveredBeatInfo.deltaMs >= 0 ? '+' : ''}
                 {hoveredBeatInfo.deltaMs.toFixed(0)} ms ·{' '}
                 {hoveredBeatInfo.cls === SEG_ALT
@@ -325,6 +327,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           </div>
           <div className="h-48 w-full cursor-crosshair" onPointerMove={onRingPointerMove} onPointerLeave={onRingPointerLeave}>
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawRing}
@@ -333,33 +336,34 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
               ariaLabel="Live 60 fps radial ring of the 72 most recent beat transitions"
             />
           </div>
-          <div className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-mono ${isDarkMode ? 'border-slate-800/70 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm bg-teal-400" aria-hidden="true" />Decel (dNN &gt; 0)</span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm bg-sky-400" aria-hidden="true" />Accel (dNN &lt; 0)</span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm bg-pink-400" aria-hidden="true" />Alternation (PAS)</span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm bg-slate-500" aria-hidden="true" />Flat (dNN = 0)</span>
+          <div className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] ${isDarkMode ? 'border-slate-800/70 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heart }} aria-hidden="true" />Decel (dNN &gt; 0)</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.heartSoft }} aria-hidden="true" />Accel (dNN &lt; 0)</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.attention }} aria-hidden="true" />Alternation (PAS)</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: chart.muted }} aria-hidden="true" />Flat (dNN = 0)</span>
           </div>
         </div>
 
         <div className={`w-full rounded-xl border overflow-hidden flex flex-col min-w-0 ${cardBg}`}>
-          <div ref={trendTitle} className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
+          <div ref={trendTitle} className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] min-w-0">
             <span className={subtle}>
               {hoveredTrendPoint ? (
-                <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
+                <span className={`font-mono tabular-nums ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
                   {new Date(hoveredTrendPoint.t).toLocaleTimeString([], { minute: '2-digit', second: '2-digit' })} · PAS {hoveredTrendPoint.pas.toFixed(1)}% · PIP {hoveredTrendPoint.pip.toFixed(1)}% · PSS {hoveredTrendPoint.pss.toFixed(0)}%
                 </span>
               ) : (
-                `PAS (pink) · PIP (grey) · 30m max · gate dashed${baselinePas !== null ? ' · ref band' : ''}`
+                `PAS (filled) · PIP (thin line) · 30m max · gate dashed${baselinePas !== null ? ' · ref band' : ''}`
               )}
             </span>
             {trendSummary.count >= 2 && !hoveredTrendPoint && (
-              <span className={`tabular-nums shrink-0 ${subtle}`}>
+              <span className={`font-mono tabular-nums shrink-0 ${subtle}`}>
                 {trendSummary.smoothPct}% smooth{trendSummary.direction === 'SMOOTHING' ? ' · smoothing' : trendSummary.direction === 'FRAGMENTING' ? ' · rising' : ''}
               </span>
             )}
           </div>
           <div className="h-48 w-full cursor-crosshair" onPointerMove={onTrendPointerMove} onPointerLeave={onTrendPointerLeave}>
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawTrend}
@@ -368,15 +372,15 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
               ariaLabel="Superfluid PAS and PIP fragmentation trend over time"
             />
           </div>
-          <div className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono ${isDarkMode ? 'border-slate-800/70 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
-            <span>
+          <div className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] ${isDarkMode ? 'border-slate-800/70 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+            <span className={trendSummary.count >= 2 ? 'font-mono tabular-nums' : undefined}>
               {trendSummary.count >= 2
                 ? `Mean ${trendSummary.meanPas.toFixed(1)}% · Range ${trendSummary.minPas.toFixed(0)}-${trendSummary.maxPas.toFixed(0)}%`
                 : '5 s trend sampling · 66.7% white-noise line'}
             </span>
             {activeBaseline && (
               <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
-                {isSessionBaseline ? 'Session ref' : 'Hardware ref'} {activeBaseline.pas.toFixed(1)}%
+                {isSessionBaseline ? 'Session ref' : 'Hardware ref'} <span className="font-mono tabular-nums">{activeBaseline.pas.toFixed(1)}%</span>
               </span>
             )}
           </div>
@@ -399,7 +403,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           unit={fullHrfReady ? '%' : ''}
           provenance={directProvenance}
           sublabel="sign changes (random = 66.7%)"
-          accentColor={isDarkMode ? '#cbd5e1' : '#334155'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -408,7 +412,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           unit={fullHrfReady ? '%' : ''}
           provenance={directProvenance}
           sublabel="segments < 3 beats long"
-          accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -416,27 +420,27 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
           value={showFullMetric(m.ials, 2)}
           provenance={directProvenance}
           sublabel={fullHrfReady ? `mean run ${m.meanRunLength.toFixed(2)} b · ${m.nBeats} NN` : usingLegacy ? 'Requires raw RR stream' : `${m.nBeats}/${LENS_MIN_BEATS} Kamath NN`}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
       </div>
 
-      <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono tabular-nums min-w-0 ${stripBg}`}>
+      <div className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] min-w-0 ${stripBg}`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           <span className={`inline-flex items-center gap-1 font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-            <ShieldCheck size={12} className={quality.sqiGated ? 'text-amber-700 dark:text-amber-500' : quality.artifactWarn ? 'text-violet-700 dark:text-violet-400' : 'text-teal-700 dark:text-teal-500'} />
-            Kamath SQI {quality.hasSignal ? `${snapshot.validEpochPct.toFixed(0)}%` : '--'}
+            <ShieldCheck size={12} className={quality.sqiGated ? 'text-amber-700 dark:text-amber-500' : quality.artifactWarn ? 'text-amber-700 dark:text-amber-400' : 'text-teal-700 dark:text-teal-500'} />
+            Kamath SQI <span className="font-mono tabular-nums">{quality.hasSignal ? `${snapshot.validEpochPct.toFixed(0)}%` : '--'}</span>
           </span>
-          <span className={subtle}>Type A:{snapshot.typeACount} · B:{snapshot.typeBCount} · Spline:{snapshot.splineRepairedCount}</span>
-          {hasChestResp && <span className={isDarkMode ? 'text-sky-300' : 'text-sky-700'}>Chest Resp {chestRespBpm!.toFixed(1)}/min</span>}
+          <span className={`font-mono tabular-nums ${subtle}`}>Type A:{snapshot.typeACount} · B:{snapshot.typeBCount} · Spline:{snapshot.splineRepairedCount}</span>
+          {hasChestResp && <span className={`font-mono tabular-nums ${isDarkMode ? 'text-sky-300' : 'text-sky-700'}`}>Chest Resp {chestRespBpm!.toFixed(1)}/min</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           {fullHrfReady ? (
             <>
-              <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>Runs &gt;=3 {m.runBreakdown.len3PlusPct.toFixed(0)}%</span>
-              <span className={subtle}>Len 2 {m.runBreakdown.len2Pct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-pink-300' : 'text-pink-700'}>Len 1 {m.runBreakdown.len1Pct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+              <span className="font-mono tabular-nums" style={{ color: chart.heartText }}>Runs &gt;=3 {m.runBreakdown.len3PlusPct.toFixed(0)}%</span>
+              <span className={`font-mono tabular-nums ${subtle}`}>Len 2 {m.runBreakdown.len2Pct.toFixed(0)}%</span>
+              <span className="font-mono tabular-nums" style={{ color: chart.attentionText }}>Len 1 {m.runBreakdown.len1Pct.toFixed(0)}%</span>
+              <span className={`font-mono tabular-nums ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                 Order {m.wavefrontOrderPct.toFixed(0)}% ({exploratoryProvenance.toLowerCase()})
               </span>
             </>
@@ -447,7 +451,7 @@ export const LensEmpiricalBento: React.FC<LensEmpiricalBentoProps> = ({
       </div>
 
       {quality.paradoxFlag && (
-        <div role="alert" className={`p-2.5 rounded-lg border text-xs font-mono leading-relaxed break-words ${isDarkMode ? 'border-rose-500/50 bg-rose-500/10 text-rose-300' : 'border-rose-300 bg-rose-50 text-rose-800'}`}>
+        <div role="alert" className={`p-2.5 rounded-lg border text-xs leading-relaxed break-words ${isDarkMode ? 'border-amber-500/50 bg-amber-500/10 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
           {quality.paradoxReason}
         </div>
       )}

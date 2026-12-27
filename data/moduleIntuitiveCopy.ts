@@ -339,7 +339,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
         'Combines a Living Breath-Heart Orb, a labeled Exhale Drop goal bar (-12 goal), your 4-Breath Exhale Curve, and your live Calm Reserve.',
       target: 'Smooth Exhale Drop crossing the -12 goal marker',
       steps: [
-        'Breathe with the orb: it warms and expands on inhale, then settles cool emerald-teal on exhale while showing your high-to-low heart swing.',
+        'Breathe with the orb: it expands as you breathe in and settles as you breathe out, while showing your high-to-low heart swing.',
         'Watch the Exhale Drop bar beneath the orb cross the -12 goal marker as each out-breath dips into the calm floor.',
         'Pick Resonance, Deep Brake, or Steady in the top bar and tap Start to add a gentle progress rim around the orb.'
       ]
@@ -502,7 +502,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
         'Shows positive 0-99% Wave Smoothness, a 72-beat halo ring, and a Genuine Calm Check so you know variability flows smoothly.',
       target: 'High smoothness percentage with Genuine Calm Waves',
       steps: [
-        'Watch the 72-Beat Halo: smooth waves hug the main ring in teal/sky while single-beat flip steps lift outward.',
+        'Watch the 72-Beat Halo: smooth waves hug the main ring while single-beat flip steps lift outward.',
         'Check Avg Wave Length (3+ beats/wave) and Genuine Calm Check to verify restful breath waves.',
         'If waves look choppy, check chest-strap contact first or try slow 6/min nasal breathing.'
       ]
@@ -571,7 +571,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       target: 'Tightly overlapping loops',
       steps: [
         'Switch between Last 8 Loops and Live Ribbon to watch each beat trace its orbit.',
-        'Use Color QRS / T to highlight the main spark versus the recovery hill.',
+        'Use Spark & recovery to highlight the main spark versus the recovery hill.',
         'Save a calm loop at rest so future beats compare against your own baseline.'
       ]
     }

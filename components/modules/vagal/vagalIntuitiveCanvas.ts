@@ -5,6 +5,7 @@
  * Strictly zero DOM/window side effects at import time so Node unit tests import it cleanly.
  */
 
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
 import type { LinkedPacerState } from '../../../services/vagal_dynamicsDsp.ts';
 import { cleanBeats, type LiveBrakeState } from '../vagalDynamicsAnalytics.ts';
@@ -330,7 +331,7 @@ export function buildIntuitiveLiveCoachingLine(params: {
   if (gameMode === 'PLAYING') {
     return {
       tone: 'teal',
-      text: 'Breathe in gently as the orb warms (amber), then exhale slowly (teal) to glide your heart wave into the green calm zone.'
+      text: 'Breathe in gently as the orb expands, then exhale slowly to glide your heart wave into the shaded calm zone.'
     };
   }
   if (!hasFreshSignal || isWarmingUp) {
@@ -348,7 +349,7 @@ export function buildIntuitiveLiveCoachingLine(params: {
   if (dropBpm >= minDropBpm) {
     return {
       tone: 'teal',
-      text: `Your calming brake is engaging (-${Math.round(dropBpm)} bpm on exhale) - lengthen your out-breath gently to dip into the -${Math.round(deepDropBpm)} bpm green calm zone.`
+      text: `Your calming brake is engaging (-${Math.round(dropBpm)} bpm on exhale) - lengthen your out-breath gently to dip into the -${Math.round(deepDropBpm)} bpm shaded calm zone.`
     };
   }
   return {
@@ -549,60 +550,47 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   const orbR = reducedMotion ? baseR : baseR * (0.9 + 0.13 * anim.coreBreath01);
   const crossedDeepGoal = hasFreshSignal && anim.displayDrop >= deepDropBpm;
 
-  const amberCol = isDarkMode ? '#f59e0b' : '#d97706';
-  const tealCol = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const phaseColor = phaseInfo.isExhale ? tealCol : amberCol;
-  const textMain = isDarkMode ? '#f8fafc' : '#0f172a';
-  const textSub = isDarkMode ? '#94a3b8' : '#475569';
+  const c = getChartColors();
+  const phaseColor = phaseInfo.isExhale ? c.heart : c.heartSoft;
+  const phaseTextColor = phaseInfo.isExhale ? c.heartText : c.heartSoftText;
+  const textMain = c.ink;
+  const textSub = c.muted;
 
   // 1. Soft breathing outer halo (zero competing rings or ticks)
   ctx.save();
   const haloR = orbR + (crossedDeepGoal && phaseInfo.isExhale ? 26 : 20);
   const haloGrad = ctx.createRadialGradient(cx, cy, orbR * 0.72, cx, cy, haloR);
-  if (phaseInfo.isExhale) {
-    const glowAlpha = crossedDeepGoal ? (isDarkMode ? 0.28 : 0.2) : isDarkMode ? 0.18 : 0.13;
-    haloGrad.addColorStop(0, `rgba(45,212,191,${glowAlpha})`);
-    haloGrad.addColorStop(1, 'rgba(45,212,191,0)');
-  } else {
-    haloGrad.addColorStop(0, isDarkMode ? 'rgba(245,158,11,0.18)' : 'rgba(217,119,6,0.12)');
-    haloGrad.addColorStop(1, 'rgba(245,158,11,0)');
-  }
+  const glowAlpha = phaseInfo.isExhale
+    ? crossedDeepGoal
+      ? c.isDark ? 0.28 : 0.2
+      : c.isDark ? 0.18 : 0.13
+    : c.isDark ? 0.18 : 0.12;
+  haloGrad.addColorStop(0, fade(phaseColor, glowAlpha));
+  haloGrad.addColorStop(1, fade(phaseColor, 0));
   ctx.beginPath();
   ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
   ctx.fillStyle = haloGrad;
   ctx.fill();
   ctx.restore();
 
-  // 2. Single sculpted Living Breath-Heart Orb
+  // 2. Single sculpted Living Breath-Heart Orb (body from c.surface)
   ctx.save();
-  const orbFill = ctx.createRadialGradient(cx, cy - orbR * 0.28, 6, cx, cy, orbR);
-  if (isDarkMode) {
-    orbFill.addColorStop(
-      0,
-      phaseInfo.isExhale ? 'rgba(20, 66, 70, 0.72)' : 'rgba(72, 50, 20, 0.56)'
-    );
-    orbFill.addColorStop(1, 'rgba(11, 18, 32, 0.96)');
-  } else {
-    orbFill.addColorStop(
-      0,
-      phaseInfo.isExhale ? 'rgba(204, 251, 241, 0.88)' : 'rgba(254, 243, 199, 0.82)'
-    );
-    orbFill.addColorStop(1, 'rgba(255, 255, 255, 0.98)');
-  }
   ctx.beginPath();
   ctx.arc(cx, cy, orbR, 0, Math.PI * 2);
-  ctx.fillStyle = orbFill;
+  ctx.fillStyle = c.surface;
   ctx.fill();
+
+  const orbTint = ctx.createRadialGradient(cx, cy - orbR * 0.28, 6, cx, cy, orbR);
+  orbTint.addColorStop(0, fade(phaseColor, c.isDark ? 0.26 : 0.2));
+  orbTint.addColorStop(1, fade(phaseColor, 0));
+  ctx.fillStyle = orbTint;
+  ctx.fill();
+
   ctx.lineWidth = 1.75;
-  ctx.strokeStyle = phaseInfo.isExhale
-    ? isDarkMode
-      ? crossedDeepGoal
-        ? 'rgba(45,212,191,0.68)'
-        : 'rgba(45,212,191,0.42)'
-      : 'rgba(13,148,136,0.44)'
-    : isDarkMode
-      ? 'rgba(245,158,11,0.45)'
-      : 'rgba(217,119,6,0.42)';
+  ctx.strokeStyle = fade(
+    phaseColor,
+    phaseInfo.isExhale && crossedDeepGoal ? 0.68 : 0.45
+  );
   ctx.stroke();
   ctx.restore();
 
@@ -625,7 +613,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
 
     ctx.save();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
+    ctx.strokeStyle = c.track;
     ctx.beginPath();
     ctx.arc(cx, cy, sweepR, 0, Math.PI * 2);
     ctx.stroke();
@@ -633,7 +621,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
     const endAngle = startAngle + phaseFrac * Math.PI * 2;
     ctx.lineCap = 'round';
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = phaseColor;
+    ctx.strokeStyle = c.breath;
     ctx.beginPath();
     ctx.arc(cx, cy, sweepR, startAngle, endAngle);
     ctx.stroke();
@@ -642,10 +630,10 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
     const dy = cy + Math.sin(endAngle) * sweepR;
     ctx.beginPath();
     ctx.arc(dx, dy, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkMode ? '#f8fafc' : '#ffffff';
+    ctx.fillStyle = c.surface;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = phaseColor;
+    ctx.strokeStyle = c.breath;
     ctx.stroke();
     ctx.restore();
   }
@@ -665,7 +653,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
             : 'Inhaling';
 
   ctx.save();
-  ctx.font = '600 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 12, 'body', 600);
   const topLabelW = ctx.measureText(topLabel).width;
   const heartR = 6.2 + anim.beatPulse * (reducedMotion ? 0 : 2.3);
   const gap = 8;
@@ -674,27 +662,22 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   const labelX = cx - groupHalf + heartR * 1.4 + gap;
   const topY = cy - 34;
 
-  const heartColor = isDarkMode ? '#fb7185' : '#e11d48';
-  drawHeartGlyph(ctx, heartX, topY, heartR, hasFreshSignal ? heartColor : textSub);
+  drawHeartGlyph(ctx, heartX, topY, heartR, hasFreshSignal ? c.heart : textSub);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = signalNoisy
-    ? amberCol
+    ? c.attentionText
     : isSignalStale
       ? textSub
-      : phaseInfo.isExhale
-        ? isDarkMode
-          ? '#5eead4'
-          : '#0f766e'
-        : amberCol;
+      : phaseTextColor;
   ctx.fillText(topLabel, labelX, topY + 0.5);
 
   // Line 2 (Center): Bold live heart rate + bpm unit
   const hrStr = hasFreshSignal && shownHr !== null ? `${shownHr}` : '--';
-  ctx.font = '700 36px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 36, 'number', 700);
   const hrW = ctx.measureText(hrStr).width;
-  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 12, 'number', 600);
   const unitW = ctx.measureText('bpm').width;
   const centerGroupW = hrW + 5 + unitW;
   const hrX = cx - centerGroupW * 0.5;
@@ -702,11 +685,11 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = textMain;
-  ctx.font = '700 36px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 36, 'number', 700);
   ctx.fillText(hrStr, hrX, cy + 12);
 
   ctx.fillStyle = textSub;
-  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 12, 'number', 600);
   ctx.fillText('bpm', hrX + hrW + 5, cy + 12);
 
   // Line 3 (Bottom): Concrete Peak -> Low swing so drop has instant meaning
@@ -715,7 +698,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = textSub;
-  ctx.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  setChartFont(ctx, 12, 'number', 600);
   ctx.fillText(swingText, cx, cy + 38);
   ctx.restore();
 }
@@ -862,10 +845,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
 
   ctx.clearRect(0, 0, width, height);
 
-  const muted = isDarkMode ? '#94a3b8' : '#64748b';
-  const amberCol = isDarkMode ? '#f59e0b' : '#d97706';
-  const skyCol = isDarkMode ? '#38bdf8' : '#0284c7';
-  const tealCol = isDarkMode ? '#2dd4bf' : '#0d9488';
+  const c = getChartColors();
 
   const padL = 34;
   const padR = 12;
@@ -876,8 +856,8 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   const baseY = padT + plotH;
 
   if (!hasFreshSignal || beats.length < 6) {
-    ctx.fillStyle = muted;
-    ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Warming up your 4-breath wave...', width * 0.5, height * 0.5);
@@ -952,18 +932,17 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
 
   // 1. Shaded target catch floor zone + dashed line
   ctx.save();
-  const floorAlpha = (isDarkMode ? 0.08 : 0.09) + anim.floorPulse * 0.09;
   drawRoundedRectPath(ctx, padL, floorY, width - padL - padR, baseY - floorY, 8);
-  ctx.fillStyle = isDarkMode
-    ? `rgba(45,212,191,${floorAlpha.toFixed(3)})`
-    : `rgba(13,148,136,${floorAlpha.toFixed(3)})`;
+  ctx.fillStyle = c.zoneFill;
   ctx.fill();
+  if (anim.floorPulse > 0.01) {
+    ctx.fillStyle = fade(c.heart, anim.floorPulse * 0.08);
+    ctx.fill();
+  }
 
   ctx.setLineDash([5, 5]);
   ctx.lineWidth = 1.25;
-  ctx.strokeStyle = isDarkMode
-    ? `rgba(45,212,191,${(0.45 + anim.floorPulse * 0.4).toFixed(2)})`
-    : `rgba(13,148,136,${(0.5 + anim.floorPulse * 0.35).toFixed(2)})`;
+  ctx.strokeStyle = c.neutral;
   ctx.beginPath();
   ctx.moveTo(padL + 2, floorY);
   ctx.lineTo(width - padR, floorY);
@@ -1004,7 +983,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
       ctx.save();
       ctx.setLineDash([3, 4]);
       ctx.lineWidth = 1.5;
-      ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.34)' : 'rgba(100,116,139,0.38)';
+      ctx.strokeStyle = fade(c.breath, 0.55);
       ctx.beginPath();
       const steps = 16;
       for (let s = 0; s <= steps; s++) {
@@ -1034,16 +1013,10 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
     }
   }
 
-  // 3. Soft thermal fill & spline stroke (Amber inhale crests -> Sky mid -> Teal exhale brake troughs)
-  const thermalGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-  thermalGrad.addColorStop(0, amberCol);
-  thermalGrad.addColorStop(clamp((floorY - padT) / plotH * 0.72, 0.15, 0.75), skyCol);
-  thermalGrad.addColorStop(1, tealCol);
-
+  // 3. Soft area fill & single-hue heart-rate wave
   const areaGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-  areaGrad.addColorStop(0, isDarkMode ? 'rgba(245,158,11,0.12)' : 'rgba(217,119,6,0.10)');
-  areaGrad.addColorStop(0.55, isDarkMode ? 'rgba(56,189,248,0.10)' : 'rgba(2,132,199,0.08)');
-  areaGrad.addColorStop(1, isDarkMode ? 'rgba(45,212,191,0.16)' : 'rgba(13,148,136,0.12)');
+  areaGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.22 : 0.16));
+  areaGrad.addColorStop(1, fade(c.heart, 0));
 
   ctx.beginPath();
   ctx.moveTo(anim.xsBuf[0], baseY);
@@ -1058,7 +1031,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = thermalGrad;
+  ctx.strokeStyle = c.heart;
   ctx.stroke();
 
   // Leading NOW cursor dot
@@ -1066,21 +1039,15 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   const headY = anim.ysBuf[visibleCount - 1];
   ctx.beginPath();
   ctx.arc(headX, headY, 8.5, 0, Math.PI * 2);
-  ctx.fillStyle = headY >= floorY
-    ? isDarkMode
-      ? 'rgba(45,212,191,0.28)'
-      : 'rgba(13,148,136,0.22)'
-    : isDarkMode
-      ? 'rgba(245,158,11,0.25)'
-      : 'rgba(217,119,6,0.20)';
+  ctx.fillStyle = fade(c.heart, c.isDark ? 0.26 : 0.2);
   ctx.fill();
 
   ctx.beginPath();
   ctx.arc(headX, headY, 4, 0, Math.PI * 2);
-  ctx.fillStyle = isDarkMode ? '#f8fafc' : '#ffffff';
+  ctx.fillStyle = c.surface;
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = headY >= floorY ? tealCol : amberCol;
+  ctx.strokeStyle = c.heart;
   ctx.stroke();
   ctx.restore();
 
@@ -1094,7 +1061,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 600);
 
     for (const drop of recentDrops) {
       const beatsFromTail = cleanLen - 1 - drop.troughIdx;
@@ -1113,27 +1080,13 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
       lastBadgeRightX = pillLeft + pillW + 6;
 
       drawRoundedRectPath(ctx, pillLeft, by - pillH * 0.5, pillW, pillH, 8.5);
-      ctx.fillStyle = drop.isDeep
-        ? isDarkMode
-          ? 'rgba(13, 46, 52, 0.92)'
-          : 'rgba(204, 251, 241, 0.96)'
-        : isDarkMode
-          ? 'rgba(15, 23, 42, 0.88)'
-          : 'rgba(241, 245, 249, 0.95)';
+      ctx.fillStyle = c.tipBg;
       ctx.fill();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = drop.isDeep
-        ? tealCol
-        : isDarkMode
-          ? 'rgba(148,163,184,0.35)'
-          : 'rgba(100,116,139,0.35)';
+      ctx.strokeStyle = drop.isDeep ? c.heart : c.tipBorder;
       ctx.stroke();
 
-      ctx.fillStyle = drop.isDeep
-        ? isDarkMode
-          ? '#5eead4'
-          : '#0f766e'
-        : muted;
+      ctx.fillStyle = drop.isDeep ? c.heartText : c.muted;
       ctx.fillText(`-${Math.round(drop.dropBpm)}`, bx, by + 0.5);
     }
     ctx.restore();
@@ -1141,17 +1094,18 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
 
   // 5. Left axis peak/trough ticks & quiet FLOOR label in bottom-left clear space
   ctx.save();
-  ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = muted;
+  setChartFont(ctx, 10, 'number', 600);
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText(`${Math.round(maxHr)}`, padL - 6, padT);
   ctx.textBaseline = 'bottom';
   ctx.fillText(`${Math.round(minHr)}`, padL - 6, baseY);
 
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillStyle = isDarkMode ? '#5eead4' : '#0f766e';
+  ctx.fillStyle = c.zoneText;
   ctx.fillText(`CALM ZONE (-${Math.round(deepDropBpm)})`, padL + 8, baseY - 6);
   ctx.restore();
 }

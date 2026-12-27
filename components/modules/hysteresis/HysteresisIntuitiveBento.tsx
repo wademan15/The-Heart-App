@@ -30,6 +30,8 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { fade } from '../../../services/chartColors';
+import { instrumentJourney } from '../../../services/instrumentJourney';
 import {
   buildHysteresisIntuitiveCoachingLine,
   computeBounceBackPct,
@@ -181,7 +183,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
       width,
       height,
       ...orbRef.current,
-      elapsed
+      elapsed,
+      atGoal: instrumentJourney.isAtGoal('hysteresis')
     });
   }, []);
 
@@ -191,8 +194,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
           label: 'Start Cool-down',
           icon: <TrendingDown size={12} />,
           cls: isDarkMode
-            ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/50'
-            : 'border-emerald-500 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+            ? 'border-teal-500/60 bg-teal-950/50 text-teal-200 hover:bg-teal-900/50'
+            : 'border-teal-500 bg-teal-50 text-teal-900 hover:bg-teal-100'
         }
       : phase === 'RECOVERY'
         ? {
@@ -239,8 +242,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
                 className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
                   linkedPacerRunning
                     ? isDarkMode
-                      ? 'border-violet-500/50 bg-violet-950/40 text-violet-200'
-                      : 'border-violet-400 bg-violet-50 text-violet-800'
+                      ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
+                      : 'border-sky-400 bg-sky-50 text-sky-800'
                     : `${s.innerSurface} ${s.headingText}`
                 }`}
               >
@@ -260,8 +263,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
               className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1 ${
                 showArrows
                   ? isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                    : 'border-teal-400 bg-teal-50 text-teal-800'
                   : `${s.innerSurface} ${s.subtleText}`
               }`}
             >
@@ -312,7 +315,7 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
                 className="text-[11px] font-semibold px-2 py-0.5 rounded-full border"
                 style={{
                   color: elasticityColor,
-                  borderColor: `${elasticityColor}44`
+                  borderColor: fade(elasticityColor, 0.27)
                 }}
               >
                 {bounceBackPct}%
@@ -323,6 +326,7 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
         >
           <div className="w-full h-[196px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawOrb}
@@ -356,17 +360,18 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
         {/* Right Stage: Effort & Recovery Loop + Twin Tiles */}
         <IntuitiveBentoCard
           title="Effort & recovery loop"
-          caption="Amber climbs during effort; teal curves back toward calm as you settle"
+          caption="The outgoing side climbs during effort; the return side curves back toward calm as you settle"
           isDarkMode={isDarkMode}
         >
           <div
             onMouseMove={onCanvasPointerMove}
             onMouseLeave={onCanvasPointerLeave}
             className={`w-full h-[212px] rounded-xl border overflow-hidden cursor-crosshair ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawLoop}
@@ -473,8 +478,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
                             className={`p-1 rounded ${
                               ghostId === ep.id
                                 ? isDarkMode
-                                  ? 'text-violet-400'
-                                  : 'text-violet-700'
+                                  ? 'text-cyan-400'
+                                  : 'text-cyan-700'
                                 : s.subtleText
                             }`}
                             aria-pressed={ghostId === ep.id}
@@ -485,7 +490,7 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
                             type="button"
                             onClick={() => onDeleteEpisode(ep.id, ep.persisted)}
                             title="Delete"
-                            className={`p-1 rounded ${s.subtleText} hover:text-rose-400`}
+                            className={`p-1 rounded ${s.subtleText} hover:text-amber-400`}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -505,8 +510,8 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
                   className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
                     confirmClear
                       ? isDarkMode
-                        ? 'border-rose-500/60 text-rose-300 bg-rose-950/35'
-                        : 'border-rose-400 text-rose-800 bg-rose-50'
+                        ? 'border-amber-500/60 text-amber-300 bg-amber-950/35'
+                        : 'border-amber-400 text-amber-800 bg-amber-50'
                       : `${s.innerSurface} ${s.subtleText}`
                   }`}
                 >

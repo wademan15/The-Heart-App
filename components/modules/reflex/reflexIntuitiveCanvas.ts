@@ -4,6 +4,7 @@
  */
 import type { CanvasDrawContext } from '../../shared/CanvasStage';
 import { breathSessionBridge } from '../../../services/breathSessionBridge.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type ReflexStepId =
   | 'deep_breath'
@@ -336,72 +337,52 @@ export function drawReflexActionCoachCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   hasLiveSignal,
+  sqiGated,
   running,
   durationSec,
   elapsedSec,
   subPhase,
   bpm,
-  elapsed
+  elapsed: _elapsed
 }: ReflexActionCoachCanvasInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.5;
   const baseR = Math.max(42, Math.min(width, height) * 0.35);
 
-  const track = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const textStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const textMuted = isDarkMode ? '#94a3b8' : '#475569';
-
-  const toneColor =
-    subPhase.tone === 'teal'
-      ? isDarkMode
-        ? '#2dd4bf'
-        : '#0d9488'
-      : subPhase.tone === 'amber'
-        ? isDarkMode
-          ? '#fbbf24'
-          : '#d97706'
-        : subPhase.tone === 'sky'
-          ? isDarkMode
-            ? '#38bdf8'
-            : '#0284c7'
-          : isDarkMode
-            ? '#94a3b8'
-            : '#64748b';
-
-  // Expanding breath/cue aura
-  if (hasLiveSignal) {
-    const breathScale =
-      subPhase.breathExpandFrac != null
-        ? 0.65 + subPhase.breathExpandFrac * 0.55
-        : running
-          ? 0.88 + Math.sin(elapsed * 2.4) * 0.08
-          : 0.78;
-    const auraR = baseR * breathScale * 1.15;
-    const aura = ctx.createRadialGradient(cx, cy, 6, cx, cy, auraR);
-    aura.addColorStop(
-      0,
-      subPhase.tone === 'amber'
-        ? isDarkMode
-          ? 'rgba(251,191,36,0.20)'
-          : 'rgba(217,119,6,0.14)'
-        : isDarkMode
-          ? 'rgba(45,212,191,0.18)'
-          : 'rgba(13,148,136,0.12)'
-    );
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  const isAmberFix =
+    subPhase.tone === 'amber' &&
+    /\b(stop|fix|adjust|strap|noisy|check)\b/i.test(`${subPhase.headline} ${subPhase.subline}`);
+  const toneColor = sqiGated
+    ? c.attention
+    : subPhase.tone === 'teal'
+      ? c.heart
+      : subPhase.tone === 'sky'
+        ? c.breath
+        : subPhase.tone === 'amber'
+          ? isAmberFix
+            ? c.attention
+            : c.heartSoft
+          : c.muted;
+  const toneTextColor = sqiGated
+    ? c.attentionText
+    : subPhase.tone === 'teal'
+      ? c.heartText
+      : subPhase.tone === 'sky'
+        ? c.breathText
+        : subPhase.tone === 'amber'
+          ? isAmberFix
+            ? c.attentionText
+            : c.heartSoftText
+          : c.muted;
 
   // Outer timer ring
   const startA = -Math.PI / 2;
-  ctx.strokeStyle = track;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
@@ -418,12 +399,12 @@ export function drawReflexActionCoachCanvas({
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = textStrong;
-  ctx.font = '700 20px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 20, 'body', 700);
   ctx.fillText(hasLiveSignal ? subPhase.headline : 'No Signal', cx, cy - 2);
 
-  ctx.fillStyle = running ? toneColor : textMuted;
-  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = running ? toneTextColor : c.muted;
+  setChartFont(ctx, 12, running || (hasLiveSignal && bpm > 0) ? 'number' : 'body', 600);
   const remainingTotal = Math.max(0, Math.ceil(durationSec - elapsedSec));
   ctx.fillText(
     running
@@ -441,7 +422,7 @@ export function drawReflexResponseCurveCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   running,
   durationSec,
   points,
@@ -451,6 +432,7 @@ export function drawReflexResponseCurveCanvas({
 }: ReflexResponseCurveCanvasInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padL = 34;
   const padR = 12;
   const padT = 18;
@@ -458,13 +440,7 @@ export function drawReflexResponseCurveCanvas({
   const w = Math.max(24, width - padL - padR);
   const h = Math.max(24, height - padT - padB);
 
-  const grid = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
-  const lineCol = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const fillTop = isDarkMode ? 'rgba(45,212,191,0.22)' : 'rgba(13,148,136,0.15)';
-  const markerCol = isDarkMode ? 'rgba(251,191,36,0.55)' : 'rgba(217,119,6,0.55)';
-
-  ctx.strokeStyle = grid;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   ctx.strokeRect(padL, padT, w, h);
 
@@ -479,7 +455,7 @@ export function drawReflexResponseCurveCanvas({
     const mx = padL + (cueS / Math.max(1, durationSec)) * w;
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = markerCol;
+    ctx.strokeStyle = c.neutral;
     ctx.beginPath();
     ctx.moveTo(mx, padT);
     ctx.lineTo(mx, padT + h);
@@ -487,14 +463,15 @@ export function drawReflexResponseCurveCanvas({
     ctx.restore();
   }
 
-  ctx.font = '10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = muted;
+  setChartFont(ctx, 10, 'number', 500);
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'left';
   ctx.fillText('0s', padL, height - 4);
   ctx.textAlign = 'right';
   ctx.fillText(`${durationSec}s`, padL + w, height - 4);
 
   if (points.length < 2) {
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       running
@@ -521,15 +498,16 @@ export function drawReflexResponseCurveCanvas({
   const mapX = (tSec: number) => padL + (Math.max(0, Math.min(durationSec, tSec)) / Math.max(1, durationSec)) * w;
   const mapY = (hr: number) => padT + h - ((Math.max(lo, Math.min(hi, hr)) - lo) / (hi - lo)) * h;
 
-  ctx.fillStyle = muted;
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'right';
   ctx.fillText(`${Math.round(hi)}`, padL - 4, padT + 9);
   ctx.fillText(`${Math.round(lo)}`, padL - 4, padT + h);
   ctx.textAlign = 'left';
 
   const grad = ctx.createLinearGradient(0, padT, 0, padT + h);
-  grad.addColorStop(0, fillTop);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  grad.addColorStop(0, fade(c.heart, c.isDark ? 0.22 : 0.15));
+  grad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   ctx.moveTo(mapX(points[0].tSec), padT + h);
   for (const pt of points) ctx.lineTo(mapX(pt.tSec), mapY(pt.hrBpm));
@@ -538,7 +516,7 @@ export function drawReflexResponseCurveCanvas({
   ctx.fillStyle = grad;
   ctx.fill();
 
-  ctx.strokeStyle = lineCol;
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2.2;
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -551,12 +529,12 @@ export function drawReflexResponseCurveCanvas({
   ctx.stroke();
 
   const head = points[points.length - 1];
-  ctx.fillStyle = lineCol;
+  ctx.fillStyle = c.heart;
   ctx.beginPath();
   ctx.arc(mapX(head.tSec), mapY(head.hrBpm), 3.4, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = lineCol;
+  setChartFont(ctx, 10, 'number', 600);
+  ctx.fillStyle = c.heartText;
   ctx.fillText(calm('speed', `Heart speed · ${Math.round(head.hrBpm)} bpm`), padL + 4, padT + 12);
 }

@@ -139,5 +139,5 @@ test('buildIntuitiveLiveCoachingLine emits plain-English guidance across all liv
   assert.match(buildIntuitiveLiveCoachingLine(base).text, /barely slowing on exhale/i);
   assert.match(buildIntuitiveLiveCoachingLine({ ...base, dropBpm: 8 }).text, /calming brake is engaging/i);
   assert.match(buildIntuitiveLiveCoachingLine({ ...base, dropBpm: 24 }).text, /Strong calming reflex/i);
-  assert.match(buildIntuitiveLiveCoachingLine({ ...base, gameMode: 'PLAYING' }).text, /green calm zone/i);
+  assert.match(buildIntuitiveLiveCoachingLine({ ...base, gameMode: 'PLAYING' }).text, /shaded calm zone/i);
 });

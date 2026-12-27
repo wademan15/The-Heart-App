@@ -32,6 +32,8 @@ import {
 import { DRILL_CONFIGS, DRILL_ORDER, type DrillId, type GameMode } from './waveSurferEngine';
 import type { IntuitiveRoundSummary } from './VagalIntuitiveBento';
 import { CalmText } from '../../shared/CalmText';
+import { useChartColors } from '../../../hooks/useChartColors';
+import { fade } from '../../../services/chartColors';
 
 const DURATION_OPTIONS = [
   { sec: 60, label: '1m' },
@@ -163,14 +165,15 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
   onDismissAudioNotice
 }) => {
   const { t } = useLens();
+  const chart = useChartColors();
   const [methodsOpen, setMethodsOpen] = useState(false);
 
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const headingText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const cardSurface = isDarkMode
-    ? 'bg-[#0b1220]/95 border-slate-800/85'
-    : 'bg-white border-slate-200/95 shadow-xs';
-  const canvasBox = isDarkMode ? 'bg-[#070b14] border-slate-800/80' : 'bg-slate-50 border-slate-200';
+    ? 'heart-bento-card border-slate-800/85'
+    : 'heart-bento-card border-slate-200/95 shadow-xs';
+  const canvasBox = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
 
   const directProvenance = gate.liveProvenance;
   const satRatio = bivariateAutonomic?.ready ? bivariateAutonomic.vagalSaturationRatio : 0;
@@ -257,7 +260,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
           }`}
         >
           <span>{audioNotice}</span>
-          <button type="button" onClick={onDismissAudioNotice} className="text-[11px] font-mono hover:underline">
+          <button type="button" onClick={onDismissAudioNotice} className="text-[11px] hover:underline">
             Dismiss
           </button>
         </div>
@@ -290,11 +293,11 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,420px)_1fr] gap-3.5 min-w-0">
         {/* Left Bento Card: Bauer PRSA Instrument (Always Open) */}
         <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 min-w-0 ${cardSurface}`}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px]">
             <span className={`font-semibold ${headingText}`}>
               {t('Calming Brake Curve', 'Bauer PRSA · Phase-Rectified RR', 'Phase-Rectified Ventral DC / AC')}
             </span>
-            <span className={`tabular-nums text-[10px] ${subtle}`}>
+            <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
               <CalmText>
                 {prsaStage === 'CALIBRATING'
                   ? `${anchors}/${PRSA_PROVISIONAL_ANCHORS} anchors (~${estPrsaSecLeft}s)`
@@ -305,6 +308,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
           <div className={`w-full h-[184px] sm:h-[198px] rounded-xl border overflow-hidden ${canvasBox}`}>
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawPrsa}
@@ -316,10 +320,10 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
           <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums ${subtle}`}>
             <div className="flex items-center gap-3">
-              <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>
+              <span style={{ color: chart.heartText }}>
                 -- DC {prsaReady ? `${dc.toFixed(1)} ms` : hasPreliminaryDc ? `~${dc.toFixed(1)} ms` : '--'}
               </span>
-              <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+              <span style={{ color: chart.heartSoftText }}>
                 - - AC {prsaReady ? `${ac.toFixed(1)} ms` : '--'}
               </span>
             </div>
@@ -328,7 +332,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
           {/* Context-Aware Bauer Resting vs Paced Calibration Gauge */}
           <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-500/15">
-            <div className={`flex flex-wrap items-baseline justify-between gap-2 text-[10px] font-mono ${subtle}`}>
+            <div className={`flex flex-wrap items-baseline justify-between gap-2 text-[10px] ${subtle}`}>
               <span>
                 {usePacedDcScale
                   ? t(
@@ -342,7 +346,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
                       'Bauer Resting Thresholds (0-12 ms)'
                     )}
               </span>
-              <span className={`font-semibold tabular-nums ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+              <span className={`${prsaReady || hasPreliminaryDc ? 'font-mono tabular-nums' : ''} font-semibold ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                 {prsaReady ? `${dc.toFixed(1)} ms` : hasPreliminaryDc ? `est. ${dc.toFixed(1)} ms` : 'Calibrating'}
               </span>
             </div>
@@ -351,16 +355,16 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               <div className={`relative h-2 rounded-full overflow-hidden flex ${isDarkMode ? 'bg-slate-900/90' : 'bg-slate-200/80'}`}>
                 {usePacedDcScale ? (
                   <>
-                    <div style={{ width: `${(4.5 / dcScaleMax) * 100}%`, background: 'rgba(224,122,138,0.42)' }} />
-                    <div style={{ width: `${(20.5 / dcScaleMax) * 100}%`, background: 'rgba(217,178,106,0.42)' }} />
-                    <div style={{ width: `${(35 / dcScaleMax) * 100}%`, background: 'rgba(56,189,248,0.36)' }} />
-                    <div style={{ flex: 1, background: 'rgba(45,212,191,0.44)' }} />
+                    <div style={{ width: `${(4.5 / dcScaleMax) * 100}%`, background: fade(chart.attention, 0.42) }} />
+                    <div style={{ width: `${(20.5 / dcScaleMax) * 100}%`, background: fade(chart.heartSoft, 0.42) }} />
+                    <div style={{ width: `${(35 / dcScaleMax) * 100}%`, background: fade(chart.breath, 0.36) }} />
+                    <div style={{ flex: 1, background: fade(chart.heart, 0.44) }} />
                   </>
                 ) : (
                   <>
-                    <div style={{ width: `${(2.5 / 12) * 100}%`, background: 'rgba(224,122,138,0.45)' }} />
-                    <div style={{ width: `${(2.0 / 12) * 100}%`, background: 'rgba(217,178,106,0.45)' }} />
-                    <div style={{ flex: 1, background: 'rgba(45,212,191,0.42)' }} />
+                    <div style={{ width: `${(2.5 / 12) * 100}%`, background: fade(chart.attention, 0.45) }} />
+                    <div style={{ width: `${(2.0 / 12) * 100}%`, background: fade(chart.heartSoft, 0.45) }} />
+                    <div style={{ flex: 1, background: fade(chart.heart, 0.42) }} />
                   </>
                 )}
 
@@ -396,14 +400,14 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
             </div>
 
             {usePacedDcScale ? (
-              <div className={`flex flex-wrap justify-between gap-2 text-[9.5px] font-mono tabular-nums ${subtle}`}>
+              <div className={`flex flex-wrap justify-between gap-2 text-[10px] font-mono tabular-nums ${subtle}`}>
                 <span>4.5 rest</span>
                 <span>25 mod</span>
                 <span>60 strong</span>
                 <span>{dcScaleMax} ms</span>
               </div>
             ) : (
-              <div className={`flex flex-wrap justify-between gap-2 text-[9.5px] font-mono tabular-nums ${subtle}`}>
+              <div className={`flex flex-wrap justify-between gap-2 text-[10px] font-mono tabular-nums ${subtle}`}>
                 <span>0-2.5 low</span>
                 <span>2.5-4.5 mod</span>
                 <span>4.5-12 healthy</span>
@@ -414,7 +418,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
         {/* Right Bento Card: Clinical Beat-to-Beat RR / BPM Tachogram */}
         <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 min-w-0 ${cardSurface}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 text-[11px] font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 text-[11px]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
               <span className={`font-semibold ${headingText}`}>
                 {t('Heart Rate Wave', 'Beat-to-Beat Tachogram & RSA', 'Sinoatrial RR Tachogram & Carrier')}
@@ -430,7 +434,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums shrink-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums shrink-0">
               <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
                 <CalmText>
                   {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} br/m` : `Target ${targetCadenceBpm.toFixed(1)} br/m`}
@@ -445,7 +449,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               {lastZoneLockPct !== null && isLinkedPacerActive && (
                 <>
                   <span className={subtle}>·</span>
-                  <span className={isDarkMode ? 'text-violet-300' : 'text-violet-700'}>{lastZoneLockPct}% lock</span>
+                  <span className={isDarkMode ? 'text-sky-300' : 'text-sky-700'}>{lastZoneLockPct}% lock</span>
                 </>
               )}
             </div>
@@ -453,6 +457,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
           <div className={`w-full h-[240px] sm:h-[264px] rounded-xl border overflow-hidden ${canvasBox}`}>
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawTachogram}
@@ -462,8 +467,8 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
             />
           </div>
 
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtle}`}>
-            <span>
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtle}`}>
+            <span className="font-mono tabular-nums">
               <CalmText>
                 {`Now ${gate.hasFreshSignal && liveBrake.currentHr > 0 ? `${Math.round(liveBrake.currentHr)} bpm` : '--'}${
                   gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
@@ -487,7 +492,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
           unit="ms"
           sublabel={prsaReady ? `${anchors} anchors · ${prsaStage.toLowerCase()}` : `needs ${PRSA_PROVISIONAL_ANCHORS} anchors`}
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -496,7 +501,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
           unit="ms"
           sublabel={t('heart speed-up pull (< 0)', 'sympathetic pull (normally < 0)', 'acceleratory capacity (< 0)')}
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#d9b26a' : '#b45309'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -511,7 +516,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
                 : 'beat-to-beat flexibility'
           }
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -524,7 +529,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               : 'awaiting first breath cycle'
           }
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
+          accentColor={chart.breathText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -533,7 +538,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
           unit="%"
           sublabel={t('calm reserve vs beat spacing', 'RMSSD / mean RR', 'CV-normalized vagal reserve')}
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#8fa6d8' : '#3b5998'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -546,7 +551,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               : `needs ${RSA_MIN_CYCLES_FOR_SLOPE} breaths`
           }
           provenance="MODEL"
-          accentColor={isDarkMode ? '#a78bcf' : '#6d28d9'}
+          accentColor={chart.breathText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -559,7 +564,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               : 'calibrating · needs ~60 beats'
           }
           provenance="MODEL"
-          accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
+          accentColor={chart.heartText}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -572,7 +577,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               : 'calibrating · needs ~60 beats'
           }
           provenance="EXPLORATORY"
-          accentColor={isDarkMode ? '#a78bcf' : '#6d28d9'}
+          accentColor={chart.heartSoftText}
           isDarkMode={isDarkMode}
         />
       </div>
@@ -586,7 +591,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
         return (
           <div
             className={`rounded-2xl border p-4 flex flex-col gap-3 min-w-0 ${
-              isDarkMode ? 'bg-[#0b1626] border-teal-500/35' : 'bg-teal-50/75 border-teal-300'
+              isDarkMode ? 'heart-bento-card border-teal-500/35' : 'bg-teal-50/75 border-teal-300'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -596,7 +601,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
                   · {summary.durationSec}s · ~{summary.approxBeats} beats
                 </span>
                 {summary.demoUnsaved && (
-                  <span className={`text-[11px] font-mono font-normal ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                  <span className={`text-[11px] font-normal ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
                     · {isSimulating ? 'Simulated (not persisted)' : isConnected === false ? 'Disconnected (not persisted)' : 'SQI gated'}
                   </span>
                 )}
@@ -658,37 +663,37 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono tabular-nums pt-2 border-t border-slate-500/15">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs pt-2 border-t border-slate-500/15">
               <div className="min-w-0">
-                <span className={`block font-sans text-[11px] ${subtle}`}>Avg / Peak Drop</span>
-                <span className={headingText}>
+                <span className={`block text-[11px] ${subtle}`}>Avg / Peak Drop</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>
                   -{summary.meanDropBpm.toFixed(1)} / -{summary.maxDropBpm.toFixed(1)} bpm
                 </span>
-                {dropDelta && <span className={`block text-[10px] ${subtle}`}>{dropDelta} vs last</span>}
+                {dropDelta && <span className={`block text-[10px] font-mono tabular-nums ${subtle}`}>{dropDelta} vs last</span>}
               </div>
               <div className="min-w-0">
-                <span className={`block font-sans text-[11px] ${subtle}`}>Protocol DC / AC</span>
-                <span className={headingText}>
+                <span className={`block text-[11px] ${subtle}`}>Protocol DC / AC</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>
                   {summary.meanDc !== null ? `${summary.meanDc.toFixed(1)}` : '--'} /{' '}
                   {summary.meanAc !== null ? `${summary.meanAc.toFixed(1)} ms` : '--'}
                 </span>
               </div>
               <div className="min-w-0">
-                <span className={`block font-sans text-[11px] ${subtle}`}>Mean RMSSD</span>
-                <span className={headingText}>{summary.meanRmssd > 0 ? `${summary.meanRmssd.toFixed(0)} ms` : '--'}</span>
-                {rmssdDelta && <span className={`block text-[10px] ${subtle}`}>{rmssdDelta} vs last</span>}
+                <span className={`block text-[11px] ${subtle}`}>Mean RMSSD</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>{summary.meanRmssd > 0 ? `${summary.meanRmssd.toFixed(0)} ms` : '--'}</span>
+                {rmssdDelta && <span className={`block text-[10px] font-mono tabular-nums ${subtle}`}>{rmssdDelta} vs last</span>}
               </div>
               <div className="min-w-0">
-                <span className={`block font-sans text-[11px] ${subtle}`}>Mean RSA Depth</span>
-                <span className={headingText}>{summary.meanRsaMs > 0 ? `${summary.meanRsaMs.toFixed(0)} ms` : '--'}</span>
+                <span className={`block text-[11px] ${subtle}`}>Mean RSA Depth</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>{summary.meanRsaMs > 0 ? `${summary.meanRsaMs.toFixed(0)} ms` : '--'}</span>
               </div>
               <div className="min-w-0">
-                <span className={`block font-sans text-[11px] ${subtle}`}>Smoothness · Lock</span>
-                <span className={headingText}>
+                <span className={`block text-[11px] ${subtle}`}>Smoothness · Lock</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>
                   {summary.meanSmoothness.toFixed(0)}% ·{' '}
                   {summary.meanZoneLockPct !== null ? `${Math.round(summary.meanZoneLockPct)}%` : 'unpaced'}
                 </span>
-                {smoothDelta && <span className={`block text-[10px] ${subtle}`}>{smoothDelta} vs last</span>}
+                {smoothDelta && <span className={`block text-[10px] font-mono tabular-nums ${subtle}`}>{smoothDelta} vs last</span>}
               </div>
             </div>
           </div>
@@ -703,7 +708,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
           role="tablist"
           aria-label="Select vagal brake protocol"
           className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
-            isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+            isDarkMode ? 'heart-inner-well border-slate-800/90' : 'bg-slate-100 border-slate-200'
           }`}
         >
           {DRILL_ORDER.map(dId => {
@@ -734,8 +739,8 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
-              isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+            className={`inline-flex items-center rounded-xl border text-xs ${
+              isDarkMode ? 'heart-inner-well border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
             }`}
           >
             <button
@@ -753,7 +758,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               title={customCadenceBpm !== null ? 'Click to reset to protocol default pace' : 'Target cadence'}
               className="px-1.5 text-[11px] whitespace-nowrap"
             >
-              {targetCadenceBpm.toFixed(1)} <span className={subtle}>br/m</span>
+              <span className="font-mono tabular-nums">{targetCadenceBpm.toFixed(1)}</span> <span className={subtle}>br/m</span>
             </button>
             <button
               type="button"
@@ -770,7 +775,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
             role="group"
             aria-label="Protocol duration"
             className={`inline-flex items-center p-0.5 rounded-xl border ${
-              isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+              isDarkMode ? 'heart-inner-well border-slate-800/90' : 'bg-slate-100 border-slate-200'
             }`}
           >
             {DURATION_OPTIONS.map(opt => {
@@ -782,7 +787,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
                   onClick={() => onSelectDuration(opt.sec)}
                   disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
                   aria-pressed={active}
-                  className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                  className={`px-2.5 py-1 text-[11px] rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
                     active
                       ? isDarkMode
                         ? 'bg-slate-800 text-teal-300'
@@ -812,10 +817,10 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
               isLinkedPacerActive
                 ? isDarkMode
-                  ? 'bg-violet-500/15 border-violet-500/45 text-violet-200'
-                  : 'bg-violet-50 border-violet-400 text-violet-800'
+                  ? 'bg-sky-500/15 border-sky-500/45 text-sky-200'
+                  : 'bg-sky-50 border-sky-400 text-sky-800'
                 : isDarkMode
-                  ? 'bg-[#070d18] border-slate-800 text-slate-300 hover:text-white'
+                  ? 'heart-inner-well border-slate-800 text-slate-300 hover:text-white'
                   : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900'
             }`}
           >
@@ -834,7 +839,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
                   ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
                   : 'bg-teal-50 border-teal-400 text-teal-800'
                 : isDarkMode
-                  ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'heart-inner-well border-slate-800 text-slate-400 hover:text-slate-200'
                   : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -846,10 +851,10 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
             <button
               type="button"
               onClick={onStopDrill}
-              className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
+              className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
                 isDarkMode
-                  ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
-                  : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
+                  ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-amber-400/60'
+                  : 'border-teal-500 bg-white text-teal-900 hover:border-amber-500'
               }`}
             >
               <span
@@ -861,14 +866,14 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
               />
               <Square size={11} fill="currentColor" className="relative z-10" />
               <span className="relative z-10">
-                {minsLeft}:{secsLeft} · Finish
+                <span className="font-mono tabular-nums">{minsLeft}:{secsLeft}</span> · Finish
               </span>
             </button>
           ) : gameMode === 'COUNTDOWN' ? (
             <button
               type="button"
               onClick={onStopDrill}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
                 isDarkMode
                   ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
                   : 'border-amber-400 bg-amber-50 text-amber-900'
@@ -893,7 +898,7 @@ export const VagalEmpiricalBento: React.FC<VagalEmpiricalBentoProps> = ({
       {/* Collapsible Methods, Equations & Citations Footer */}
       <div
         className={`rounded-xl border transition-colors min-w-0 ${
-          isDarkMode ? 'bg-[#080d16] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'heart-bento-card border-slate-800/80' : 'bg-slate-50 border-slate-200'
         }`}
       >
         <button

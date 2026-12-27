@@ -470,7 +470,7 @@ export const StrataIntuitiveBento: React.FC<StrataIntuitiveBentoProps> = ({
               ) : (
                 <IntuitiveBentoCard
                   title="Live 4-Layer Heartbeat Separation"
-                  caption="Tap any layer pill above to spotlight that wave and soften the others."
+                  caption="Pick one layer below to bring it forward and soften the others."
                   isDarkMode={isDarkMode}
                 >
                   <div className={`w-full h-[212px] sm:h-[228px] rounded-xl border overflow-hidden ${innerSurface}`}>

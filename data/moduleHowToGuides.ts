@@ -373,7 +373,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     sensorNote: 'Continuous RR Interval Stream',
     accentColor: '#10b981',
     steps: [
-      'Inspect Bauer PRSA DC (teals) vs AC (amber) side-by-side with the beat-to-beat RR/BPM tachogram and per-breath deceleration drops.',
+      'Inspect Bauer PRSA DC (solid) vs AC (dashed) side-by-side with the beat-to-beat RR/BPM tachogram and per-breath deceleration drops.',
       'Toggle Pacer or start a timed 1m/2m/5m protocol in the bottom dock to overlay unified exhale corridors onto live RSA cycles.',
       'Compare RMSSD against Kiviniemi V_index when high tonic vagal saturation compresses beat-to-beat differences.'
     ]
@@ -382,7 +382,7 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
   vagal_age: {
     summary:
       'Compares your resting RMSSD and autonomic variability against age-stratified population norms to estimate functional vagal bio-age.',
-    target: 'Green Rejuvenation Zone (Above Age Median)',
+    target: 'Rejuvenation Zone (Above Age Median)',
     sensorNote: 'Resting Seated Baseline (≥ 2 min)',
     accentColor: '#10b981',
     steps: [

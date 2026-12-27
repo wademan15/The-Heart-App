@@ -29,6 +29,7 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { fade } from '../../../services/chartColors';
 import {
   buildVagalAgeIntuitiveCoachingLine,
   computePeerComparisonPct,
@@ -233,7 +234,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
     view === 'NORMS'
       ? 'Solid dot = saved reading · hollow ring = right now · shading = typical range for your age'
       : view === 'TREND'
-        ? 'Solid = morning · hollow = other time · teal line = weekly average · shading = usual range'
+        ? 'Solid = morning · hollow = other time · curve = weekly average · shading = usual range'
         : 'Last 60 seconds of live calm recovery · dashed line = typical for your age';
 
   const barLabel = capture
@@ -284,8 +285,8 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
                 onClick={onCancelCapture}
                 className={`h-8 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 ${
                   isDarkMode
-                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
-                    : 'border-rose-400 bg-rose-50 text-rose-800'
+                    ? 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+                    : 'border-amber-400 bg-amber-50 text-amber-800'
                 }`}
               >
                 <Square size={11} /> Stop
@@ -395,8 +396,8 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
             className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
               captureChime && !isMasterMuted
                 ? isDarkMode
-                  ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                  : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                  ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                  : 'border-teal-400 bg-teal-50 text-teal-800'
                 : `${s.innerSurface} ${s.subtleText}`
             }`}
           >
@@ -457,7 +458,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
                 className="text-[11px] font-semibold px-2 py-0.5 rounded-full border"
                 style={{
                   color: statusColor,
-                  borderColor: `${statusColor}44`
+                  borderColor: fade(statusColor, 0.27)
                 }}
               >
                 {ageStr} yrs
@@ -468,6 +469,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[196px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawHero}
@@ -508,12 +510,13 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
         >
           <div
             className={`w-full h-[204px] rounded-xl border overflow-hidden cursor-crosshair ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
             onPointerMove={onChartPointerMove}
             onPointerLeave={onChartPointerLeave}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={onDrawMainChart}
@@ -611,8 +614,8 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
                         }}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                           isDarkMode
-                            ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
-                            : 'border-rose-400 bg-rose-50 text-rose-800'
+                            ? 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+                            : 'border-amber-400 bg-amber-50 text-amber-800'
                         }`}
                       >
                         <Trash2 size={11} /> Yes, clear all
@@ -666,7 +669,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
                           type="button"
                           onClick={() => onDeleteLogEntry(entry.id)}
                           className={`p-1 rounded ${
-                            isDarkMode ? 'text-slate-500 hover:text-rose-400' : 'text-slate-400 hover:text-rose-600'
+                            isDarkMode ? 'text-slate-500 hover:text-amber-400' : 'text-slate-400 hover:text-amber-600'
                           }`}
                           aria-label="Delete reading"
                         >

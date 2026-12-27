@@ -56,6 +56,8 @@ import {
   getPersonalResonanceProfile,
   subscribePersonalResonanceProfile
 } from '../../services/resonanceProfileStore';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 
 interface NeuroCapacitanceModuleProps {
@@ -116,49 +118,6 @@ interface NeuroCapacitanceModuleProps {
 }
 
 const RECHARGE_INHALE_FRAC = 0.4; // 40% inhale / 60% extended exhale for vagal rebound
-
-const NEURO_PALETTE = {
-  dark: {
-    high: '#2dd4bf',
-    mid: '#fbbf24',
-    low: '#f43f5e',
-    mutedArc: 'rgba(148, 163, 184, 0.16)',
-    warmupArc: '#38bdf8',
-    sqiArc: '#f59e0b',
-    tick: 'rgba(148, 163, 184, 0.32)',
-    grid: 'rgba(148, 163, 184, 0.12)',
-    bandStroke: 'rgba(148, 163, 184, 0.42)',
-    bandFill: 'rgba(148, 163, 184, 0.11)',
-    gateStroke: 'rgba(248, 250, 252, 0.78)',
-    gateDash: 'rgba(248, 250, 252, 0.32)',
-    anchor: '#fbbf24',
-    textStrong: '#f8fafc',
-    textDim: '#94a3b8',
-    probeBg: 'rgba(15, 23, 42, 0.94)',
-    probeBorder: 'rgba(148, 163, 184, 0.42)',
-    tipCore: '#ffffff'
-  },
-  light: {
-    high: '#0d9488',
-    mid: '#d97706',
-    low: '#e11d48',
-    mutedArc: 'rgba(15, 23, 42, 0.11)',
-    warmupArc: '#0284c7',
-    sqiArc: '#d97706',
-    tick: 'rgba(15, 23, 42, 0.25)',
-    grid: 'rgba(15, 23, 42, 0.09)',
-    bandStroke: 'rgba(71, 85, 105, 0.36)',
-    bandFill: 'rgba(71, 85, 105, 0.09)',
-    gateStroke: 'rgba(15, 23, 42, 0.78)',
-    gateDash: 'rgba(15, 23, 42, 0.30)',
-    anchor: '#d97706',
-    textStrong: '#0f172a',
-    textDim: '#475569',
-    probeBg: 'rgba(255, 255, 255, 0.96)',
-    probeBorder: 'rgba(100, 116, 139, 0.42)',
-    tipCore: '#ffffff'
-  }
-} as const;
 
 const LENS_COPY: Record<
   'INTUITIVE' | 'CLASSICAL',
@@ -239,12 +198,6 @@ function fmtSecAgo(sec: number): string {
   return `-${m}m ${String(rem).padStart(2, '0')}s`;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!m) return `rgba(148, 163, 184, ${alpha})`;
-  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha.toFixed(3)})`;
-}
-
 export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   id,
   index,
@@ -284,10 +237,10 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
   const copy = LENS_COPY[lens];
-  const pal = isDarkMode ? NEURO_PALETTE.dark : NEURO_PALETTE.light;
 
   const isRealHardware = canPersistHardware(isConnected, isSimulating);
   const isSimulatingRef = useRef(isSimulating);
@@ -942,16 +895,14 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   const cap = calibrating ? 0 : clamp(index01 ?? 0, 0, 100);
   const tier: NeuroTier = classifyCapacitanceTier(cap, reserveGate);
   const accentColor = isOffline
-    ? '#64748b'
+    ? chart.muted
     : quality.sqiGated
-      ? pal.sqiArc
+      ? chart.attention
       : calibrating
-        ? pal.warmupArc
-        : tier === 'HIGH'
-          ? pal.high
-          : tier === 'MID'
-            ? pal.mid
-            : pal.low;
+        ? chart.muted
+        : tier === 'LOW'
+          ? chart.attention
+          : chart.heart;
 
   const loadLabel = isOffline
     ? lens === 'INTUITIVE'
@@ -996,7 +947,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   // ─── 60 FPS Fluid Gauge + Monotone Spline Trace Canvas ─────────────────
   const drawRef = useRef({
     cap,
-    accentColor,
+    tier,
     reserveGate,
     baselineAnchor,
     isDarkMode,
@@ -1005,7 +956,6 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     sqiGated: quality.sqiGated,
     warmupPct: quality.warmupPct,
     baselineBand,
-    pal,
     caption: copy.canvasCaption,
     warmupCaption: copy.canvasWarmup,
     sqiCaption: copy.canvasSqi,
@@ -1014,7 +964,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   });
   drawRef.current = {
     cap,
-    accentColor,
+    tier,
     reserveGate,
     baselineAnchor,
     isDarkMode,
@@ -1023,7 +973,6 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     sqiGated: quality.sqiGated,
     warmupPct: quality.warmupPct,
     baselineBand,
-    pal,
     caption: copy.canvasCaption,
     warmupCaption: copy.canvasWarmup,
     sqiCaption: copy.canvasSqi,
@@ -1048,10 +997,23 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     traceHoverRelRef.current = null;
   }, []);
 
-  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const d = drawRef.current;
-    const p = d.pal;
+    const c = getChartColors();
     ctx.clearRect(0, 0, width, height);
+
+    const activeCol =
+      d.isOffline || d.calibrating
+        ? c.muted
+        : d.sqiGated || d.tier === 'LOW'
+          ? c.attention
+          : c.heart;
+    const activeTextCol =
+      d.isOffline || d.calibrating
+        ? c.muted
+        : d.sqiGated || d.tier === 'LOW'
+          ? c.attentionText
+          : c.heartText;
 
     const safeDt = clamp(safeNum(dt, 0.016), 0.001, 0.1);
     displayCapRef.current = glide(displayCapRef.current, d.calibrating ? 0 : d.cap, 2.6, safeDt);
@@ -1078,22 +1040,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     const radius = clamp(Math.min(width * 0.29, (gaugeBottom - 22) * 0.86), 30, 86);
     const angleOf = (val: number) => Math.PI + Math.PI * (clamp(val, 0, 100) / 100);
 
-    // Subtle radial charge aura when active
-    if (!d.isOffline && !d.calibrating) {
-      const auraR = radius * 1.28;
-      const aura = ctx.createRadialGradient(cx, cy - radius * 0.2, radius * 0.15, cx, cy, auraR);
-      const auraAlpha = d.isDarkMode ? 0.14 : 0.10;
-      aura.addColorStop(0, hexToRgba(d.accentColor, auraAlpha * (0.4 + 0.6 * (shown / 100))));
-      aura.addColorStop(1, hexToRgba(d.accentColor, 0));
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(cx, cy, auraR, Math.PI, Math.PI * 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-
     // Inner graduation ticks (0, 25, 50, 75, 100)
-    ctx.strokeStyle = p.tick;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     for (let t = 0; t <= 100; t += 25) {
       const a = angleOf(t);
@@ -1109,7 +1057,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2);
-    ctx.strokeStyle = p.mutedArc;
+    ctx.strokeStyle = c.track;
     ctx.lineWidth = 10;
     ctx.stroke();
 
@@ -1124,7 +1072,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       if (hi - lo > 0.8) {
         ctx.beginPath();
         ctx.arc(cx, cy, radius + 11, angleOf(lo), angleOf(hi));
-        ctx.strokeStyle = p.bandStroke;
+        ctx.strokeStyle = c.neutral;
         ctx.lineWidth = 3.5;
         ctx.stroke();
       }
@@ -1135,25 +1083,19 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       if (d.calibrating && shownWarmup > 0.5) {
         ctx.beginPath();
         ctx.arc(cx, cy, radius, Math.PI, angleOf(shownWarmup));
-        ctx.strokeStyle = d.sqiGated ? p.sqiArc : p.warmupArc;
+        ctx.strokeStyle = d.sqiGated ? c.attention : c.muted;
         ctx.lineWidth = 6;
         ctx.stroke();
       } else if (!d.calibrating && shown > 0.5) {
         const endA = angleOf(shown);
+        const gaugeArcCol = d.sqiGated
+          ? c.attention
+          : d.tier === 'LOW'
+            ? c.attention
+            : c.heart;
         const arcGrad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
-        arcGrad.addColorStop(0, hexToRgba(d.accentColor, 0.58));
-        arcGrad.addColorStop(1, d.accentColor);
-
-        ctx.save();
-        ctx.strokeStyle = d.accentColor;
-        ctx.shadowColor = d.accentColor;
-        ctx.shadowBlur = d.isDarkMode ? 10 : 5;
-        ctx.globalAlpha = d.isDarkMode ? 0.35 : 0.22;
-        ctx.lineWidth = 12;
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, Math.PI, endA);
-        ctx.stroke();
-        ctx.restore();
+        arcGrad.addColorStop(0, fade(gaugeArcCol, 0.58));
+        arcGrad.addColorStop(1, gaugeArcCol);
 
         ctx.beginPath();
         ctx.arc(cx, cy, radius, Math.PI, endA);
@@ -1161,15 +1103,10 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         ctx.lineWidth = 10;
         ctx.stroke();
 
-        // Luminous leading bead at arc tip
+        // Crisp leading bead at arc tip
         const tx = cx + Math.cos(endA) * radius;
         const ty = cy + Math.sin(endA) * radius;
-        const pulse = d.sqiGated ? 0 : Math.sin(elapsed * 3.2) * 1.1;
-        ctx.fillStyle = hexToRgba(d.accentColor, 0.3);
-        ctx.beginPath();
-        ctx.arc(tx, ty, 6.2 + pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = p.tipCore;
+        ctx.fillStyle = c.surface;
         ctx.beginPath();
         ctx.arc(tx, ty, 2.7, 0, Math.PI * 2);
         ctx.fill();
@@ -1186,22 +1123,22 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       ctx.lineTo(cx + Math.cos(a) * (radius + len), cy + Math.sin(a) * (radius + len));
       ctx.stroke();
     };
-    drawNotch(d.reserveGate, p.gateStroke, 2, 8);
+    drawNotch(d.reserveGate, c.neutral, 2, 8);
     if (d.baselineAnchor !== null) {
-      drawNotch(d.baselineAnchor, p.anchor, 2.5, 10);
+      drawNotch(d.baselineAnchor, c.neutral, 2.5, 10);
     }
 
     // Scale labels
     ctx.lineCap = 'butt';
-    ctx.fillStyle = p.textDim;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'center';
     ctx.fillText('0', cx - radius, cy + 13);
     ctx.fillText('100', cx + radius, cy + 13);
 
     // Center value readout
-    ctx.fillStyle = p.textStrong;
-    ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 26, 'number', 700);
     const centerText = d.isOffline
       ? '--'
       : d.calibrating
@@ -1210,8 +1147,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     // The arc glides; the number says where it is going instead of counting through every step
     ctx.fillText(calm('center', centerText), cx, cy - 16);
 
-    ctx.fillStyle = d.isOffline ? p.textDim : d.accentColor;
-    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = activeTextCol;
+    setChartFont(ctx, 10, 'body', 600);
     const subCaption = d.isOffline
       ? d.offlineCaption
       : d.sqiGated
@@ -1232,7 +1169,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     const yOf = (val: number) => bottom - (clamp(val, 0, 100) / 100) * plotH;
 
     // Frame & horizontal guide lines
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.strokeRect(left, top, plotW, plotH);
     for (const g of [25, 50, 75]) {
@@ -1251,14 +1188,14 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     ) {
       const yHi = yOf(displayBandMeanRef.current + displayBandSdRef.current);
       const yLo = yOf(displayBandMeanRef.current - displayBandSdRef.current);
-      ctx.fillStyle = p.bandFill;
+      ctx.fillStyle = c.zoneFill;
       ctx.fillRect(left + 1, yHi, plotW - 2, Math.max(1, yLo - yHi));
     }
 
     // Dashed Gate threshold line
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = p.gateDash;
+    ctx.strokeStyle = fade(c.neutral, 0.55);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(left, yOf(d.reserveGate));
@@ -1267,7 +1204,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
 
     // Dashed Anchor line
     if (d.baselineAnchor !== null) {
-      ctx.strokeStyle = hexToRgba(p.anchor, 0.55);
+      ctx.strokeStyle = c.neutral;
       ctx.beginPath();
       ctx.moveTo(left, yOf(d.baselineAnchor));
       ctx.lineTo(right, yOf(d.baselineAnchor));
@@ -1291,8 +1228,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
 
       // Soft vertical area fill under spline
       const fillGrad = ctx.createLinearGradient(0, top, 0, bottom);
-      fillGrad.addColorStop(0, hexToRgba(d.accentColor, d.isDarkMode ? 0.24 : 0.16));
-      fillGrad.addColorStop(1, hexToRgba(d.accentColor, 0.01));
+      fillGrad.addColorStop(0, fade(activeCol, c.isDark ? 0.24 : 0.16));
+      fillGrad.addColorStop(1, fade(activeCol, 0));
       ctx.beginPath();
       ctx.moveTo(xs[0], bottom);
       traceMonotoneSpline(ctx, xs, ys, n, true);
@@ -1304,7 +1241,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       // Crisp spline stroke
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, ys, n);
-      ctx.strokeStyle = d.accentColor;
+      ctx.strokeStyle = activeCol;
       ctx.lineWidth = 1.9;
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -1312,12 +1249,11 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       // Live head bead at right edge
       const headX = xs[n - 1];
       const headY = ys[n - 1];
-      const tipPulse = d.sqiGated ? 0 : Math.sin(elapsed * 3.2) * 0.9;
-      ctx.fillStyle = hexToRgba(d.accentColor, 0.28);
+      ctx.fillStyle = fade(activeCol, 0.28);
       ctx.beginPath();
-      ctx.arc(headX, headY, 4.8 + tipPulse, 0, Math.PI * 2);
+      ctx.arc(headX, headY, 4.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = d.accentColor;
+      ctx.fillStyle = activeCol;
       ctx.beginPath();
       ctx.arc(headX, headY, 2.3, 0, Math.PI * 2);
       ctx.fill();
@@ -1333,7 +1269,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           const hy = yOf(hit.value);
           ctx.save();
           ctx.setLineDash([2, 2]);
-          ctx.strokeStyle = p.textDim;
+          ctx.strokeStyle = c.cursor;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(hx, top);
@@ -1341,29 +1277,29 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           ctx.stroke();
           ctx.setLineDash([]);
 
-          ctx.fillStyle = d.accentColor;
+          ctx.fillStyle = activeCol;
           ctx.beginPath();
           ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
           ctx.fill();
 
           const probeLabel = `${fmtSecAgo(hit.secAgo)} | ${Math.round(hit.value)}/100`;
-          ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          setChartFont(ctx, 10, 'number', 600);
           const tw = ctx.measureText(probeLabel).width + 12;
           const bx = clamp(hx + 8, left + 2, right - tw - 2);
           const by = top + 3;
-          ctx.fillStyle = p.probeBg;
-          ctx.strokeStyle = p.probeBorder;
+          ctx.fillStyle = c.tipBg;
+          ctx.strokeStyle = c.tipBorder;
           ctx.fillRect(bx, by, tw, 17);
           ctx.strokeRect(bx, by, tw, 17);
-          ctx.fillStyle = p.textStrong;
+          ctx.fillStyle = c.ink;
           ctx.textAlign = 'left';
           ctx.fillText(probeLabel, bx + 6, by + 12);
           ctx.restore();
         }
       }
     } else {
-      ctx.fillStyle = p.textDim;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       fillWrappedCentered(
         ctx,
         d.isOffline
@@ -1380,8 +1316,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     }
 
     // Time axis labels
-    ctx.fillStyle = p.textDim;
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'left';
     ctx.fillText(d.plain ? '5 min ago' : '-5 min', left + 4, top + 11);
     ctx.textAlign = 'right';
@@ -1499,7 +1435,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                 ? `${quality.warmupPct}`
                 : Math.round(cap)
           }
-          unit={isOffline ? '' : calibrating ? '% cal' : '/100'}
+          unit={isOffline ? '' : calibrating ? (isIntuitive ? '% ready' : '% cal') : '/100'}
           accentColor={accentColor}
         />
       }

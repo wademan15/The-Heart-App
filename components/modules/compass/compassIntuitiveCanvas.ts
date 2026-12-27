@@ -6,6 +6,7 @@
  */
 
 import { fillWrappedCentered } from '../../../services/canvasText.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
 import type { AutonomicState, AutonomicThresholds, PersonalBaseline } from '../../../hooks/usePolyvagalLogic.ts';
 import {
@@ -358,14 +359,18 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     physics.breathGlow = glide(physics.breathGlow, linkedPacer.volume01, 7.5, dt);
   }
 
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const sky = isDarkMode ? '#38bdf8' : '#0284c7';
-  const amber = isDarkMode ? '#fbbf24' : '#d97706';
-  const rose = isDarkMode ? '#fb7185' : '#e11d48';
-  const muted = isDarkMode ? '#94a3b8' : '#475569';
-  const borderCol = isDarkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.16)';
-  const dividerCol = isDarkMode ? 'rgba(148,163,184,0.26)' : 'rgba(15,23,42,0.20)';
-  const puckRing = isDarkMode ? '#f8fafc' : '#ffffff';
+  const c = getChartColors();
+  const calmCol = c.heart;
+  const calmTextCol = c.heartText;
+  const driveCol = c.heartSoft;
+  const driveTextCol = c.heartSoftText;
+  const attentionCol = c.attention;
+  const attentionTextCol = c.attentionText;
+  const lowToneCol = c.neutral;
+  const muted = c.muted;
+  const borderCol = c.gridStrong;
+  const dividerCol = c.gridStrong;
+  const puckRing = c.surface;
 
   const drawQuadrant = (
     x: number,
@@ -374,18 +379,17 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     h: number,
     label: string,
     col: string,
+    textCol: string,
     active: boolean,
     alignRight: boolean,
     top: boolean
   ) => {
     ctx.save();
-    ctx.fillStyle = `${col}${active ? (isDarkMode ? '22' : '1d') : isDarkMode ? '0b' : '0c'}`;
+    ctx.fillStyle = fade(col, active ? 0.12 : 0.05);
     ctx.fillRect(x, y, w, h);
     if (w >= 64 && h >= 24) {
-      ctx.font = active
-        ? '700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif'
-        : '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = active ? col : muted;
+      setChartFont(ctx, active ? 11 : 10, 'body', active ? 700 : 600);
+      ctx.fillStyle = active ? textCol : muted;
       ctx.globalAlpha = active ? 1 : 0.78;
       ctx.textAlign = alignRight ? 'right' : 'left';
       // Beside the middle line: a strong or a faint brake puts the dot at the outer edge
@@ -409,17 +413,17 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
       const breathR = 13 + physics.breathGlow * 10;
       ctx.beginPath();
       ctx.arc(cx, cy, breathR, 0, Math.PI * 2);
-      ctx.strokeStyle = linkedPacer.isExhale ? teal : sky;
-      ctx.globalAlpha = 0.36;
+      ctx.strokeStyle = c.breath;
+      ctx.globalAlpha = 0.42;
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.globalAlpha = dimmed ? 0.58 : 1;
     }
 
-    const haloR = 12 + (isFrozen ? 0 : 1.6 * Math.sin(elapsed * 2.5));
+    const haloR = 12;
     ctx.beginPath();
     ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
-    ctx.fillStyle = `${color}33`;
+    ctx.fillStyle = fade(color, 0.2);
     ctx.fill();
 
     if (pendingRatio > 0.02 && pendingCol) {
@@ -444,10 +448,10 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     const midX = padL + plotW * 0.5;
     const midY = padT + plotH * 0.5;
 
-    drawQuadrant(padL, padT, midX - padL, midY - padT, 'Calm & Restorative', teal, bivState === 'RECIPROCAL_VAGAL', false, true);
-    drawQuadrant(midX, padT, right - midX, midY - padT, 'Brake + Gas', sky, bivState === 'COACTIVATION', true, true);
-    drawQuadrant(padL, midY, midX - padL, bottom - midY, 'Low Tone', rose, bivState === 'COINHIBITION', false, false);
-    drawQuadrant(midX, midY, right - midX, bottom - midY, 'Revved Up', amber, bivState === 'RECIPROCAL_SYMPATHETIC', true, false);
+    drawQuadrant(padL, padT, midX - padL, midY - padT, 'Calm & Restorative', calmCol, calmTextCol, bivState === 'RECIPROCAL_VAGAL', false, true);
+    drawQuadrant(midX, padT, right - midX, midY - padT, 'Brake + Gas', driveCol, driveTextCol, bivState === 'COACTIVATION', true, true);
+    drawQuadrant(padL, midY, midX - padL, bottom - midY, 'Low Tone', lowToneCol, lowToneCol, bivState === 'COINHIBITION', false, false);
+    drawQuadrant(midX, midY, right - midX, bottom - midY, 'Revved Up', attentionCol, attentionTextCol, bivState === 'RECIPROCAL_SYMPATHETIC', true, false);
 
     ctx.strokeStyle = borderCol;
     ctx.lineWidth = 1;
@@ -465,24 +469,24 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
 
     const qColor =
       bivState === 'RECIPROCAL_VAGAL'
-        ? teal
+        ? calmCol
         : bivState === 'COACTIVATION'
-          ? sky
+          ? driveCol
           : bivState === 'RECIPROCAL_SYMPATHETIC'
-            ? amber
+            ? attentionCol
             : bivState === 'COINHIBITION'
-              ? rose
+              ? lowToneCol
               : muted;
 
     const pendingCol =
       bivPending === 'RECIPROCAL_VAGAL'
-        ? teal
+        ? calmCol
         : bivPending === 'COACTIVATION'
-          ? sky
+          ? driveCol
           : bivPending === 'RECIPROCAL_SYMPATHETIC'
-            ? amber
+            ? attentionCol
             : bivPending === 'COINHIBITION'
-              ? rose
+              ? lowToneCol
               : null;
 
     if (berntsonReady && hasRawSignal) {
@@ -514,7 +518,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     } else {
       physics.bInit = false;
       ctx.fillStyle = muted;
-      ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      setChartFont(ctx, 12, 'body', 500);
       ctx.textAlign = 'center';
       fillWrappedCentered(
         ctx,
@@ -528,7 +532,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     }
 
     ctx.fillStyle = muted;
-    ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    setChartFont(ctx, 10, 'body', 600);
     ctx.textAlign = 'center';
     ctx.fillText('More Energy / Stress Drive ->', padL + plotW * 0.5, height - 6);
     ctx.save();
@@ -545,10 +549,10 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
   const fastY = padT + normRmssdY(thresholds.rmssdSplit) * plotH;
   const slowY = padT + normRmssdY(thresholds.rmssdLow) * plotH;
 
-  drawQuadrant(padL, padT, midX - padL, slowY - padT, 'Calm & Connected', teal, classicState === 'VENTRAL', false, true);
-  drawQuadrant(midX, padT, right - midX, fastY - padT, 'Energized & Steady', sky, classicState === 'PLAY', true, true);
-  drawQuadrant(padL, slowY, midX - padL, bottom - slowY, 'Low Battery', rose, classicState === 'DORSAL', false, false);
-  drawQuadrant(midX, fastY, right - midX, bottom - fastY, 'Revved Up', amber, classicState === 'SYMPATHETIC', true, false);
+  drawQuadrant(padL, padT, midX - padL, slowY - padT, 'Calm & Connected', calmCol, calmTextCol, classicState === 'VENTRAL', false, true);
+  drawQuadrant(midX, padT, right - midX, fastY - padT, 'Energized & Steady', driveCol, driveTextCol, classicState === 'PLAY', true, true);
+  drawQuadrant(padL, slowY, midX - padL, bottom - slowY, 'Low Battery', lowToneCol, lowToneCol, classicState === 'DORSAL', false, false);
+  drawQuadrant(midX, fastY, right - midX, bottom - fastY, 'Revved Up', attentionCol, attentionTextCol, classicState === 'SYMPATHETIC', true, false);
 
   ctx.strokeStyle = borderCol;
   ctx.lineWidth = 1;
@@ -584,15 +588,15 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     );
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = isDarkMode ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.4)';
-    ctx.fillStyle = isDarkMode ? 'rgba(226,232,240,0.06)' : 'rgba(15,23,42,0.04)';
+    ctx.strokeStyle = c.neutral;
+    ctx.fillStyle = fade(c.neutral, 0.06);
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = '600 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = muted;
+    setChartFont(ctx, 10, 'body', 600);
+    ctx.fillStyle = c.ink;
     ctx.textAlign = 'center';
     ctx.fillText('Your Normal', cx, Math.max(padT + 12, cy - ry - 4));
     ctx.restore();
@@ -600,23 +604,23 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
 
   const cCol =
     classicState === 'VENTRAL'
-      ? teal
+      ? calmCol
       : classicState === 'PLAY'
-        ? sky
+        ? driveCol
         : classicState === 'SYMPATHETIC'
-          ? amber
+          ? attentionCol
           : classicState === 'DORSAL'
-            ? rose
+            ? lowToneCol
             : muted;
   const pCol =
     classicPending === 'VENTRAL'
-      ? teal
+      ? calmCol
       : classicPending === 'PLAY'
-        ? sky
+        ? driveCol
         : classicPending === 'SYMPATHETIC'
-          ? amber
+          ? attentionCol
           : classicPending === 'DORSAL'
-            ? rose
+            ? lowToneCol
             : null;
 
   if (hasRawSignal && smoothBpm > 0) {
@@ -649,14 +653,14 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
     );
     if (isWarmingUpClassic) {
       ctx.fillStyle = muted;
-      ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+      setChartFont(ctx, 10, 'body', 600);
       ctx.textAlign = 'right';
       ctx.fillText(`Settling (${Math.max(1, warmupLeftSec)}s)`, right - 8, padT + 14);
     }
   } else {
     physics.init = false;
     ctx.fillStyle = muted;
-    ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     fillWrappedCentered(
       ctx,
@@ -668,7 +672,7 @@ export function drawIntuitiveCompassCanvas(p: DrawIntuitiveCompassParams): void 
   }
 
   ctx.fillStyle = muted;
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'center';
   ctx.fillText('Faster Heart Rate ->', padL + plotW * 0.5, height - 6);
   ctx.save();
@@ -697,21 +701,18 @@ export function drawIntuitiveCompassWaveCanvas(params: {
   cache: CompassWaveCache;
   isDarkMode: boolean;
 }): void {
-  const { ctx, width, height, viewMode, cache, isDarkMode } = params;
+  const { ctx, width, height, viewMode, cache } = params;
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const padL = 12;
   const padR = 12;
   const padT = 20;
   const padB = 18;
   const plotW = Math.max(40, width - padL - padR);
   const plotH = Math.max(40, height - padT - padB);
-  const teal = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const amber = isDarkMode ? '#fbbf24' : '#d97706';
-  const muted = isDarkMode ? '#94a3b8' : '#64748b';
-  const gridCol = isDarkMode ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
 
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(padL, padT + plotH * 0.5);
@@ -720,8 +721,8 @@ export function drawIntuitiveCompassWaveCanvas(params: {
 
   const n = cache.n;
   if (n < 2) {
-    ctx.fillStyle = muted;
-    ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText('Collecting beats for your 3-minute wave...', width * 0.5, height * 0.5);
     ctx.textAlign = 'left';
@@ -738,8 +739,8 @@ export function drawIntuitiveCompassWaveCanvas(params: {
   }
 
   const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-  areaGrad.addColorStop(0, isDarkMode ? 'rgba(45,212,191,0.16)' : 'rgba(13,148,136,0.12)');
-  areaGrad.addColorStop(1, 'rgba(45,212,191,0.01)');
+  areaGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.18 : 0.14));
+  areaGrad.addColorStop(1, fade(c.heart, 0));
   ctx.beginPath();
   ctx.moveTo(xs[0], padT + plotH);
   traceMonotoneSpline(ctx, xs, yP, n, true);
@@ -749,14 +750,14 @@ export function drawIntuitiveCompassWaveCanvas(params: {
   ctx.fill();
 
   ctx.save();
-  ctx.strokeStyle = amber;
+  ctx.strokeStyle = c.heartSoft;
   ctx.lineWidth = 1.8;
   ctx.globalAlpha = 0.85;
   ctx.beginPath();
   traceMonotoneSpline(ctx, xs, yS, n);
   ctx.stroke();
 
-  ctx.strokeStyle = teal;
+  ctx.strokeStyle = c.heart;
   ctx.lineWidth = 2.4;
   ctx.globalAlpha = 0.98;
   ctx.beginPath();
@@ -764,18 +765,19 @@ export function drawIntuitiveCompassWaveCanvas(params: {
   ctx.stroke();
   ctx.restore();
 
-  ctx.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textAlign = 'left';
-  ctx.fillStyle = teal;
+  ctx.fillStyle = c.heartText;
   ctx.fillText(viewMode === 'BERNTSON' ? 'Calming Brake' : 'Calm Reserve', padL, 12);
   ctx.textAlign = 'right';
-  ctx.fillStyle = amber;
+  ctx.fillStyle = c.heartSoftText;
   ctx.fillText(viewMode === 'BERNTSON' ? 'Energy / Stress Drive' : 'Heart Speed', width - padR, 12);
 
-  ctx.fillStyle = muted;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'left';
   ctx.fillText('-3m', padL, height - 4);
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textAlign = 'right';
   ctx.fillText('Now', width - padR, height - 4);
   ctx.textAlign = 'left';

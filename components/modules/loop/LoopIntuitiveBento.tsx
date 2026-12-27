@@ -204,7 +204,7 @@ export const LoopIntuitiveBento: React.FC<LoopIntuitiveBentoProps> = ({
         controls={
           <>
             <button type="button" onClick={onTogglePhaseColor} className={phaseColorOn ? primaryBtnCls : btnCls}>
-              Color QRS / T
+              Spark &amp; recovery
             </button>
             <button
               type="button"

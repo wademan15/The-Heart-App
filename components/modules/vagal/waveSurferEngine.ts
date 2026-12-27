@@ -1,3 +1,4 @@
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
 import type { LinkedPacerState } from '../../../services/vagal_dynamicsDsp.ts';
 import { cleanBeats, type LiveBrakeState } from '../vagalDynamicsAnalytics.ts';
@@ -516,11 +517,7 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
 
   ctx.clearRect(0, 0, width, height);
 
-  const muted = isDarkMode ? '#94a3b8' : '#64748b';
-  const gridStroke = isDarkMode ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.08)';
-  const tealCol = isDarkMode ? '#2dd4bf' : '#0f766e';
-  const skyCol = isDarkMode ? '#38bdf8' : '#0369a1';
-  const amberCol = isDarkMode ? '#d9b26a' : '#b45309';
+  const c = getChartColors();
 
   const padL = 36;
   const padR = 46;
@@ -531,8 +528,8 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
   const baseY = padT + plotH;
 
   if (beats.length < 4) {
-    ctx.fillStyle = muted;
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 500);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Awaiting continuous RR intervals for beat-to-beat tachogram...', width * 0.5, height * 0.5);
@@ -603,7 +600,7 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
 
   // 1. Horizontal reference gridlines
   ctx.save();
-  ctx.strokeStyle = gridStroke;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = padT + (plotH * i) / 4;
@@ -626,7 +623,7 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
     ctx.beginPath();
     ctx.rect(padL, padT, width - padL - padR, plotH);
     ctx.clip();
-    ctx.fillStyle = isDarkMode ? 'rgba(45,212,191,0.075)' : 'rgba(15,118,110,0.065)';
+    ctx.fillStyle = fade(c.breath, c.isDark ? 0.08 : 0.07);
 
     for (let cyStart = firstCycleStart; cyStart <= tEnd + cycleSec; cyStart += cycleSec) {
       const exStart = cyStart + inhaleRatio * cycleSec;
@@ -641,12 +638,14 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
     ctx.restore();
   }
 
-  // 3. Target deep deceleration line
+  // 3. Target deep deceleration line and calm zone floor
   const targetY = clamp(mapY(targetFloorHr), padT + 14, baseY - 22);
   ctx.save();
+  ctx.fillStyle = c.zoneFill;
+  ctx.fillRect(padL, targetY, width - padL - padR, baseY - targetY);
   ctx.setLineDash([4, 4]);
   ctx.lineWidth = 1.1;
-  ctx.strokeStyle = isDarkMode ? 'rgba(45,212,191,0.42)' : 'rgba(15,118,110,0.45)';
+  ctx.strokeStyle = c.neutral;
   ctx.beginPath();
   ctx.moveTo(padL, targetY);
   ctx.lineTo(width - padR, targetY);
@@ -686,7 +685,7 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 1.3;
-      ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.34)' : 'rgba(100,116,139,0.40)';
+      ctx.strokeStyle = fade(c.breath, 0.55);
       ctx.beginPath();
       const steps = 14;
       for (let s = 0; s <= steps; s++) {
@@ -716,18 +715,24 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
     }
   }
 
-  // Gradient stroke (amber peaks -> sky -> teal brake troughs)
-  const strokeGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-  strokeGrad.addColorStop(0, amberCol);
-  strokeGrad.addColorStop(0.45, skyCol);
-  strokeGrad.addColorStop(1, tealCol);
+  // Heart-rate wave in one theme color with soft area fill
+  const areaGrad = ctx.createLinearGradient(0, padT, 0, baseY);
+  areaGrad.addColorStop(0, fade(c.heart, c.isDark ? 0.16 : 0.12));
+  areaGrad.addColorStop(1, fade(c.heart, 0));
+  ctx.beginPath();
+  ctx.moveTo(anim.xs[0], baseY);
+  traceMonotoneSpline(ctx, anim.xs, anim.ys, visibleCount, true);
+  ctx.lineTo(anim.xs[visibleCount - 1], baseY);
+  ctx.closePath();
+  ctx.fillStyle = areaGrad;
+  ctx.fill();
 
   ctx.beginPath();
   traceMonotoneSpline(ctx, anim.xs, anim.ys, visibleCount);
   ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = strokeGrad;
+  ctx.strokeStyle = c.heart;
   ctx.stroke();
 
   // Discrete RR beat sample markers along the curve
@@ -739,12 +744,10 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
     ctx.arc(bx, by, i === visibleCount - 1 ? 3.5 : 2.1, 0, Math.PI * 2);
     ctx.fillStyle =
       i === visibleCount - 1
-        ? isDarkMode
-          ? '#f8fafc'
-          : '#0f172a'
+        ? c.ink
         : by >= targetY
-          ? tealCol
-          : skyCol;
+          ? c.heart
+          : c.heartSoft;
     ctx.fill();
   }
   ctx.restore();
@@ -758,7 +761,7 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 600);
 
     for (const drop of recentDrops) {
       const beatsFromTail = cleanLen - 1 - drop.troughIdx;
@@ -777,19 +780,13 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
       lastPillRightX = pillLeft + pillW + 5;
 
       drawRoundedRectPath(ctx, pillLeft, by - pillH * 0.5, pillW, pillH, 4);
-      ctx.fillStyle = drop.isDeep
-        ? isDarkMode
-          ? 'rgba(13, 46, 52, 0.90)'
-          : 'rgba(204, 251, 241, 0.95)'
-        : isDarkMode
-          ? 'rgba(15, 23, 42, 0.88)'
-          : 'rgba(241, 245, 249, 0.95)';
+      ctx.fillStyle = c.tipBg;
       ctx.fill();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = drop.isDeep ? tealCol : isDarkMode ? 'rgba(148,163,184,0.35)' : 'rgba(100,116,139,0.35)';
+      ctx.strokeStyle = drop.isDeep ? c.heart : c.tipBorder;
       ctx.stroke();
 
-      ctx.fillStyle = drop.isDeep ? (isDarkMode ? '#5eead4' : '#0f766e') : muted;
+      ctx.fillStyle = drop.isDeep ? c.heartText : c.muted;
       ctx.fillText(`-${drop.dropBpm.toFixed(1)}`, bx, by + 0.5);
     }
     ctx.restore();
@@ -798,8 +795,8 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
   // 6. Dual axes: Left BPM + Right RR (ms) + Clean footer target label
   const midHr = (minHr + maxHr) * 0.5;
   ctx.save();
-  ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = muted;
+  setChartFont(ctx, 10, 'number', 600);
+  ctx.fillStyle = c.muted;
 
   // Left BPM ticks
   ctx.textAlign = 'right';
@@ -820,10 +817,11 @@ export function drawEmpiricalTachogramCanvas(params: DrawEmpiricalTachogramParam
   ctx.fillText(`${Math.round(60000 / Math.max(25, minHr))}ms`, width - padR + 5, baseY);
 
   // Footer timeline hints
+  setChartFont(ctx, 10, 'body', 600);
   ctx.textBaseline = 'bottom';
-  ctx.fillStyle = tealCol;
+  ctx.fillStyle = c.zoneText;
   ctx.fillText(`Target -${Math.round(drill.deepDropBpm)} bpm`, padL, height - 3);
-  ctx.fillStyle = muted;
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
   ctx.fillText(
     linkedPacer ? 'NOW (+paced lookahead)' : `NOW (-${Math.round(windowSec)}s)`,

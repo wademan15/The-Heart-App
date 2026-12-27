@@ -1137,8 +1137,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           lx += ctx.measureText(text).width + 18;
         };
         if (s.view === 'beat' && s.phaseColorOn) {
-          drawDotItem(c.heart, 'QRS');
-          drawDotItem(c.heartSoft, 'T');
+          drawDotItem(c.heart, plain ? 'Spark' : 'QRS');
+          drawDotItem(c.heartSoft, plain ? 'Recovery' : 'T');
           drawDotItem(c.attention, plain ? 'Odd' : 'Outlier');
         } else {
           drawDotItem(c.heart, plain ? 'Live' : 'Orbit');
@@ -1873,7 +1873,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 <ActionToggleButton
                   active={phaseColorOn}
                   onClick={() => setPhaseColorOn(v => !v)}
-                  label={isIntuitive ? 'QRS / T Color' : 'QRS/T Split'}
+                  label={isIntuitive ? 'Spark & recovery' : 'QRS/T Split'}
                   accent="cyan"
                   isDarkMode={isDarkMode}
                   title="Distinguish QRS depolarization and T-wave repolarization on the newest beat"

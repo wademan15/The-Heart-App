@@ -27,7 +27,8 @@ import {
   type CompassIntuitivePhysics,
   type CompassWaveCache
 } from './compassIntuitiveCanvas';
-import { readableInk } from '../../../services/themeRuntime';
+import { useChartColors } from '../../../hooks/useChartColors';
+import { fade, type ChartColors } from '../../../services/chartColors';
 
 const fmtDuration = (sec: number): string => {
   const s = Math.max(0, Math.round(sec));
@@ -36,20 +37,50 @@ const fmtDuration = (sec: number): string => {
   return `${m}m ${String(s % 60).padStart(2, '0')}s`;
 };
 
-const BERNTSON_INTUITIVE_META: Record<BerntsonQuadrant, { label: string; colorDark: string; colorLight: string }> = {
-  RECIPROCAL_VAGAL: { label: 'Calm & Restorative', colorDark: '#2dd4bf', colorLight: '#0d9488' },
-  COACTIVATION: { label: 'Brake + Gas', colorDark: '#38bdf8', colorLight: '#0284c7' },
-  RECIPROCAL_SYMPATHETIC: { label: 'Revved Up', colorDark: '#fbbf24', colorLight: '#d97706' },
-  COINHIBITION: { label: 'Low Tone', colorDark: '#fb7185', colorLight: '#e11d48' },
-  CALIBRATING: { label: 'Settling', colorDark: '#94a3b8', colorLight: '#64748b' }
+const BERNTSON_INTUITIVE_LABELS: Record<BerntsonQuadrant, string> = {
+  RECIPROCAL_VAGAL: 'Calm & Restorative',
+  COACTIVATION: 'Brake + Gas',
+  RECIPROCAL_SYMPATHETIC: 'Revved Up',
+  COINHIBITION: 'Low Tone',
+  CALIBRATING: 'Settling'
 };
 
-const CLASSIC_INTUITIVE_META: Record<AutonomicState, { label: string; colorDark: string; colorLight: string }> = {
-  VENTRAL: { label: 'Calm & Connected', colorDark: '#2dd4bf', colorLight: '#0d9488' },
-  PLAY: { label: 'Energized & Steady', colorDark: '#38bdf8', colorLight: '#0284c7' },
-  SYMPATHETIC: { label: 'Revved Up', colorDark: '#fbbf24', colorLight: '#d97706' },
-  DORSAL: { label: 'Low Battery', colorDark: '#fb7185', colorLight: '#e11d48' },
-  CALIBRATING: { label: 'Settling', colorDark: '#94a3b8', colorLight: '#64748b' }
+const CLASSIC_INTUITIVE_LABELS: Record<AutonomicState, string> = {
+  VENTRAL: 'Calm & Connected',
+  PLAY: 'Energized & Steady',
+  SYMPATHETIC: 'Revved Up',
+  DORSAL: 'Low Battery',
+  CALIBRATING: 'Settling'
+};
+
+const berntsonColor = (c: ChartColors, q: BerntsonQuadrant, forText = false): string => {
+  switch (q) {
+    case 'RECIPROCAL_VAGAL':
+      return forText ? c.heartText : c.heart;
+    case 'COACTIVATION':
+      return forText ? c.heartSoftText : c.heartSoft;
+    case 'RECIPROCAL_SYMPATHETIC':
+      return forText ? c.attentionText : c.attention;
+    case 'COINHIBITION':
+      return c.neutral;
+    case 'CALIBRATING':
+      return c.muted;
+  }
+};
+
+const classicColor = (c: ChartColors, st: AutonomicState, forText = false): string => {
+  switch (st) {
+    case 'VENTRAL':
+      return forText ? c.heartText : c.heart;
+    case 'PLAY':
+      return forText ? c.heartSoftText : c.heartSoft;
+    case 'SYMPATHETIC':
+      return forText ? c.attentionText : c.attention;
+    case 'DORSAL':
+      return c.neutral;
+    case 'CALIBRATING':
+      return c.muted;
+  }
 };
 
 interface CompassIntuitiveBentoProps {
@@ -127,6 +158,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
     medianRecovery: medianRecoveryNow,
     recordedSec: snap.timelineLen
   });
+  const chart = useChartColors();
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
 
   const coaching = buildCompassIntuitiveCoachingLine({
@@ -237,16 +269,16 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
 
   const zoneLabel =
     viewMode === 'BERNTSON'
-      ? BERNTSON_INTUITIVE_META[bivState].label
-      : CLASSIC_INTUITIVE_META[snap.state].label;
+      ? BERNTSON_INTUITIVE_LABELS[bivState]
+      : CLASSIC_INTUITIVE_LABELS[snap.state];
   const zoneColor =
     viewMode === 'BERNTSON'
-      ? isDarkMode
-        ? BERNTSON_INTUITIVE_META[bivState].colorDark
-        : BERNTSON_INTUITIVE_META[bivState].colorLight
-      : isDarkMode
-        ? CLASSIC_INTUITIVE_META[snap.state].colorDark
-        : CLASSIC_INTUITIVE_META[snap.state].colorLight;
+      ? berntsonColor(chart, bivState)
+      : classicColor(chart, snap.state);
+  const zoneTextColor =
+    viewMode === 'BERNTSON'
+      ? berntsonColor(chart, bivState, true)
+      : classicColor(chart, snap.state, true);
 
   const calmZoneActive =
     (viewMode === 'BERNTSON' && bivState === 'RECIPROCAL_VAGAL') ||
@@ -392,9 +424,9 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
             <span
               className="text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
               style={{
-                color: readableInk(zoneColor),
-                borderColor: `${zoneColor}55`,
-                backgroundColor: `${zoneColor}18`
+                color: zoneTextColor,
+                borderColor: fade(zoneColor, 0.35),
+                backgroundColor: fade(zoneColor, 0.1)
               }}
             >
               {zoneLabel}
@@ -405,6 +437,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[224px] sm:h-[242px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawCompass}
@@ -419,7 +452,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
               <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                 Calm vs. Drive Balance
               </span>
-              <span className={`text-xs font-mono font-semibold tabular-nums ${headingText}`}>
+              <span className={`text-xs font-semibold tabular-nums whitespace-nowrap ${headingText}`}>
                 {balance ? `${balance.calmPct}% Calm · ${balance.drivePct}% Drive` : 'Settling'}
               </span>
             </div>
@@ -432,18 +465,18 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
               {balance && (
                 <>
                   <div
-                    className={`h-full transition-[width] duration-300 ${isDarkMode ? 'bg-teal-400' : 'bg-teal-600'}`}
-                    style={{ width: `${balance.calmPct}%` }}
+                    className="h-full transition-[width] duration-300"
+                    style={{ width: `${balance.calmPct}%`, backgroundColor: chart.heart }}
                   />
                   <div
-                    className={`h-full transition-[width] duration-300 ${isDarkMode ? 'bg-amber-400' : 'bg-amber-500'}`}
-                    style={{ width: `${balance.drivePct}%` }}
+                    className="h-full transition-[width] duration-300"
+                    style={{ width: `${balance.drivePct}%`, backgroundColor: chart.heartSoft }}
                   />
                 </>
               )}
             </div>
 
-            <div className={`flex items-center justify-between text-[10px] font-mono ${subtleText}`}>
+            <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
               <span>Calming Brake</span>
               <span>{balance ? balance.summaryLabel : 'Waiting for clean beats'}</span>
               <span>Energy Drive</span>
@@ -451,9 +484,9 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
 
             {snap.captureProgress !== null && (
               <div className="pt-1 space-y-1">
-                <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtleText}`}>
-                  <span>Learning your normal…</span>
-                  <span>
+                <div className={`flex items-center justify-between text-[10px] ${subtleText}`}>
+                  <span>Learning your normal...</span>
+                  <span className="font-mono tabular-nums">
                     {snap.captureSamples} / {POLYVAGAL_CAPTURE_SECONDS}s
                   </span>
                 </div>
@@ -472,7 +505,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
         <div className="flex flex-col gap-3.5 min-w-0">
           <IntuitiveBentoCard
             title="Last 3 Minutes: Calm vs. Drive"
-            caption="Teal wave = your calming brake · Amber wave = active energy and stress drive."
+            caption="Filled wave = your calming brake · Second line = active energy and stress drive."
             rightHeader={
               <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
                 {recordedSec > 1 ? `${recordedSec}s recorded` : 'Collecting'}
@@ -482,6 +515,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
           >
             <div className="w-full h-[180px] sm:h-[196px]">
               <CanvasStage
+                themed
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawWave}
@@ -512,28 +546,24 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
                 {tisTotal > 0 &&
                   (viewMode === 'BERNTSON'
                     ? ACTIVE_BERNTSON_QUADRANTS.map(q => {
-                        const col = isDarkMode
-                          ? BERNTSON_INTUITIVE_META[q].colorDark
-                          : BERNTSON_INTUITIVE_META[q].colorLight;
+                        const col = berntsonColor(chart, q);
                         return (
                           <div
                             key={q}
                             className="h-full transition-[width] duration-500"
                             style={{ width: `${(snap.bivTis[q] / tisTotal) * 100}%`, backgroundColor: col }}
-                            title={`${BERNTSON_INTUITIVE_META[q].label}: ${fmtDuration(snap.bivTis[q])}`}
+                            title={`${BERNTSON_INTUITIVE_LABELS[q]}: ${fmtDuration(snap.bivTis[q])}`}
                           />
                         );
                       })
                     : ACTIVE_CLASSIC_STATES.map(k => {
-                        const col = isDarkMode
-                          ? CLASSIC_INTUITIVE_META[k].colorDark
-                          : CLASSIC_INTUITIVE_META[k].colorLight;
+                        const col = classicColor(chart, k);
                         return (
                           <div
                             key={k}
                             className="h-full transition-[width] duration-500"
                             style={{ width: `${(snap.tis[k] / tisTotal) * 100}%`, backgroundColor: col }}
-                            title={`${CLASSIC_INTUITIVE_META[k].label}: ${fmtDuration(snap.tis[k])}`}
+                            title={`${CLASSIC_INTUITIVE_LABELS[k]}: ${fmtDuration(snap.tis[k])}`}
                           />
                         );
                       }))}
@@ -565,7 +595,7 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
               </div>
 
               <div className="flex items-baseline gap-2">
-                <span className={`text-2xl font-mono font-bold tabular-nums ${headingText}`}>
+                <span className={`text-2xl font-bold tabular-nums ${lastRecovery !== null ? 'font-mono' : ''} ${headingText}`}>
                   {lastRecovery !== null
                     ? fmtDuration(lastRecovery)
                     : calmZoneActive

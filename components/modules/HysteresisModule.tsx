@@ -48,6 +48,8 @@ import {
 } from '../../services/hysteresisDsp';
 import { hysteresisHarmonicAudio } from '../../services/hysteresisAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import type { BreathPhase, CimvaCsdMetrics, DiagnosticsMetrics } from '../../types';
 
 interface HysteresisPoint {
@@ -109,69 +111,25 @@ const FRESHNESS_TICK_MS = 1000;
 const RECOVERY_PACE_BPM = 6.0;
 const RECOVERY_INHALE_FRAC = 0.38; // 38% inhale / 62% extended exhale for vagal reactivation
 
-const PALETTE = {
-  dark: {
-    load: [251, 191, 36] as const,
-    recovery: [45, 212, 191] as const,
-    ghost: [167, 139, 250] as const,
-    peak: '#f59e0b',
-    liveDot: '#2dd4bf',
-    liveStroke: '#ffffff',
-    grid: 'rgba(148, 163, 184, 0.12)',
-    axisText: '#94a3b8',
-    trailStroke: 'rgba(148, 163, 184, 0.30)',
-    baseFill: 'rgba(148, 163, 184, 0.08)',
-    baseStroke: 'rgba(148, 163, 184, 0.45)',
-    loopFillTop: 'rgba(251, 191, 36, 0.08)',
-    loopFillBot: 'rgba(45, 212, 191, 0.10)',
-    tooltipBg: 'rgba(15, 23, 42, 0.92)',
-    tooltipBorder: 'rgba(148, 163, 184, 0.35)',
-    tooltipText: '#f1f5f9',
-    emptyText: '#94a3b8'
-  },
-  light: {
-    load: [217, 119, 6] as const,
-    recovery: [13, 148, 136] as const,
-    ghost: [124, 58, 237] as const,
-    peak: '#b45309',
-    liveDot: '#0d9488',
-    liveStroke: '#0f172a',
-    grid: 'rgba(15, 23, 42, 0.09)',
-    axisText: '#475569',
-    trailStroke: 'rgba(71, 85, 105, 0.28)',
-    baseFill: 'rgba(71, 85, 105, 0.07)',
-    baseStroke: 'rgba(71, 85, 105, 0.42)',
-    loopFillTop: 'rgba(217, 119, 6, 0.08)',
-    loopFillBot: 'rgba(13, 148, 136, 0.10)',
-    tooltipBg: 'rgba(255, 255, 255, 0.96)',
-    tooltipBorder: 'rgba(100, 116, 139, 0.4)',
-    tooltipText: '#0f172a',
-    emptyText: '#475569'
-  }
-};
-
-const rgba = (c: readonly [number, number, number], a: number) =>
-  `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a.toFixed(2)})`;
-
-const elasticityState = (e: number | null, lens: 'INTUITIVE' | 'CLASSICAL') =>
+const elasticityState = (e: number | null, lens: 'INTUITIVE' | 'CLASSICAL', chart: ChartColors) =>
   e == null
     ? {
         label: lens === 'INTUITIVE' ? 'Resting steady' : 'Steady state',
-        color: '#94a3b8'
+        color: chart.muted
       }
     : e >= 0.75
       ? {
           label: lens === 'INTUITIVE' ? 'Quick bounce-back' : 'Elastic rebound',
-          color: '#2dd4bf'
+          color: chart.heart
         }
       : e >= 0.45
         ? {
             label: lens === 'INTUITIVE' ? 'Slowly settling' : 'Moderate lag',
-            color: '#fbbf24'
+            color: chart.heart
           }
         : {
             label: lens === 'INTUITIVE' ? 'Still catching up' : 'Slow recovery',
-            color: '#fb7185'
+            color: chart.heartSoft
           };
 
 const fmt = (v: number | null | undefined, d = 0) =>
@@ -218,6 +176,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   ...wrapperProps
 }) => {
   const { id, isMinimized, isPowered, isDarkMode = true } = wrapperProps;
+  const chart = useChartColors();
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
@@ -499,7 +458,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
   const shownMetrics = view.metrics ?? lastEpisode?.metrics ?? null;
   const hasEpisodeNow = view.metrics != null;
-  const elast = elasticityState(hasEpisodeNow ? view.metrics!.elasticity : null, lens);
+  const elast = elasticityState(hasEpisodeNow ? view.metrics!.elasticity : null, lens, chart);
 
   // Sync live biophysical telemetry into opt-in native audio engine
   useEffect(() => {
@@ -575,19 +534,18 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   };
 
   // --- 60 fps Smooth Phase-Loop Canvas Renderer (Zero per-frame spline allocations) ---
-  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const {
       view: v,
       splineCache: sc,
       showArrows: arrows,
-      isDarkMode: dark,
       lens: activeLens,
       quality: q,
       isFrozen,
       isSimulating: sim
     } = drawRef.current;
 
-    const pal = dark ? PALETTE.dark : PALETTE.light;
+    const c = getChartColors();
     const plain = activeLens === 'INTUITIVE';
 
     ctx.clearRect(0, 0, width, height);
@@ -600,7 +558,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     const plotH = Math.max(10, height - padT - padB);
 
     // Grid frame
-    ctx.strokeStyle = pal.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, padT, plotW, plotH);
     for (let i = 1; i < 4; i++) {
@@ -620,8 +578,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
     // Empty / initial waiting state
     if (sc.trailCount < 3 && sc.epCount < 3 && sc.ghostSpline.length < 3) {
-      ctx.fillStyle = pal.emptyText;
-      ctx.font = '11px monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       const emptyMsg = !q.hasSignal
         ? plain
@@ -672,18 +630,18 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fillStyle = pal.baseFill;
+      ctx.fillStyle = c.zoneFill;
       ctx.fill();
       ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = pal.baseStroke;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.1;
       ctx.stroke();
       ctx.restore();
 
       const labelY = Math.max(padT + 11, Math.min(padT + plotH - 6, by - ry - 4));
       const labelX = Math.max(padL + 34, Math.min(padL + plotW - 34, bx));
-      ctx.fillStyle = pal.axisText;
-      ctx.font = '9px monospace';
+      ctx.fillStyle = c.zoneText;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         plain ? 'your calm zone' : 'rest ±2σ',
@@ -693,11 +651,11 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       ctx.textAlign = 'left';
     }
 
-    // Ghost reference episode (violet dashed smooth spline)
+    // Ghost reference episode (dashed smooth spline)
     if (sc.ghostSpline.length >= 3) {
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = rgba(pal.ghost, 0.65);
+      ctx.strokeStyle = fade(c.neutral, 0.72);
       ctx.lineWidth = 1.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -709,7 +667,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     // 3-minute context trail (smooth centripetal spline)
     if (sc.trailSpline.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = pal.trailStroke;
+      ctx.strokeStyle = fade(c.neutral, 0.32);
       ctx.lineWidth = 1.15;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -726,15 +684,15 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       traceSplinePoints(ctx, fullSpline, mapX, mapY);
       ctx.closePath();
       const grad = ctx.createLinearGradient(padL, padT, padL + plotW, padT + plotH);
-      grad.addColorStop(0, pal.loopFillTop);
-      grad.addColorStop(1, pal.loopFillBot);
+      grad.addColorStop(0, fade(c.heartSoft, 0.08));
+      grad.addColorStop(1, fade(c.heart, 0.10));
       ctx.fillStyle = grad;
       ctx.fill();
       ctx.restore();
 
       const drawBranch = (
         pts: readonly PhaseSplinePoint[],
-        colorRgb: readonly [number, number, number]
+        colorHex: string
       ) => {
         if (pts.length < 2) return;
         ctx.save();
@@ -742,13 +700,13 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.lineJoin = 'round';
 
         // Soft outer luminance halo
-        ctx.strokeStyle = rgba(colorRgb, dark ? 0.22 : 0.16);
+        ctx.strokeStyle = fade(colorHex, c.isDark ? 0.22 : 0.16);
         ctx.lineWidth = 5.5;
         traceSplinePoints(ctx, pts, mapX, mapY);
         ctx.stroke();
 
         // Crisp core spline
-        ctx.strokeStyle = rgba(colorRgb, 0.94);
+        ctx.strokeStyle = fade(colorHex, 0.94);
         ctx.lineWidth = 2.1;
         traceSplinePoints(ctx, pts, mapX, mapY);
         ctx.stroke();
@@ -756,20 +714,20 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         // Evenly-spaced directional chevrons
         if (arrows) {
           const chevrons = sampleSplineArrows(pts, mapX, mapY, 54);
-          ctx.strokeStyle = rgba(colorRgb, 0.95);
+          ctx.strokeStyle = fade(colorHex, 0.95);
           ctx.lineWidth = 1.6;
           const head = 5.5;
           for (let i = 0; i < chevrons.length; i++) {
-            const c = chevrons[i];
+            const ch = chevrons[i];
             ctx.beginPath();
             ctx.moveTo(
-              c.x - head * Math.cos(c.angle - Math.PI / 5.5),
-              c.y - head * Math.sin(c.angle - Math.PI / 5.5)
+              ch.x - head * Math.cos(ch.angle - Math.PI / 5.5),
+              ch.y - head * Math.sin(ch.angle - Math.PI / 5.5)
             );
-            ctx.lineTo(c.x, c.y);
+            ctx.lineTo(ch.x, ch.y);
             ctx.lineTo(
-              c.x - head * Math.cos(c.angle + Math.PI / 5.5),
-              c.y - head * Math.sin(c.angle + Math.PI / 5.5)
+              ch.x - head * Math.cos(ch.angle + Math.PI / 5.5),
+              ch.y - head * Math.sin(ch.angle + Math.PI / 5.5)
             );
             ctx.stroke();
           }
@@ -777,14 +735,14 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.restore();
       };
 
-      drawBranch(loadSpline, pal.load);
-      drawBranch(recoverySpline, pal.recovery);
+      drawBranch(loadSpline, c.heartSoft);
+      drawBranch(recoverySpline, c.heart);
 
       // Episode start anchor ring
       const startPt = fullSpline[0];
       ctx.beginPath();
       ctx.arc(mapX(startPt.hr), mapY(startPt.hrv), 3.5, 0, Math.PI * 2);
-      ctx.strokeStyle = pal.axisText;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -795,9 +753,9 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = pal.peak;
+        ctx.fillStyle = c.heartSoft;
         ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
-        ctx.strokeStyle = pal.liveStroke;
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1;
         ctx.strokeRect(-3.2, -3.2, 6.4, 6.4);
         ctx.restore();
@@ -815,30 +773,17 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
       const lx = mapX(livePosRef.current.hr);
       const ly = mapY(livePosRef.current.hrv);
-      const dotColor =
-        v.phase === 'LOAD'
-          ? rgba(pal.load, 1)
-          : q.sqiGated
-            ? '#f59e0b'
-            : pal.liveDot;
-
-      // Subtle living ring when stream is active and clean
-      if (!isFrozen && !q.isStale && !q.sqiGated) {
-        const breath = 0.5 + 0.5 * Math.sin(elapsed * 2.6);
-        ctx.beginPath();
-        ctx.arc(lx, ly, 7 + breath * 3.5, 0, Math.PI * 2);
-        ctx.fillStyle =
-          v.phase === 'LOAD'
-            ? rgba(pal.load, 0.14 + 0.08 * breath)
-            : rgba(pal.recovery, 0.14 + 0.08 * breath);
-        ctx.fill();
-      }
+      const dotColor = q.sqiGated
+        ? c.attention
+        : v.phase === 'LOAD'
+          ? c.heartSoft
+          : c.heart;
 
       ctx.beginPath();
       ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = dotColor;
       ctx.fill();
-      ctx.strokeStyle = pal.liveStroke;
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -860,7 +805,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       if (hit) {
         ctx.save();
         ctx.setLineDash([2, 3]);
-        ctx.strokeStyle = pal.axisText;
+        ctx.strokeStyle = c.cursor;
         ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.moveTo(hit.px, padT);
@@ -874,12 +819,12 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.arc(hit.px, hit.py, 4, 0, Math.PI * 2);
         ctx.fillStyle =
           hit.branch === 'LOAD'
-            ? rgba(pal.load, 1)
+            ? c.heartSoft
             : hit.branch === 'RECOVERY'
-              ? rgba(pal.recovery, 1)
-              : pal.axisText;
+              ? c.heart
+              : c.neutral;
         ctx.fill();
-        ctx.strokeStyle = pal.liveStroke;
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
@@ -896,14 +841,14 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                 ? 'Trail'
                 : 'Context';
         const tipText = `${hit.point.hr.toFixed(0)} bpm · ${hit.point.hrv.toFixed(0)} ms · ${branchLabel}`;
-        ctx.font = '10px monospace';
+        setChartFont(ctx, 10, 'number', 500);
         const tw = ctx.measureText(tipText).width + 12;
         const th = 20;
         const tx = Math.max(padL + 4, Math.min(padL + plotW - tw - 4, hit.px + 10));
         const ty = Math.max(padT + 4, Math.min(padT + plotH - th - 4, hit.py - th - 8));
 
-        ctx.fillStyle = pal.tooltipBg;
-        ctx.strokeStyle = pal.tooltipBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.lineWidth = 1;
         ctx.beginPath();
         if (typeof ctx.roundRect === 'function') {
@@ -914,7 +859,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = pal.tooltipText;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(tipText, tx + 6, ty + 13);
         ctx.restore();
@@ -924,21 +869,22 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     ctx.restore(); // end plot clip
 
     // Axes tick values & labels
-    ctx.fillStyle = pal.axisText;
-    ctx.font = '10px monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     ctx.fillText(calm('minHr', `${Math.round(vb.minHr)}`), padL, padT + plotH + 12);
     ctx.textAlign = 'right';
     ctx.fillText(calm('maxHr', `${Math.round(vb.maxHr)}`), padL + plotW, padT + plotH + 12);
+    ctx.fillText(calm('maxHrv', `${Math.round(vb.maxHrv)}`), padL - 6, padT + 9);
+    ctx.fillText(calm('minHrv', `${Math.round(vb.minHrv)}`), padL - 6, padT + plotH);
+
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       plain ? 'heart speed ->' : 'HR (bpm) ->',
       padL + plotW / 2,
       padT + plotH + 25
     );
-    ctx.textAlign = 'right';
-    ctx.fillText(calm('maxHrv', `${Math.round(vb.maxHrv)}`), padL - 6, padT + 9);
-    ctx.fillText(calm('minHrv', `${Math.round(vb.minHrv)}`), padL - 6, padT + plotH);
 
     ctx.save();
     ctx.translate(12, padT + plotH / 2);
@@ -953,15 +899,16 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
     // Dynamic zero-overlap top legend using painted dots/dashes and measured widths
     ctx.textAlign = 'left';
-    ctx.font = '10px monospace';
-    const legendItems: { label: string; color: string; dashed?: boolean }[] = [
-      { label: plain ? 'effort' : 'load', color: rgba(pal.load, 1) },
-      { label: plain ? 'bounce-back' : 'recovery', color: rgba(pal.recovery, 1) }
+    setChartFont(ctx, 10, 'body', 500);
+    const legendItems: { label: string; color: string; textColor: string; dashed?: boolean }[] = [
+      { label: plain ? 'effort' : 'load', color: c.heartSoft, textColor: c.heartSoftText },
+      { label: plain ? 'bounce-back' : 'recovery', color: c.heart, textColor: c.heartText }
     ];
     if (sc.ghostSpline.length >= 3) {
       legendItems.push({
         label: plain ? 'earlier' : 'ghost',
-        color: rgba(pal.ghost, 1),
+        color: c.neutral,
+        textColor: c.muted,
         dashed: true
       });
     }
@@ -987,7 +934,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ctx.fill();
       }
       ctx.restore();
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = item.textColor;
       ctx.fillText(item.label, lxCursor + markerW, padT - 8);
       lxCursor += w + 12;
     }
@@ -1009,10 +956,10 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       if (lxCursor + sw + 8 < padL + plotW) {
         ctx.textAlign = 'right';
         ctx.fillStyle = isFrozen
-          ? '#38bdf8'
+          ? c.breathText
           : q.sqiGated || q.isStale
-            ? '#f59e0b'
-            : pal.axisText;
+            ? c.attentionText
+            : c.muted;
         ctx.fillText(statusTag, padL + plotW, padT - 8);
         ctx.textAlign = 'left';
       }
@@ -1291,7 +1238,9 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       : '--';
 
   const headerUnit = quality.isCalibrating
-    ? '% cal'
+    ? isIntuitive
+      ? '% ready'
+      : '% cal'
     : isIntuitive && hasEpisodeNow && m?.elasticity != null
       ? '%'
       : undefined;
@@ -1311,7 +1260,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           label={
             quality.isCalibrating
               ? isIntuitive
-                ? 'CAL'
+                ? 'BOUNCE'
                 : 'BASE'
               : isIntuitive
                 ? 'BOUNCE'
@@ -1319,13 +1268,19 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           }
           value={headerValue}
           unit={headerUnit}
-          accentColor={quality.isCalibrating ? '#38bdf8' : elast.color}
+          accentColor={
+            quality.sqiGated
+              ? chart.attention
+              : quality.isCalibrating
+                ? chart.muted
+                : elast.color
+          }
         />
       }
       coachingCue={isIntuitive ? undefined : coachingCue}
       coachingPrefix={isIntuitive ? undefined : 'Hysteresis'}
-      coachingAccentColor={quality.sqiGated ? '#f59e0b' : elast.color}
-      haloAccentHex={quality.sqiGated ? '#f59e0b' : elast.color}
+      coachingAccentColor={quality.sqiGated ? chart.attention : elast.color}
+      haloAccentHex={quality.sqiGated ? chart.attention : elast.color}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,
@@ -1414,7 +1369,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           directProvenance={directProvenance}
           modelProvenance={modelProvenance}
           exploratoryProvenance={exploratoryProvenance}
-          elasticityStateFor={e => elasticityState(e, lens)}
+          elasticityStateFor={e => elasticityState(e, lens, chart)}
           isDarkMode={isDarkMode}
           isHidden={isHidden}
           isPowered={isPowered}
