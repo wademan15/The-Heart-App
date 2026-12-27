@@ -476,9 +476,9 @@ export function createLivingAir(tex: GlassTextures) {
       float gold = exp(-roll * roll * 0.55) * smoothstep(0.0, 0.08, uArrive) * smoothstep(1.0, 0.75, uArrive);
       p += normalize(away + 1e-3) * (stir * 0.10 + gold * 0.45);
       float quiet = step(aRnd.w, 0.17);
-      size = 0.42 + aRnd.w * 0.70 + gold * 0.70;
+      size = 0.42 + aRnd.w * 0.70 + gold * 0.15;
       vColor = mix(mix(ICE * 0.6, CHAMPAGNE * 0.8, uGold * step(0.35, aRnd.x)), CHAMPAGNE, gold);
-      vAlpha = quiet * uDust * (0.10 + 0.20 * aRnd.y + stir * 0.30) + stir * uDust * 0.05 + gold * 0.85;
+      vAlpha = quiet * uDust * (0.10 + 0.20 * aRnd.y + stir * 0.30) + stir * uDust * 0.05 + gold * uDust * quiet * 0.60;
     `,
     (i, out) => {
       const a = hash(i) * TAU;
@@ -503,7 +503,7 @@ export function createLivingAir(tex: GlassTextures) {
       glow.visible = L.arrival > 0.002;
       glow.position.set(cx, cy, -0.6);
       glow.scale.setScalar(5 + L.arrival * 11);
-      glowMat.opacity = Math.sin(Math.PI * L.arrival) * 0.3;
+      glowMat.opacity = Math.sin(Math.PI * L.arrival) * 0.42;
     }
   };
 }
