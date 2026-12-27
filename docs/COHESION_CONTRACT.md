@@ -8,7 +8,7 @@ The app is one instrument with many rooms. Read this before changing anything a 
 
 ## 1. Look
 
-- **The theme reaches into the picture.** Charts, canvases and 3D scenes in the workspace take their colors from `getActiveThemeCanvasPalette()` in `services/themeRuntime.ts`, never from fixed color codes. Redraw when `subscribeActiveTheme` fires. The Alien world keeps its own dark glass palette in every theme.
+- **The theme reaches into the picture.** Charts, canvases and 3D scenes in the workspace take their colors from `getActiveThemeCanvasPalette()` in `services/themeRuntime.ts`, never from fixed color codes. Redraw when `subscribeActiveTheme` fires. The easy way is `getChartColors()` in `services/chartColors.ts`, which names colors by meaning (heart, breath, attention, goal), with `setChartFont()` and `<CanvasStage themed>`. Live Heartbeat & Rhythm is the example. The Alien world keeps its own dark glass palette in every theme.
 - **A color means one thing.**
 
 | Meaning | In the workspace (palette field) | In Alien |
