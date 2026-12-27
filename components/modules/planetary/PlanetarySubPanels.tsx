@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Volume2, VolumeX, Headphones, Lock, Unlock, Save, Trash2, Play } from 'lucide-react';
 import type { ScienceLens } from '../../shared/DualLensCard';
+import { useChartColors } from '../../../hooks/useChartColors';
 import {
   BINAURAL_MAX_BEAT_HZ,
   apertureCutoffHz,
@@ -38,11 +39,13 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
   min,
   max,
   step,
-  accentColor = '#06b6d4',
+  accentColor,
   disabled = false,
   isDarkMode,
   onChange
-}) => (
+}) => {
+  const chart = useChartColors();
+  return (
   <div className={`min-w-0 ${disabled ? 'opacity-45 pointer-events-none' : ''}`}>
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] mb-1 min-w-0">
       <span className={`min-w-0 break-words leading-snug ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -64,10 +67,11 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
       className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer ${
         isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
       }`}
-      style={{ accentColor }}
+      style={{ accentColor: accentColor ?? chart.heart }}
     />
   </div>
-);
+  );
+};
 
 interface LatticeStackPanelProps {
   selectedLattice: Exclude<LatticeType, 'HEART'>;
@@ -108,9 +112,18 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
   plain = false,
   lens: lensProp
 }) => {
+  const chart = useChartColors();
   const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
   const p = (intuitive: string, empirical: string) =>
     isIntuitive ? intuitive : empirical;
+  const toneText = (tone: (typeof LATTICE_META)[Exclude<LatticeType, 'HEART'>]['tone']) =>
+    tone === 'heart'
+      ? chart.heartText
+      : tone === 'heartSoft'
+        ? chart.heartSoftText
+        : tone === 'breath'
+          ? chart.breathText
+          : chart.neutral;
 
   const latticeKeys: Exclude<LatticeType, 'HEART'>[] = ['EARTH', 'COSMIC', 'FLOW', 'INSIGHT'];
   const meta = LATTICE_META[selectedLattice];
@@ -149,13 +162,13 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                   {item.label.split(' ')[0]}
                 </span>
                 <span
-                  className="text-[10px] font-mono shrink-0"
-                  style={{ color: muted ? (isDarkMode ? '#64748b' : '#475569') : item.color }}
+                  className="text-[10px] shrink-0"
+                  style={{ color: muted ? chart.muted : toneText(item.tone) }}
                 >
                   {muted ? 'Off' : 'On'}
                 </span>
               </div>
-              <div className={`text-[10px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+              <div className={`text-[10px] leading-snug break-words mt-0.5 ${subtle}`}>
                 {item.band}
               </div>
             </button>
@@ -174,7 +187,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
             <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {meta.label}
             </div>
-            <div className={`text-[11px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+            <div className={`text-[11px] leading-snug break-words mt-0.5 ${subtle}`}>
               {isIntuitive
                 ? isIsochronic
                   ? `${meta.band} · gentle volume pulsing (too fast for ear-to-ear beats)`
@@ -188,11 +201,11 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
             className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
               isStackMuted
                 ? isDarkMode
-                  ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
-                  : 'border-rose-400 text-rose-700 bg-rose-50'
+                  ? 'border-amber-500/40 text-amber-400 bg-amber-500/10'
+                  : 'border-amber-400 text-amber-700 bg-amber-50'
                 : isDarkMode
-                  ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
-                  : 'border-emerald-400 text-emerald-800 bg-emerald-50'
+                  ? 'border-teal-500/40 text-teal-300 bg-teal-500/10'
+                  : 'border-teal-400 text-teal-800 bg-teal-50'
             }`}
           >
             {isStackMuted ? p('Group off', 'Stack Muted') : p('Group on', 'Stack Active')}
@@ -210,7 +223,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
               <Headphones size={12} className="shrink-0" />
               <span>{p('Ear-to-ear beat', 'Binaural / AM Offset')}</span>
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                className={`text-[10px] px-1.5 py-0.5 rounded border ${
                   isIsochronic
                     ? isDarkMode
                       ? 'border-amber-500/35 text-amber-300 bg-amber-500/10'
@@ -249,7 +262,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
             min={0.5}
             max={40}
             step={0.05}
-            accentColor={meta.color}
+            accentColor={chart[meta.tone]}
             disabled={isBinauralLocked}
             isDarkMode={isDarkMode}
             onChange={(val) => onBinauralChange(selectedLattice, val)}
@@ -282,8 +295,8 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                   className={`p-1.5 rounded-md border shrink-0 transition-colors ${
                     muted
                       ? isDarkMode
-                        ? 'border-rose-500/30 text-rose-400 bg-rose-500/10'
-                        : 'border-rose-300 text-rose-700 bg-rose-50'
+                        ? 'border-amber-500/30 text-amber-400 bg-amber-500/10'
+                        : 'border-amber-300 text-amber-700 bg-amber-50'
                       : isDarkMode
                         ? 'border-slate-700 text-slate-300 hover:text-white'
                         : 'border-slate-300 text-slate-700 hover:text-slate-950'
@@ -305,7 +318,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                     min={0}
                     max={1}
                     step={0.02}
-                    accentColor={meta.color}
+                    accentColor={chart[meta.tone]}
                     disabled={muted || isStackMuted}
                     isDarkMode={isDarkMode}
                     onChange={(v) => onVolumeChange(ch.id, v)}
@@ -357,6 +370,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
   plain = false,
   lens: lensProp
 }) => {
+  const chart = useChartColors();
   const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
   const p = (a: string, b: string) => (isIntuitive ? a : b);
   const [draftName, setDraftName] = useState('');
@@ -383,7 +397,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
               if (found) onSelectPreset(found);
             }}
             aria-label={p('Heartbeat thump patch', 'Cardiac kick synth patch')}
-            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
+            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-200'
                 : 'bg-white border-slate-300 text-slate-900'
@@ -413,8 +427,8 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
               onClick={() => onDeletePreset(activePresetId)}
               className={`p-1.5 rounded-md border shrink-0 ${
                 isDarkMode
-                  ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
-                  : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                  ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10'
+                  : 'border-amber-300 text-amber-700 hover:bg-amber-50'
               }`}
               title={p('Delete this saved sound patch', 'Delete custom kick patch')}
             >
@@ -430,8 +444,8 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
             className={`px-2.5 py-1.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${
               isMuted
                 ? isDarkMode
-                  ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
-                  : 'border-rose-400 text-rose-700 bg-rose-50'
+                  ? 'border-amber-500/40 text-amber-400 bg-amber-500/10'
+                  : 'border-amber-400 text-amber-700 bg-amber-50'
                 : isDarkMode
                   ? 'border-slate-700 text-slate-300'
                   : 'border-slate-300 text-slate-700'
@@ -448,7 +462,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                 ? 'Global master audio is muted'
                 : p('Preview one heartbeat thump without starting the continuous hum', 'Play one-shot kick preview')
             }
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-medium transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-medium transition-colors whitespace-nowrap"
           >
             <Play size={11} />
             {masterMuted ? 'Master Muted' : p('Play once', 'Preview Kick')}
@@ -492,7 +506,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={0}
           max={1}
           step={0.02}
-          accentColor="#fb7185"
+          accentColor={chart.heart}
           disabled={isMuted}
           isDarkMode={isDarkMode}
           onChange={onVolumeChange}
@@ -513,7 +527,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                 onClick={() => update('waveType', wf)}
                 className={`px-3 py-1 text-[11px] font-medium capitalize transition-colors ${
                   config.waveType === wf
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-cyan-600 text-white'
                     : isDarkMode
                       ? 'bg-slate-900 text-slate-400 hover:text-slate-200'
                       : 'bg-white text-slate-700 hover:text-slate-900'
@@ -531,7 +545,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={30}
           max={80}
           step={1}
-          accentColor="#fb7185"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('baseFreq', v)}
         />
@@ -542,7 +556,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={0.01}
           max={0.3}
           step={0.01}
-          accentColor="#fb7185"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('pitchDecay', v)}
         />
@@ -553,7 +567,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={0.1}
           max={1.4}
           step={0.05}
-          accentColor="#fb7185"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('ampDecay', v)}
         />
@@ -564,7 +578,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={0}
           max={0.5}
           step={0.02}
-          accentColor="#f59e0b"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('clickLevel', v)}
         />
@@ -575,7 +589,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={150}
           max={4500}
           step={50}
-          accentColor="#38bdf8"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('lpfCutoff', v)}
         />
@@ -586,7 +600,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           min={0}
           max={100}
           step={2}
-          accentColor="#f59e0b"
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
           onChange={(v) => update('saturation', v)}
         />
@@ -634,6 +648,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
   plain = false,
   lens: lensProp
 }) => {
+  const chart = useChartColors();
   const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
   const p = (a: string, b: string) => (isIntuitive ? a : b);
   const [draftName, setDraftName] = useState('');
@@ -661,7 +676,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {p('Calm opens the sound', 'Coherence Aperture & Envelope')}
             </div>
-            <div className={`text-[11px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+            <div className={`text-[11px] leading-snug break-words mt-0.5 ${subtle}`}>
               {isIntuitive
                 ? 'The calmer and steadier your heart, the clearer and brighter the sound gets'
                 : `Lowpass gate scales 300 Hz -> 15 kHz with HRV coherence (live f_c: ${
@@ -701,7 +716,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0.02}
             max={2.0}
             step={0.02}
-            accentColor="#10b981"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={onAttackChange}
           />
@@ -712,7 +727,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0.1}
             max={4.0}
             step={0.1}
-            accentColor="#10b981"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={onReleaseChange}
           />
@@ -733,7 +748,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
               if (found) onSelectPreset(found);
             }}
             aria-label={p('Room sound patch', 'Acoustic reverb patch')}
-            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
+            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-200'
                 : 'bg-white border-slate-300 text-slate-900'
@@ -761,8 +776,8 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
               onClick={() => onDeletePreset(activePresetId)}
               className={`p-1.5 rounded-md border shrink-0 ${
                 isDarkMode
-                  ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
-                  : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                  ? 'border-amber-500/30 text-amber-400 hover:bg-amber-500/10'
+                  : 'border-amber-300 text-amber-700 hover:bg-amber-50'
               }`}
               title={p('Delete this saved room patch', 'Delete custom space patch')}
             >
@@ -807,7 +822,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0}
             max={1}
             step={0.02}
-            accentColor="#06b6d4"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('wetness', v)}
           />
@@ -818,7 +833,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0.4}
             max={8.0}
             step={0.2}
-            accentColor="#06b6d4"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('decay', v)}
           />
@@ -829,7 +844,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0}
             max={180}
             step={5}
-            accentColor="#06b6d4"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('preDelay', v)}
           />
@@ -840,7 +855,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={800}
             max={16000}
             step={200}
-            accentColor="#f59e0b"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('damping', v)}
           />
@@ -851,7 +866,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0.1}
             max={1.0}
             step={0.05}
-            accentColor="#a855f7"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('diffusion', v)}
           />
@@ -862,7 +877,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             min={0}
             max={1.0}
             step={0.05}
-            accentColor="#ec4899"
+            accentColor={chart.heart}
             isDarkMode={isDarkMode}
             onChange={(v) => update('modulation', v)}
           />

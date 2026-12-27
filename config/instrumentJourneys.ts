@@ -196,7 +196,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     mode: 'live'
   },
   biomechanical: pct('Body stillness', 'Postural calm', 75),
-  zeropoint: pct('Rest between beats', 'Zero-point score', 70, { read: d => positive(d.zpScore) }),
+  zeropoint: pct('Beat rest', 'Zero-point score', 70, { read: d => positive(d.zpScore) }),
   // Acoustic
   sonic: {
     label: { plain: 'Smooth voice', exact: 'Harmonics-to-noise' },

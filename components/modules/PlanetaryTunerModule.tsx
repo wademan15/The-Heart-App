@@ -1,4 +1,6 @@
 import { fillWrappedCentered } from '../../services/canvasText';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
 import {
   Globe
@@ -180,6 +182,18 @@ const fmtDuration = (sec: number): string => {
 const lensLabel = (lens: ScienceLens) =>
   lens === 'INTUITIVE' ? 'Intuitive' : lens === 'CLASSICAL' ? 'Empirical' : 'Frontier';
 
+const latticeToneColor = (c: ChartColors, type: LatticeType): string =>
+  type === 'HEART' ? c.heart : c[LATTICE_META[type].tone];
+
+const latticeToneTextColor = (c: ChartColors, type: LatticeType): string => {
+  if (type === 'HEART') return c.heartText;
+  const tone = LATTICE_META[type].tone;
+  if (tone === 'heart') return c.heartText;
+  if (tone === 'heartSoft') return c.heartSoftText;
+  if (tone === 'breath') return c.breathText;
+  return c.neutral;
+};
+
 const formatCanvasCaption = (
   lens: ScienceLens,
   opState: TunerOperationalState,
@@ -268,6 +282,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
   const lens = globalLens;
   const isIntuitive = lens === 'INTUITIVE';
@@ -795,45 +810,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   };
 
   // Visual state ref shared by all 60 fps CanvasStages (never re-binds rAF)
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            bg: '#050811',
-            grid: 'rgba(148,163,184,0.14)',
-            gridStrong: 'rgba(148,163,184,0.28)',
-            text: '#94a3b8',
-            textStrong: '#e2e8f0',
-            heart: '#34d399',
-            locked: '#22d3ee',
-            manual: '#fb7185',
-            amber: '#fbbf24',
-            specStroke: '#38bdf8',
-            specFill: 'rgba(56,189,248,0.18)',
-            probeBg: 'rgba(15,23,42,0.95)',
-            probeBorder: 'rgba(148,163,184,0.35)'
-          }
-        : {
-            bg: '#f8fafc',
-            grid: 'rgba(15,23,42,0.10)',
-            gridStrong: 'rgba(15,23,42,0.22)',
-            text: '#475569',
-            textStrong: '#0f172a',
-            heart: '#059669',
-            locked: '#0284c7',
-            manual: '#e11d48',
-            amber: '#d97706',
-            specStroke: '#0284c7',
-            specFill: 'rgba(2,132,199,0.14)',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)'
-          },
-    [isDarkMode]
-  );
-
   const viewRef = useRef({
     isDarkMode,
-    pal,
     stackMutes,
     mutes,
     selectedRingId,
@@ -851,7 +829,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   });
   viewRef.current = {
     isDarkMode,
-    pal,
     stackMutes,
     mutes,
     selectedRingId,
@@ -873,11 +850,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   // =========================================================================
   const drawLattice = useCallback(({ ctx, width, height, dt, elapsed, calm }: CanvasDrawContext) => {
     const v = viewRef.current;
-    const p = v.pal;
-    const c = conductorRef.current;
+    const c = getChartColors();
+    const cond = conductorRef.current;
 
-    const winnerId = v.canLock ? c?.winner ?? v.activeChannelId : null;
-    const liveBpm = v.isSimulatingBpm ? v.localBpm : c?.bpm ?? v.exciterBpm;
+    const winnerId = v.canLock ? cond?.winner ?? v.activeChannelId : null;
+    const liveBpm = v.isSimulatingBpm ? v.localBpm : cond?.bpm ?? v.exciterBpm;
     const hasSignal = v.canLock && liveBpm > TUNER_MIN_VALID_BPM;
     const targetHz = hasSignal ? liveBpm / 60 : 0;
 
@@ -890,12 +867,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     lockGlideRef.current = glide(lockGlideRef.current, hasSignal ? v.lockQuality : 0, 5.0, dt);
 
     const smoothHz = exciterHzGlideRef.current;
-    const phase = hasSignal && c ? c.beatPhase() : -1;
+    const phase = hasSignal && cond ? cond.beatPhase() : -1;
 
     if (v.lens === 'INTUITIVE') {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = p.bg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -906,7 +883,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 
     // Subtle radial log-frequency crosshair & Schumann reference ticks
     ctx.save();
-    ctx.strokeStyle = p.grid;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(cx - maxR - 6, cy);
@@ -916,8 +893,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     ctx.stroke();
 
     if (width >= 260 && v.lens !== 'INTUITIVE') {
-      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillStyle = p.text;
+      setChartFont(ctx, 10, 'number', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
       ctx.globalAlpha = 0.65;
@@ -933,14 +910,15 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     }
     ctx.restore();
 
-    // Calm beat-synchronized core halo (raised cosine, zero strobe)
-    if (hasSignal && phase >= 0 && !v.stackMutes['HEART']) {
-      const env = 0.5 * (1 + Math.cos(2 * Math.PI * phase));
-      const glow = ctx.createRadialGradient(cx, cy, minR * 0.5, cx, cy, maxR);
-      const rgb = v.isSimulatingBpm ? '244,63,94' : winnerId ? '34,211,238' : '16,185,129';
-      glow.addColorStop(0, `rgba(${rgb},${(0.03 + env * 0.09).toFixed(3)})`);
-      glow.addColorStop(1, `rgba(${rgb},0)`);
-      ctx.fillStyle = glow;
+    // Soft depth well behind the rings, strengthened on each real beat
+    if (hasSignal) {
+      const env = phase >= 0 && !v.stackMutes['HEART'] ? 0.5 * (1 + Math.cos(2 * Math.PI * phase)) : 0;
+      const wellColor = v.isSimulatingBpm ? c.attention : c.heart;
+      const well = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+      well.addColorStop(0, fade(wellColor, 0.20 + env * 0.08));
+      well.addColorStop(0.5, fade(wellColor, 0.06 + env * 0.03));
+      well.addColorStop(1, fade(wellColor, 0));
+      ctx.fillStyle = well;
       ctx.beginPath();
       ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
       ctx.fill();
@@ -958,14 +936,10 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       if (hidden && a < 0.02) continue;
 
       const r = ringRadiusLog(ch.freq, minR, maxR, LATTICE_F_MIN, LATTICE_F_MAX);
-      const color = LATTICE_META[ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
-      const baseAlpha = hidden ? 0 : v.isDarkMode ? 0.22 : 0.3;
+      const color = latticeToneColor(c, ch.type);
+      const baseAlpha = hidden ? 0 : c.isDark ? 0.18 : 0.24;
 
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1 + a * 1.85;
-      ctx.globalAlpha = baseAlpha + (0.94 - baseAlpha) * a;
-
       if (a > 0.35 && hasSignal) {
         // Gentle standing-wave radial shimmer along the locked cavity ring
         const order = Math.max(2, Math.min(MAX_LOCK_HARMONIC, harmonicOrder(ch.freq, smoothHz || 1)));
@@ -981,10 +955,30 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
+
+        // Soft glow band along the winner path
+        ctx.strokeStyle = fade(color, 0.16);
+        ctx.lineWidth = 10;
+        ctx.globalAlpha = a;
+        ctx.stroke();
+
+        // Primary winner ring stroke
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1 + a * 1.85;
+        ctx.globalAlpha = baseAlpha + (0.94 - baseAlpha) * a;
         ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        if (a > 0.05 && hasSignal) {
+          ctx.strokeStyle = fade(color, 0.16);
+          ctx.lineWidth = 10;
+          ctx.globalAlpha = a;
+          ctx.stroke();
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1 + a * 1.85;
+        ctx.globalAlpha = baseAlpha + (0.94 - baseAlpha) * a;
         if (a < 0.5) {
           if (ch.type === 'EARTH') ctx.setLineDash([4, 4]);
           else if (ch.type === 'COSMIC') ctx.setLineDash([2, 6]);
@@ -996,7 +990,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 
       if (ch.id === v.selectedRingId || ch.id === hoverId) {
         ctx.globalAlpha = ch.id === v.selectedRingId ? 0.92 : 0.55;
-        ctx.strokeStyle = p.textStrong;
+        ctx.strokeStyle = c.ink;
         ctx.lineWidth = 1.1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1010,7 +1004,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     // Live cardiac integer harmonic ticks (n = 1..8) sweeping radially across the lattice
     if (hasSignal && smoothHz > 0.35) {
       ctx.save();
-      const tickColor = v.isSimulatingBpm ? p.manual : winnerId ? p.locked : p.heart;
+      const tickColor = v.isSimulatingBpm ? c.attention : c.heart;
+      const tickTextColor = v.isSimulatingBpm ? c.attentionText : c.heartText;
       let lastLabelR = -Infinity;
       for (let n = 1; n <= MAX_LOCK_HARMONIC; n++) {
         const fh = n * smoothHz;
@@ -1036,10 +1031,10 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         // Higher harmonics bunch up on the log scale, so a label shows only where it has room
         if (width >= 300 && v.lens !== 'INTUITIVE' && r - lastLabelR >= 16) {
           lastLabelR = r;
-          ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+          setChartFont(ctx, 10, 'number', 600);
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.fillStyle = tickColor;
+          ctx.fillStyle = tickTextColor;
           ctx.globalAlpha = 0.85;
           ctx.fillText(`${n}x`, cx - r, cy + 4);
         }
@@ -1049,27 +1044,29 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 
     // Core cavity sphere
     const coreR = Math.min(13, minR * 0.62);
+    const coreBase =
+      v.opState === 'SQI_GATED' || v.opState === 'STALE'
+        ? c.attention
+        : !hasSignal
+          ? c.muted
+          : v.isSimulatingBpm
+            ? c.attention
+            : c.heart;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = c.surface;
+    ctx.fill();
+
     const coreGrad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, coreR);
-    if (v.opState === 'SQI_GATED' || v.opState === 'STALE') {
-      coreGrad.addColorStop(0, '#fbbf24');
-      coreGrad.addColorStop(0.6, '#d97706');
-      coreGrad.addColorStop(1, '#78350f');
-    } else if (!hasSignal) {
-      coreGrad.addColorStop(0, '#64748b');
-      coreGrad.addColorStop(0.6, '#334155');
-      coreGrad.addColorStop(1, '#0f172a');
-    } else {
-      coreGrad.addColorStop(0, '#38bdf8');
-      coreGrad.addColorStop(0.55, '#0284c7');
-      coreGrad.addColorStop(1, '#1e3a8a');
-    }
+    coreGrad.addColorStop(0, coreBase);
+    coreGrad.addColorStop(1, fade(coreBase, 0.55));
     ctx.beginPath();
     ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
     ctx.fillStyle = coreGrad;
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(cx, cy, coreR, coreR * 0.35, 0.2, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+    ctx.strokeStyle = fade(c.surface, 0.5);
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -1089,15 +1086,15 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               ? `${hc.name} · ${hc.freq.toFixed(2)} Hz · n=${order} · ${pct}%`
               : `${hc.name} · ${hc.freq.toFixed(2)} Hz · carrier ${octaveFoldCarrier(hc.freq).toFixed(0)} Hz`;
         ctx.save();
-        ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+        setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
         const tw = Math.min(width - 16, ctx.measureText(text).width + 12);
         const bx = Math.max(8, (width - tw) / 2);
         const by = 8;
-        ctx.fillStyle = p.probeBg;
-        ctx.strokeStyle = p.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 18);
         ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = p.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, width / 2, by + 9, tw - 8);
@@ -1111,11 +1108,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     ctx.textBaseline = 'bottom';
     ctx.fillStyle =
       v.opState === 'SQI_GATED' || v.opState === 'STALE'
-        ? p.amber
+        ? c.attentionText
         : winnerId
-          ? p.locked
-          : p.text;
-    ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+          ? c.heartText
+          : c.muted;
+    setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
     const winnerObj = winnerId ? LATTICE_CHANNELS.find((ch) => ch.id === winnerId) : null;
     const caption = formatCanvasCaption(
       v.lens,
@@ -1135,12 +1132,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   // =========================================================================
   const drawExciterTrace = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const v = viewRef.current;
-    const p = v.pal;
+    const c = getChartColors();
 
     if (v.lens === 'INTUITIVE') {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = p.bg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -1176,9 +1173,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 
     // Horizontal BPM gridlines
     ctx.save();
-    ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.strokeStyle = p.grid;
-    ctx.fillStyle = p.text;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.strokeStyle = c.grid;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     const stepBpm = yMax - yMin > 24 ? 10 : 5;
@@ -1214,11 +1211,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       const pyTop = yOf(cor.targetBpm + cor.bandHalfBpm);
       const pyBot = yOf(cor.targetBpm - cor.bandHalfBpm);
       const isWinner = cor.channel.id === v.activeChannelId;
-      const color = LATTICE_META[cor.channel.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+      const color = latticeToneColor(c, cor.channel.type);
 
       ctx.save();
       ctx.fillStyle = color;
-      ctx.globalAlpha = isWinner ? (v.isDarkMode ? 0.2 : 0.16) : v.isDarkMode ? 0.08 : 0.07;
+      ctx.globalAlpha = isWinner ? (c.isDark ? 0.2 : 0.16) : c.isDark ? 0.08 : 0.07;
       ctx.fillRect(padL, pyTop, w, Math.max(2, pyBot - pyTop));
 
       ctx.strokeStyle = color;
@@ -1238,7 +1235,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     const drawCorridorLabels = () => {
       const rows: number[] = [];
       ctx.save();
-      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
       const winnerFirst = [...visibleCorridors].sort(
@@ -1255,9 +1252,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             : `${cor.channel.name} (${cor.harmonic}x · ${cor.targetBpm.toFixed(1)})`;
         const tw = ctx.measureText(text).width;
         ctx.globalAlpha = 1;
-        ctx.fillStyle = p.probeBg;
+        ctx.fillStyle = c.tipBg;
         ctx.fillRect(padL + w - tw - 7, y - 11, tw + 6, 12);
-        ctx.fillStyle = LATTICE_META[cor.channel.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+        ctx.fillStyle = latticeToneTextColor(c, cor.channel.type);
         ctx.globalAlpha = isWinner ? 1 : 0.85;
         ctx.fillText(text, padL + w - 4, y);
       }
@@ -1268,7 +1265,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     if (v.isSimulatingBpm) {
       const py = yOf(v.localBpm);
       ctx.save();
-      ctx.strokeStyle = p.manual;
+      ctx.strokeStyle = c.attention;
       ctx.lineWidth = 2.0;
       ctx.setLineDash([6, 4]);
       ctx.beginPath();
@@ -1277,12 +1274,13 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = p.manual;
+      ctx.fillStyle = c.attention;
       ctx.beginPath();
       ctx.arc(padL + w, py, 3.4, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillStyle = c.attentionText;
+      setChartFont(ctx, 10, v.lens === 'INTUITIVE' ? 'body' : 'number', 600);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(
@@ -1300,8 +1298,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     // Empty / Disconnected / Warmup state on live trace
     if (v.opState === 'DISCONNECTED' || model.count < 2) {
       ctx.save();
-      ctx.font = '500 11px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillStyle = p.text;
+      setChartFont(ctx, 11, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const msg =
@@ -1348,10 +1346,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       if (cnt >= 2) {
         const traceColor =
           v.opState === 'SQI_GATED' || v.opState === 'STALE'
-            ? p.amber
-            : v.activeChannelId
-              ? p.locked
-              : p.heart;
+            ? c.attention
+            : c.heart;
 
         ctx.save();
         ctx.strokeStyle = traceColor;
@@ -1380,9 +1376,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       const bx = padL + w + 5;
       const barH = Math.max(4, vol * h);
       ctx.save();
-      ctx.fillStyle = v.isDarkMode ? 'rgba(167,139,250,0.22)' : 'rgba(124,58,237,0.16)';
+      ctx.fillStyle = fade(c.breath, c.isDark ? 0.22 : 0.16);
       ctx.fillRect(bx, padT, 4, h);
-      ctx.fillStyle = v.isDarkMode ? '#a78bfa' : '#7c3aed';
+      ctx.fillStyle = c.breath;
       ctx.fillRect(bx, padT + h - barH, 4, barH);
       ctx.restore();
     }
@@ -1396,14 +1392,14 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         const px = padL + hx * w;
         const py = yOf(val);
         ctx.save();
-        ctx.strokeStyle = p.gridStrong;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(px, padT);
         ctx.lineTo(px, padT + h);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = p.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.beginPath();
         ctx.arc(px, py, 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -1412,15 +1408,15 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         const label = hint
           ? `-${ageSec.toFixed(0)}s · ${val.toFixed(1)} BPM · ${hint.channel.name} (${hint.deltaBpm >= 0 ? '+' : ''}${hint.deltaBpm.toFixed(1)})`
           : `-${ageSec.toFixed(0)}s · ${val.toFixed(1)} BPM`;
-        ctx.font = '600 9.5px "IBM Plex Mono", ui-monospace, monospace';
+        setChartFont(ctx, 10, 'number', 600);
         const tw = Math.min(w - 8, ctx.measureText(label).width + 12);
         const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
         const by = padT + 2;
-        ctx.fillStyle = p.probeBg;
-        ctx.strokeStyle = p.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 18);
         ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = p.textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(label, bx + 6, by + 9, tw - 10);
@@ -1434,12 +1430,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   // =========================================================================
   const drawLabSpectrum = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const v = viewRef.current;
-    const p = v.pal;
+    const c = getChartColors();
 
     if (v.lens === 'INTUITIVE') {
       ctx.clearRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = p.bg;
+      ctx.fillStyle = c.surface;
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -1458,9 +1454,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
 
     // Log-frequency axis ticks
     ctx.save();
-    ctx.font = '500 9.5px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.strokeStyle = p.grid;
-    ctx.fillStyle = p.text;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.strokeStyle = c.grid;
+    ctx.fillStyle = c.muted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     [7.83, 14.3, 20.8, 27.3, 33.8, 45, 55].forEach((f) => {
@@ -1495,10 +1491,10 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       traceMonotoneSpline(ctx, xs, ys, n, true);
       ctx.lineTo(xs[n - 1], padT + h);
       ctx.closePath();
-      ctx.fillStyle = p.specFill;
+      ctx.fillStyle = fade(c.heartSoft, 0.16);
       ctx.fill();
 
-      ctx.strokeStyle = v.isSimulatingBpm ? p.manual : p.specStroke;
+      ctx.strokeStyle = v.isSimulatingBpm ? c.attention : c.heartSoft;
       ctx.lineWidth = 1.85;
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -1512,7 +1508,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       if (v.stackMutes[ch.type] || v.mutes[ch.id]) continue;
       const px = xOfFreq(ch.freq);
       const isWinner = ch.id === v.activeChannelId;
-      const color = LATTICE_META[ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+      const color = latticeToneColor(c, ch.type);
 
       ctx.save();
       ctx.strokeStyle = color;
@@ -1529,7 +1525,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.fill();
 
       if (isWinner) {
-        ctx.font = '600 9.5px "IBM Plex Mono", ui-monospace, monospace';
+        setChartFont(ctx, 10, 'number', 600);
+        ctx.fillStyle = latticeToneTextColor(c, ch.type);
         ctx.textAlign = px > width * 0.72 ? 'right' : 'left';
         ctx.textBaseline = 'top';
         ctx.fillText(`${ch.name} (${ch.freq.toFixed(2)} Hz)`, px + (px > width * 0.72 ? -6 : 6), padT);
@@ -1557,14 +1554,14 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       }
 
       ctx.save();
-      ctx.strokeStyle = p.gridStrong;
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(px, padT);
       ctx.lineTo(px, padT + h);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.ink;
       ctx.beginPath();
       ctx.arc(px, py, 3, 0, Math.PI * 2);
       ctx.fill();
@@ -1573,23 +1570,23 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         v.exciterHz > 0.3 ? ` · ${(f / v.exciterHz).toFixed(2)}x HR` : '';
       const modeTxt = nearestCh && bestGap < 2.5 ? ` · near ${nearestCh.name}` : '';
       const label = `${f.toFixed(2)} Hz${ratioTxt}${modeTxt}`;
-      ctx.font = '600 9.5px "IBM Plex Mono", ui-monospace, monospace';
+      setChartFont(ctx, 10, 'number', 600);
       const tw = Math.min(w - 6, ctx.measureText(label).width + 12);
       const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
       const by = 2;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.fillRect(bx, by, tw, 17);
       ctx.strokeRect(bx, by, tw, 17);
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, bx + 6, by + 8.5, tw - 10);
       ctx.restore();
     } else if (!v.canLock) {
       ctx.save();
-      ctx.font = '500 10.5px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillStyle = p.text;
+      setChartFont(ctx, 11, 'body', 500);
+      ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       fillWrappedCentered(
@@ -1745,8 +1742,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         return {
           label: isIntuitive ? 'Live Sensor' : getPhoneHeartLabel(true) ?? 'Polar H10 Live',
           cls: isDarkMode
-            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-            : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+            ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+            : 'border-teal-400 bg-teal-50 text-teal-800'
         };
       case 'DEMO_SIMULATOR':
         return {
@@ -1759,8 +1756,8 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         return {
           label: isIntuitive ? 'Manual Preview' : 'Manual Exciter (Model)',
           cls: isDarkMode
-            ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-            : 'border-rose-400 bg-rose-50 text-rose-800'
+            ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+            : 'border-amber-400 bg-amber-50 text-amber-800'
         };
       case 'UNVERIFIED_STREAM':
         return {
@@ -1780,15 +1777,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   }, [provenance.sourceMode, isIntuitive, isDarkMode]);
 
   const statusAccent =
-    opEval.state === 'SQI_GATED' || opEval.state === 'STALE'
-      ? '#f59e0b'
-      : activeChannel
-        ? '#22d3ee'
-        : opEval.state === 'MANUAL'
-          ? '#fb7185'
-          : opEval.state === 'SEEKING'
-            ? '#10b981'
-            : '#94a3b8';
+    opEval.state === 'SQI_GATED' || opEval.state === 'STALE' || opEval.state === 'MANUAL'
+      ? chart.attention
+      : activeChannel || opEval.state === 'SEEKING'
+        ? chart.heart
+        : chart.muted;
 
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const heading = isDarkMode ? 'text-slate-100' : 'text-slate-900';

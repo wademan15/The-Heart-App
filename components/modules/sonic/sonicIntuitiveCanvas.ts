@@ -6,6 +6,7 @@
  * run directly under `node --experimental-strip-types --test`.
  */
 import type { HumRecord } from '../../../services/voicePitch.ts';
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
 
 export type SonicIntuitiveStageMode = 'trail' | 'wave';
 
@@ -258,41 +259,37 @@ export function drawSonicSteadinessDialCanvas(
   height: number,
   opts: SonicDialDrawOptions
 ): void {
+  const c = getChartColors();
   ctx.clearRect(0, 0, width, height);
 
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.max(44, Math.min(width, height) * 0.41);
   const trackWidth = Math.max(8, radius * 0.145);
+  const innerR = radius - trackWidth * 1.15;
 
-  const trackColor = opts.isDarkMode ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.10)';
   const accentColor =
     opts.tierTone === 'teal'
-      ? opts.isDarkMode ? '#2dd4bf' : '#0d9488'
+      ? c.heart
       : opts.tierTone === 'sky'
-        ? opts.isDarkMode ? '#38bdf8' : '#0284c7'
-        : opts.tierTone === 'amber'
-          ? opts.isDarkMode ? '#fbbf24' : '#d97706'
-          : opts.isDarkMode ? '#64748b' : '#94a3b8';
+        ? c.heartSoft
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attention
+          : c.muted;
 
-  const pulse = opts.activeHum ? 0.5 + 0.5 * Math.sin(opts.phaseSec * 2.2) : 0;
-  if (opts.activeHum) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius + trackWidth * 0.72 + pulse * 4, 0, Math.PI * 2);
-    ctx.strokeStyle =
-      opts.tierTone === 'teal'
-        ? `rgba(45, 212, 191, ${(0.08 + pulse * 0.10).toFixed(3)})`
-        : opts.tierTone === 'sky'
-          ? `rgba(56, 189, 248, ${(0.08 + pulse * 0.09).toFixed(3)})`
-          : `rgba(251, 191, 36, ${(0.08 + pulse * 0.08).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
+  const labelAccent =
+    opts.tierTone === 'teal'
+      ? c.heartText
+      : opts.tierTone === 'sky'
+        ? c.heartSoftText
+        : opts.tierTone === 'amber' || opts.tierTone === 'rose'
+          ? c.attentionText
+          : c.muted;
 
   // Background track
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = trackColor;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = trackWidth;
   ctx.stroke();
 
@@ -309,23 +306,15 @@ export function drawSonicSteadinessDialCanvas(
     ctx.stroke();
   }
 
-  // Inner faint halo ring
-  const innerR = radius - trackWidth * 1.15;
-  ctx.beginPath();
-  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-  ctx.strokeStyle = opts.isDarkMode ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.06)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
   // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, Math.round(radius * 0.52), 'number', 700);
   ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
-  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.12))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = opts.pct !== null ? c.muted : labelAccent;
+  setChartFont(ctx, Math.max(10, Math.round(radius * 0.12)), 'body', 600);
   ctx.fillText(
     opts.pct !== null ? 'HUM STEADINESS' : `${opts.targetHz} HZ TARGET`,
     cx,

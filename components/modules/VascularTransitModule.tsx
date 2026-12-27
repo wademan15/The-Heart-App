@@ -930,13 +930,6 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (!fresh) {
       scopeScaleRef.current = null;
       const cx = width / 2;
-      const cy = padTop + plotH / 2;
-      ctx.strokeStyle = c.gridStrong;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy - 4, 24, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
 
       ctx.fillStyle = c.muted;
       setChartFont(ctx, 11, 'body', 500);
@@ -961,7 +954,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
                 : curLens === 'INTUITIVE'
                   ? 'Connect your chest strap and tap Use Fingertip Camera (or Demo) to measure pulse travel'
                   : 'Connect chest strap and start Camera PPG (or Demo Mode) to stream optical PPG';
-      fillWrappedCentered(ctx, emptyMsg, cx, height - 16, Math.max(40, width - 20));
+      fillWrappedCentered(ctx, emptyMsg, cx, padTop + plotH / 2, Math.max(40, width - 20));
       ctx.textAlign = 'left';
       return;
     }

@@ -162,8 +162,8 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium border transition-colors whitespace-nowrap ${
                   pacerRunning
                     ? isDarkMode
-                      ? 'bg-rose-500/15 border-rose-500/45 text-rose-200 hover:bg-rose-500/25'
-                      : 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                      ? 'bg-sky-500/15 border-sky-500/45 text-sky-200 hover:bg-sky-500/25'
+                      : 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
                     : isDarkMode
                       ? 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-cyan-500/50'
                       : 'bg-white border-slate-300 text-slate-800 hover:border-cyan-500'
@@ -316,6 +316,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
         >
           <div className="h-[184px] sm:h-[200px] w-full relative">
             <CanvasStage
+              themed
               mode={summary.ready ? 'continuous' : 'ondemand'}
               redrawKey={`${summary.droneAlignmentPct}-${summary.tierLabel}-${selectedMood}-${isDarkMode}`}
               maxFps={60}
@@ -389,6 +390,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
                 className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-pointer ${innerSurface}`}
               >
                 <CanvasStage
+                  themed
                   onDraw={drawLattice}
                   isMinimized={isHidden}
                   isPowered={isPowered}
@@ -403,6 +405,7 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
                 className={`h-[212px] sm:h-[232px] w-full relative rounded-xl border overflow-hidden cursor-crosshair ${innerSurface}`}
               >
                 <CanvasStage
+                  themed
                   onDraw={drawExciterTrace}
                   isMinimized={isHidden}
                   isPowered={isPowered}
