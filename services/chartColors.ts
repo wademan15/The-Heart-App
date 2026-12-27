@@ -2,7 +2,7 @@
  * What each color in an instrument's picture means, taken from the active theme
  * (docs/COHESION_CONTRACT.md). Pictures ask for a meaning, never for a shade.
  */
-import { getTypographyStack, hexToRgb, mixHex, readableOn, type HeartTheme } from '../config/themes.ts';
+import { getTypographyStack, hexToRgb, mixHex, readableOn, relativeLuminance, type HeartTheme } from '../config/themes.ts';
 import { canvasFont, getActiveHeartTheme } from './themeRuntime.ts';
 
 export interface ChartColors {
@@ -33,6 +33,7 @@ export interface ChartColors {
   attentionText: string;
   /** Only for a goal that has been reached. */
   goal: string;
+  goalText: string;
   /** The zone to aim for. */
   zoneFill: string;
   zoneText: string;
@@ -83,7 +84,9 @@ export function buildChartColors(theme: HeartTheme, on: ChartSurface = 'picture'
     neutral: line(mixHex(muted, surface, 0.2)),
     attention: line(p.warmthHex),
     attentionText: word(p.warmthHex),
-    goal: picture ? p.goal : word(p.goal),
+    // The theme's goal gold is deep enough for small text. A thick arc on a light picture can be brighter.
+    goal: line(relativeLuminance(surface) > 0.18 ? mixHex(p.goal, '#ffc02e', 0.5) : p.goal),
+    goalText: word(p.goal),
     zoneFill: `rgba(${p.calmZoneRgb}, ${p.isDark ? 0.12 : 0.1})`,
     zoneText: word(p.calmZoneText),
     tipBg: fade(mixHex(surface, ink, 0.06), 0.95),

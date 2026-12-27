@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
  * after a cleanup; never raise them.
  */
 const MAX_FIXED_COLORS_IN_MODULES = 2306;
-const MAX_TEXT_UNDER_10PX = 117;
+const MAX_TEXT_UNDER_10PX = 116;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

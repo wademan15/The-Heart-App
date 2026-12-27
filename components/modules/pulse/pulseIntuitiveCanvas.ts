@@ -129,7 +129,7 @@ export function drawPulseSwingDialCanvas(params: {
     breathSwingPct === null
       ? c.muted
       : breathSwingPct >= 65
-        ? c.goal
+        ? c.goalText
         : breathSwingPct >= 30
           ? c.heartText
           : c.heartSoftText;

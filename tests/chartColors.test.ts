@@ -21,7 +21,7 @@ test('Chart colors read on every theme, in pictures and on cards', () => {
       for (const key of ['heart', 'heartSoft', 'breath', 'neutral', 'attention', 'goal'] as const) {
         assert.ok(contrastRatio(c[key], c.surface) >= 3, `${theme.id} ${on} ${key} ${c[key]} on ${c.surface}`);
       }
-      for (const key of ['ink', 'muted', 'heartText', 'heartSoftText', 'breathText', 'attentionText', 'zoneText'] as const) {
+      for (const key of ['ink', 'muted', 'heartText', 'heartSoftText', 'breathText', 'attentionText', 'goalText', 'zoneText'] as const) {
         assert.ok(contrastRatio(c[key], c.surface) >= 4.5, `${theme.id} ${on} ${key} ${c[key]} on ${c.surface}`);
       }
       assert.equal(new Set([c.heart, c.heartSoft, c.breath, c.attention]).size, 4, `${theme.id} ${on}: one color, one meaning`);
