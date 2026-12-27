@@ -470,3 +470,45 @@ test('end-to-end synthetic 136.1 Hz hum locks cleanly with YIN, perturbation, an
   assert.ok((rec as HumRecord).lockFraction >= 0.95);
   assert.ok(Math.abs((rec as HumRecord).meanCentsVsTarget) < LOCK_CENTS);
 });
+
+/** Damped pulses through two resonances, each with its own period and strength, plus breath noise. */
+function wobblyVoice(sr: number, f0: number, periodSd: number, strengthSd: number, noise: number, seed = 11) {
+  const uniform = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const gauss = () => Math.sqrt(-2 * Math.log(uniform() + 1e-12)) * Math.cos(2 * Math.PI * uniform());
+  const buf = new Float32Array(Math.round(sr * 0.22));
+  const starts: number[] = [];
+  for (let t = -4 * (sr / f0); t < buf.length; t += (sr / f0) * (1 + periodSd * gauss())) {
+    starts.push(t);
+    const strength = 0.2 * (1 + strengthSd * gauss());
+    for (let i = Math.max(0, Math.ceil(t)); i < Math.min(buf.length, t + 0.03 * sr); i++) {
+      const s = (i - t) / sr;
+      const attack = 1 - Math.exp(-s * 6000);
+      buf[i] += strength * attack * Math.exp(-s * 280) * (Math.sin(2 * Math.PI * 700 * s) + 0.5 * Math.sin(2 * Math.PI * 1200 * s));
+    }
+  }
+  for (let i = 0; i < buf.length; i++) buf[i] += noise * gauss();
+  const heard = starts.filter(t => t >= 0);
+  const periods = heard.slice(1).map((t, i) => t - heard[i]);
+  const steps = periods.slice(1).map((p, i) => Math.abs(p - periods[i]));
+  const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+  return { buf, jitter: (100 * avg(steps)) / avg(periods) };
+}
+
+test('a steady voice reads steady through breath noise, and a wobble reads its true size', () => {
+  const sr = 48000;
+  for (const f0 of [110, 205]) {
+    const steady = wobblyVoice(sr, f0, 0, 0, 0.004);
+    const still = measurePerturbation(steady.buf, sr, detectPitchYin(steady.buf.subarray(0, 4096), sr).f0);
+    assert.ok(still.cycles > 18 && still.jitter < 0.12 && still.shimmer < 1.5, JSON.stringify(still));
+
+    let read = 0;
+    let real = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const wobbly = wobblyVoice(sr, f0, 0.01, 0.05, 0.004, seed);
+      read += measurePerturbation(wobbly.buf, sr, detectPitchYin(wobbly.buf.subarray(0, 4096), sr).f0).jitter;
+      real += wobbly.jitter;
+    }
+    // At a high pitch each pulse still rings into the next one, which evens the cycles out a little
+    assert.ok(read / real > (f0 > 150 ? 0.7 : 0.9) && read / real < 1.1, `${read / 6} for ${real / 6}`);
+  }
+});

@@ -417,18 +417,9 @@ export const definitions = [
           name: "Vertical Oscillation",
           module: "Kinematics Integration",
           b: "The Bounce. Up/down movement efficiency.",
-          i: "Double integration of Y-axis acceleration.",
+          i: "RMS of the Y-axis acceleration around its mean, over the last second.",
           a: "High oscillation in walking = Wasted energy.",
-          eq: "∬ Acc_Y dt"
-      },
-      {
-          id: "harmonic_ratio",
-          name: "Gait Harmonic Ratio",
-          module: "Kinematics Integration",
-          b: "Stride Smoothness. How rhythmic is your walk?",
-          i: "Ratio of even to odd harmonics in stride frequency.",
-          a: "Higher ratio = Smoother, more symmetrical gait.",
-          eq: "Σ Even / Σ Odd"
+          eq: "√mean((a_y − ā_y)²)"
       }
     ]
   },
@@ -955,24 +946,6 @@ export const definitions = [
               i: "Ratio of RSA Amplitude to Mechanical Amplitude.",
               a: "High gain means sensitive vagus nerve.",
               eq: "RSA / Mech_Amp"
-          },
-          {
-              id: "rsa_lag",
-              name: "RSA Phase Lag",
-              module: "Breath Mechanics",
-              b: "Reaction Time. Delay between breath and heart response.",
-              i: "Phase angle between respiration and HRV signals.",
-              a: "0 degree lag is perfect coherence.",
-              eq: "Φ(Resp) - Φ(HRV)"
-          },
-          {
-              id: "vel_ratio",
-              name: "Velocity Ratio",
-              module: "Breath Mechanics",
-              b: "I:E Power. Balance of Inhale vs Exhale force.",
-              i: "Ratio of airflow velocity during phases.",
-              a: "Balanced ratio = Smooth breathing.",
-              eq: "V_in / V_out"
           }
       ]
   },

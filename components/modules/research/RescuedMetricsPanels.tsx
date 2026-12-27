@@ -18,6 +18,23 @@ const cellCls = (isDarkMode: boolean) =>
       : 'bg-white border-slate-200'
   }`;
 
+/** Small boxes with a label, a reading and one line below it. */
+const ReadingCells: React.FC<{
+  cells: [label: string, value: string, tone: string, note?: string][];
+  isDarkMode: boolean;
+  className: string;
+}> = ({ cells, isDarkMode, className }) => (
+  <div className={`grid gap-2 text-xs font-mono tabular-nums ${className}`}>
+    {cells.map(([label, value, tone, note]) => (
+      <div key={label} className={cellCls(isDarkMode)}>
+        <div className="text-[10px] text-slate-500">{label}</div>
+        <div className={`font-semibold mt-0.5 ${tone}`}>{value}</div>
+        {note && <div className="text-[10px] text-slate-500 mt-0.5">{note}</div>}
+      </div>
+    ))}
+  </div>
+);
+
 /**
  * Master Vagal Clinical Strip:
  * Elevates HDIG Point-Process BAND Sympathetic/Vagal drive, Short-Term PRSA clinical
@@ -256,188 +273,124 @@ export const SymbolicAndTopologyPanel: React.FC<{
   );
 };
 
-/**
- * Rescued Cardiopulmonary & Causal Flow Panel:
- * Surfaces CPC sleep-stability sub-bands (HFC/LFC/eLFC), Directional Transfer Entropy & PSI,
- * Mechanical Breath RSA Gain/Phase Lag, Lissajous Phase Lock, and Baselli/de Boer Baroreflex Delays.
- */
+/** Who leads, breath or heart, how much the heart swings per chest motion, and the two reflex delays. */
 export const CardioCausalRescuedPanel: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
 }> = ({ metrics: liveMetrics, isDarkMode = true }) => {
   const metrics = useCalmSnapshot(liveMetrics);
-  const { globalLens } = useContext(GlobalLensContext);
-  const plain = globalLens === 'INTUITIVE';
-  const cpc = metrics.cpc;
   const caus = metrics.causality;
   const bm = metrics.breathMech;
   const arx = metrics.arxRespSplit;
-  const peakCohSq =
-    arx?.ready && arx.coherenceSq.length > 0
-      ? Math.max(...arx.coherenceSq)
-      : 0;
+  const peakCohSq = arx?.ready && arx.coherenceSq.length > 0 ? Math.max(...arx.coherenceSq) : 0;
+
+  const cells: [label: string, value: string, tone: string, note: string][] = [
+    [
+      'Transfer Entropy & PSI',
+      caus ? caus.direction.replace(/_/g, ' ') : 'CALIBRATING',
+      'text-teal-400',
+      caus ? `TE ${caus.transferEntropy.toFixed(3)} · PSI ${caus.phaseSlopeIndex.toFixed(3)}` : '--'
+    ],
+    [
+      'RSA per Chest Motion · Lissajous',
+      bm && bm.rsaGain > 0 ? `${bm.rsaGain.toFixed(1)} ms/mG` : '--',
+      'text-violet-400',
+      `RSA ${bm ? `${bm.rsaAmplitude.toFixed(0)} ms` : '--'} · Lissajous ${(metrics.lissajousLock || 0).toFixed(0)}%`
+    ],
+    [
+      'de Boer Delays & Peak K²',
+      arx?.ready ? `${arx.deBoerVagalDelaySec.toFixed(2)}s / ${arx.deBoerVascularDelaySec.toFixed(1)}s` : '--',
+      'text-amber-400',
+      arx?.ready ? `Peak K² ${peakCohSq.toFixed(2)} · ${arx.gatingWindow.replace(/_/g, ' ')}` : 'Needs chest motion or the pacer'
+    ]
+  ];
 
   return (
     <div className={`${boxCls(isDarkMode)} space-y-2.5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold">
-          {plain
-            ? 'Deep Breath-Heart Direction, Delay & Sleep-Stability Bands'
-            : 'CPC Bands (HFC/LFC/eLFC) · Transfer Entropy & PSI · de Boer Delays · Breath Mechanics'}
-        </div>
+        <div className="text-xs font-semibold">Transfer Entropy & PSI · Breath Mechanics · de Boer Delays</div>
         {arx?.ready && arx.baroreflexEntrained && (
           <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-[10px] font-mono">
             Baroreflex Entrained (K²={peakCohSq.toFixed(2)})
           </span>
         )}
       </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">
-            {plain ? 'Restorative Coupling (CPC)' : 'CPC HFC / LFC / eLFC'}
-          </div>
-          <div className="font-semibold text-cyan-400 mt-0.5">
-            {cpc
-              ? `${cpc.hfc.toFixed(0)} / ${cpc.lfc.toFixed(0)} / ${cpc.elfc.toFixed(0)}`
-              : '--'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {cpc ? `Stability ${cpc.sleepStability.toFixed(0)}%` : 'Buffering'}
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">
-            {plain ? 'Who Leads: Breath or Heart' : 'Transfer Entropy & PSI'}
-          </div>
-          <div className="font-semibold text-teal-400 mt-0.5">
-            {caus ? caus.direction.replace(/_/g, ' ') : 'CALIBRATING'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {caus
-              ? `TE ${caus.transferEntropy.toFixed(3)} · PSI ${caus.phaseSlopeIndex.toFixed(3)}`
-              : '--'}
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">
-            {plain ? 'Breath Efficiency & Lock' : 'RSA Gain / Lag · Lissajous'}
-          </div>
-          <div className="font-semibold text-violet-400 mt-0.5">
-            {bm ? `Gain ${bm.rsaGain.toFixed(2)} · Vel ${bm.velocityRatio.toFixed(2)}` : '--'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {bm ? `Phase lag ${bm.rsaPhaseLag.toFixed(0)}°` : '--'} · Lissajous {(metrics.lissajousLock || 0).toFixed(0)}%
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">
-            {plain ? 'Vagal vs. Vessel Lag' : 'de Boer Delays & Peak K²'}
-          </div>
-          <div className="font-semibold text-amber-400 mt-0.5">
-            {arx?.ready
-              ? `${arx.deBoerVagalDelaySec.toFixed(2)}s / ${arx.deBoerVascularDelaySec.toFixed(1)}s`
-              : '--'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {arx?.ready ? `Peak K² ${peakCohSq.toFixed(2)} · ${arx.gatingWindow.replace(/_/g, ' ')}` : 'Requires ACC/Pacer'}
-          </div>
-        </div>
-      </div>
+      <ReadingCells cells={cells} isDarkMode={isDarkMode} className="grid-cols-1 sm:grid-cols-3" />
     </div>
   );
 };
 
-/**
- * Full Inverse Gaussian Point-Process Oracle Panel (rescues 6 unrendered fields in Pre-Stimulus Lab).
- */
+/** When the next beat is expected, and how often the last forecasts came true (services/oracle.ts). */
 export const OracleInverseGaussianPanel: React.FC<{
   oracle: OracleMetrics;
   isDarkMode?: boolean;
 }> = ({ oracle: liveOracle, isDarkMode = true }) => {
   const oracle = useCalmSnapshot(liveOracle);
-  const { globalLens } = useContext(GlobalLensContext);
-  const plain = globalLens === 'INTUITIVE';
-  const hasIg = typeof oracle.igMeanMs === 'number' && Number.isFinite(oracle.igMeanMs) && oracle.igMeanMs > 0;
+  const ready = oracle.scored > 0;
+  const cells: [label: string, value: string, tone: string][] = [
+    ['IG Mean (mu)', oracle.nextBeatMs > 0 ? `${oracle.nextBeatMs.toFixed(1)} ms` : '--', 'text-cyan-400'],
+    ['90% Window', ready ? `${oracle.ci90LowMs!.toFixed(0)}–${oracle.ci90HighMs!.toFixed(0)} ms` : '--', 'text-teal-400'],
+    ['Beats Inside', ready ? `${oracle.insideWindow} of ${oracle.scored}` : '--', 'text-violet-400'],
+    ['Shape (lambda)', ready ? `${(oracle.igLambdaMs! / 1000).toFixed(0)} s` : '--', ''],
+    ['Hazard at mu', ready ? `${oracle.hazardRateHz!.toFixed(1)} /s` : '--', 'text-amber-400'],
+    ['KS Distance', ready ? `${oracle.ksStat!.toFixed(2)} (max ${oracle.ksLimit!.toFixed(2)})` : '--', '']
+  ];
 
   return (
     <div className={`${boxCls(isDarkMode)} space-y-2`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold">
-          {plain
-            ? 'Next-Beat Probability Window (Inverse Gaussian Forecast)'
-            : 'MicroLSTM + Inverse Gaussian Point-Process Forecast (90% CI · Hazard Rate · KS Fit)'}
-        </div>
-        <span className="text-[10px] font-mono text-cyan-400">
-          Confidence {(oracle.confidence * 100).toFixed(0)}%
-        </span>
+      <div className="text-xs font-semibold">
+        Next-Beat Forecast (Adaptive Linear Prediction + Inverse Gaussian Point Process)
       </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono tabular-nums">
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">IG Mean (mu)</div>
-          <div className="font-semibold text-cyan-400">
-            {hasIg ? `${oracle.igMeanMs!.toFixed(1)} ms` : `${oracle.nextBeatMs.toFixed(0)} ms`}
-          </div>
-        </div>
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">90% Interval</div>
-          <div className="font-semibold text-teal-400">
-            {hasIg && oracle.ci90LowMs && oracle.ci90HighMs
-              ? `${oracle.ci90LowMs.toFixed(0)}–${oracle.ci90HighMs.toFixed(0)} ms`
-              : '--'}
-          </div>
-        </div>
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Shape (lambda)</div>
-          <div className="font-semibold">
-            {hasIg && oracle.igLambdaMs ? `${oracle.igLambdaMs.toFixed(0)} ms` : '--'}
-          </div>
-        </div>
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Hazard Rate</div>
-          <div className="font-semibold text-amber-400">
-            {hasIg && oracle.hazardRateHz ? `${oracle.hazardRateHz.toFixed(2)} Hz` : '--'}
-          </div>
-        </div>
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Time-Rescaling KS</div>
-          <div className="font-semibold text-violet-400">
-            {hasIg && oracle.ksGoodnessFit !== undefined
-              ? `${(oracle.ksGoodnessFit * 100).toFixed(0)}% (D=${(oracle.ksStat ?? 0).toFixed(2)})`
-              : '--'}
-          </div>
-        </div>
-      </div>
+      <ReadingCells cells={cells} isDarkMode={isDarkMode} className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" />
     </div>
   );
 };
 
-/**
- * Rescued Somatic, Step-Frequency Artifact, Gait Impact, Vascular Stiffness & Signal Cleanup Strip.
- */
+/** Steps, sway, tremor and arterial stiffness, from the strap's motion sensor and the pulse arrival. */
 export const SomaticStepAndVascularRescuedStrip: React.FC<{
   metrics: DiagnosticsMetrics;
   isDarkMode?: boolean;
 }> = ({ metrics: liveMetrics, isDarkMode = true }) => {
   const metrics = useCalmSnapshot(liveMetrics);
-  const { globalLens } = useContext(GlobalLensContext);
-  const plain = globalLens === 'INTUITIVE';
   const step = metrics.stepArtifact;
-  const gait = metrics.gait;
+  const cadence = metrics.gait?.cadence ?? 0;
   const hemo = metrics.hemo;
+
+  const cells: [label: string, value: string, tone: string, note: string][] = [
+    [
+      'Step & Exercise Lag',
+      step?.detected
+        ? `${step.cadenceSpm.toFixed(0)} spm (-${step.filteredPowerPct.toFixed(0)}%)`
+        : step?.postExerciseLagActive
+          ? `Post-Ex ${step.hoursSinceExercise?.toFixed(1) ?? '--'}h`
+          : 'Clean / Rest',
+      step?.detected || step?.postExerciseLagActive ? 'text-amber-400' : 'text-emerald-400',
+      `Load: ${step?.exerciseLoadLabel ?? 'None'}`
+    ],
+    [
+      'Step Cadence',
+      cadence > 0 ? `${cadence.toFixed(0)} spm` : '--',
+      'text-cyan-400',
+      `Vertical ${((metrics.verticalOscillation || 0) * 10).toFixed(0)} mG rms`
+    ],
+    [
+      'Sway & Tremor',
+      `${(metrics.swayFreq || 0).toFixed(2)} Hz · ${(metrics.microTremor || 0).toFixed(1)} mG`,
+      'text-teal-400',
+      metrics.kineticState || 'STILL'
+    ],
+    [
+      'Arterial Stiffness',
+      hemo && hemo.stiffnessIndex > 0 ? `SI ${hemo.stiffnessIndex.toFixed(2)}` : '--',
+      'text-violet-400',
+      hemo && hemo.stiffnessIndex > 0 ? `PTT ${hemo.pttMs.toFixed(0)} ms` : 'Needs the fingertip pulse'
+    ]
+  ];
 
   return (
     <div className={`${boxCls(isDarkMode)} space-y-2`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold">
-          {plain
-            ? 'Motion, Gait Smoothness, Arterial Stiffness & Adaptive Noise Guard'
-            : 'Step-Frequency Artifact Guard · Gait Harmonic Ratio · Vascular Stiffness · LMS Cleanup'}
-        </div>
+        <div className="text-xs font-semibold">Step-Frequency Artifact Guard · Cadence · Sway · Arterial Stiffness</div>
         {step?.detected && (
           <span className="px-1.5 py-0.5 rounded border border-amber-500/45 bg-amber-500/15 text-amber-400 text-[10px] font-mono">
             Step Harmonic {step.stepFreqHz.toFixed(2)} Hz ({step.cadenceSpm.toFixed(0)} spm)
@@ -445,51 +398,7 @@ export const SomaticStepAndVascularRescuedStrip: React.FC<{
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Step & Exercise Lag</div>
-          <div className={`font-semibold mt-0.5 ${step?.detected || step?.postExerciseLagActive ? 'text-amber-400' : 'text-emerald-400'}`}>
-            {step?.detected
-              ? `${step.cadenceSpm.toFixed(0)} spm (-${step.filteredPowerPct.toFixed(0)}%)`
-              : step?.postExerciseLagActive
-                ? `Post-Ex ${step.hoursSinceExercise?.toFixed(1) ?? '--'}h`
-                : 'Clean / Rest'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            Load: {step?.exerciseLoadLabel ?? 'None'}
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Gait L/R Impact & HR</div>
-          <div className="font-semibold text-cyan-400 mt-0.5">
-            {gait ? `${gait.leftImpact.toFixed(2)} / ${gait.rightImpact.toFixed(2)} g` : '--'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            {gait ? `Harmonic Ratio ${gait.harmonicRatio.toFixed(2)} · Vert ${(metrics.verticalOscillation || 0).toFixed(1)}` : '--'}
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Sway & Breath Duty</div>
-          <div className="font-semibold text-teal-400 mt-0.5">
-            Coh {(metrics.swayCoherence || 0).toFixed(0)}% · Amp {(metrics.swayAmplitude || 0).toFixed(2)}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            Inhale Duty {((metrics.inspiratoryDutyCycle || 0) * 100).toFixed(0)}% · {metrics.kineticState || 'IDLE'}
-          </div>
-        </div>
-
-        <div className={cellCls(isDarkMode)}>
-          <div className="text-[10px] text-slate-500">Arterial Stiffness & LMS</div>
-          <div className="font-semibold text-violet-400 mt-0.5">
-            SI {hemo && hemo.stiffnessIndex > 0 ? hemo.stiffnessIndex.toFixed(2) : '--'}
-          </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
-            LMS Noise Cut {(metrics.lmsNoiseReductionDb || 0).toFixed(1)} dB
-          </div>
-        </div>
-      </div>
+      <ReadingCells cells={cells} isDarkMode={isDarkMode} className="grid-cols-2 sm:grid-cols-4" />
     </div>
   );
 };

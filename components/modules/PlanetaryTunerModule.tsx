@@ -131,9 +131,6 @@ const SPEC_BINS = 128;
 
 const EMPTY_ALPHA: AlphaMetrics = {
   schumannScore: 0,
-  isLocked: false,
-  brainState: 'CALIBRATING',
-  voiceMessage: 'Waiting...',
   bestLockType: 'NONE',
   bestLockHarmonic: 0,
   targetFreq: 7.83,

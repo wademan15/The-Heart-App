@@ -23,6 +23,7 @@ import {
   stepHvmbCoherentHysteresis,
   type HvmbAccSample
 } from '../services/hvmb_heartDsp.ts';
+import { computeHvmbMetrics } from '../services/frontierMetrics.ts';
 
 function synthAcc(count: number, ampG: number, fs = 200): HvmbAccSample[] {
   const out = new Array<HvmbAccSample>(count);
@@ -206,7 +207,6 @@ test('resolveHvmbProvenance never labels simulator or disconnected signals as Po
   assert.equal(sim.pepProvenance, 'MODEL');
   assert.equal(sim.twistProvenance, 'MODEL');
   assert.equal(sim.loopBalanceProvenance, 'MODEL');
-  assert.equal(sim.scalarProvenance, 'EXPLORATORY');
 
   // Connected real Polar H10 with ECG + SCG
   const polarFull = resolveHvmbProvenance({
@@ -224,7 +224,6 @@ test('resolveHvmbProvenance never labels simulator or disconnected signals as Po
   assert.equal(polarFull.pepProvenance, 'MEASURED');
   assert.equal(polarFull.twistProvenance, 'MODEL');
   assert.equal(polarFull.loopBalanceProvenance, 'MODEL');
-  assert.equal(polarFull.scalarProvenance, 'EXPLORATORY');
 
   // Connected real Polar H10 ECG-only (no live SCG)
   const polarEcgOnly = resolveHvmbProvenance({
@@ -266,6 +265,18 @@ test('resolveHvmbProvenance never labels simulator or disconnected signals as Po
   assert.equal(standby.ecgProvenance, 'MODEL');
 });
 
+test('the spiral flow is the mean of how alike the beats are and how evenly they ride the breath', () => {
+  const flow = (coherence: number, cancelled: number) => {
+    const m = computeHvmbMetrics(400, 90, 950, coherence, 12, cancelled);
+    return [m.scalarCancellationIndex, m.spiralFlow, m.mobiusState];
+  };
+  assert.deepEqual(flow(60, 0.96), [96, 78, 'PHASE_CONJUGATE']);
+  assert.deepEqual(flow(20, 0.96), [96, 58, 'COILED_FLOW']);
+  assert.deepEqual(flow(10, 0.5), [50, 30, 'TURBULENT_VORTEX']);
+  // Without an ECG only the breath is known
+  assert.deepEqual(flow(60, 0), [0, 60, 'COILED_FLOW']);
+});
+
 test('stepHvmbCoherentHysteresis confirms lock over 2 ticks and drops immediately on SQI gate', () => {
   let st = INITIAL_HVMB_COHERENT_STATE;
   const good = {
@@ -273,7 +284,7 @@ test('stepHvmbCoherentHysteresis confirms lock over 2 ticks and drops immediatel
     isWarmedUp: true,
     sqiGated: false,
     mobiusState: 'PHASE_CONJUGATE' as const,
-    scalarCancellationIndex: 78
+    spiralFlow: 78
   };
 
   st = stepHvmbCoherentHysteresis(st, good);
@@ -285,7 +296,7 @@ test('stepHvmbCoherentHysteresis confirms lock over 2 ticks and drops immediatel
   assert.equal(st.pending, 0);
 
   // Hysteresis holds through slight dip to 67%
-  st = stepHvmbCoherentHysteresis(st, { ...good, mobiusState: 'COILED_FLOW', scalarCancellationIndex: 67 });
+  st = stepHvmbCoherentHysteresis(st, { ...good, mobiusState: 'COILED_FLOW', spiralFlow: 67 });
   assert.equal(st.locked, true);
 
   // SQI contamination unlocks immediately

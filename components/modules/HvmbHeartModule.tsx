@@ -324,8 +324,8 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     twistTip: 'Estimated counter-clockwise wringing twist at the heart tip. This is a live model driven by your heartbeat and chest motion, not a direct heart scan.',
     loopLabel: 'Ring vs. Spiral',
     loopTip: 'Estimated balance between the upper squeezing ring and the lower wringing spiral.',
-    scalarLabel: 'Spiral Harmony',
-    scalarTip: 'Experimental score estimating how evenly the opposing spiral layers work together.',
+    scalarLabel: 'Beats Cancel',
+    scalarTip: 'Lay a heartbeat upside down on your average heartbeat and this much of it disappears. The more alike your beats are, the closer it comes to 100%.',
     sqiMotionNotice:
       'Chest movement detected -- sit still briefly so the chest-motion timing settles cleanly. Streaks and personal baselines are paused.',
     sqiArtifactNotice:
@@ -353,7 +353,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     btnVortex: 'LV Vortex',
     btnVortexTitle: 'Toggle internal left-ventricular swirling blood streamlines',
     btnScalar: 'Scalar Torus',
-    btnScalarTitle: 'Toggle optional exploratory counter-wound scalar torus overlay (non-clinical)',
+    btnScalarTitle: 'Show the counter-wound scalar torus',
     btnOutline: 'Wireframe',
     liveBtn: 'Live Phase',
     pausedBtn: 'Scrubbing',
@@ -386,8 +386,8 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     twistTip: 'Forward biomechanical LV torsion model (apex CCW minus base CW) scaled by SCG recoil when live. Direct twist measurement requires cardiac MRI or speckle-tracking echocardiography.',
     loopLabel: 'Basal / Apical',
     loopTip: 'Modeled mechanical balance between basal narrowing collar and apical spiral based on PEP/LVET efficiency and HRV coherence.',
-    scalarLabel: 'Symmetry Index',
-    scalarTip: 'Exploratory helical-current symmetry score (no clinical reference standard; toggle Scalar Torus to view).',
+    scalarLabel: 'Self-Cancellation',
+    scalarTip: 'Share of an ECG beat (R +/- 100 ms) that vanishes when the averaged beat is added in opposite phase: 1 - rms(beat - average) / rms(average), median of the last 20 s. Drives the Scalar Torus.',
     sqiMotionNotice:
       'Gross thoracic motion (>0.45 G dynamic RMS) -- SCG recoil modulation, coherent streaks & baseline persistence paused.',
     sqiArtifactNotice:
@@ -844,7 +844,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         isWarmedUp: tickWarmup.isWarmedUp,
         sqiGated: tickSqi.gated,
         mobiusState: hvmbRef.current.mobiusState,
-        scalarCancellationIndex: hvmbRef.current.scalarCancellationIndex
+        spiralFlow: hvmbRef.current.spiralFlow
       });
       coherentLockRef.current = nextLock;
 
@@ -1198,7 +1198,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     pulseGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 16), haloMat));
     heartRig.add(pulseGroup);
 
-    // 7. Optional Exploratory Aharonov-Bohm Counter-Wound Scalar Torus (toggled OFF by default)
+    // 7. Aharonov-Bohm counter-wound scalar torus, off until it is asked for
     const scalarGroup = new THREE.Group();
     const torusCount = 12;
     const ringMat = new THREE.LineBasicMaterial({
@@ -1475,7 +1475,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
           bAttr.needsUpdate = true;
         }
 
-        // Optional Exploratory Aharonov-Bohm Scalar Torus
+        // Aharonov-Bohm scalar torus
         scalarGroup.visible = state.showScalarField && smoothExplode < 0.85;
         if (scalarGroup.visible) {
           const scalarNorm = state.isWarmedUp
@@ -1727,7 +1727,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     }
     if (hvmb.mobiusState === 'PHASE_CONJUGATE') {
       if (isIntuitive) {
-        return `Smooth spiral lock (${hvmb.scalarCancellationIndex.toFixed(0)}%) with ~${hvmb.apicalTwistDeg.toFixed(1)}° estimated twist -- your heart is wringing and recoiling smoothly.`;
+        return `Smooth spiral lock (${hvmb.spiralFlow.toFixed(0)}%) with ~${hvmb.apicalTwistDeg.toFixed(1)}° estimated twist -- your heart is wringing and recoiling smoothly.`;
       }
       return `Coherent helical mechanics (${hvmb.apicalTwistDeg.toFixed(1)}° modeled CCW twist · QTcF ${hvmb.qtcFridericia > 0 ? `${hvmb.qtcFridericia.toFixed(0)} ms` : '--'} · ${provenance.hasMeasuredScg ? `SCG PEP ${hvmb.pepMs} ms` : 'ECG/model timing'}).`;
     }
@@ -1821,10 +1821,10 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         sqiGated: sqiGate.gated,
         animateBeat,
         coherentLocked: liveStatus.coherentLocked,
-        scalarCancellationIndex: hvmb.scalarCancellationIndex,
+        spiralFlow: hvmb.spiralFlow,
+        beatsAlike: hvmb.scalarCancellationIndex,
         coherenceScore,
         apicalTwistDeg: hvmb.apicalTwistDeg,
-        basalCoilRatio: hvmb.basalCoilRatio,
         hasMeasuredScg: provenance.hasMeasuredScg,
         currentStreakSec: liveStatus.currentStreakSec,
         longestHardwareStreakSec: records.longestCoherentStreakSec,
@@ -1838,9 +1838,9 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
       animateBeat,
       liveStatus.coherentLocked,
       liveStatus.currentStreakSec,
+      hvmb.spiralFlow,
       hvmb.scalarCancellationIndex,
       hvmb.apicalTwistDeg,
-      hvmb.basalCoilRatio,
       coherenceScore,
       provenance.hasMeasuredScg,
       provenance.isRealHardware,
@@ -1863,7 +1863,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
         animateBeat,
         mobiusState: hvmb.mobiusState,
         apicalTwistDeg: hvmb.apicalTwistDeg,
-        scalarCancellationIndex: hvmb.scalarCancellationIndex,
+        spiralFlow: hvmb.spiralFlow,
         activeStageLabel: scrubbedPhaseInfo.intuitiveLabel
       }),
     [
@@ -1875,7 +1875,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
       animateBeat,
       hvmb.mobiusState,
       hvmb.apicalTwistDeg,
-      hvmb.scalarCancellationIndex,
+      hvmb.spiralFlow,
       scrubbedPhaseInfo.intuitiveLabel
     ]
   );

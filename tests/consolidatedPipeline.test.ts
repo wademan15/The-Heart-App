@@ -182,7 +182,7 @@ test('End-to-end 150-beat ODE pipeline populates all Frontier, 9-Track, 4-Pillar
   // Rescued previously-orphaned metrics must compute under consolidated suites!
   assert.ok(d.symbolic && (d.symbolic.zeroV + d.symbolic.oneV + d.symbolic.twoV) > 0, 'Symbolic 0V/1V/2V must run under nonlinear_suite');
   assert.ok(d.topology && d.topology.visibilityGraphDensity > 0, 'Visibility Graph topology must run under nonlinear_suite');
-  assert.ok(output.oracle && Number.isFinite(output.oracle.igMeanMs), 'Oracle Inverse Gaussian must run under contemplative_lab_suite');
+  assert.ok(output.oracle.scored > 0 && output.oracle.igLambdaMs! > 0, 'the next-beat forecast must run under contemplative_lab_suite');
   assert.ok(d.mse && d.mse.scales.length >= 3, 'RCMSE must run under holistic_dashboard/nonlinear_suite');
 
   // Clean reset verification

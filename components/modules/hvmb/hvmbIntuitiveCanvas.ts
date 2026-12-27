@@ -20,10 +20,13 @@ export interface HvmbIntuitiveSummaryInput {
   sqiGated: boolean;
   animateBeat: boolean;
   coherentLocked: boolean;
-  scalarCancellationIndex: number;
+  /** The mean of the next two, 0-100. */
+  spiralFlow: number;
+  /** How alike the ECG beats are, 0 without an ECG. */
+  beatsAlike: number;
+  /** How evenly the beats ride the breath. */
   coherenceScore: number;
   apicalTwistDeg: number;
-  basalCoilRatio: number;
   hasMeasuredScg: boolean;
   currentStreakSec: number;
   longestHardwareStreakSec: number;
@@ -35,8 +38,8 @@ export interface HvmbIntuitiveSummaryInput {
 export interface HvmbIntuitiveSummary {
   ready: boolean;
   spiralFlowPct: number | null;
-  twistStrengthPct: number;
-  balanceFitPct: number;
+  beatsAlikePct: number | null;
+  breathWavePct: number | null;
   tierLabel: string;
   tierTone: HvmbCoachingTone;
   twistDisplay: string;
@@ -58,7 +61,7 @@ export interface HvmbCoachingInput {
   animateBeat: boolean;
   mobiusState: 'CALIBRATING' | 'PHASE_CONJUGATE' | 'COILED_FLOW' | 'TURBULENT_VORTEX';
   apicalTwistDeg: number;
-  scalarCancellationIndex: number;
+  spiralFlow: number;
   activeStageLabel: string;
 }
 
@@ -75,29 +78,12 @@ export function computeHvmbIntuitiveSummary(
 ): HvmbIntuitiveSummary {
   const ready = input.hasActiveSignal && input.isWarmedUp && !input.sqiGated;
 
-  const harmonyPct = ready
-    ? clamp(Math.round(0.65 * input.scalarCancellationIndex + 0.35 * input.coherenceScore), 0, 100)
-    : 0;
-
   const twistDeg =
     ready && Number.isFinite(input.apicalTwistDeg) ? Math.max(0, input.apicalTwistDeg) : 0;
 
-  const twistStrengthPct = ready
-    ? clamp(Math.round((Math.min(twistDeg, 18.5) / 18.5) * 100), 0, 100)
-    : 0;
-
-  const coilErr =
-    ready && Number.isFinite(input.basalCoilRatio) && input.basalCoilRatio > 0
-      ? Math.abs(input.basalCoilRatio - 1.0)
-      : 1;
-
-  const balanceFitPct = ready
-    ? clamp(Math.round(100 - Math.min(1, coilErr / 0.55) * 100), 0, 100)
-    : 0;
-
-  const spiralFlowPct = ready
-    ? clamp(Math.round(0.50 * harmonyPct + 0.25 * twistStrengthPct + 0.25 * balanceFitPct), 0, 100)
-    : null;
+  const beatsAlikePct = ready && input.beatsAlike > 0 ? clamp(Math.round(input.beatsAlike), 0, 100) : null;
+  const breathWavePct = ready ? clamp(Math.round(input.coherenceScore), 0, 100) : null;
+  const spiralFlowPct = ready ? clamp(Math.round(input.spiralFlow), 0, 100) : null;
 
   let tierLabel = 'Ready to Explore';
   let tierTone: HvmbCoachingTone = 'slate';
@@ -157,8 +143,8 @@ export function computeHvmbIntuitiveSummary(
   return {
     ready,
     spiralFlowPct,
-    twistStrengthPct,
-    balanceFitPct,
+    beatsAlikePct,
+    breathWavePct,
     tierLabel,
     tierTone,
     twistDisplay,
@@ -210,7 +196,7 @@ export function buildHvmbIntuitiveCoaching(input: HvmbCoachingInput): HvmbLiveCo
   }
   if (input.mobiusState === 'PHASE_CONJUGATE') {
     return {
-      text: `Smooth spiral flow (${Math.round(input.scalarCancellationIndex)}%) -- slow out-breaths help your heart wring and refill in one unhurried wave.`,
+      text: `Smooth spiral flow (${Math.round(input.spiralFlow)}%) -- slow out-breaths help your heart wring and refill in one unhurried wave.`,
       tone: 'teal'
     };
   }

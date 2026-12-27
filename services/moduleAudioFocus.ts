@@ -355,9 +355,9 @@ export function evaluateFocusFromDiagnostics(
       break;
     }
     case 'strata': {
-      const pvc = clamp(d.wavelet?.pvcIndex ?? 0.05, 0, 1);
-      coherence = clamp((1 - pvc) * 0.5 + baseCoh * 0.5, 0, 1);
-      summaryText = `Wavelet Clean ${Math.round((1 - pvc) * 100)}%`;
+      const alike = d.oddBeats?.beats ? 1 - d.oddBeats.odd / d.oddBeats.beats : 0.5;
+      coherence = clamp(alike * 0.5 + baseCoh * 0.5, 0, 1);
+      summaryText = d.oddBeats?.beats ? `Beats Alike ${Math.round(alike * 100)}%` : 'Awaiting ECG';
       break;
     }
     case 'resilience': {

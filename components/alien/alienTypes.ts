@@ -4,7 +4,6 @@ import type {
   HarmonicMetrics,
   LorenzMetrics,
   MayerWaveMetrics,
-  OracleMetrics,
   SpectralMetrics,
   SyntropyMetrics,
   VagalMetrics
@@ -521,7 +520,6 @@ export interface AlienStageProps {
   syntropy: SyntropyMetrics;
   lorenz: LorenzMetrics;
   harmonics: HarmonicMetrics;
-  oracle: OracleMetrics;
   voiceMetrics: { formantTuning: number; jitter: number; shimmer: number; hnr: number };
   resonantFreq: number;
   pacerState: { phase: BreathPhase; progress: number; timeLeft: number; totalProgress: number };

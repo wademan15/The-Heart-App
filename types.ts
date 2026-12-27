@@ -103,30 +103,18 @@ export interface MLFeatures {
   jerkMetric: number; // Smoothness Index
 }
 
+/** Energy of the last four seconds of ECG (mV squared per sample), by octave at 130 Hz. */
 export interface WaveletMetrics {
-  d3Energy: number; // 16-32Hz
-  d4Energy: number; // 8-16Hz
-  a4Energy: number; // 0-8Hz
-  pvcIndex: number; // Probability of Ectopic Beat
+  d3Energy: number; // 8-16 Hz
+  d4Energy: number; // 4-8 Hz
+  a4Energy: number; // 0-4 Hz
+  totalEnergy: number; // 0-65 Hz
 }
 
 export interface CognitiveMetrics {
   capacitance: number; // Cognitive Reserve (0-100) - WAS cli
   state: 'CALIBRATING' | 'FOCUSED' | 'OVERLOAD' | 'FLOW' | 'DISENGAGED';
   flowCoherence: number; // Respiratory-RSA Phase Lock
-}
-
-export interface FunctionalMetrics {
-  hrrTau: number; // Heart Rate Recovery Decay
-  orthostaticRatio: number; // 30:15 Ratio
-  testState: 'IDLE' | 'EXERCISE_PEAK' | 'RECOVERY' | 'SUPINE' | 'STANDING_TEST';
-}
-
-export interface CPCMetrics {
-  hfc: number;
-  lfc: number;
-  elfc: number;
-  sleepStability: number;
 }
 
 export interface SeismicMetrics {
@@ -173,11 +161,8 @@ export interface TWAMetrics {
 }
 
 export interface GaitMetrics {
-  symmetryIndex: number; // 0 (Asym) to 100 (Perfect)
-  leftImpact: number;
-  rightImpact: number;
+  /** Steps a minute, 0 while standing still */
   cadence: number;
-  harmonicRatio: number; // NEW: Vertical Harmonic Ratio (Smoothness)
 }
 
 export type SensorSource = 'IDLE' | 'POLAR_H10_PMD' | 'BLE_HRM' | 'SIMULATOR';
@@ -243,7 +228,8 @@ export interface HvmbMetrics {
   qrsDuration: number;             // ms
   apicalTwistDeg: number;          // deg (systolic LV twist model)
   basalCoilRatio: number;          // basal vs apical loop balance
-  scalarCancellationIndex: number; // 0-100 Aharonov-Bohm counter-wound cancellation index
+  scalarCancellationIndex: number; // 0-100, part of an ECG beat that its upside-down average cancels
+  spiralFlow: number;              // 0-100, mean of that and coherence
   /** Pre-Ejection Period (ms) anchored to SCG AO peak when available, else physiological estimate. */
   pepMs?: number;
   /** Left Ventricular Ejection Time (ms) derived from SCG/contractility & Weissler rate scaling. */
@@ -353,9 +339,7 @@ export interface TopologyMetrics {
 
 export interface BreathMetrics {
   rsaAmplitude: number; // ms
-  rsaPhaseLag: number; // degrees or ms
-  velocityRatio: number; // Inhale/Exhale power
-  rsaGain: number; // NEW: Mechanical Efficiency
+  rsaGain: number; // ms of heart swing per mG of chest swing, 0 without chest motion
 }
 
 export interface VoiceMetrics {
@@ -394,17 +378,20 @@ export interface HemodynamicMetrics {
     pepMeasured?: boolean;        // True only when the valve delay came from live SCG AO peak
 }
 
-// NEW: ORACLE METRICS
+/** Forecast of the next beat (services/oracle.ts). The optional fields need a few forecasts that have been checked. */
 export interface OracleMetrics {
+    /** Expected interval to the next beat, 0 while there is none */
     nextBeatMs: number;
-    confidence: number;
-    igMeanMs?: number;
+    /** Latest forecasts checked against the beat that came, and how many of those beats fell inside the 90% window */
+    scored: number;
+    insideWindow: number;
     igLambdaMs?: number;
     ci90LowMs?: number;
     ci90HighMs?: number;
+    /** Beats per second at the expected moment, if the beat has not come yet */
     hazardRateHz?: number;
     ksStat?: number;
-    ksGoodnessFit?: number; // 0..1
+    ksLimit?: number;
 }
 
 export interface HorizonSession {
@@ -604,13 +591,10 @@ export interface DiagnosticsMetrics {
   mechRespRate: number;     
   mechRespAmp: number;      
   swayFreq: number;         
-  swayCoherence: number;    
-  swayAmplitude: number;    
   microTremor: number;      
   postureAngle: number;     
   verticalOscillation: number;
   kineticState: string;     
-  inspiratoryDutyCycle: number; // NEW: Ratio of Inhale vs Total Breath
 
   // Vagal Bio-Age & Norms
   vagalLogRmssd: number;
@@ -665,10 +649,9 @@ export interface DiagnosticsMetrics {
 
   mlFeatures?: MLFeatures;
   wavelet?: WaveletMetrics;
+  /** Of the last 30 beats, how many had another shape than the rest. */
+  oddBeats?: { odd: number; beats: number };
   cognitive?: CognitiveMetrics;
-  functional?: FunctionalMetrics;
-  cpc?: CPCMetrics;
-  lmsNoiseReductionDb?: number;
   
   // New Module Metrics
   twa?: TWAMetrics;
@@ -1251,33 +1234,12 @@ export interface SpectralMetrics {
 
 export interface AlphaMetrics {
   schumannScore: number;      
-  isLocked: boolean;          
-  brainState: string;         
-  voiceMessage: string;       
   bestLockType: 'SCHUMANN' | 'PHI' | 'HARMONIC' | 'NONE'; 
   bestLockHarmonic: number;   
   targetFreq: number;         
   currentFreq: number;
   schumannTarget: number;     
   schumannDeviation: number;  
-}
-
-export interface SomaticMetrics {
-  status: 'CALIBRATING' | 'ACTIVE' | 'BUFFERING';
-  progress: number; 
-  currentNoise: number; 
-  noiseRatio: number;
-  score: number; 
-  state: 'TUNED' | 'MINOR STATIC' | 'INTERFERENCE' | 'CALIBRATING';
-  message: string;
-  internal: {
-    jerk: number;
-    tension: number;
-    kinetic: number;
-    sway: number;
-    resp: number;
-    impulse: number; 
-  };
 }
 
 export interface CarrierWaveMetrics {

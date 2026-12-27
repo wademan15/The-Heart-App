@@ -23,10 +23,10 @@ test('HVMB intuitive summary handles idle/offline, warmup, SQI gate, and live sm
     sqiGated: false,
     animateBeat: true,
     coherentLocked: false,
-    scalarCancellationIndex: 0,
+    spiralFlow: 0,
+    beatsAlike: 0,
     coherenceScore: 0,
     apicalTwistDeg: 0,
-    basalCoilRatio: 0,
     hasMeasuredScg: false,
     currentStreakSec: 0,
     longestHardwareStreakSec: 0,
@@ -45,10 +45,10 @@ test('HVMB intuitive summary handles idle/offline, warmup, SQI gate, and live sm
     sqiGated: false,
     animateBeat: true,
     coherentLocked: false,
-    scalarCancellationIndex: 60,
+    spiralFlow: 60,
+    beatsAlike: 60,
     coherenceScore: 60,
     apicalTwistDeg: 14,
-    basalCoilRatio: 1.0,
     hasMeasuredScg: false,
     currentStreakSec: 0,
     longestHardwareStreakSec: 0,
@@ -66,10 +66,10 @@ test('HVMB intuitive summary handles idle/offline, warmup, SQI gate, and live sm
     sqiGated: true,
     animateBeat: true,
     coherentLocked: true,
-    scalarCancellationIndex: 90,
+    spiralFlow: 90,
+    beatsAlike: 90,
     coherenceScore: 90,
     apicalTwistDeg: 16,
-    basalCoilRatio: 1.0,
     hasMeasuredScg: true,
     currentStreakSec: 30,
     longestHardwareStreakSec: 60,
@@ -87,10 +87,10 @@ test('HVMB intuitive summary handles idle/offline, warmup, SQI gate, and live sm
     sqiGated: false,
     animateBeat: true,
     coherentLocked: true,
-    scalarCancellationIndex: 88,
+    spiralFlow: 89,
+    beatsAlike: 88,
     coherenceScore: 90,
     apicalTwistDeg: 16.5,
-    basalCoilRatio: 1.02,
     hasMeasuredScg: true,
     currentStreakSec: 95,
     longestHardwareStreakSec: 120,
@@ -99,7 +99,7 @@ test('HVMB intuitive summary handles idle/offline, warmup, SQI gate, and live sm
     beatsRequired: 4
   });
   assert.equal(live.ready, true);
-  assert.ok(live.spiralFlowPct !== null && live.spiralFlowPct >= 80 && live.spiralFlowPct <= 100);
+  assert.deepEqual([live.spiralFlowPct, live.beatsAlikePct, live.breathWavePct], [89, 88, 90]);
   assert.equal(live.tierLabel, 'Smooth Spiral');
   assert.equal(live.streakDisplay, '1m 35s');
 
@@ -127,7 +127,7 @@ test('HVMB intuitive coaching uses plain language across all states', () => {
       animateBeat: true,
       mobiusState: 'CALIBRATING',
       apicalTwistDeg: 0,
-      scalarCancellationIndex: 0,
+      spiralFlow: 0,
       activeStageLabel: 'Squeeze'
     }),
     buildHvmbIntuitiveCoaching({
@@ -143,7 +143,7 @@ test('HVMB intuitive coaching uses plain language across all states', () => {
       animateBeat: true,
       mobiusState: 'COILED_FLOW',
       apicalTwistDeg: 15,
-      scalarCancellationIndex: 70,
+      spiralFlow: 70,
       activeStageLabel: 'Refill'
     }),
     buildHvmbIntuitiveCoaching({
@@ -159,7 +159,7 @@ test('HVMB intuitive coaching uses plain language across all states', () => {
       animateBeat: true,
       mobiusState: 'PHASE_CONJUGATE',
       apicalTwistDeg: 16,
-      scalarCancellationIndex: 92,
+      spiralFlow: 92,
       activeStageLabel: 'Peak Squeeze'
     }),
     buildHvmbIntuitiveCoaching({
@@ -175,7 +175,7 @@ test('HVMB intuitive coaching uses plain language across all states', () => {
       animateBeat: true,
       mobiusState: 'PHASE_CONJUGATE',
       apicalTwistDeg: 16,
-      scalarCancellationIndex: 92,
+      spiralFlow: 92,
       activeStageLabel: 'Peak Squeeze'
     })
   ];

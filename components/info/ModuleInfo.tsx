@@ -209,11 +209,11 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     },
     physics: {
       description: "Measures the mechanical cascade from electrical ventricular depolarization (QRS) through aortic valve opening (PEP), arterial pulse propagation (PTT = PAT - PEP), and thoracic recoil stillness.",
-      equation: "PTT = PAT − PEP · PWV = L / PTT · LMS_cut = 10·log10(P_raw / P_clean)",
+      equation: "PTT = PAT − PEP · PWV = L / PTT",
       variables: [
         { label: "SCG & PEP", value: "Aortic/mitral recoil crispness and sympathetic contractility delay" },
         { label: "PTT & SI", value: "Beat-to-beat arterial transit time, stiffness index & PRV guardrail" },
-        { label: "Step Guard", value: "Locomotor cadence harmonic rejection & gait harmonic ratio" }
+        { label: "Step Guard", value: "Step cadence and its harmonics, kept out of the breathing band" }
       ]
     },
     protocol: {
@@ -264,7 +264,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       bullet: "Audio-guided protocols with hardware-clocked R-peak precision and strict surrogate/SQI controls."
     },
     system: {
-      description: "Combines off-main-thread narrowband 4.5–9.5 Hz ACC FFT, exhale-gated cortical HEP trial scheduling, cardiac-phase psychomotor tagging, and MicroLSTM + Inverse Gaussian point-process beat prediction with 90% confidence intervals and KS time-rescaling fit.",
+      description: "Combines off-main-thread narrowband 4.5–9.5 Hz ACC FFT, exhale-gated cortical HEP trial scheduling, cardiac-phase psychomotor tagging, and a next-beat forecast: a linear prediction from the last six beats, fitted again at every beat, with an Inverse Gaussian arrival window that is scored against the beats that come.",
       mechanism: "Eyes-Closed Thoracic Resonance, Interoceptive HEP & Point-Process Forecasting"
     },
     physics: {
@@ -272,7 +272,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       equation: "p(t|mu,lambda) = sqrt(lambda/(2pi t^3))·exp(-lambda(t-mu)^2/(2 mu^2 t))",
       variables: [
         { label: "Exhale-HEP", value: "Strict expiratory window gating for peak cortical HEP gain (PMC11016802)" },
-        { label: "IG Oracle", value: "Inverse Gaussian mean mu, shape lambda, 90% CI, hazard rate & KS fit" },
+        { label: "IG Oracle", value: "Mean mu, shape lambda, 90% window & its hits, hazard rate, KS distance" },
         { label: "Bentov 7 Hz", value: "Narrowband thoracic standing-wave gain ratio & rest-point cadence" }
       ]
     },
@@ -354,7 +354,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       bullet: "Full transparency into every raw metric, C-GRASP guardrail, ICI/Maestri solver, and CSV/JSON export."
     },
     system: {
-      description: "Inspects the live worker diagnostics object directly alongside Kamath artifact counts, PRV divergence flags, step-frequency guardrails, LMS noise reduction, and raw ML kinematic features.",
+      description: "Inspects the live worker diagnostics object directly alongside Kamath artifact counts, PRV divergence flags, step-frequency guardrails, and raw kinematic features.",
       mechanism: "End-to-End Acquisition Telemetry, Sanitizer Verification & Raw DSP Audit"
     },
     physics: {
@@ -625,7 +625,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     icon: Footprints,
     color: "#10b981",
     concept: {
-      description: "Consolidates chest-strap 3-axis accelerometry into one biomechanical workstation: posture inclination, gait symmetry, micro-tremor, mechanical chest-wall breathing tide, and vertical spinal sway.",
+      description: "Consolidates chest-strap 3-axis accelerometry into one biomechanical workstation: posture inclination, micro-tremor, mechanical chest-wall breathing tide, and vertical spinal sway.",
       bullet: "Switch seamlessly between Kinematics, Thoracic Tide, and Spinal & Torus views on live 200 Hz ACC streams."
     },
     system: {
@@ -633,8 +633,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       mechanism: "Triaxial Inertial Biomechanics & Piezoelectric Matrix Model"
     },
     physics: {
-      description: "Tilt angle, gait bilateral symmetry, and fascial piezoelectric stress-potential coupling.",
-      equation: "Sym = 100 · (1 − |L − R| / (L + R)) · θ = atan2(a_x, a_y)",
+      description: "Tilt angle, chest-wall breathing and fascial piezoelectric stress-potential coupling.",
+      equation: "θ = |acos(g_z / |g|) − 90°|",
       variables: [
         { label: "θ / Sway", value: "Sagittal Posture (°) & Spinal Oscillation (Hz)" },
         { label: "Resp", value: "Mechanical Chest-Wall Rate (BPM)" },
@@ -645,7 +645,6 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       target: "Still Posture · Smooth 5–7 BPM Tide",
       description: "Sit upright with relaxed shoulders to observe clean sinusoidal thoracic excursion on the X-axis and low-amplitude postural micro-sway on the Y-axis.",
       tips: [
-        "Walking activates bilateral gait cadence and left/right step symmetry metrics.",
         "In the Empirical Lens, rhythmic mechanical strain also models collagen piezoelectric streaming potentials across the living matrix."
       ]
     }
@@ -722,7 +721,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       bullet: "Drag to orbit, unwrap the myocardial band, and track real-time systolic apical twist."
     },
     system: {
-      description: "Combines live ECG QRS duration, Fridericia & Bazett QTc repolarization, and contractility torsion with Oschman & Oschman's (2015) counter-wound scalar potential cancellation model.",
+      description: "Combines live ECG QRS duration, Fridericia & Bazett QTc repolarization and contractility torsion with a measured self-cancellation: each ECG beat meets the averaged beat in opposite phase, after Oschman & Oschman's (2015) counter-wound picture.",
       mechanism: "Dual-Lens 3D WebGL Electrophysiology & HVMB Topology"
     },
     physics: {
@@ -731,7 +730,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       variables: [
         { label: "QTcF", value: "Fridericia Rate-Corrected QT (ms)" },
         { label: "Twist", value: "Systolic LV Apical Torsion (°)" },
-        { label: "Scalar", value: "Phase-Conjugate Cancellation Index (%)" }
+        { label: "Scalar", value: "Share of a beat its average cancels (%)" }
       ]
     },
     protocol: {

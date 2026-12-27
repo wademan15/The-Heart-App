@@ -114,9 +114,9 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
     'ECG Haar Wavelet Bands',
     'Electrophysiology',
     'A time-localized breakdown of fast, mid-band and slow electrical energy in the raw ECG signal.',
-    'Discrete Haar wavelet decomposition of the 130 Hz chest ECG waveform (mV^2). Detail levels D3 (16-32 Hz) and D4 (8-16 Hz) isolate high-frequency QRS electrical energy; approximation A4 (0-8 Hz) tracks P/T-wave and low-frequency drift.',
-    'Computed directly from raw 130 Hz Polar H10 ECG in mV^2 (not RR intervals). Useful for QRS sharpness and ectopic/PVC morphology screening.',
-    'x_ECG = A4 + sum Dj · E(Dj) = sum d_{j,k}^2 (mV^2)'
+    'Discrete Haar wavelet decomposition of the last 4 s of 130 Hz chest ECG. Detail levels D3 (8-16 Hz) and D4 (4-8 Hz) carry most of the QRS; approximation A4 (0-4 Hz) carries the P and T waves and slow drift.',
+    'Computed from the raw ECG, not from RR intervals. Each value is that band as a share of the whole ECG energy; the rest sits above 16 Hz.',
+    'x_ECG = A4 + sum Dj · share(Dj) = sum d_{j,k}^2 / sum x^2'
   ),
   def(
     'voice_jitter',
@@ -201,12 +201,12 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
   ),
   def(
     'gait',
-    'Gait Harmonic Symmetry',
+    'Step Cadence',
     'Biomechanics',
-    'How evenly your left and right steps match while walking.',
-    'Harmonic ratio of the accelerometer stride signal: even vs. odd harmonics of the stride frequency.',
-    'Above 90% is symmetric. Only meaningful while walking.',
-    'HR = Σ even harmonics / Σ odd harmonics'
+    'How many steps you take in a minute.',
+    'Strongest peak between 1.2 and 3.5 Hz in the size of the chest acceleration, over the last 4 s.',
+    'An easy walk is about 100-120, a run 150-180. Blank while you are still.',
+    'spm = 60 * argmax PSD(|a|)'
   ),
   def(
     'kamath_sanitizer',
@@ -383,10 +383,10 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
     'hvmb_scalar',
     'HVMB Scalar Cancellation',
     'Frontier Biophysics',
-    'Exploratory model of how opposing helical heart-muscle loops balance each other.',
-    'Theoretical index inspired by Torrent-Guasp ventricular band geometry and Oschman counter-wound field cancellation hypotheses.',
-    'Exploratory model without clinical reference standards. Read alongside empirical ECG/HRV metrics.',
-    'SCI = 100 * (1 - |loop_asc - loop_desc| / (loop_asc + loop_desc))'
+    'How much of a heartbeat disappears when your average heartbeat is laid upside down on it.',
+    'Two equal waves in opposite phase leave nothing. Each ECG beat meets the averaged beat turned over, over 100 ms to either side of the R peak, as counter-wound currents do in the Torrent-Guasp and Oschman picture of the heart.',
+    'About 95% at rest with good contact. Movement, noise, deep breaths and extra beats lower it.',
+    'SCI = 100 * (1 - rms(beat - average) / rms(average)), median over 20 s'
   ),
   def(
     'hvmb_torsion',
@@ -446,7 +446,6 @@ export const REFERENCE_RANGES: Record<string, { low: number; high: number }> = {
   edr: { low: 10, high: 20 },
   mech_resp: { low: 10, high: 20 },
   pep: { low: 80, high: 140 },
-  gait_sym: { low: 90, high: 100 },
   voice_hnr: { low: 15, high: 30 },
   ddfa: { low: 0.75, high: 1.15 },
   disten: { low: 0.65, high: 0.98 }
@@ -464,7 +463,7 @@ export const ZERO_MEANS_NO_SOURCE = new Set<string>([
   'contractility',
   'mech_resp',
   'sway',
-  'gait_sym',
+  'cadence',
   'voice_hnr',
   'voice_jitter',
   'edr',
@@ -502,7 +501,7 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   lf_hf: { label: 'Slow vs. breath wave', desc: 'Balance of reflex and breathing rhythms' },
   mayer_band: { label: 'Reflex wave peak', desc: 'Where your 10-second wave sits' },
   cpc: { label: 'Heart–breath sync', desc: 'How locked heart and breath are' },
-  wavelet_bands: { label: 'ECG fast / mid / slow energy', desc: 'Raw ECG electrical energy by frequency band (mV²)' },
+  wavelet_bands: { label: 'ECG fast / mid / slow energy', desc: 'How the energy of your ECG splits into fast, middle and slow parts' },
   dfa_a1: { label: 'Healthy complexity', desc: '1.0 is the natural sweet spot' },
   dfa_a2: { label: 'Long-range memory', desc: 'Pattern carry-over across minutes' },
   samp_en: { label: 'Unpredictability', desc: 'Complex, not rigid and not random' },
@@ -524,10 +523,10 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   mech_resp: { label: 'Breathing rate (from motion)', desc: 'Breaths per minute from chest movement' },
   posture: { label: 'Body tilt', desc: 'How upright your chest is' },
   sway: { label: 'Body sway', desc: 'Small balance movements' },
-  gait_sym: { label: 'Step evenness', desc: 'Left–right step balance' },
+  cadence: { label: 'Steps a minute', desc: 'Your walking or running pace' },
   voice_hnr: { label: 'Voice clarity', desc: 'Tone vs. breathiness' },
   voice_jitter: { label: 'Voice steadiness', desc: 'Tiny pitch and loudness wobbles' },
-  hvmb_scalar: { label: 'Twist balance', desc: 'Model of opposing heart-muscle twists' },
+  hvmb_scalar: { label: 'Beats cancel', desc: 'How much of a beat your average beat wipes out' },
   hvmb_torsion: { label: 'Apex twist', desc: 'Modelled wringing motion of the heart' },
   hvmb_qtc: { label: 'Recharge time (model)', desc: 'Heart-rate-adjusted, two formulas' },
   syntropy_idx: { label: 'Order score', desc: 'How organized the rhythm looks' },
@@ -645,12 +644,12 @@ export const METRIC_BASE_PROVENANCE: Record<string, 'MEASURED' | 'MODEL' | 'EXPL
   mech_resp: 'MEASURED',
   posture: 'MEASURED',
   sway: 'MEASURED',
-  gait_sym: 'MEASURED',
+  cadence: 'MEASURED',
   voice_hnr: 'MEASURED',
   voice_jitter: 'MEASURED',
 
   // Frontier Biophysics Models
-  hvmb_scalar: 'EXPLORATORY',
+  hvmb_scalar: 'MEASURED',
   hvmb_torsion: 'EXPLORATORY',
   hvmb_qtc: 'MODEL',
   syntropy_idx: 'EXPLORATORY',

@@ -219,6 +219,8 @@ export interface BeatTemplate {
   offsets: number[];
   values: number[];
   nBeats: number;
+  /** How much of a beat disappears when this one is taken away from it (0..1), for the middle beat. */
+  cancelled: number;
   rrMs: number;
   fid: {
     pOnset: number | null;
@@ -1040,6 +1042,8 @@ function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[], breathBeats:
 const PRE_MS = 320;
 const POST_MS = 600;
 const STEP_MS = 2;
+/** A beat is held against the average this far to either side of its R peak (ms). */
+const SHAPE_HALF_MS = 100;
 
 export function buildTemplate(t: number[], v: number[], peaks: RPeak[]): BeatTemplate | null {
   if (t.length < 10 || peaks.length < 4) return null;
@@ -1061,13 +1065,17 @@ export function buildTemplate(t: number[], v: number[], peaks: RPeak[]): BeatTem
   const levels = usable.map(p =>
     median(v.slice(lowerBound(t, p.t + PR_LEVEL_MS[0]), lowerBound(t, p.t + PR_LEVEL_MS[1]) + 1))
   );
+  // What is left of each beat once the average is taken away from it.
+  const left: number[] = new Array(usable.length).fill(0);
+  let whole = 0;
   for (let k = 0; k < offsets.length; k++) {
-    let m = 0;
     for (let b = 0; b < usable.length; b++) {
-      const val = cubicAt(t, v, usable[b].t + offsets[k]);
-      if (val !== null) col[m++] = (val - levels[b]) * sign;
+      col[b] = ((cubicAt(t, v, usable[b].t + offsets[k]) ?? levels[b]) - levels[b]) * sign;
     }
-    values[k] = m ? median(col.slice(0, m)) : 0;
+    values[k] = median(col);
+    if (Math.abs(offsets[k]) > SHAPE_HALF_MS) continue;
+    whole += values[k] ** 2;
+    for (let b = 0; b < usable.length; b++) left[b] += (col[b] - values[k]) ** 2;
   }
 
   const rrList: number[] = [];
@@ -1076,7 +1084,15 @@ export function buildTemplate(t: number[], v: number[], peaks: RPeak[]): BeatTem
 
   const fid = findFiducials(offsets, values, rrMs);
   const iso = fid.qrsOnset !== null ? valueAt(offsets, values, fid.qrsOnset) : 0;
-  return { offsets, values, nBeats: usable.length, rrMs, fid: { ...fid, rPeak: 0 }, iso };
+  return {
+    offsets,
+    values,
+    nBeats: usable.length,
+    cancelled: whole > 0 ? Math.max(0, 1 - Math.sqrt(median(left) / whole)) : 0,
+    rrMs,
+    fid: { ...fid, rPeak: 0 },
+    iso
+  };
 }
 
 const idxOf = (offsets: number[], ms: number) =>

@@ -3,7 +3,7 @@
  *
  * - YIN fundamental-frequency estimator (de Cheveigné & Kawahara, 2002) with
  *   parabolic sub-sample refinement (~1–2 cent resolution on sustained hums).
- * - Cycle-to-cycle local jitter / shimmer via glottal-cycle peak picking.
+ * - Cycle-to-cycle local jitter / shimmer by laying each glottal cycle on the next.
  * - HNR from the normalized autocorrelation at the detected period (Boersma, 1993).
  * - LPC spectral envelope (Levinson–Durbin) for F1/F2 formant estimates.
  *
@@ -40,6 +40,8 @@ export interface FormantEstimate {
 
 const MIN_RMS = 0.006; // ≈ −44 dBFS silence gate
 const YIN_THRESHOLD = 0.15;
+/** Likeness below which two neighbouring cycles are no longer the same sound. */
+const SAME_CYCLE = 0.6;
 
 /** Scratch buffer reused between calls to avoid per-frame allocation. */
 let yinScratch = new Float32Array(0);
@@ -110,9 +112,22 @@ export function detectPitchYin(
   return { f0: voiced ? f0 : 0, clarity, rms, voiced };
 }
 
+let centred = new Float32Array(0);
+
+/** Mean step from one value to the next, in % of the mean value. */
+function neighbourSteps(values: number[]): number {
+  let steps = 0;
+  for (let i = 1; i < values.length; i++) steps += Math.abs(values[i] - values[i - 1]);
+  const level = mean(values);
+  return values.length > 1 && level > 0 ? (100 * steps) / (values.length - 1) / level : 0;
+}
+
 /**
  * Local jitter/shimmer across glottal cycles inside one buffer, plus HNR.
  * Requires a known f0 from detectPitchYin.
+ *
+ * Every cycle is laid on its neighbour and slid until the two fit best, and that slide is the period.
+ * Timing a single point such as the highest sample would turn breath noise into wobble.
  */
 export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: number): Perturbation {
   const empty: Perturbation = { jitter: 0, shimmer: 0, hnr: 0, cycles: 0 };
@@ -120,126 +135,82 @@ export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: n
   const N = buf.length;
   const T = sampleRate / f0;
   if (T < 4 || N < T * 4) return empty;
-  const raw = buf;
-  buf = zeroPhaseLowpass(raw, sampleRate, Math.min(1200, f0 * 3));
 
-  // Choose polarity with the larger extreme in the first period.
-  let maxPos = 0;
-  let maxNeg = 0;
-  let start = 0;
-  for (let i = 0; i < Math.min(N, Math.ceil(T)); i++) {
-    if (buf[i] > maxPos) maxPos = buf[i];
-    if (-buf[i] > maxNeg) maxNeg = -buf[i];
-  }
-  const sign = maxPos >= maxNeg ? 1 : -1;
-  let peakVal = -Infinity;
-  for (let i = 0; i < Math.min(N, Math.ceil(T)); i++) {
-    const v = sign * buf[i];
-    if (v > peakVal) {
-      peakVal = v;
-      start = i;
+  if (centred.length !== N) centred = new Float32Array(N);
+  const x = centred;
+  let offset = 0;
+  for (let i = 0; i < N; i++) offset += buf[i] / N;
+  for (let i = 0; i < N; i++) x[i] = buf[i] - offset;
+
+  const half = Math.round(T / 2);
+  const reach = Math.max(3, Math.round(0.12 * T));
+  /** How alike the cycles around samples `a` and `b` are, 1 for a perfect copy. */
+  const likeness = (a: number, b: number, step: number): number => {
+    let ab = 0;
+    let aa = 0;
+    let bb = 0;
+    for (let k = -half; k <= half; k += step) {
+      ab += x[a + k] * x[b + k];
+      aa += x[a + k] * x[a + k];
+      bb += x[b + k] * x[b + k];
     }
-  }
+    return ab / Math.sqrt(aa * bb + 1e-30);
+  };
 
-  const peaks: number[] = [];
-  let pos = start;
-  while (pos < N - 1) {
-    // Parabolic refinement of cycle anchor timing on low-passed trace (robust for jitter)
-    let p = pos;
-    if (pos > 0 && pos < N - 1) {
-      const a = sign * buf[pos - 1];
-      const b = sign * buf[pos];
-      const c = sign * buf[pos + 1];
-      const denom = a - 2 * b + c;
-      if (Math.abs(denom) > 1e-12) {
-        const off = (0.5 * (a - c)) / denom;
-        if (Math.abs(off) <= 1) {
-          p = pos + off;
+  // Walk both ways from the strongest sample of the middle cycle
+  const centre = N >> 1;
+  let start = centre;
+  for (let i = centre - half; i <= centre + half; i++) if (Math.abs(x[i]) > Math.abs(x[start])) start = i;
+  const periods: number[] = [];
+  const cycles = [start];
+  for (const dir of [-1, 1]) {
+    let at = start;
+    for (;;) {
+      const guess = Math.round(at + dir * T);
+      if (guess - reach - half < 2 || guess + reach + half >= N - 2) break;
+      let next = guess;
+      let best = -2;
+      for (let b = guess - reach; b <= guess + reach; b += 2) {
+        const fit = likeness(at, b, 2);
+        if (fit > best) {
+          best = fit;
+          next = b;
         }
       }
-    }
-    peaks.push(p);
-    const lo = Math.round(pos + 0.8 * T);
-    const hi = Math.min(N - 1, Math.round(pos + 1.2 * T));
-    if (lo >= N - 1 || hi <= lo) break;
-    let next = lo;
-    let nv = -Infinity;
-    for (let i = lo; i <= hi; i++) {
-      const v = sign * buf[i];
-      if (v > nv) {
-        nv = v;
-        next = i;
+      let before = likeness(at, next - 1, 1);
+      let top = likeness(at, next, 1);
+      let after = likeness(at, next + 1, 1);
+      while (Math.max(before, after) > top && Math.abs(next - guess) < reach) {
+        if (after > before) [before, top, after] = [top, after, likeness(at, ++next + 1, 1)];
+        else [before, top, after] = [likeness(at, --next - 1, 1), before, top];
       }
-    }
-    // Stop at the edge if the window was truncated and the peak sits on its border
-    if (next === hi && hi === N - 1) break;
-    pos = next;
-  }
-
-  if (peaks.length < 4) return { ...empty, hnr: hnrAtPeriod(raw, T) };
-
-  // Measure shimmer on DC-removed unfiltered/wider-band pitch-synchronous peak-to-peak envelope
-  let rawMean = 0;
-  for (let i = 0; i < N; i++) rawMean += raw[i];
-  rawMean /= N;
-  const halfT = Math.max(2, Math.round(T * 0.5));
-  const amps: number[] = [];
-  for (let i = 0; i < peaks.length; i++) {
-    const center = Math.round(peaks[i]);
-    const wLo = Math.max(0, center - halfT);
-    const wHi = Math.min(N - 1, center + halfT);
-    let cycHi = -Infinity;
-    let cycLo = Infinity;
-    for (let j = wLo; j <= wHi; j++) {
-      const v = raw[j] - rawMean;
-      if (v > cycHi) cycHi = v;
-      if (v < cycLo) cycLo = v;
-    }
-    const p2p = cycHi - cycLo;
-    if (Number.isFinite(p2p) && p2p > 0) amps.push(p2p);
-  }
-
-  const periods: number[] = [];
-  for (let i = 1; i < peaks.length; i++) periods.push(peaks[i] - peaks[i - 1]);
-  let dp = 0;
-  for (let i = 1; i < periods.length; i++) dp += Math.abs(periods[i] - periods[i - 1]);
-  const meanP = periods.reduce((s, v) => s + v, 0) / periods.length;
-  const jitter = periods.length > 1 && meanP > 0 ? (dp / (periods.length - 1) / meanP) * 100 : 0;
-
-  let da = 0;
-  for (let i = 1; i < amps.length; i++) da += Math.abs(amps[i] - amps[i - 1]);
-  const meanA = amps.length ? amps.reduce((s, v) => s + v, 0) / amps.length : 0;
-  const shimmer = amps.length > 1 && meanA > 1e-6 ? (da / (amps.length - 1) / meanA) * 100 : 0;
-
-  return {
-    jitter: Math.min(20, jitter),
-    shimmer: Math.min(60, shimmer),
-    hnr: hnrAtPeriod(raw, T),
-    cycles: periods.length
-  };
-}
-
-let lpScratch = new Float32Array(0);
-
-/** Forward–backward 2-pass one-pole lowpass (zero phase) to steady cycle peak picking against breath noise. */
-function zeroPhaseLowpass(src: Float32Array, sampleRate: number, cutoffHz: number): Float32Array {
-  if (lpScratch.length !== src.length) lpScratch = new Float32Array(src.length);
-  const y = lpScratch;
-  const a = Math.exp((-2 * Math.PI * cutoffHz) / sampleRate);
-  const b = 1 - a;
-  for (let pass = 0; pass < 2; pass++) {
-    let z = src[0];
-    for (let i = 0; i < src.length; i++) {
-      z = b * (pass === 0 ? src[i] : y[i]) + a * z;
-      y[i] = z;
-    }
-    z = y[src.length - 1];
-    for (let i = src.length - 1; i >= 0; i--) {
-      z = b * y[i] + a * z;
-      y[i] = z;
+      if (top < SAME_CYCLE || Math.max(before, after) > top) break;
+      const bend = before - 2 * top + after;
+      const period = Math.abs(next + (bend < 0 ? (0.5 * (before - after)) / bend : 0) - at);
+      if (dir < 0) {
+        periods.unshift(period);
+        cycles.unshift(next);
+      } else {
+        periods.push(period);
+        cycles.push(next);
+      }
+      at = next;
     }
   }
-  return y;
+  const hnr = hnrAtPeriod(buf, T);
+  if (periods.length < 3) return { ...empty, hnr };
+
+  // Loudness of each cycle, weighted so that a small error in where it starts makes no difference
+  const span = Math.round(T);
+  const loudness: number[] = [];
+  for (const c of cycles) {
+    if (c - span < 0 || c + span >= N) continue;
+    let power = 0;
+    for (let k = -span; k <= span; k++) power += (1 + Math.cos((Math.PI * k) / span)) * x[c + k] * x[c + k];
+    loudness.push(Math.sqrt(power));
+  }
+
+  return { jitter: neighbourSteps(periods), shimmer: neighbourSteps(loudness), hnr, cycles: periods.length };
 }
 
 /** HNR from DC-removed normalized autocorrelation using 3-point parabolic lag interpolation. */

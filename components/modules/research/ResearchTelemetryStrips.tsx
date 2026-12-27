@@ -212,7 +212,7 @@ export const IciPrecisionStrip: React.FC<{
           <div className="text-[10px] text-slate-500">LF / HF Peak</div>
           <div className="font-semibold text-cyan-600 dark:text-cyan-400">
             {display.ready
-              ? `${display.lfFreqHz.toFixed(3)} / ${display.hfFreqHz.toFixed(3)} Hz`
+              ? `${[display.lfFreqHz, display.hfFreqHz].map(hz => (hz > 0 ? hz.toFixed(3) : '--')).join(' / ')} Hz`
               : '--'}
           </div>
         </div>

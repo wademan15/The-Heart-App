@@ -10,6 +10,7 @@ import {
   EcgProcessor,
   lowerBound,
   type QualityLevel,
+  type RPeak,
   type SignalQuality
 } from './ecgDsp.ts';
 import type { SensorSource } from '../types.ts';
@@ -38,6 +39,8 @@ const MAX_ALIGN_SHIFT = 4; // +/-20 ms alignment search
 // Morphology scoring window: QRS complex +/-100 ms (robust to rate-dependent T-wave shifts)
 const SCORE_A = R_INDEX - Math.round(100 / GRID_STEP_MS);
 const SCORE_B = R_INDEX + Math.round(100 / GRID_STEP_MS);
+/** Beats that correlate at least this well have the same shape. */
+const SAME_SHAPE = 0.8;
 
 /** Median inter-sample interval -> Hz. Falls back to 130 Hz (Polar H10). */
 export function estimateSampleRate(buf: readonly EcgSample[], maxSamples = 200): number {
@@ -123,7 +126,7 @@ export function scoreBeat(
   const refP2p = peakToPeakScoreWindow(ref);
   const ampRatio = refP2p > 1e-6 ? peakToPeakScoreWindow(aligned) / refP2p : 1;
   const corr = Math.max(0, best);
-  const odd = corr < 0.8 || ampRatio < 0.6 || ampRatio > 1.6;
+  const odd = corr < SAME_SHAPE || ampRatio < 0.6 || ampRatio > 1.6;
   return { pts: aligned, corr, ampRatio, odd };
 }
 
@@ -139,6 +142,32 @@ export function medianBeat(beats: readonly Float32Array[]): Float32Array | null 
     out[k] = col.length % 2 ? col[m] : (col[m - 1] + col[m]) / 2;
   }
   return out;
+}
+
+const steepestStep = (beat: Float32Array): number => {
+  let most = 0;
+  for (let k = SCORE_A; k < SCORE_B; k++) most = Math.max(most, Math.abs(beat[k + 1] - beat[k]));
+  return most;
+};
+
+/**
+ * The shape most of the beats have: the middle of the largest group that look alike. One bad beat right
+ * after connecting, or an extra beat after every normal one, cannot become the yardstick. When two
+ * shapes are equally common, the one with the steeper QRS is the heart's own.
+ */
+export function commonBeat(beats: readonly Float32Array[]): Float32Array | null {
+  let group: Float32Array[] = [];
+  let steepness = 0;
+  for (let i = beats.length - 1; i >= 0; i--) {
+    const alike = beats.filter(b => pearsonBeat(b, beats[i], 0) >= SAME_SHAPE);
+    const steep = steepestStep(beats[i]);
+    if (alike.length > group.length || (alike.length === group.length && steep > steepness)) {
+      group = alike;
+      steepness = steep;
+    }
+    if (group.length * 2 > beats.length) break;
+  }
+  return medianBeat(group);
 }
 
 /** Delay tau (grid steps) where the beat autocorrelation first drops below 1/e. */
@@ -360,7 +389,8 @@ export function interpSeriesAt(t: readonly number[], v: readonly number[], targe
 export function extractFilteredBeat(
   tArr: readonly number[],
   anaArr: readonly number[],
-  rT: number
+  rT: number,
+  polarity?: 1 | -1
 ): Float32Array | null {
   const t0 = rT - BEAT_PRE_MS;
   const t1 = rT + BEAT_POST_MS;
@@ -385,9 +415,32 @@ export function extractFilteredBeat(
   for (let k = prA; k <= prB; k++) prSlice.push(out[k]);
   prSlice.sort((x, y) => x - y);
   const iso = prSlice[prSlice.length >> 1] ?? 0;
-  for (let k = 0; k < BEAT_POINTS; k++) out[k] -= iso;
+  for (let k = 0; k < BEAT_POINTS; k++) out[k] = (out[k] - iso) * (polarity ?? 1);
 
-  return normalizePolarity(out);
+  return polarity ? out : normalizePolarity(out);
+}
+
+/** Which way the strap sits, from many beats: noise can make the S wave of a single one the larger. */
+export function strapPolarity(peaks: readonly RPeak[]): 1 | -1 {
+  const recent = peaks.slice(-15);
+  return recent.filter(p => p.amp < 0).length * 2 > recent.length ? -1 : 1;
+}
+
+/** How many of the last beats are shaped unlike the rest: extra beats, or bursts of noise. */
+export function countOddShapes(
+  t: readonly number[],
+  ana: readonly number[],
+  peaks: readonly RPeak[],
+  last = 30
+): { odd: number; beats: number } {
+  const polarity = strapPolarity(peaks);
+  const beats: Float32Array[] = [];
+  for (let i = peaks.length - 1; i >= 0 && beats.length < last; i--) {
+    const beat = extractFilteredBeat(t, ana, peaks[i].t, polarity);
+    if (beat) beats.push(beat);
+  }
+  const common = commonBeat(beats);
+  return { odd: beats.filter(b => scoreBeat(b, common).odd).length, beats: beats.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -730,9 +783,7 @@ export class AdaptiveLoopTracker {
   }
 
   rollingReference(): Float32Array | null {
-    const clean = this.beats.filter(b => !b.odd).slice(-9).map(b => b.pts);
-    if (clean.length) return medianBeat(clean);
-    return this.beats.length ? this.beats[this.beats.length - 1].pts : null;
+    return commonBeat(this.beats.map(b => b.pts));
   }
 
   /**
@@ -820,12 +871,13 @@ export class AdaptiveLoopTracker {
     }
 
     const added: TrackedLoopBeat[] = [];
+    const polarity = strapPolarity(this.ecgProc.peaks);
     for (const pk of this.ecgProc.peaks) {
       const rT = pk.t;
       if (rT <= this.lastR + LOOP_REFRACTORY_MS) continue;
       if (rT + BEAT_POST_MS > tEnd) break;
 
-      const beatPts = extractFilteredBeat(tArr, anaArr, rT);
+      const beatPts = extractFilteredBeat(tArr, anaArr, rT, polarity);
       if (!beatPts) {
         this.lastR = rT;
         continue;
@@ -860,6 +912,8 @@ export class AdaptiveLoopTracker {
     if (this.beats.length > this.maxBeats) {
       this.beats.splice(0, this.beats.length - this.maxBeats);
     }
+    // The first beats were judged before it was clear what this heart's beat looks like
+    if (!template && added.length > 0) this.rescoreBeats(null, tauSteps);
 
     return added;
   }
@@ -876,34 +930,21 @@ export class AdaptiveLoopTracker {
     }
   }
 
-  /**
-   * Re-score retained beats whenever the user saves, updates, or clears a
-   * reference template so correlation and outlier badges update immediately.
-   */
+  /** Judges every kept beat again, by the saved template or by the shape most of them share. */
   rescoreBeats(template: Float32Array | null, tauSteps: number): void {
-    const cleanPrior: Float32Array[] = [];
-    for (let i = 0; i < this.beats.length; i++) {
-      const b = this.beats[i];
-      const ref =
-        template ??
-        (cleanPrior.length > 0
-          ? medianBeat(cleanPrior.slice(-9))
-          : i > 0
-            ? this.beats[i - 1].pts
-            : null);
-      const hasRef = ref !== null;
+    const ref = template ?? (this.beats.length > 1 ? this.rollingReference() : null);
+    for (const b of this.beats) {
       const scored = scoreBeat(b.pts, ref);
       const shape = computeLoopShapeExtended(scored.pts, tauSteps);
       b.pts = scored.pts;
       b.corr = scored.corr;
       b.ampRatio = scored.ampRatio;
       b.odd = scored.odd;
-      b.hasRef = hasRef;
+      b.hasRef = ref !== null;
       b.area = shape.area;
       b.openness = shape.openness;
       b.axisAngleDeg = shape.axisAngleDeg;
       b.p2pMv = shape.p2pMv;
-      if (!b.odd) cleanPrior.push(b.pts);
     }
   }
 

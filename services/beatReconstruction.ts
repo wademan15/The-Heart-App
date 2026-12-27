@@ -403,6 +403,35 @@ export function parabolicRPeakFit(
 }
 
 /**
+ * Highest point of the band-limited curve through the samples around index `i` (Lanczos, four samples to
+ * either side, which must exist), with its offset from `i` in samples.
+ *
+ * At 130 Hz the top of a QRS is two or three samples wide, and a parabola through three of them reads its
+ * height differently depending on where the samples happened to fall.
+ */
+export function bandLimitedPeak(y: ArrayLike<number>, i: number): { offset: number; value: number } {
+  const sinc = (x: number) => (Math.abs(x) < 1e-9 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
+  const top = { offset: 0, value: y[i] };
+  for (let step = -20; step <= 20; step++) {
+    const offset = step / 20;
+    let sum = 0;
+    let weight = 0;
+    for (let k = -4; k <= 4; k++) {
+      const x = offset - k;
+      if (Math.abs(x) >= 4) continue;
+      const w = sinc(x) * sinc(x / 4);
+      sum += w * y[i + k];
+      weight += w;
+    }
+    if (sum / weight > top.value) {
+      top.offset = offset;
+      top.value = sum / weight;
+    }
+  }
+  return top;
+}
+
+/**
  * 3. Schafer & Vagedes Optical PRV-vs-HRV Divergence Guardrail.
  *
  * During physical or mental stress, vascular compliance changes add pulse-transit-time

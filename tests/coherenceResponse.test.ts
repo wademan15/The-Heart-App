@@ -78,5 +78,5 @@ test('coherence and Heart age wait for a minute of beats, and alternating beats 
   assert.equal(ready.diagnostics.readinessContract?.spectralReady, true);
 
   const bigeminy = Array.from({ length: 160 }, (_, i) => (i % 2 ? 1020 : 680));
-  assert.equal(analyzeHRV(bigeminy, 70, 40, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, { nn: bigeminy, corrections: 0 }).vagal.physioAge, 0);
+  assert.equal(analyzeHRV(bigeminy, 70, 40, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, { nn: bigeminy, corrections: 0 }).vagal.physioAge, 0);
 });

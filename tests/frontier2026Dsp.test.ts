@@ -18,7 +18,7 @@ import {
   resolveEngineCapabilities
 } from '../services/engineCapabilities.ts';
 import { ALL_MODULE_IDS } from '../config/moduleCatalog.ts';
-import { MicroLSTM } from '../services/oracle.ts';
+import { forecastNextBeat } from '../services/oracle.ts';
 import { imputeRrPreservingVariance } from '../services/beatReconstruction.ts';
 
 function makeRng(seed = 2026) {
@@ -202,20 +202,35 @@ test('IQRRMSSD detects low-burden ectopic dispersion and C-GRASP flags RSA-in-LF
   assert.equal(normalRespGuard.prvPostureDivergenceWarning, false);
 });
 
-test('Oracle Inverse Gaussian point-process head and variance-preserving RR imputation work reliably', () => {
-  const oracle = new MicroLSTM();
-  const rr = Array.from({ length: 64 }, (_, i) => 850 + 40 * Math.sin(i * 0.35));
-  let latest = oracle.predictInverseGaussian(rr[0]);
-  for (let i = 1; i < rr.length; i++) {
-    oracle.predict((rr[i] - rr[i - 1]) / 1000);
-    latest = oracle.predictInverseGaussian(rr[i]);
-  }
-  assert.ok(Number.isFinite(latest.igMeanMs) && latest.igMeanMs! >= 300 && latest.igMeanMs! <= 2000);
-  assert.ok(Number.isFinite(latest.igLambdaMs) && latest.igLambdaMs! > 0);
-  assert.ok(latest.ci90LowMs! < latest.igMeanMs! && latest.igMeanMs! < latest.ci90HighMs!);
-  assert.ok(latest.ksGoodnessFit! >= 0 && latest.ksGoodnessFit! <= 1);
-  assert.ok(latest.hazardRateHz! > 0);
+test('the next-beat forecast learns the breath, and its window is as wide as its misses', () => {
+  // Breathing at 6 a minute, with noise the forecast cannot know
+  let phase = 0;
+  const rr = Array.from({ length: 200 }, (_, i) => {
+    const beat = 950 + 70 * Math.sin(phase) + 9 * Math.sin(i * i);
+    phase += (2 * Math.PI * beat) / 10_000;
+    return beat;
+  });
+  const next = rr.slice(100).map((beat, k) => ({ beat, last: rr[99 + k], f: forecastNextBeat(rr.slice(0, 100 + k)) }));
+  const meanMiss = (of: (n: (typeof next)[number]) => number) =>
+    next.reduce((s, n) => s + Math.abs(of(n) - n.beat), 0) / next.length;
+  assert.ok(meanMiss(n => n.f.nextBeatMs) < 0.5 * meanMiss(n => n.last));
+  const inside = next.filter(n => n.beat >= n.f.ci90LowMs! && n.beat <= n.f.ci90HighMs!).length;
+  assert.ok(inside >= 82 && inside <= 98, `${inside} of 100`);
 
+  const f = next[99].f;
+  assert.equal(f.scored, 32);
+  assert.ok(f.insideWindow >= 26 && f.ksStat! < f.ksLimit!);
+  // Half the beats come later than the mean, so at the mean the hazard is twice the density there
+  const spread = Math.sqrt(f.nextBeatMs ** 3 / f.igLambdaMs!);
+  assert.ok(Math.abs(f.hazardRateHz! / ((2 * 1000) / (spread * Math.sqrt(2 * Math.PI))) - 1) < 0.05);
+
+  // Nothing is claimed before there is something to go by
+  assert.deepEqual(forecastNextBeat([800]), { nextBeatMs: 0, scored: 0, insideWindow: 0 });
+  assert.deepEqual(forecastNextBeat([800, 810, 805]), { nextBeatMs: 805, scored: 0, insideWindow: 0 });
+});
+
+test('variance-preserving RR imputation bridges a dropout', () => {
+  const rr = Array.from({ length: 64 }, (_, i) => 850 + 40 * Math.sin(i * 0.35));
   // Variability-preserving imputation over a 10-beat BLE dropout gap
   const gapped: (number | null)[] = rr.slice(0, 40).map((v, idx) =>
     idx >= 15 && idx <= 24 ? null : v
