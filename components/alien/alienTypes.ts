@@ -359,6 +359,10 @@ export interface AlienRenderFrame {
   peaceStars: PeaceStarNode[];
   peaceRipples: { bornAt: number; strength: number }[];
   syntropy: number; // 0..1
+  /** How close this chamber's own goal is, 0..1. Coherence stands in when left out. */
+  goal?: number;
+  /** One slow swell from 0 to 1 when the goal is reached, 0 the rest of the time */
+  arrival?: number;
 }
 
 export interface HorizonLook1ATuning {

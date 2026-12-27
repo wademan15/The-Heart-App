@@ -49,7 +49,7 @@ const smoothstep = (e0: number, e1: number, x: number) => {
  * Prevents double-stepping when WebGL RAF reads the same frame object twice,
  * while snapping cleanly on first frame, tab resume (>250 ms), or static single-frame renders.
  */
-function createFrameClock() {
+export function createFrameClock() {
   let lastFrame: AlienRenderFrame | null = null;
   let lastNowSec = -1;
   return (f: AlienRenderFrame) => {
@@ -112,7 +112,7 @@ function createResonanceTracker() {
  * Continuous sub-sample HR waveform reader with 3-pass spatial smoothing + damped mean/range.
  * Eliminates 10 Hz stair-step snaps when `waveformSmooth` shifts every ~100 ms.
  */
-function createSmoothWaveformReader() {
+export function createSmoothWaveformReader() {
   let wfA: Float64Array | null = null;
   let wfB: Float64Array | null = null;
   let curLen = 0;
@@ -268,7 +268,7 @@ function ensureTubeScratch(neededFloats: number) {
   _tubeBinorms = new Float32Array(neededFloats);
 }
 
-function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THREE.BufferGeometry {
+export function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THREE.BufferGeometry {
   const ringVerts = radialSegs + 1;
   const vertCount = (tubularSegs + 1) * ringVerts;
   const positions = new Float32Array(vertCount * 3);
@@ -301,7 +301,7 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   return geo;
 }
 
-function computeBishopTubeFrames(
+export function computeBishopTubeFrames(
   tubularSegs: number,
   closed: boolean,
   samplePos: (u: number, out: THREE.Vector3) => void,
@@ -382,7 +382,7 @@ function computeBishopTubeFrames(
   return twistFix;
 }
 
-function writeTubeGeometryFromFrames(
+export function writeTubeGeometryFromFrames(
   geo: THREE.BufferGeometry,
   tubularSegs: number,
   radialSegs: number,
