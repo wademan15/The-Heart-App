@@ -18,6 +18,8 @@ import {
   smoothGaussian1D,
   traceMonotoneSpline
 } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { polyvagalHarmonicAudio } from '../../services/polyvagalAudio';
 import {
@@ -103,39 +105,23 @@ interface AutonomicCompassModuleProps {
   isDarkMode?: boolean;
 }
 
-// ---------- High-Contrast Theme Palettes (Dark & Light) ----------
+// ---------- Theme-Driven State Color Mapping ----------
 
-const CLASSIC_COLORS_DARK: Record<AutonomicState, string> = {
-  VENTRAL: '#2dd4bf',
-  PLAY: '#38bdf8',
-  SYMPATHETIC: '#fbbf24',
-  DORSAL: '#f43f5e',
-  CALIBRATING: '#94a3b8'
-};
+const classicColorsFrom = (c: ChartColors, forText = false): Record<AutonomicState, string> => ({
+  VENTRAL: forText ? c.heartText : c.heart,
+  PLAY: forText ? c.heartSoftText : c.heartSoft,
+  SYMPATHETIC: forText ? c.attentionText : c.attention,
+  DORSAL: c.neutral,
+  CALIBRATING: c.muted
+});
 
-const CLASSIC_COLORS_LIGHT: Record<AutonomicState, string> = {
-  VENTRAL: '#0d9488',
-  PLAY: '#0284c7',
-  SYMPATHETIC: '#d97706',
-  DORSAL: '#e11d48',
-  CALIBRATING: '#64748b'
-};
-
-const BERNTSON_COLORS_DARK: Record<BerntsonQuadrant, string> = {
-  RECIPROCAL_VAGAL: '#2dd4bf',
-  COACTIVATION: '#38bdf8',
-  RECIPROCAL_SYMPATHETIC: '#fbbf24',
-  COINHIBITION: '#f43f5e',
-  CALIBRATING: '#94a3b8'
-};
-
-const BERNTSON_COLORS_LIGHT: Record<BerntsonQuadrant, string> = {
-  RECIPROCAL_VAGAL: '#0d9488',
-  COACTIVATION: '#0284c7',
-  RECIPROCAL_SYMPATHETIC: '#d97706',
-  COINHIBITION: '#e11d48',
-  CALIBRATING: '#64748b'
-};
+const berntsonColorsFrom = (c: ChartColors, forText = false): Record<BerntsonQuadrant, string> => ({
+  RECIPROCAL_VAGAL: forText ? c.heartText : c.heart,
+  COACTIVATION: forText ? c.heartSoftText : c.heartSoft,
+  RECIPROCAL_SYMPATHETIC: forText ? c.attentionText : c.attention,
+  COINHIBITION: c.neutral,
+  CALIBRATING: c.muted
+});
 
 // ---------- Tri-Lens Copy Dictionaries (Intuitive / Classical / Frontier) ----------
 
@@ -424,6 +410,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
@@ -433,8 +420,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   const sympSourceLabels = SYMP_SOURCE_TEXT[lens];
   const viewLabels = VIEW_LABELS[lens];
 
-  const classicColors = isDarkMode ? CLASSIC_COLORS_DARK : CLASSIC_COLORS_LIGHT;
-  const berntsonColors = isDarkMode ? BERNTSON_COLORS_DARK : BERNTSON_COLORS_LIGHT;
+  const classicColors = classicColorsFrom(chart, true);
+  const berntsonColors = berntsonColorsFrom(chart, true);
 
   const [viewMode, setViewMode] = useState<CompassViewMode>('BERNTSON');
   const [baseline, setBaseline] = useState<PersonalBaseline | null>(() =>
@@ -1052,55 +1039,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     };
   }, [snap.timelineSeq, viewMode]);
 
-  // ---- Canvas Palette & Interactive Hover Refs ----
-  const canvasPal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            frame: 'rgba(148, 163, 184, 0.24)',
-            divider: 'rgba(148, 163, 184, 0.28)',
-            diag: 'rgba(148, 163, 184, 0.14)',
-            zoneMuted: 'rgba(203, 213, 225, 0.62)',
-            tick: '#94a3b8',
-            axisLabel: '#94a3b8',
-            homeStroke: 'rgba(226, 232, 240, 0.48)',
-            homeFill: 'rgba(226, 232, 240, 0.05)',
-            homeText: '#cbd5e1',
-            puckRing: '#ffffff',
-            waitText: '#94a3b8',
-            probeBg: 'rgba(15, 23, 42, 0.94)',
-            probeBorder: 'rgba(148, 163, 184, 0.38)',
-            probeText: '#f1f5f9',
-            probeSub: '#94a3b8',
-            crosshair: 'rgba(226, 232, 240, 0.42)',
-            quadFillActive: '24',
-            quadFillIdle: '10',
-            sqiAmber: '#fbbf24'
-          }
-        : {
-            frame: 'rgba(15, 23, 42, 0.20)',
-            divider: 'rgba(15, 23, 42, 0.24)',
-            diag: 'rgba(15, 23, 42, 0.10)',
-            zoneMuted: 'rgba(30, 41, 59, 0.68)',
-            tick: '#475569',
-            axisLabel: '#334155',
-            homeStroke: 'rgba(15, 23, 42, 0.45)',
-            homeFill: 'rgba(15, 23, 42, 0.05)',
-            homeText: '#1e293b',
-            puckRing: '#0f172a',
-            waitText: '#64748b',
-            probeBg: 'rgba(255, 255, 255, 0.96)',
-            probeBorder: 'rgba(15, 23, 42, 0.22)',
-            probeText: '#0f172a',
-            probeSub: '#475569',
-            crosshair: 'rgba(15, 23, 42, 0.35)',
-            quadFillActive: '26',
-            quadFillIdle: '12',
-            sqiAmber: '#d97706'
-          },
-    [isDarkMode]
-  );
-
+  // ---- Interactive Hover & Live State Refs ----
   const compassHoverRef = useRef<{ x: number; y: number } | null>(null);
   const timelineHoverRef = useRef<{ x: number } | null>(null);
 
@@ -1113,9 +1052,6 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     classicText,
     berntsonText,
     sympSourceLabels,
-    classicColors,
-    berntsonColors,
-    canvasPal,
     viewMode,
     bivariateAutonomic,
     quality,
@@ -1130,9 +1066,6 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     classicText,
     berntsonText,
     sympSourceLabels,
-    classicColors,
-    berntsonColors,
-    canvasPal,
     viewMode,
     bivariateAutonomic,
     quality,
@@ -1140,7 +1073,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   };
 
   // ---- 60 fps Autonomic Compass Plane Renderer ----
-  const handleDrawCompass = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const handleDrawCompass = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const {
       snap: s,
       thresholds: t,
@@ -1149,14 +1082,17 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       classicText: ct,
       berntsonText: bt,
       sympSourceLabels: srcLabels,
-      classicColors: cColors,
-      berntsonColors: bColors,
-      canvasPal: pal,
       viewMode: vm,
       bivariateAutonomic: biv,
       quality: q,
       isFrozen: frozen
     } = liveRef.current;
+
+    const c = getChartColors();
+    const cColors = classicColorsFrom(c);
+    const cTextColors = classicColorsFrom(c, true);
+    const bColors = berntsonColorsFrom(c);
+    const bTextColors = berntsonColorsFrom(c, true);
 
     const pl = activeLens === 'INTUITIVE';
     const phys = physicsRef.current;
@@ -1184,11 +1120,11 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
     const drawCornerBadge = (text: string, color: string) => {
       ctx.save();
-      ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 600);
       const tw = ctx.measureText(text).width + 12;
       const bx = right - tw - 6;
       const by = padT + 6;
-      ctx.fillStyle = pal.probeBg;
+      ctx.fillStyle = c.tipBg;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
       ctx.fillRect(bx, by, tw, 17);
@@ -1215,18 +1151,18 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         const breathR = 11 + phys.breathGlow * 10;
         ctx.beginPath();
         ctx.arc(cx, cy, breathR, 0, Math.PI * 2);
-        ctx.strokeStyle = lp.isExhale ? '#2dd4bf' : '#38bdf8';
-        ctx.globalAlpha = 0.34;
+        ctx.strokeStyle = c.breath;
+        ctx.globalAlpha = 0.42;
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
 
-      // Soft breathing glow halo
-      const haloR = 10 + (frozen ? 0 : 1.5 * Math.sin(elapsed * 2.6));
+      // Soft glow halo around puck
+      const haloR = 10;
       ctx.beginPath();
       ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
-      ctx.fillStyle = `${color}30`;
+      ctx.fillStyle = fade(color, 0.19);
       ctx.fill();
 
       // 8 s Dwell-Hysteresis progress arc when drifting into a new zone
@@ -1250,7 +1186,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.arc(cx, cy, 14, 0, Math.PI * 2);
-        ctx.strokeStyle = pal.sqiAmber;
+        ctx.strokeStyle = c.attention;
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.restore();
@@ -1261,7 +1197,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.arc(cx, cy, 5, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.strokeStyle = pal.puckRing;
+      ctx.strokeStyle = c.ink;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
@@ -1289,12 +1225,12 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ) => {
         const active = activeQ === quad;
         const qColor = bColors[quad];
-        ctx.fillStyle = `${qColor}${active ? pal.quadFillActive : pal.quadFillIdle}`;
+        ctx.fillStyle = fade(qColor, active ? 0.12 : 0.06);
         ctx.fillRect(x, y, w, h);
         if (w < 54 || h < 18) return;
         const maxLabelW = Math.max(20, w - 14);
-        ctx.fillStyle = active ? qColor : pal.zoneMuted;
-        ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = active ? bTextColors[quad] : c.muted;
+        setChartFont(ctx, 10, 'body', 600);
         ctx.textAlign = alignRight ? 'right' : 'left';
         const txt = (w < 135 ? bt[quad].shortLabel : bt[quad].label).toUpperCase();
         ctx.fillText(
@@ -1312,7 +1248,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
       // Diagonal reciprocal & coactivity axes
       ctx.save();
-      ctx.strokeStyle = pal.diag;
+      ctx.strokeStyle = c.grid;
       ctx.setLineDash([2, 4]);
       ctx.beginPath();
       ctx.moveTo(padL, padT);
@@ -1323,11 +1259,11 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.restore();
 
       // Frame & orthogonal 50/50 dividers
-      ctx.strokeStyle = pal.frame;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.strokeRect(padL, padT, plotW, plotH);
       ctx.save();
-      ctx.strokeStyle = pal.divider;
+      ctx.strokeStyle = c.gridStrong;
       ctx.setLineDash([3, 4]);
       ctx.beginPath();
       ctx.moveTo(midX, padT);
@@ -1338,8 +1274,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.restore();
 
       // Numeric ticks
-      ctx.fillStyle = pal.tick;
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'center';
       [0, 25, 50, 75, 100].forEach(v => ctx.fillText(String(v), px(v / 100), bottom + 11));
       ctx.textAlign = 'right';
@@ -1374,31 +1310,31 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         );
       } else {
         phys.bInit = false;
-        ctx.fillStyle = pal.waitText;
-        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body', 500);
         ctx.textAlign = 'center';
         const waitMsg = q.isDisconnected
           ? pl
             ? 'Connect a heart sensor to map your stress and calm balance'
-            : 'Sensor disconnected — connect Polar H10 or start Simulator'
+            : 'Sensor disconnected - connect Polar H10 or start Simulator'
           : q.hasRawSignal
             ? pl
-              ? 'Learning your stress and calm balance…'
-              : 'Collecting beats (>=24 NN) for Berntson 2D Plane…'
+              ? 'Learning your stress and calm balance...'
+              : 'Collecting beats (>=24 NN) for Berntson 2D Plane...'
             : pl
-              ? 'Waiting for your heartbeat…'
-              : 'Waiting for HR + HRV telemetry…';
+              ? 'Waiting for your heartbeat...'
+              : 'Waiting for HR + HRV telemetry...';
         fillWrappedCentered(ctx, waitMsg, padL + plotW / 2, padT + plotH / 2, plotW - 24);
       }
 
-      if (frozen) drawCornerBadge('FROZEN', pal.sqiAmber);
-      else if (q.signalNoisy) drawCornerBadge('SQI PAUSED', pal.sqiAmber);
-      else if (q.isStale) drawCornerBadge('STALE', pal.tick);
+      if (frozen) drawCornerBadge('FROZEN', c.attentionText);
+      else if (q.signalNoisy) drawCornerBadge('SQI PAUSED', c.attentionText);
+      else if (q.isStale) drawCornerBadge('STALE', c.muted);
 
       // Axis labels (Dual-Lens)
       const srcLabel = biv ? srcLabels[biv.sympatheticSource] : srcLabels.PULSE_INTERVAL;
-      ctx.fillStyle = pal.axisLabel;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         pl
@@ -1429,7 +1365,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         const inv = invertBerntsonPlot(nx, ny);
 
         ctx.save();
-        ctx.strokeStyle = pal.crosshair;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         ctx.moveTo(hover.x, padT);
@@ -1443,18 +1379,23 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
           ? `Energy ${Math.round(inv.sympathetic)} · Calm ${Math.round(inv.parasympathetic)}`
           : `Symp ${Math.round(inv.sympathetic)} · Para ${Math.round(inv.parasympathetic)}`;
         const l2 = bt[inv.quadrant].label;
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const boxW = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) + 14;
+        setChartFont(ctx, 10, 'number', 500);
+        const w1 = ctx.measureText(l1).width;
+        setChartFont(ctx, 10, 'body', 500);
+        const w2 = ctx.measureText(l2).width;
+        const boxW = Math.max(w1, w2) + 14;
         const boxH = 30;
         const box = clampBox(hover.x + 10, hover.y - boxH - 8, boxW, boxH, width, height);
-        ctx.fillStyle = pal.probeBg;
-        ctx.strokeStyle = pal.probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(box.x, box.y, boxW, boxH);
         ctx.strokeRect(box.x, box.y, boxW, boxH);
         ctx.textAlign = 'left';
-        ctx.fillStyle = pal.probeText;
+        ctx.fillStyle = c.ink;
+        setChartFont(ctx, 10, 'number', 500);
         ctx.fillText(l1, box.x + 7, box.y + 12);
-        ctx.fillStyle = bColors[inv.quadrant];
+        ctx.fillStyle = bTextColors[inv.quadrant];
+        setChartFont(ctx, 10, 'body', 500);
         ctx.fillText(l2, box.x + 7, box.y + 24);
         ctx.restore();
       }
@@ -1502,12 +1443,12 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     ) => {
       const active = s.state === st;
       const col = cColors[st];
-      ctx.fillStyle = `${col}${active ? pal.quadFillActive : pal.quadFillIdle}`;
+      ctx.fillStyle = fade(col, active ? 0.12 : 0.06);
       ctx.fillRect(x, y, w, h);
       if (w < 54 || h < 18) return;
       const maxLabelW = Math.max(20, w - 14);
-      ctx.fillStyle = active ? col : pal.zoneMuted;
-      ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = active ? cTextColors[st] : c.muted;
+      setChartFont(ctx, 10, 'body', 600);
       ctx.textAlign = alignRight ? 'right' : 'left';
       const txt = (w < 135 ? ct[st].shortLabel : ct[st].label).toUpperCase();
       ctx.fillText(
@@ -1524,11 +1465,11 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     drawQuad(midX, fastY, right - midX, bottom - fastY, 'SYMPATHETIC', true, false);
 
     // Frame + dividers
-    ctx.strokeStyle = pal.frame;
+    ctx.strokeStyle = c.gridStrong;
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, padT, plotW, plotH);
     ctx.save();
-    ctx.strokeStyle = pal.divider;
+    ctx.strokeStyle = c.gridStrong;
     ctx.setLineDash([3, 4]);
     ctx.beginPath();
     ctx.moveTo(midX, padT);
@@ -1541,8 +1482,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     ctx.restore();
 
     // Axis ticks
-    ctx.fillStyle = pal.tick;
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'center';
     [60, 80, 100, 120].forEach(hr => ctx.fillText(String(hr), px(normHrX(hr)), bottom + 11));
     ctx.textAlign = 'right';
@@ -1566,16 +1507,16 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         ) / 2
       );
       ctx.save();
-      ctx.strokeStyle = pal.homeStroke;
-      ctx.fillStyle = pal.homeFill;
+      ctx.strokeStyle = c.neutral;
+      ctx.fillStyle = fade(c.neutral, 0.06);
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = pal.homeText;
-      ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'body', 500);
       const homeLabel = pl ? 'YOUR NORMAL' : 'HOME';
       const labelW = ctx.measureText(homeLabel).width;
       const placeLeft = cx + rx + 4 + labelW > right - 4;
@@ -1602,34 +1543,34 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
           pl
             ? `SETTLING ${q.classicWarmupLeftSec}s`
             : `WARMUP ${Math.floor(s.warmupSecs)}/${POLYVAGAL_WARMUP_SECONDS}s`,
-          pal.tick
+          c.muted
         );
       }
     } else {
-      ctx.fillStyle = pal.waitText;
-      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         q.isDisconnected
           ? pl
             ? 'Connect a heart sensor to see your compass'
-            : 'Sensor disconnected — awaiting live telemetry'
+            : 'Sensor disconnected - awaiting live telemetry'
           : pl
-            ? 'Waiting for your heartbeat…'
-            : 'Waiting for HR + HRV…',
+            ? 'Waiting for your heartbeat...'
+            : 'Waiting for HR + HRV...',
         padL + plotW / 2,
         padT + plotH / 2,
         plotW - 24
       );
     }
 
-    if (frozen) drawCornerBadge('FROZEN', pal.sqiAmber);
-    else if (q.signalNoisy) drawCornerBadge('SQI PAUSED', pal.sqiAmber);
-    else if (q.isStale) drawCornerBadge('STALE', pal.tick);
+    if (frozen) drawCornerBadge('FROZEN', c.attentionText);
+    else if (q.signalNoisy) drawCornerBadge('SQI PAUSED', c.attentionText);
+    else if (q.isStale) drawCornerBadge('STALE', c.muted);
 
     // Axis labels
-    ctx.fillStyle = pal.axisLabel;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       pl
@@ -1660,7 +1601,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       const inv = invertClassicPlot(nx, ny, t);
 
       ctx.save();
-      ctx.strokeStyle = pal.crosshair;
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(hover.x, padT);
@@ -1672,18 +1613,23 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
       const l1 = `${Math.round(inv.bpm)} ${pl ? 'beats/min' : 'BPM'} · ${Math.round(inv.rmssd)} ms`;
       const l2 = ct[inv.state].label;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      const boxW = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width) + 14;
+      setChartFont(ctx, 10, 'number', 500);
+      const w1 = ctx.measureText(l1).width;
+      setChartFont(ctx, 10, 'body', 500);
+      const w2 = ctx.measureText(l2).width;
+      const boxW = Math.max(w1, w2) + 14;
       const boxH = 30;
       const box = clampBox(hover.x + 10, hover.y - boxH - 8, boxW, boxH, width, height);
-      ctx.fillStyle = pal.probeBg;
-      ctx.strokeStyle = pal.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.fillRect(box.x, box.y, boxW, boxH);
       ctx.strokeRect(box.x, box.y, boxW, boxH);
       ctx.textAlign = 'left';
-      ctx.fillStyle = pal.probeText;
+      ctx.fillStyle = c.ink;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.fillText(l1, box.x + 7, box.y + 12);
-      ctx.fillStyle = cColors[inv.state];
+      ctx.fillStyle = cTextColors[inv.state];
+      setChartFont(ctx, 10, 'body', 500);
       ctx.fillText(l2, box.x + 7, box.y + 24);
       ctx.restore();
     }
@@ -1693,12 +1639,12 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   // ---- 60 fps Compact Balance Trajectory Strip (Gaussian-smoothed monotone splines) ----
   const handleDrawTimeline = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const {
-      canvasPal: pal,
-      classicColors: cColors,
-      berntsonColors: bColors,
       viewMode: vm,
       lens: activeLens
     } = liveRef.current;
+    const c = getChartColors();
+    const cColors = classicColorsFrom(c);
+    const bColors = berntsonColorsFrom(c);
     const pl = activeLens === 'INTUITIVE';
     const cache = timelineCacheRef.current;
 
@@ -1714,14 +1660,14 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
     const n = cache.n;
     if (n < 2) {
-      ctx.fillStyle = pal.waitText;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'center';
       fillWrappedCentered(
         ctx,
         pl
-          ? 'Your calm vs energy timeline appears as beats settle…'
-          : 'Autonomic branch trajectory (last 3 min) populates once clean beats settle…',
+          ? 'Your calm vs energy timeline appears as beats settle...'
+          : 'Autonomic branch trajectory (last 3 min) populates once clean beats settle...',
         width / 2,
         height / 2 + 3,
         width - 16
@@ -1747,13 +1693,13 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         vm === 'BERNTSON'
           ? bColors[stKey as BerntsonQuadrant] ?? bColors.CALIBRATING
           : cColors[stKey as AutonomicState] ?? cColors.CALIBRATING;
-      ctx.fillStyle = `${stCol}14`;
+      ctx.fillStyle = fade(stCol, 0.07);
       ctx.fillRect(xs[i], padT, Math.ceil(bandW) + 1, plotH);
     }
 
     // Midline guide
     ctx.save();
-    ctx.strokeStyle = pal.diag;
+    ctx.strokeStyle = c.grid;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
     ctx.moveTo(padL, padT + plotH * 0.5);
@@ -1761,8 +1707,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     ctx.stroke();
     ctx.restore();
 
-    const colPrimary = vm === 'BERNTSON' ? bColors.RECIPROCAL_VAGAL : cColors.VENTRAL;
-    const colSecondary = vm === 'BERNTSON' ? bColors.RECIPROCAL_SYMPATHETIC : cColors.SYMPATHETIC;
+    const colPrimary = c.heart;
+    const colSecondary = c.heartSoft;
 
     // Secondary spline (Sympathetic or HR)
     ctx.save();
@@ -1796,7 +1742,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ageLabel = secAgo > 0 ? ` (-${secAgo}s)` : ' (now)';
 
       ctx.save();
-      ctx.strokeStyle = pal.crosshair;
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(xs[inspectIdx], padT);
@@ -1818,9 +1764,9 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     // Header readout strictly above plotT (zero overlap with curves)
     const pVal = cache.rawPrimary[inspectIdx];
     const sVal = cache.rawSecondary[inspectIdx];
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
-    ctx.fillStyle = colPrimary;
+    ctx.fillStyle = c.heartText;
     ctx.fillText(
       vm === 'BERNTSON'
         ? `${pl ? 'Calm' : 'Para'} ${Math.round(pVal)}${ageLabel}`
@@ -1829,7 +1775,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       11
     );
     ctx.textAlign = 'right';
-    ctx.fillStyle = colSecondary;
+    ctx.fillStyle = c.heartSoftText;
     ctx.fillText(
       vm === 'BERNTSON'
         ? `${pl ? 'Energy' : 'Symp'} ${Math.round(sVal)}`
@@ -1949,7 +1895,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       : classicMeta.label;
   const primaryAccent =
     quality.signalNoisy
-      ? canvasPal.sqiAmber
+      ? chart.attentionText
       : viewMode === 'BERNTSON'
         ? berntsonColors[bivQ]
         : classicColors[st];

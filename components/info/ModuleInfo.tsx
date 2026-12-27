@@ -988,7 +988,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       ]
     },
     protocol: {
-      target: "Green Zone (Rejuvenation)",
+      target: "Rejuvenation Zone",
       description: "To lower your bio-age, you must increase your resting vagal tone. This is a long-term adaptation, not an instant fix.",
       tips: [
         "Consistent resonant breathing (20 min/day).",
@@ -1143,7 +1143,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         ]
     },
     protocol: {
-        target: "North (Cyan)",
+        target: "North",
         description: "To bias the compass North, make your exhalations longer than your inhalations. This physically forces more deceleration beats.",
         tips: [
             "Exhale for 6-8 seconds.",
@@ -1158,8 +1158,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     icon: Scale,
     color: "#2dd4bf", 
     concept: {
-        description: "Are you driving with the gas pedal (Red) or the brake (Blue)? A healthy system leans slightly towards the brake (Parasympathetic) but maintains dynamic equilibrium.",
-        bullet: "We want the Blue side heavier than the Red."
+        description: "Are you driving with the gas pedal or the brake? A healthy system leans slightly towards the brake (Parasympathetic) but maintains dynamic equilibrium.",
+        bullet: "We want the brake side heavier than the gas side."
     },
     system: {
         description: "Non-linear comparison of CSI (Cardiac Sympathetic Index - SD2/SD1) and CVI (Cardiac Vagal Index - Log(SD1*SD2)).",
@@ -1175,8 +1175,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         ]
     },
     protocol: {
-        target: "Blue Bias",
-        description: "To tip the scales blue, extend your exhale. The inhale activates Red (Gas), the exhale activates Blue (Brake).",
+        target: "Brake Bias",
+        description: "To tip the scales toward the brake, extend your exhale. The inhale presses the gas, the exhale presses the brake.",
         tips: [
             "Make exhale 2x longer than inhale.",
             "Release jaw tension.",
@@ -1680,7 +1680,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#22d3ee", 
     concept: {
         description: "A force field for your mind. When you think too hard, the field contracts. When you enter flow, it expands (High HF).",
-        bullet: "Keep the shield thick and Cyan."
+        bullet: "Keep the shield thick."
     },
     system: {
         description: "Cognitive Load Index (CLI). Detects suppression of Vagal Tone (HF) in the absence of movement. Thinking burns HRV.",
@@ -1690,8 +1690,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         description: "Inverse relationship between HF power and mental effort. Corrected Equation: High Capacity = High Reserve.",
         equation: "Shield = HF_norm",
         variables: [
-            { label: "High Load", value: "Thin Red Shield" },
-            { label: "Flow", value: "Thick Cyan Shield" }
+            { label: "High Load", value: "Thin Shield" },
+            { label: "Flow", value: "Thick Shield" }
         ]
     },
     protocol: {

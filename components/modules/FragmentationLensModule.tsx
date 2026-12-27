@@ -11,6 +11,8 @@ import { LensEmpiricalBento } from './lens/LensEmpiricalBento';
 import { computeWaveSmoothnessPct } from './lens/lensIntuitiveCanvas';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { lensFluencyAudio } from '../../services/lensAudio';
 import {
   LENS_ARTIFACT_GATE_RATE,
@@ -197,56 +199,56 @@ function getStatusMeta(
   key: LensStatusKey,
   lens: ScienceLens,
   nBeats: number,
-  isDarkMode: boolean
+  chart: ChartColors
 ): { label: string; color: string } {
   const intuitive = lens === 'INTUITIVE';
   switch (key) {
     case 'AWAITING':
       return {
         label: intuitive ? 'Waiting for beats' : 'Awaiting Signal',
-        color: isDarkMode ? '#94a3b8' : '#64748b'
+        color: chart.muted
       };
     case 'STALE':
       return {
         label: intuitive ? 'Feed paused' : 'Signal Stale',
-        color: isDarkMode ? '#f59e0b' : '#b45309'
+        color: chart.attentionText
       };
     case 'FLATLINE':
       return {
         label: intuitive ? 'Flatline signal' : 'Flatline (No dNN)',
-        color: isDarkMode ? '#f59e0b' : '#b45309'
+        color: chart.attentionText
       };
     case 'CAL':
       return {
         label: intuitive
           ? `Listening (${nBeats}/${LENS_MIN_BEATS} beats)`
           : `Calibrating · ${nBeats}/${LENS_MIN_BEATS} NN`,
-        color: isDarkMode ? '#94a3b8' : '#475569'
+        color: chart.muted
       };
     case 'SQI':
       return {
         label: intuitive ? 'Noisy contact (paused)' : 'SQI Gated (>20%)',
-        color: isDarkMode ? '#f59e0b' : '#b45309'
+        color: chart.attentionText
       };
     case 'ART':
       return {
         label: intuitive ? 'Some strap noise' : 'Artifact Caution (>5%)',
-        color: isDarkMode ? '#a78bfa' : '#7c3aed'
+        color: chart.attentionText
       };
     case 'LOW':
       return {
         label: intuitive ? 'Smooth rhythm' : 'Low Fragmentation',
-        color: isDarkMode ? '#2dd4bf' : '#0d9488'
+        color: chart.heartText
       };
     case 'MID':
       return {
         label: intuitive ? 'Some choppiness' : 'Moderate Fragmentation',
-        color: isDarkMode ? '#fbbf24' : '#b45309'
+        color: chart.attentionText
       };
     case 'HIGH':
       return {
         label: intuitive ? 'Choppy rhythm' : 'High Fragmentation',
-        color: isDarkMode ? '#f43f5e' : '#be123c'
+        color: chart.attentionText
       };
   }
 }
@@ -304,6 +306,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   // Pillar 1: Focus Theater visibility (isHidden = minimized AND not focused)
   const { globalLens } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const chart = useChartColors();
   const isHidden = isMinimized && focusedModuleId !== id;
 
   const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
@@ -491,7 +494,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     pasValue,
     alertGate
   });
-  const status = getStatusMeta(statusKey, lens, m.nBeats, isDarkMode);
+  const status = getStatusMeta(statusKey, lens, m.nBeats, chart);
 
   // Pillar 6: Feed live telemetry into opt-in Fluency Mirror audio engine
   useEffect(() => {
@@ -783,73 +786,6 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     pasValue
   ]);
 
-  // ---------- High-contrast Dark + Light canvas palette ----------
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            track: 'rgba(148,163,184,0.13)',
-            pipTrack: 'rgba(148,163,184,0.16)',
-            pipArc: 'rgba(56,189,248,0.55)',
-            randomTick: 'rgba(248,113,113,0.75)',
-            decel: 'rgba(45,212,191,0.9)',
-            accel: 'rgba(56,189,248,0.82)',
-            alt: 'rgba(244,114,182,0.96)',
-            flat: 'rgba(100,116,139,0.55)',
-            hoverHalo: 'rgba(248,250,252,0.85)',
-            innerWavePos: 'rgba(45,212,191,0.45)',
-            innerWaveNeg: 'rgba(56,189,248,0.42)',
-            innerWaveStroke: 'rgba(148,163,184,0.42)',
-            newestDot: 'rgba(248,250,252,0.85)',
-            centerMuted: '#94a3b8',
-            centerSub: '#94a3b8',
-            grid: 'rgba(148,163,184,0.12)',
-            axisText: '#94a3b8',
-            refBand: 'rgba(251,191,36,0.14)',
-            refLine: 'rgba(251,191,36,0.55)',
-            gateLine: 'rgba(244,63,94,0.62)',
-            randomLine: 'rgba(148,163,184,0.34)',
-            pipLine: 'rgba(148,163,184,0.68)',
-            pasLine: '#f472b6',
-            pasGlow: 'rgba(244,114,182,0.22)',
-            pasFillTop: 'rgba(244,114,182,0.24)',
-            pasFillBot: 'rgba(244,114,182,0.01)',
-            probeLine: 'rgba(226,232,240,0.42)',
-            breathAura: 'rgba(167,139,250,0.14)'
-          }
-        : {
-            track: 'rgba(15,23,42,0.10)',
-            pipTrack: 'rgba(15,23,42,0.12)',
-            pipArc: 'rgba(2,132,199,0.55)',
-            randomTick: 'rgba(225,29,72,0.75)',
-            decel: 'rgba(13,148,136,0.9)',
-            accel: 'rgba(2,132,199,0.82)',
-            alt: 'rgba(219,39,119,0.92)',
-            flat: 'rgba(100,116,139,0.55)',
-            hoverHalo: 'rgba(15,23,42,0.85)',
-            innerWavePos: 'rgba(13,148,136,0.38)',
-            innerWaveNeg: 'rgba(2,132,199,0.35)',
-            innerWaveStroke: 'rgba(71,85,105,0.45)',
-            newestDot: 'rgba(15,23,42,0.75)',
-            centerMuted: '#475569',
-            centerSub: '#475569',
-            grid: 'rgba(15,23,42,0.08)',
-            axisText: '#64748b',
-            refBand: 'rgba(217,119,6,0.13)',
-            refLine: 'rgba(217,119,6,0.55)',
-            gateLine: 'rgba(225,29,72,0.58)',
-            randomLine: 'rgba(100,116,139,0.36)',
-            pipLine: 'rgba(71,85,105,0.62)',
-            pasLine: '#db2777',
-            pasGlow: 'rgba(219,39,119,0.18)',
-            pasFillTop: 'rgba(219,39,119,0.20)',
-            pasFillBot: 'rgba(219,39,119,0.01)',
-            probeLine: 'rgba(15,23,42,0.35)',
-            breathAura: 'rgba(124,58,237,0.10)'
-          },
-    [isDarkMode]
-  );
-
   // ---------- 60 fps Ring Draw Ref & Callback ----------
   const ringDrawStateRef = useRef({
     ringCache,
@@ -859,12 +795,11 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     hasSignal: quality.hasSignal,
     isFlatline: quality.isFlatline,
     warmupPct: quality.warmupPct,
-    statusColor: status.color,
+    statusKey,
     centerLabel: copy.ringCenterLabel,
     hoveredSlot,
     isFrozen: frozenSnapshot !== null,
-    linkedOrbScale,
-    pal
+    linkedOrbScale
   });
   ringDrawStateRef.current = {
     ringCache,
@@ -874,19 +809,25 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     hasSignal: quality.hasSignal,
     isFlatline: quality.isFlatline,
     warmupPct: quality.warmupPct,
-    statusColor: status.color,
+    statusKey,
     centerLabel: copy.ringCenterLabel,
     hoveredSlot,
     isFrozen: frozenSnapshot !== null,
-    linkedOrbScale,
-    pal
+    linkedOrbScale
   };
 
   const drawRing = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const s = ringDrawStateRef.current;
     const rv = ringVisualRef.current;
-    const p = s.pal;
+    const c = getChartColors();
     const rc = s.ringCache;
+
+    const statusPicColor =
+      s.statusKey === 'LOW'
+        ? c.heartText
+        : s.statusKey === 'AWAITING' || s.statusKey === 'CAL'
+          ? c.muted
+          : c.attentionText;
 
     ctx.clearRect(0, 0, width, height);
     const cx = width / 2;
@@ -910,14 +851,14 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     // Optional soft Breath Pacer mirror aura inside center when unified central pacer is active
     if (s.linkedOrbScale !== null) {
       const auraR = rInnerBase * (0.45 + 0.45 * rv.breathOrb);
-      ctx.fillStyle = p.breathAura;
+      ctx.fillStyle = fade(c.breath, c.isDark ? 0.14 : 0.1);
       ctx.beginPath();
       ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Outer thin PIP reference gauge (or radial warmup progress when calibrating)
-    ctx.strokeStyle = p.pipTrack;
+    ctx.strokeStyle = c.track;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
@@ -925,7 +866,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
     if (s.calibrated) {
       const pipAngle = (Math.max(0, Math.min(100, rv.pipGlide)) / 100) * Math.PI * 2;
-      ctx.strokeStyle = p.pipArc;
+      ctx.strokeStyle = fade(c.heart, 0.65);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(cx, cy, rOuter, -Math.PI / 2, -Math.PI / 2 + pipAngle);
@@ -933,7 +874,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
       // 66.7% white-noise expectation tick on outer gauge
       const randA = -Math.PI / 2 + (LENS_RANDOM_PIP / 100) * Math.PI * 2;
-      ctx.strokeStyle = p.randomTick;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(randA) * (rOuter - 3), cy + Math.sin(randA) * (rOuter - 3));
@@ -941,7 +882,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       ctx.stroke();
     } else if (s.hasSignal && !s.isFlatline) {
       const warmA = (Math.max(0, Math.min(100, rv.warmupGlide)) / 100) * Math.PI * 2;
-      ctx.strokeStyle = p.decel;
+      ctx.strokeStyle = c.heart;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.arc(cx, cy, rOuter, -Math.PI / 2, -Math.PI / 2 + warmA);
@@ -949,7 +890,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     }
 
     // Main beat-ring track
-    ctx.strokeStyle = p.track;
+    ctx.strokeStyle = c.track;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -973,12 +914,12 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
-      ctx.strokeStyle = p.innerWaveStroke;
+      ctx.strokeStyle = fade(c.neutral, 0.55);
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
       // Reference circle for zero delta-NN
-      ctx.strokeStyle = p.track;
+      ctx.strokeStyle = c.track;
       ctx.lineWidth = 0.75;
       ctx.beginPath();
       ctx.arc(cx, cy, rInnerBase, 0, Math.PI * 2);
@@ -986,6 +927,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     }
 
     // 72 beat-transition arcs with smooth radial glide for alternation lifts
+    const flatColor = fade(c.muted, 0.55);
     for (let i = 0; i < rc.count; i++) {
       const slot = offset + i;
       const cls = rc.classes[i];
@@ -999,14 +941,14 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       const a1 = a0 + step * 0.76;
       const isHovered = s.hoveredSlot === i;
 
-      let segColor = p.flat;
-      if (cls === SEG_DECEL) segColor = p.decel;
-      else if (cls === SEG_ACCEL) segColor = p.accel;
-      else if (cls === SEG_ALT) segColor = p.alt;
+      let segColor = flatColor;
+      if (cls === SEG_DECEL) segColor = c.heart;
+      else if (cls === SEG_ACCEL) segColor = c.heartSoft;
+      else if (cls === SEG_ALT) segColor = c.attention;
 
       ctx.beginPath();
       ctx.arc(cx, cy, r + lift + (isHovered ? 2 : 0), a0, a1);
-      ctx.strokeStyle = isHovered ? p.hoverHalo : segColor;
+      ctx.strokeStyle = isHovered ? c.ink : segColor;
       ctx.lineWidth = cls === SEG_ALT ? (isHovered ? 7 : 5) : isHovered ? 5.5 : 3.2;
       ctx.lineCap = 'butt';
       ctx.stroke();
@@ -1014,13 +956,13 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
     // Newest-beat marker at 12 o'clock with smooth beat-arrival pulse
     const pulseBoost = rv.beatPulse * 2.4;
-    ctx.fillStyle = p.newestDot;
+    ctx.fillStyle = c.ink;
     ctx.beginPath();
     ctx.arc(cx, cy - rOuter - 5, 2.1 + pulseBoost * 0.45, 0, Math.PI * 2);
     ctx.fill();
     if (rv.beatPulse > 0.04) {
       ctx.save();
-      ctx.strokeStyle = s.statusColor;
+      ctx.strokeStyle = statusPicColor;
       ctx.globalAlpha = rv.beatPulse * 0.65;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -1031,8 +973,8 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
     // Center PAS readout
     ctx.textAlign = 'center';
-    ctx.fillStyle = s.calibrated ? s.statusColor : p.centerMuted;
-    ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = s.calibrated ? statusPicColor : c.muted;
+    setChartFont(ctx, 22, 'number', 700);
     const centerText = s.calibrated
       ? `${rv.pasGlide.toFixed(0)}%`
       : s.isFlatline
@@ -1042,8 +984,8 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
           : '--';
     ctx.fillText(centerText, cx, cy + 4);
 
-    ctx.fillStyle = p.centerSub;
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     const subText = s.calibrated
       ? s.centerLabel
       : s.isFlatline
@@ -1062,8 +1004,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     baselinePas,
     hoveredTrendIdx,
     isIntuitive,
-    isFrozen: frozenSnapshot !== null,
-    pal
+    isFrozen: frozenSnapshot !== null
   });
   trendDrawStateRef.current = {
     trendCache,
@@ -1071,14 +1012,13 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     baselinePas,
     hoveredTrendIdx,
     isIntuitive,
-    isFrozen: frozenSnapshot !== null,
-    pal
+    isFrozen: frozenSnapshot !== null
   };
 
   const drawTrend = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const s = trendDrawStateRef.current;
     const td = trendDrawRef.current;
-    const p = s.pal;
+    const c = getChartColors();
     const pts = trendRef.current;
     const tc = s.trendCache;
 
@@ -1096,9 +1036,9 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     const yOf = (v: number) => padT + h - (Math.min(yMax, Math.max(0, v)) / yMax) * h;
 
     // Horizontal grid & Y axis ticks
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = p.axisText;
-    ctx.strokeStyle = p.grid;
+    setChartFont(ctx, 10, 'number', 500);
+    ctx.fillStyle = c.muted;
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     const ticks = yMax > 88 ? [0, 25, 50, 75, 100] : [0, 20, 40, 60, 80];
     for (let i = 0; i < ticks.length; i++) {
@@ -1117,7 +1057,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     // 66.7% white-noise PIP reference hairline
     ctx.save();
     ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = p.randomLine;
+    ctx.strokeStyle = fade(c.neutral, 0.5);
     ctx.lineWidth = 1;
     const yRand = yOf(LENS_RANDOM_PIP);
     ctx.beginPath();
@@ -1130,9 +1070,9 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     if (s.baselinePas !== null) {
       const yHi = yOf(s.baselinePas + 3);
       const yLo = yOf(s.baselinePas - 3);
-      ctx.fillStyle = p.refBand;
+      ctx.fillStyle = fade(c.neutral, 0.14);
       ctx.fillRect(padL, yHi, w, Math.max(2, yLo - yHi));
-      ctx.strokeStyle = p.refLine;
+      ctx.strokeStyle = fade(c.neutral, 0.65);
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, yOf(s.baselinePas));
@@ -1143,7 +1083,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     // Alert gate dashed threshold line
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = p.gateLine;
+    ctx.strokeStyle = c.neutral;
     ctx.lineWidth = 1.2;
     const yGate = yOf(s.alertGate);
     ctx.beginPath();
@@ -1154,8 +1094,8 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
     const n = Math.min(pts.length, tc.count, LENS_TREND_MAX);
     if (n < 2) {
-      ctx.fillStyle = p.axisText;
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       fillWrappedCentered(
         ctx,
         s.isIntuitive
@@ -1177,8 +1117,9 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     }
 
     // Secondary PIP monotone spline
+    const pipLineCol = fade(c.heart, 0.72);
     ctx.save();
-    ctx.strokeStyle = p.pipLine;
+    ctx.strokeStyle = pipLineCol;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     traceMonotoneSpline(ctx, td.xs, td.pipYs, n);
@@ -1188,8 +1129,8 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     // Primary PAS gradient under-fill + glow + crisp monotone spline
     const baseY = padT + h;
     const fillGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-    fillGrad.addColorStop(0, p.pasFillTop);
-    fillGrad.addColorStop(1, p.pasFillBot);
+    fillGrad.addColorStop(0, fade(c.attention, c.isDark ? 0.24 : 0.2));
+    fillGrad.addColorStop(1, fade(c.attention, 0));
     ctx.beginPath();
     ctx.moveTo(td.xs[0], baseY);
     traceMonotoneSpline(ctx, td.xs, td.pasYs, n, true);
@@ -1201,19 +1142,19 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     ctx.save();
     ctx.beginPath();
     traceMonotoneSpline(ctx, td.xs, td.pasYs, n);
-    ctx.strokeStyle = p.pasGlow;
+    ctx.strokeStyle = fade(c.attention, c.isDark ? 0.22 : 0.18);
     ctx.lineWidth = 5.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    ctx.strokeStyle = p.pasLine;
+    ctx.strokeStyle = c.attention;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
 
     // Latest live PAS endpoint dot
-    ctx.fillStyle = p.pasLine;
+    ctx.fillStyle = c.attention;
     ctx.beginPath();
     ctx.arc(td.xs[n - 1], td.pasYs[n - 1], 3, 0, Math.PI * 2);
     ctx.fill();
@@ -1224,7 +1165,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       const hx = td.xs[hi];
       ctx.save();
       ctx.setLineDash([2, 3]);
-      ctx.strokeStyle = p.probeLine;
+      ctx.strokeStyle = c.cursor;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hx, padT);
@@ -1232,12 +1173,12 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = p.pipLine;
+      ctx.fillStyle = c.heart;
       ctx.beginPath();
       ctx.arc(hx, td.pipYs[hi], 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = p.pasLine;
+      ctx.fillStyle = c.attention;
       ctx.beginPath();
       ctx.arc(hx, td.pasYs[hi], 3.8, 0, Math.PI * 2);
       ctx.fill();
@@ -1245,10 +1186,11 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
     // X-axis time span labels
     const spanMs = Math.max(0, pts[n - 1].t - pts[0].t);
-    ctx.fillStyle = p.axisText;
-    ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'left';
     ctx.fillText(fmtSpanLabel(spanMs), padL, height - 4);
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'right';
     ctx.fillText('Now', padL + w, height - 4);
     ctx.textAlign = 'left';

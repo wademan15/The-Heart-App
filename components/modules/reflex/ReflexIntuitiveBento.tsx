@@ -214,8 +214,8 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
               className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
                 chimeEnabled && !isMasterMuted
                   ? isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                    ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                    : 'border-teal-400 bg-teal-50 text-teal-800'
                   : `${s.innerSurface} ${s.subtleText}`
               }`}
             >
@@ -299,6 +299,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[200px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawCoach}
@@ -338,10 +339,11 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
         >
           <div
             className={`w-full h-[176px] rounded-xl border overflow-hidden ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawCurve}

@@ -10,8 +10,9 @@ const MODULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../c
 
 /** Files whose pictures follow the theme. Add each suite here once it is converted. */
 const THEMED = [
-  /^(Ecg|Pulse|Alternans|CardiacLoop|CarrierWave|ChronoStrata)Module\.tsx$/,
-  /^(ecg|pulse|alternans|loop|carrier|strata)[\\/]/
+  /^(Ecg|Pulse|Alternans|CardiacLoop|CarrierWave|ChronoStrata|VagalDynamics|AutonomicCompass|FragmentationLens|Hysteresis|VagalAge|NeuroCapacitance)Module\.tsx$/,
+  /^(ecg|pulse|alternans|loop|carrier|strata|vagal|compass|lens|hysteresis|vagalAge|neuro|reflex)[\\/]/,
+  /ProvocativeReflexBattery\.tsx$/
 ];
 
 test('Chart colors read on every theme, in pictures and on cards', () => {

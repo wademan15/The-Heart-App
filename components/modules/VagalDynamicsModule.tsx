@@ -12,6 +12,8 @@ import {
   subscribePersonalResonanceProfile
 } from '../../services/resonanceProfileStore';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { fade, getChartColors, setChartFont } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import { vagalDynamicsAudio } from '../../services/vagal_dynamicsAudio';
 import {
   BreathConfigInput,
@@ -119,21 +121,6 @@ interface RoundSample {
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-const getTierColors = (isDarkMode: boolean) =>
-  isDarkMode
-    ? ({
-        STRONG: '#2dd4bf',
-        CATCHING: '#38bdf8',
-        WARMING: '#94a3b8',
-        LIGHT: '#d9b26a'
-      } as const)
-    : ({
-        STRONG: '#0f766e',
-        CATCHING: '#0369a1',
-        WARMING: '#64748b',
-        LIGHT: '#b45309'
-      } as const);
-
 export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   id,
   index,
@@ -176,6 +163,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   isDarkMode = true
 }) => {
   const { isIntuitive, t } = useLens();
+  const chart = useChartColors();
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
 
@@ -555,12 +543,13 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     }
   }, [beats.length, liveRmssd, baselineRmssd, gate.canScoreCatch]);
 
-  const tierColors = useMemo(() => getTierColors(isDarkMode), [isDarkMode]);
   const statusColor = gate.signalNoisy
-    ? isDarkMode
-      ? '#fbbf24'
-      : '#b45309'
-    : tierColors[liveBrake.tier];
+    ? chart.attentionText
+    : liveBrake.tier === 'STRONG' || liveBrake.tier === 'CATCHING'
+      ? chart.heartText
+      : liveBrake.tier === 'WARMING'
+        ? chart.muted
+        : chart.heartSoftText;
   const currentBest = bests[drillId];
 
   const runStatsRef = useRef({
@@ -1028,11 +1017,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const handleDrawPrsa = useCallback(({ ctx, width, height, dt, calm }: CanvasDrawContext) => {
     const d = prsaDrawRef.current;
     const fl = prsaFluidRef.current;
-    const dark = d.isDarkMode;
-    const muted = dark ? '#94a3b8' : '#64748b';
-    const text = dark ? '#94a3b8' : '#475569';
-    const dcColor = dark ? '#2dd4bf' : '#0f766e';
-    const acColor = dark ? '#d9b26a' : '#b45309';
+    const c = getChartColors();
+    const muted = c.muted;
+    const text = c.muted;
+    const dcColor = c.heart;
+    const acColor = c.heartSoft;
     ctx.clearRect(0, 0, width, height);
 
     const padL = 36;
@@ -1043,7 +1032,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     const plotH = Math.max(40, height - padT - padB);
     const baseY = padT + plotH;
 
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.09)' : 'rgba(15,23,42,0.08)';
+    ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 3; i++) {
       const y = padT + (plotH * i) / 3;
@@ -1061,7 +1050,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       fl.minC = NaN;
       fl.maxC = NaN;
       ctx.fillStyle = muted;
-      ctx.font = '11px ui-monospace, monospace';
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText('Collecting deceleration anchors for PRSA...', width / 2, height / 2);
       ctx.textAlign = 'left';
@@ -1104,7 +1093,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       const winX0 = mapX(L - 2);
       const winX1 = mapX(L + 1);
       ctx.save();
-      ctx.fillStyle = dark ? 'rgba(45,212,191,0.09)' : 'rgba(13,148,136,0.10)';
+      ctx.fillStyle = fade(c.heart, c.isDark ? 0.09 : 0.1);
       ctx.fillRect(winX0, padT, Math.max(4, winX1 - winX0), plotH);
       ctx.restore();
     }
@@ -1112,7 +1101,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     const anchorX = mapX(L);
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = dark ? 'rgba(217,178,106,0.58)' : 'rgba(180,83,9,0.55)';
+    ctx.strokeStyle = fade(c.neutral, 0.65);
     ctx.beginPath();
     ctx.moveTo(anchorX, padT);
     ctx.lineTo(anchorX, baseY);
@@ -1135,8 +1124,8 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
 
       if (withFill) {
         const grad = ctx.createLinearGradient(0, padT, 0, baseY);
-        grad.addColorStop(0, `${color}${dark ? '30' : '22'}`);
-        grad.addColorStop(1, `${color}02`);
+        grad.addColorStop(0, fade(color, c.isDark ? 0.19 : 0.14));
+        grad.addColorStop(1, fade(color, 0));
         ctx.beginPath();
         ctx.moveTo(fl.xs[0], baseY);
         traceMonotoneSpline(ctx, fl.xs, fl.ys, n, true);
@@ -1159,7 +1148,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           const idx = L + offset;
           ctx.beginPath();
           ctx.arc(mapX(idx), mapY(vals[idx]), offset === 0 ? 3.5 : 2.5, 0, Math.PI * 2);
-          ctx.fillStyle = offset >= 0 ? color : dark ? '#0b101b' : '#ffffff';
+          ctx.fillStyle = offset >= 0 ? color : c.surface;
           ctx.fill();
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.4;
@@ -1177,7 +1166,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     if (fl.ac.values.length >= 5) drawCurve(fl.ac.values, acColor, true, false);
     drawCurve(fl.dc.values, dcColor, false, true);
 
-    ctx.font = '10px ui-monospace, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.fillStyle = text;
     ctx.textAlign = 'right';
     ctx.fillText(calm('top', `${Math.round(maxC)}`), padL - 5, padT + 9);

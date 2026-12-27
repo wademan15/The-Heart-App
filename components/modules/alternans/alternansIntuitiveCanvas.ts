@@ -268,7 +268,6 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
     ctx,
     width,
     height,
-    elapsed,
     times,
     evenVals,
     oddVals,
@@ -305,18 +304,11 @@ export function drawIntuitiveEvenOddWavesCanvas(args: {
   if (!hasTemplates || n < 2) {
     const cx = width * 0.5;
     const cy = height * 0.5 - 8;
-    const pulse = isFrozen ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 2.4);
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 17 + pulse * 6, 0, Math.PI * 2);
-    ctx.strokeStyle = fade(c.muted, 0.25 + pulse * 0.2);
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = c.muted;
-    ctx.fill();
+    const barW = Math.min(220, width * 0.6);
+    ctx.fillStyle = c.track;
+    ctx.fillRect(cx - barW / 2, cy + 8, barW, 5);
+    ctx.fillStyle = c.heart;
+    ctx.fillRect(cx - barW / 2, cy + 8, barW * Math.max(0, Math.min(1, progress)), 5);
 
     ctx.textAlign = 'center';
     ctx.fillStyle = c.ink;

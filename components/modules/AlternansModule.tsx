@@ -856,7 +856,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   };
 
   // ---- Primary 60 fps Canvas: Even/Odd ST-T Overlay OR Signed ΔV(t) Profile ----
-  const handleDrawPrimary = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+  const handleDrawPrimary = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const {
       shown: s,
       gate: g,
@@ -898,15 +898,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
 
       const cx = width / 2;
       const cy = height / 2 - 14;
-      const pulse = frozen ? 0.5 : 0.5 + 0.5 * Math.sin(elapsed * 2.6);
       const parityColor = s.beatParity === 'EVEN' ? P.evenStroke : P.oddStroke;
-
-      // Soft breathing acquisition ring
-      ctx.beginPath();
-      ctx.arc(cx, cy, 18 + pulse * 5, 0, Math.PI * 2);
-      ctx.strokeStyle = fade(parityColor, 0.24 + 0.22 * pulse);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(cx, cy, 5, 0, Math.PI * 2);
@@ -1640,7 +1632,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     ? intuitiveSummary.steadinessPct !== null
       ? '%'
       : gate.phase === 'ACQUIRING'
-        ? '% cal'
+        ? '% ready'
         : undefined
     : headerUnit;
 

@@ -3,6 +3,8 @@
  * Zero React/DOM imports so deterministic tests run cleanly in Node.
  */
 
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
+
 export type HysteresisPhaseKind = 'CALIBRATING' | 'REST' | 'LOAD' | 'RECOVERY';
 
 export interface HysteresisCoachInput {
@@ -30,6 +32,7 @@ export interface HysteresisCoachOrbInput {
   hrRiseBpm: number | null;
   accentColor: string;
   elapsed: number;
+  atGoal?: boolean;
 }
 
 export function computeBounceBackPct(
@@ -119,7 +122,7 @@ export function drawHysteresisCoachOrbCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   hasSignal,
   sqiGated,
   isCalibrating,
@@ -127,126 +130,100 @@ export function drawHysteresisCoachOrbCanvas({
   phase,
   bounceBackPct,
   hrRiseBpm,
-  accentColor,
-  elapsed
+  accentColor: _accentColor,
+  elapsed: _elapsed,
+  atGoal = false
 }: HysteresisCoachOrbInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.51;
   const radius = Math.max(38, Math.min(width, height) * 0.36);
-
-  const trackStroke = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const textStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const textMuted = isDarkMode ? '#94a3b8' : '#475569';
-  const pulse = sqiGated || !hasSignal ? 0 : Math.sin(elapsed * 2.5) * 1.4;
-
-  // Ambient aura
-  if (hasSignal) {
-    const aura = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius * 1.25);
-    const tint = sqiGated
-      ? 'rgba(245,158,11,0.14)'
-      : phase === 'LOAD'
-        ? isDarkMode
-          ? 'rgba(251,191,36,0.16)'
-          : 'rgba(217,119,6,0.12)'
-        : phase === 'RECOVERY' || (bounceBackPct != null && bounceBackPct >= 75)
-          ? isDarkMode
-            ? 'rgba(45,212,191,0.16)'
-            : 'rgba(13,148,136,0.11)'
-          : isDarkMode
-            ? 'rgba(56,189,248,0.13)'
-            : 'rgba(2,132,199,0.09)';
-    aura.addColorStop(0, tint);
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
-    ctx.fill();
-  }
 
   // Outer dial track
   const startAngle = -Math.PI * 0.85;
   const fullSweep = Math.PI * 1.7;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = trackStroke;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, startAngle, startAngle + fullSweep);
   ctx.stroke();
 
   let frac = 0;
-  let strokeColor = accentColor;
+  let strokeColor = c.muted;
   if (!hasSignal) {
     frac = 0;
-    strokeColor = '#64748b';
+    strokeColor = c.muted;
   } else if (sqiGated) {
     frac = 0.25;
-    strokeColor = isDarkMode ? '#fbbf24' : '#d97706';
+    strokeColor = c.attention;
   } else if (isCalibrating) {
     frac = Math.max(0.06, Math.min(1, warmupPct / 100));
-    strokeColor = isDarkMode ? '#38bdf8' : '#0284c7';
+    strokeColor = c.muted;
   } else if (phase === 'LOAD') {
     frac = Math.max(0.2, Math.min(0.95, 0.28 + Math.max(0, hrRiseBpm ?? 0) / 45));
-    strokeColor = isDarkMode ? '#fbbf24' : '#d97706';
+    strokeColor = c.heartSoft;
   } else if (bounceBackPct != null) {
     frac = Math.max(0.12, Math.min(1, bounceBackPct / 100));
-    strokeColor = accentColor;
+    strokeColor = atGoal ? c.goal : bounceBackPct >= 45 ? c.heart : c.heartSoft;
   } else {
     frac = 0.5;
-    strokeColor = isDarkMode ? '#38bdf8' : '#0284c7';
+    strokeColor = c.muted;
   }
 
   if (frac > 0) {
     ctx.strokeStyle = strokeColor;
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + pulse * 0.35, startAngle, startAngle + fullSweep * frac);
+    ctx.arc(cx, cy, radius, startAngle, startAngle + fullSweep * frac);
     ctx.stroke();
   }
 
   // Center numeric/phase focal readout
   ctx.textAlign = 'center';
   if (!hasSignal) {
-    ctx.fillStyle = textMuted;
-    ctx.font = '700 26px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 26, 'number', 700);
     ctx.fillText('--', cx, cy + 4);
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('waiting for beats', cx, cy + 23);
   } else if (sqiGated) {
-    ctx.fillStyle = strokeColor;
-    ctx.font = '700 18px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.attentionText;
+    setChartFont(ctx, 18, 'body', 700);
     ctx.fillText('Adjust strap', cx, cy + 2);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('tracking paused', cx, cy + 21);
   } else if (isCalibrating) {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 28px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 28, 'number', 700);
     ctx.fillText(`${Math.round(warmupPct)}%`, cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('learning calm zone', cx, cy + 23);
   } else if (phase === 'LOAD') {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 26px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 26, hrRiseBpm != null ? 'number' : 'body', 700);
     ctx.fillText(hrRiseBpm != null ? `+${Math.round(hrRiseBpm)} bpm` : 'Effort', cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('effort rising', cx, cy + 23);
   } else if (bounceBackPct != null) {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 32px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 32, 'number', 700);
     ctx.fillText(`${bounceBackPct}%`, cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText(phase === 'RECOVERY' ? 'bouncing back' : 'bounce-back', cx, cy + 23);
   } else {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 22px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 22, 'body', 700);
     ctx.fillText('At Rest', cx, cy + 3);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('ready for effort', cx, cy + 22);
   }
+  ctx.textAlign = 'left';
 }

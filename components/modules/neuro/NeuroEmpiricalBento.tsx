@@ -8,6 +8,7 @@ import {
   ActionToggleButton,
   ModuleActionStrip
 } from '../../shared/ModuleTemplatePrimitives';
+import { useChartColors } from '../../../hooks/useChartColors';
 import {
   NEURO_CALIBRATION_MIN,
   type DrillPrompt,
@@ -134,7 +135,9 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
   onCanvasPointerMove,
   onCanvasPointerLeave
 }) => {
-  const panelBg = isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200';
+  const chart = useChartColors();
+  const panelBg = isDarkMode ? 'heart-bento-card border-slate-800/80' : 'bg-slate-50 border-slate-200';
+  const canvasWellBorder = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
   const dimText = isDarkMode ? 'text-slate-400' : 'text-slate-500';
   const strongText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const isConnectedHw = isRealHardware;
@@ -166,7 +169,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
       {/* Demo Mode Isolation Notice */}
       {isSimulating && (
         <div
-          className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono min-w-0 ${
+          className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] min-w-0 ${
             isDarkMode
               ? 'border-cyan-500/30 bg-cyan-950/20 text-cyan-200'
               : 'border-cyan-300 bg-cyan-50/80 text-cyan-900'
@@ -190,7 +193,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
           }`}
         >
           <span className="leading-snug break-words">{audioNotice}</span>
-          <button type="button" onClick={onDismissAudioNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissAudioNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -207,7 +210,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
             step={5}
             valueLabel={`${reserveGate}`}
             onChange={onUpdateGate}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
           />
         }
@@ -221,7 +224,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
                 ]}
                 value={taskMode}
                 onChange={onSelectTaskMode}
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 ariaLabel="Select cognitive stressor drill"
               />
@@ -258,7 +261,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
               icon={testPhase === 'idle' ? <Play className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
               label={testPhase === 'idle' ? 'Load Test' : 'Stop Test'}
               title="4-minute cognitive load test: 60 s rest, 90 s Stroop or Mental Math drill, 90 s recovery."
-              accent="violet"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
           </div>
@@ -287,11 +290,12 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
 
       {/* 60 FPS Fluid Gauge + 5-Minute Monotone Spline Trace */}
       <div
-        className={`w-full h-64 sm:h-72 rounded-xl border overflow-hidden cursor-crosshair ${panelBg}`}
+        className={`w-full h-64 sm:h-72 rounded-xl border overflow-hidden cursor-crosshair ${canvasWellBorder}`}
         onPointerMove={onCanvasPointerMove}
         onPointerLeave={onCanvasPointerLeave}
       >
         <CanvasStage
+          themed
           mode="continuous"
           maxFps={60}
           onDraw={onDraw}
@@ -304,15 +308,15 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
       {/* Active Load Test Panel */}
       {testPhase !== 'idle' && (
         <div className={`rounded-xl border px-3.5 py-3 flex flex-col gap-2.5 min-w-0 ${panelBg}`}>
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
             <span className={strongText}>Load test · {phaseLabel}</span>
-            <span className={`tabular-nums ${dimText}`}>
+            <span className={`font-mono tabular-nums ${dimText}`}>
               {Math.floor(phaseRemaining / 60)}:{String(phaseRemaining % 60).padStart(2, '0')}
             </span>
           </div>
           <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
             <div
-              className="h-full rounded-full bg-violet-400/80 transition-[width] duration-1000 ease-linear"
+              className="h-full rounded-full bg-cyan-400/80 transition-[width] duration-1000 ease-linear"
               style={{ width: `${(phaseElapsed / phaseDur) * 100}%` }}
             />
           </div>
@@ -323,11 +327,11 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
                 isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
               }`}
             >
-              <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10px] font-mono text-slate-400">
+              <div className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10px] text-slate-400">
                 <span>
                   {taskMode === 'STROOP' ? 'Tap the INK COLOR (ignore the word)' : 'Select the exact answer'}
                 </span>
-                <span className="tabular-nums">
+                <span className="font-mono tabular-nums">
                   {drillStats.total > 0
                     ? `${Math.round((drillStats.correct / drillStats.total) * 100)}% · ${Math.round(
                         drillStats.rtSumMs / drillStats.total
@@ -336,8 +340,8 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
                 </span>
               </div>
               <div
-                className="text-2xl sm:text-3xl font-mono font-bold tracking-wider select-none py-1"
-                style={{ color: drillPrompt.inkHex ?? (isDarkMode ? '#f8fafc' : '#0f172a') }}
+                className="text-2xl sm:text-3xl font-bold tracking-wider select-none py-1 tabular-nums"
+                style={{ color: drillPrompt.inkHex ?? chart.ink }}
               >
                 {drillPrompt.text}
               </div>
@@ -347,7 +351,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onAnswerDrill(opt.id)}
-                    className={`py-2 px-2 rounded-lg border font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`py-2 px-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                       isDarkMode
                         ? 'bg-slate-900 border-slate-700 text-slate-100 hover:bg-slate-800 hover:border-slate-500'
                         : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100'
@@ -370,8 +374,8 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
                 onClick={onTogglePacer}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                    : 'border-emerald-500 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    ? 'border-teal-500/50 bg-teal-500/15 text-teal-300 hover:bg-teal-500/25'
+                    : 'border-teal-500 bg-teal-50 text-teal-800 hover:bg-teal-100'
                 }`}
               >
                 <Wind className="w-3.5 h-3.5" />
@@ -391,7 +395,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
           }`}
         >
           <span className="leading-snug break-words">{testNotice}</span>
-          <button type="button" onClick={onDismissTestNotice} className="text-[10px] font-mono underline shrink-0">
+          <button type="button" onClick={onDismissTestNotice} className="text-[10px] underline shrink-0">
             Dismiss
           </button>
         </div>
@@ -450,7 +454,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
           }
           tooltip="Modeled half-recovery time (T1/2) in seconds after the Stroop or Mental Math drill until capacitance regains half of its drop."
           provenance="MODEL"
-          accentColor="#a78bfa"
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -464,7 +468,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
               : 'Simulated RMSSD input driving the neuro-cardiac reserve model (isolated from saved hardware baselines).'
           }
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -480,7 +484,7 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
           }
           tooltip="Vagal respiratory share (switches to max(HFnu, coherence) below 8.5 breaths/min so resonance breathing is not penalized) plus upright orthostatic posture compensation."
           provenance={directProvenance}
-          accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+          accentColor={chart.breath}
           isDarkMode={isDarkMode}
         />
       </div>
@@ -489,11 +493,11 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
       {displayTests.length > 0 && (
         <div className={`rounded-xl border px-3 py-2.5 min-w-0 ${panelBg}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <span className={`text-[10px] uppercase tracking-wider font-mono ${dimText}`}>
+            <span className={`text-[10px] uppercase tracking-wider ${dimText}`}>
               Load test history (last {Math.min(5, displayTests.length)})
             </span>
             {!isRealHardware && (
-              <span className={`text-[10px] font-mono ${dimText}`}>Real hardware ledger read-only</span>
+              <span className={`text-[10px] ${dimText}`}>Real hardware ledger read-only</span>
             )}
           </div>
           <div className="flex flex-col gap-1">
@@ -503,14 +507,14 @@ export const NeuroEmpiricalBento: React.FC<NeuroEmpiricalBentoProps> = ({
               .map(t => (
                 <div
                   key={`${t.ts}-${t.persisted ? 'hw' : 'mem'}`}
-                  className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] font-mono min-w-0 ${strongText}`}
+                  className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] min-w-0 ${strongText}`}
                 >
                   <span className={`${dimText} break-words`}>
                     {new Date(t.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     {t.taskMode ? ` · ${t.taskMode === 'STROOP' ? 'Stroop' : 'Math'}` : ''}
                     {!t.persisted ? ' · unsaved' : ''}
                   </span>
-                  <span className="tabular-nums break-words">
+                  <span className="font-mono tabular-nums break-words">
                     drop {t.drop} · T1/2 {t.halfRecoverySec === null ? '>90' : t.halfRecoverySec}s
                     {t.accuracyPct !== undefined ? ` · ${t.accuracyPct}% (${t.meanRtMs}ms)` : ''}
                   </span>

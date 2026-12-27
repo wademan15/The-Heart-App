@@ -18,6 +18,7 @@ import { CalmText } from '../../shared/CalmText';
 import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../../shared/DualLensCard';
 import { ActionSegmentedControl, ActionToggleButton } from '../../shared/ModuleTemplatePrimitives';
+import { useChartColors } from '../../../hooks/useChartColors';
 import {
   NORM_MAX_AGE,
   NORM_MIN_AGE,
@@ -167,6 +168,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
   const [logOpen, setLogOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState<InspectorKey>(null);
+  const chart = useChartColors();
 
   const textHeading = isDarkMode ? 'text-slate-200' : 'text-slate-800';
   const textSubtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -231,7 +233,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
                   'Sensor offline — connect live cardiac hardware to anchor new biological-time readings.'
                 )}
           </span>
-          <span className="font-mono text-[10px] uppercase tracking-wider shrink-0">
+          <span className="text-[10px] uppercase tracking-wider shrink-0">
             {isSimulating ? 'Demo Only' : 'Sensor Offline'}
           </span>
         </div>
@@ -288,7 +290,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
             </button>
           </div>
           {profileSessionOnlyNote && (
-            <span className={`text-[10px] font-mono ${textMuted}`}>
+            <span className={`text-[10px] ${textMuted}`}>
               (session only until strap connects)
             </span>
           )}
@@ -315,18 +317,12 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
               className="inline-block w-2 h-2 rounded-full shrink-0 transition-colors duration-500"
               style={{
                 backgroundColor: capture
-                  ? isDarkMode
-                    ? '#38bdf8'
-                    : '#0284c7'
+                  ? chart.breath
                   : readiness.signalNoisy
-                    ? isDarkMode
-                      ? '#fbbf24'
-                      : '#b45309'
+                    ? chart.attention
                     : readiness.ready
-                      ? isDarkMode
-                        ? '#2dd4bf'
-                        : '#0d9488'
-                      : '#94a3b8'
+                      ? chart.heart
+                      : chart.muted
               }}
               aria-hidden="true"
             />
@@ -353,7 +349,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
               onClick={onToggleCaptureChime}
               icon={captureChime && !isMasterMuted ? <Volume2 size={11} /> : <VolumeX size={11} />}
               label={isMasterMuted ? 'Muted' : captureChime ? 'Chime On' : 'Chime'}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               title={
                 isMasterMuted
@@ -389,7 +385,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
 
         {!capture && hasLiveSignal && readiness.code === 'WARMING_UP' && (
           <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
               <span className={textSubtle}>
                 {t(
                   'Gathering calm heartbeats...',
@@ -397,7 +393,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
                   'Calibrating resting parasympathetic window...'
                 )}
               </span>
-              <span className={textMuted}>
+              <span className={`font-mono tabular-nums ${textMuted}`}>
                 {Math.round(readiness.warmupSec)}/{VAGAL_WARMUP_SEC}s · {readiness.count} beats
               </span>
             </div>
@@ -493,19 +489,20 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
             </button>
           )}
         </div>
-        <div className={`text-[10px] font-mono leading-snug break-words ${textMuted}`}>
+        <div className={`text-[10px] leading-snug break-words ${textMuted}`}>
           {chartLegendHtml}
         </div>
       </div>
 
       <div
         className={`w-full h-56 rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
         onPointerMove={onChartPointerMove}
         onPointerLeave={onChartPointerLeave}
       >
         <CanvasStage
+          themed
           mode="continuous"
           maxFps={60}
           onDraw={onDrawMainChart}
@@ -668,7 +665,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
               <span className={`font-semibold break-words ${textHeading}`}>
                 {t('Benchmarks', `${norms.cohort} Stratified Norms`, 'Multi-Scale Autonomic Elasticity & Complexity Norms')}
               </span>
-              <span className={`font-mono text-[10px] shrink-0 ${textMuted}`}>
+              <span className={`text-[10px] shrink-0 tabular-nums ${textMuted}`}>
                 Age {userAge} · {sex === 'female' ? 'Female' : sex === 'male' ? 'Male' : 'Pooled'}
                 {isSimulating ? ' · Demo' : ''}
               </span>
@@ -676,16 +673,16 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
             <div className={`text-[10px] leading-snug break-words ${textSubtle}`}>
               {t(norms.sexSlopeNote, norms.sexSlopeNote, frontierSexNote)}
             </div>
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums min-w-0">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] min-w-0">
               {rows.map(r => (
                 <div key={r.key} className={`rounded-lg border px-2.5 py-2 min-w-0 flex flex-col gap-0.5 ${innerCardSurface}`}>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[10px] min-w-0">
                     <span className={`break-words ${textSubtle}`}>{r.name}</span>
-                    <span className={`font-semibold shrink-0 ${!r.hasVal ? textMuted : r.inRange ? inRangeText : outRangeText}`}>
+                    <span className={`font-mono tabular-nums font-semibold shrink-0 ${!r.hasVal ? textMuted : r.inRange ? inRangeText : outRangeText}`}>
                       {r.live}
                     </span>
                   </div>
-                  <div className={`text-[10px] leading-snug break-words ${textMuted}`}>Norm {r.norm}</div>
+                  <div className={`text-[10px] font-mono tabular-nums leading-snug break-words ${textMuted}`}>Norm {r.norm}</div>
                 </div>
               ))}
             </div>
@@ -728,8 +725,8 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
                     }}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] ${
                       isDarkMode
-                        ? 'border-rose-500/60 text-rose-300 bg-rose-950/40 hover:bg-rose-900/50'
-                        : 'border-rose-400 text-rose-800 bg-rose-50 hover:bg-rose-100'
+                        ? 'border-amber-500/60 text-amber-300 bg-amber-950/40 hover:bg-amber-900/50'
+                        : 'border-amber-400 text-amber-800 bg-amber-50 hover:bg-amber-100'
                     }`}
                   >
                     <Trash2 size={11} /> Confirm clear all
@@ -776,7 +773,7 @@ export const VagalAgeEmpiricalBento: React.FC<VagalAgeEmpiricalBentoProps> = ({
                       <button
                         type="button"
                         onClick={() => onDeleteLogEntry(entry.id)}
-                        className={`p-1 rounded transition-colors ${isDarkMode ? 'text-slate-500 hover:text-rose-400' : 'text-slate-400 hover:text-rose-600'}`}
+                        className={`p-1 rounded transition-colors ${isDarkMode ? 'text-slate-500 hover:text-amber-400' : 'text-slate-400 hover:text-amber-600'}`}
                         aria-label="Delete reading"
                       >
                         <X size={12} />

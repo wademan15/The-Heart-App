@@ -18,6 +18,8 @@ import {
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
+import { fade } from '../../../services/chartColors';
 import {
   buildNeuroIntuitiveCoachingLine,
   computeCalmFocusSyncPct,
@@ -154,6 +156,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
     flowCoherence: flowCoherenceNow
   });
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  const chart = useChartColors();
   const deltaCap =
     baselineAnchor !== null && !calibrating && !quality.sqiGated ? Math.round(cap - baselineAnchor) : null;
 
@@ -421,8 +424,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
               className="text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
               style={{
                 color: readableInk(accentColor),
-                borderColor: `${accentColor}55`,
-                backgroundColor: `${accentColor}16`
+                borderColor: fade(accentColor, 0.34),
+                backgroundColor: fade(accentColor, 0.09)
               }}
             >
               {tierLabel}
@@ -433,6 +436,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[214px] sm:h-[232px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawGauge}
@@ -484,8 +488,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
               title="Last 5 Minutes of Reserve"
               caption="Shaded band = your usual range · Dashed line = low-battery reminder."
               rightHeader={
-                <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
-                  Low line {reserveGate}
+                <span className={`text-[11px] tabular-nums ${subtleText}`}>
+                  Low line <span className="font-mono">{reserveGate}</span>
                 </span>
               }
               isDarkMode={isDarkMode}
@@ -496,6 +500,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
                 onPointerLeave={handleWavePointerLeave}
               >
                 <CanvasStage
+                  themed
                   mode="continuous"
                   maxFps={60}
                   onDraw={handleDrawWave}
@@ -534,8 +539,8 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
                     </span>
                   </div>
                   <div
-                    className="text-2xl sm:text-3xl font-mono font-bold tracking-wider select-none py-1"
-                    style={{ color: drillPrompt.inkHex ?? (isDarkMode ? '#f8fafc' : '#0f172a') }}
+                    className="text-2xl sm:text-3xl font-bold tracking-wider select-none py-1 tabular-nums"
+                    style={{ color: drillPrompt.inkHex ?? chart.ink }}
                   >
                     {drillPrompt.text}
                   </div>
@@ -545,7 +550,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => onAnswerDrill(opt.id)}
-                        className={`py-2 px-2 rounded-xl border font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                           isDarkMode
                             ? 'bg-slate-900 border-slate-700 text-slate-100 hover:bg-slate-800'
                             : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100'
@@ -559,6 +564,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
               ) : (
                 <div className="w-full h-[112px]">
                   <CanvasStage
+                    themed
                     mode="continuous"
                     maxFps={60}
                     onDraw={handleDrawWave}
@@ -609,7 +615,7 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
                 </span>
               </div>
 
-              <div className={`text-2xl font-mono font-bold ${headingText}`}>
+              <div className={`text-2xl font-bold ${headingText}`}>
                 {calibrating ? 'Settling' : TREND_INTUITIVE[trendDir]}
               </div>
 

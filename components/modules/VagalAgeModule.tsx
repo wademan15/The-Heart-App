@@ -10,6 +10,8 @@ import { VagalAgeEmpiricalBento } from './vagalAge/VagalAgeEmpiricalBento';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { audioArbiter } from '../../services/audioArbiter';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
+import { useChartColors } from '../../hooks/useChartColors';
 import {
   glide,
   smoothGaussian1D,
@@ -123,14 +125,14 @@ const INITIAL_READINESS: VagalReadinessState = {
   warmupProgress: 0
 };
 
-function statusFor(z: number, isDarkMode: boolean) {
+function statusFor(z: number, _isDarkMode: boolean, chart: ChartColors) {
   if (z >= 1.0) {
     return {
       label: 'Above Age Cohort',
       plain: 'Younger than most your age',
       frontier: 'High Vagal Elasticity',
       short: 'Strong',
-      color: isDarkMode ? '#2dd4bf' : '#0d9488'
+      color: chart.heart
     };
   }
   if (z >= -0.5) {
@@ -139,7 +141,7 @@ function statusFor(z: number, isDarkMode: boolean) {
       plain: 'Typical for your age',
       frontier: 'Aligned Cohort Rhythm',
       short: 'Typical',
-      color: isDarkMode ? '#38bdf8' : '#0284c7'
+      color: chart.heart
     };
   }
   if (z >= -1.5) {
@@ -148,7 +150,7 @@ function statusFor(z: number, isDarkMode: boolean) {
       plain: 'Slightly lower today',
       frontier: 'Compressed Reserve',
       short: 'Low-normal',
-      color: isDarkMode ? '#fbbf24' : '#b45309'
+      color: chart.heartSoft
     };
   }
   return {
@@ -156,7 +158,7 @@ function statusFor(z: number, isDarkMode: boolean) {
     plain: 'Low recovery today',
     frontier: 'Depleted Parasympathetic Tone',
     short: 'Low',
-    color: isDarkMode ? '#fb7185' : '#e11d48'
+    color: chart.attention
   };
 }
 
@@ -205,6 +207,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   ...props
 }) => {
   const { lens, isIntuitive, t } = useLens();
+  const chart = useChartColors();
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = props.isMinimized && focusedModuleId !== props.id;
   const isPowered = props.isPowered;
@@ -717,13 +720,13 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   const settledPct = latest ? percentileFromZ(settledZ) : 0;
   const ageDelta = latest && Number.isFinite(settledAge.age) ? Math.round(settledAge.age - userAge) : 0;
   const status = latest
-    ? statusFor(settledZ, isDarkMode)
+    ? statusFor(settledZ, isDarkMode, chart)
     : {
         label: 'No settled reading yet',
         plain: 'No calm reading yet',
         frontier: 'Awaiting baseline capture',
         short: '--',
-        color: isDarkMode ? '#94a3b8' : '#64748b'
+        color: chart.muted
       };
   const statusLabel = t(status.plain, status.label, status.frontier);
   const baseline = useMemo(() => personalBaseline(log), [log]);
@@ -759,56 +762,6 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     return { entries: chronoEntries, points };
   }, [log]);
 
-  const pal = useMemo(
-    () =>
-      isDarkMode
-        ? {
-            text: '#94a3b8',
-            textStrong: '#e2e8f0',
-            grid: 'rgba(148,163,184,0.12)',
-            bandOuter: 'rgba(56,189,248,0.08)',
-            bandInner: 'rgba(56,189,248,0.15)',
-            median: 'rgba(148,163,184,0.80)',
-            userLine: 'rgba(255,255,255,0.22)',
-            ghostStroke: 'rgba(203,213,225,0.75)',
-            ghostAura: 'rgba(56,189,248,0.18)',
-            captureArc: '#38bdf8',
-            trendLine: '#2dd4bf',
-            baselineFill: 'rgba(45,212,191,0.10)',
-            liveLine: '#38bdf8',
-            liveFillTop: 'rgba(56,189,248,0.22)',
-            liveFillBot: 'rgba(56,189,248,0.01)',
-            noisy: '#fbbf24',
-            dotOutline: '#0f172a',
-            probeBg: 'rgba(15,23,42,0.94)',
-            probeBorder: 'rgba(148,163,184,0.35)',
-            hoverLine: 'rgba(148,163,184,0.40)'
-          }
-        : {
-            text: '#475569',
-            textStrong: '#0f172a',
-            grid: 'rgba(15,23,42,0.09)',
-            bandOuter: 'rgba(2,132,199,0.07)',
-            bandInner: 'rgba(2,132,199,0.13)',
-            median: 'rgba(71,85,105,0.80)',
-            userLine: 'rgba(15,23,42,0.22)',
-            ghostStroke: 'rgba(51,65,85,0.78)',
-            ghostAura: 'rgba(2,132,199,0.14)',
-            captureArc: '#0284c7',
-            trendLine: '#0d9488',
-            baselineFill: 'rgba(13,148,136,0.10)',
-            liveLine: '#0284c7',
-            liveFillTop: 'rgba(2,132,199,0.18)',
-            liveFillBot: 'rgba(2,132,199,0.01)',
-            noisy: '#b45309',
-            dotOutline: '#ffffff',
-            probeBg: 'rgba(255,255,255,0.96)',
-            probeBorder: 'rgba(15,23,42,0.22)',
-            hoverLine: 'rgba(51,65,85,0.40)'
-          },
-    [isDarkMode]
-  );
-
   // Reusable scratch buffers for zero-GC 60 fps spline drawing
   const scratchXsRef = useRef(new Float32Array(128));
   const scratchYsHiRef = useRef(new Float32Array(128));
@@ -820,7 +773,6 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     settledLn,
     settledAge,
     ghostLn,
-    statusColor: status.color,
     isDarkMode,
     view,
     cohortCache,
@@ -831,8 +783,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     hasLiveSignal,
     captureActive: Boolean(capture),
     captureStartTs: capture?.startTs ?? 0,
-    captureDurationSec: capture?.durationSec ?? 180,
-    pal
+    captureDurationSec: capture?.durationSec ?? 180
   });
   drawStateRef.current = {
     userAge,
@@ -840,7 +791,6 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     settledLn,
     settledAge,
     ghostLn,
-    statusColor: status.color,
     isDarkMode,
     view,
     cohortCache,
@@ -851,15 +801,16 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     hasLiveSignal,
     captureActive: Boolean(capture),
     captureStartTs: capture?.startTs ?? 0,
-    captureDurationSec: capture?.durationSec ?? 180,
-    pal
+    captureDurationSec: capture?.durationSec ?? 180
   };
 
   const handleDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const d = drawStateRef.current;
-    const p = d.pal;
+    const c = getChartColors();
     const anim = animRef.current;
-    anim.pulsePhase = (anim.pulsePhase + dt * 2.2) % (Math.PI * 2);
+
+    const ageStateColor = (z: number) =>
+      z >= -0.5 ? c.heart : z >= -1.5 ? c.heartSoft : c.attention;
 
     ctx.clearRect(0, 0, width, height);
     const padL = 42;
@@ -872,18 +823,18 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       padT + plotH - ((Math.max(LN_MIN, Math.min(LN_MAX, ln)) - LN_MIN) / (LN_MAX - LN_MIN)) * plotH;
 
     // Shared Y grid (log-spaced RMSSD in ms)
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'right';
     for (let i = 0; i < MS_TICKS.length; i++) {
       const ms = MS_TICKS[i];
       const y = mapY(Math.log(ms));
-      ctx.strokeStyle = p.grid;
+      ctx.strokeStyle = c.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(width - padR, y);
       ctx.stroke();
-      ctx.fillStyle = p.text;
+      ctx.fillStyle = c.muted;
       ctx.fillText(`${ms}ms`, padL - 5, y + 3);
     }
 
@@ -901,16 +852,16 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     };
 
     const drawTooltip = (label: string, anchorX: number) => {
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      setChartFont(ctx, 10, 'body', 500);
       const tw = Math.min(plotW - 4, ctx.measureText(label).width + 12);
       const bx = Math.min(width - padR - tw, Math.max(padL + 2, anchorX + 8));
       const by = padT + 2;
-      ctx.fillStyle = p.probeBg;
-      ctx.strokeStyle = p.probeBorder;
+      ctx.fillStyle = c.tipBg;
+      ctx.strokeStyle = c.tipBorder;
       ctx.lineWidth = 1;
       ctx.fillRect(bx, by, tw, 18);
       ctx.strokeRect(bx, by, tw, 18);
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.ink;
       ctx.textAlign = 'left';
       ctx.fillText(label, bx + 6, by + 12, tw - 10);
     };
@@ -935,7 +886,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       traceMonotoneSpline(ctx, xs, yHi, n, false);
       traceMonotoneSplineReverse(ctx, xs, yLo, n, true);
       ctx.closePath();
-      ctx.fillStyle = p.bandOuter;
+      ctx.fillStyle = fade(c.neutral, 0.10);
       ctx.fill();
 
       // 25-75th percentile ribbon (IQR)
@@ -947,19 +898,20 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       traceMonotoneSpline(ctx, xs, yHi, n, false);
       traceMonotoneSplineReverse(ctx, xs, yLo, n, true);
       ctx.closePath();
-      ctx.fillStyle = p.bandInner;
+      ctx.fillStyle = fade(c.neutral, 0.18);
       ctx.fill();
 
       // Median cohort spline
       for (let i = 0; i < n; i++) yHi[i] = mapY(cache.medianLn[i]);
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, yHi, n, false);
-      ctx.strokeStyle = p.median;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
       // X-axis age labels
-      ctx.fillStyle = p.text;
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'center';
       [20, 30, 40, 50, 60, 70, 80].forEach(a => ctx.fillText(`${a}`, mapX(a), height - 6));
 
@@ -968,7 +920,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       const ux = mapX(age);
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = p.userLine;
+      ctx.strokeStyle = c.gridStrong;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(ux, padT);
@@ -976,7 +928,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      // Live gliding ghost marker + optional capture progress halo
+      // Live gliding ghost marker + optional capture progress arc
       const liveTargetLn = ghostRef.current?.ln ?? d.ghostLn;
       if (d.hasLiveSignal && liveTargetLn && liveTargetLn > 0) {
         if (!anim.ghostPrimed) {
@@ -986,17 +938,16 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           anim.ghostLn = glide(anim.ghostLn, liveTargetLn, 4.5, dt);
         }
         const gy = mapY(anim.ghostLn);
+        const liveStroke = d.isNoisy ? c.attention : c.heartSoft;
 
-        // Soft breathing aura
-        const pulseR = 8 + 2.2 * Math.sin(anim.pulsePhase);
-        ctx.fillStyle = d.isNoisy ? 'rgba(251,191,36,0.18)' : p.ghostAura;
+        ctx.fillStyle = fade(liveStroke, 0.18);
         ctx.beginPath();
-        ctx.arc(ux, gy, pulseR, 0, Math.PI * 2);
+        ctx.arc(ux, gy, 8, 0, Math.PI * 2);
         ctx.fill();
 
         if (d.captureActive && d.captureDurationSec > 0) {
           const prog = Math.min(1, Math.max(0, (Date.now() - d.captureStartTs) / (d.captureDurationSec * 1000)));
-          ctx.strokeStyle = p.captureArc;
+          ctx.strokeStyle = c.breath;
           ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.arc(ux, gy, 10, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2);
@@ -1005,7 +956,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
         ctx.beginPath();
         ctx.arc(ux, gy, 5, 0, Math.PI * 2);
-        ctx.strokeStyle = d.isNoisy ? p.noisy : p.ghostStroke;
+        ctx.strokeStyle = liveStroke;
         ctx.lineWidth = 1.6;
         ctx.stroke();
       } else {
@@ -1031,8 +982,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           const vx = mapX(anim.settledAge);
           ctx.save();
           ctx.setLineDash([4, 3]);
-          ctx.strokeStyle = d.statusColor;
-          ctx.globalAlpha = 0.72;
+          ctx.strokeStyle = fade(c.heart, 0.72);
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(ux, sy);
@@ -1042,23 +992,24 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
           ctx.beginPath();
           ctx.arc(vx, sy, 3.2, 0, Math.PI * 2);
-          ctx.fillStyle = d.statusColor;
+          ctx.fillStyle = c.heart;
           ctx.fill();
 
           const ageTag = `~${formatAge(d.settledAge.age, d.settledAge.bound)}y`;
           const alignRight = vx > width - padR - 54;
           const labelX = alignRight ? Math.max(padL + 36, vx - 6) : Math.min(width - padR - 36, vx + 6);
           const labelY = Math.max(padT + 12, sy - 6);
-          ctx.fillStyle = d.statusColor;
+          ctx.fillStyle = c.heartText;
+          setChartFont(ctx, 10, 'number', 600);
           ctx.textAlign = alignRight ? 'right' : 'left';
           ctx.fillText(ageTag, labelX, labelY);
         }
 
         ctx.beginPath();
         ctx.arc(ux, sy, 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = d.statusColor;
+        ctx.fillStyle = c.heart;
         ctx.fill();
-        ctx.strokeStyle = p.dotOutline;
+        ctx.strokeStyle = c.surface;
         ctx.lineWidth = 1.6;
         ctx.stroke();
       } else {
@@ -1071,7 +1022,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         const hx = padL + hxRel * plotW;
         const ha = NORM_MIN_AGE + hxRel * (NORM_MAX_AGE - NORM_MIN_AGE);
         ctx.save();
-        ctx.strokeStyle = p.hoverLine;
+        ctx.strokeStyle = c.cursor;
         ctx.setLineDash([2, 2]);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1097,7 +1048,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     if (d.view === 'TREND') {
       const { entries, points } = d.trendCache;
       if (entries.length === 0) {
-        ctx.fillStyle = p.text;
+        ctx.fillStyle = c.muted;
+        setChartFont(ctx, 11, 'body', 500);
         ctx.textAlign = 'center';
         ctx.fillText(
           d.isIntuitive
@@ -1117,7 +1069,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       if (d.baseline) {
         const yTop = mapY(d.baseline.mean + d.baseline.sd);
         const yBot = mapY(d.baseline.mean - d.baseline.sd);
-        ctx.fillStyle = p.baselineFill;
+        ctx.fillStyle = c.zoneFill;
         ctx.fillRect(padL, yTop, plotW, Math.max(2, yBot - yTop));
       }
 
@@ -1125,14 +1077,14 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       const cy = mapY(expectedLnRmssd(d.userAge, d.sex));
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = p.median;
-      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = fade(c.neutral, 0.72);
       ctx.beginPath();
       ctx.moveTo(padL, cy);
       ctx.lineTo(padL + plotW, cy);
       ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = p.text;
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'body', 500);
       ctx.textAlign = 'right';
       ctx.fillText(
         d.isIntuitive ? `typical at ${d.userAge}` : `age-${d.userAge} median`,
@@ -1159,7 +1111,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         if (cnt >= 2) {
           ctx.beginPath();
           traceMonotoneSpline(ctx, xs, yHi, cnt, false);
-          ctx.strokeStyle = p.trendLine;
+          ctx.strokeStyle = c.heart;
           ctx.lineWidth = 2;
           ctx.stroke();
         }
@@ -1170,12 +1122,12 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         const e = entries[i];
         const x = mapT(e.timestamp);
         const y = mapY(e.lnRmssd);
-        const col = statusFor(zScoreFor(e.lnRmssd, d.userAge, d.sex), d.isDarkMode).color;
+        const col = ageStateColor(zScoreFor(e.lnRmssd, d.userAge, d.sex));
         if (e.pacedBreathing) {
           ctx.beginPath();
           ctx.arc(x, y, 6, 0, Math.PI * 2);
-          ctx.strokeStyle = p.noisy;
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = c.breath;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
         }
         ctx.beginPath();
@@ -1191,7 +1143,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       }
 
       // Date ticks
-      ctx.fillStyle = p.text;
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 10, 'number', 500);
       ctx.textAlign = 'center';
       for (let i = 0; i <= 3; i++) {
         const tVal = tMin + ((tMax - tMin) * i) / 3;
@@ -1216,7 +1169,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         const by = mapY(best.lnRmssd);
         ctx.beginPath();
         ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
-        ctx.strokeStyle = p.textStrong;
+        ctx.strokeStyle = c.ink;
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
@@ -1241,14 +1194,14 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     const cy = mapY(expectedLnRmssd(d.userAge, d.sex));
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = p.median;
-    ctx.globalAlpha = 0.65;
+    ctx.strokeStyle = fade(c.neutral, 0.72);
     ctx.beginPath();
     ctx.moveTo(padL, cy);
     ctx.lineTo(padL + plotW, cy);
     ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = p.text;
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'body', 500);
     ctx.textAlign = 'right';
     ctx.fillText(
       d.isIntuitive ? `typical at ${d.userAge}` : `age-${d.userAge} median`,
@@ -1257,7 +1210,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     );
 
     // X-axis relative time labels
-    ctx.fillStyle = p.text;
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 10, 'number', 500);
     ctx.textAlign = 'center';
     [60, 45, 30, 15, 0].forEach(secAgo => {
       const x = padL + ((LIVE_TRACE_SPAN_SEC - secAgo) / LIVE_TRACE_SPAN_SEC) * plotW;
@@ -1265,7 +1219,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     });
 
     if (!d.hasLiveSignal || series.length < 2) {
-      ctx.fillStyle = p.text;
+      ctx.fillStyle = c.muted;
+      setChartFont(ctx, 11, 'body', 500);
       ctx.textAlign = 'center';
       ctx.fillText(
         d.isIntuitive
@@ -1296,9 +1251,10 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     }
 
     if (cnt >= 2) {
+      const liveCol = d.isNoisy ? c.attention : c.heartSoft;
       const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      fillGrad.addColorStop(0, d.isNoisy ? 'rgba(251,191,36,0.20)' : p.liveFillTop);
-      fillGrad.addColorStop(1, p.liveFillBot);
+      fillGrad.addColorStop(0, fade(liveCol, c.isDark ? 0.22 : 0.18));
+      fillGrad.addColorStop(1, fade(liveCol, 0));
 
       ctx.beginPath();
       ctx.moveTo(xs[0], padT + plotH);
@@ -1310,19 +1266,19 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
       ctx.beginPath();
       traceMonotoneSpline(ctx, xs, yHi, cnt, false);
-      ctx.strokeStyle = d.isNoisy ? p.noisy : p.liveLine;
+      ctx.strokeStyle = liveCol;
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Leading live pulse dot
+      // Leading live dot
       const headX = xs[cnt - 1];
       const headY = yHi[cnt - 1];
-      ctx.fillStyle = d.isNoisy ? 'rgba(251,191,36,0.25)' : p.ghostAura;
+      ctx.fillStyle = fade(liveCol, 0.22);
       ctx.beginPath();
-      ctx.arc(headX, headY, 6 + 1.8 * Math.sin(anim.pulsePhase), 0, Math.PI * 2);
+      ctx.arc(headX, headY, 6, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = d.isNoisy ? p.noisy : p.liveLine;
+      ctx.fillStyle = liveCol;
       ctx.beginPath();
       ctx.arc(headX, headY, 3.4, 0, Math.PI * 2);
       ctx.fill();
@@ -1344,7 +1300,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       const px = Math.max(padL, Math.min(padL + plotW, mapT(best.t)));
       const py = mapY(best.lnRmssd);
       ctx.save();
-      ctx.strokeStyle = p.hoverLine;
+      ctx.strokeStyle = c.cursor;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
       ctx.moveTo(px, padT);
@@ -1352,7 +1308,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = p.textStrong;
+      ctx.fillStyle = c.ink;
       ctx.beginPath();
       ctx.arc(px, py, 3.5, 0, Math.PI * 2);
       ctx.fill();
@@ -1553,9 +1509,9 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
         )
       : view === 'TREND'
         ? t(
-            'Solid = morning · hollow = other time · teal line = weekly average · shading = your usual range',
+            'Solid = morning · hollow = other time · curve = weekly average · shading = your usual range',
             'Solid = morning (4-11h) · hollow = other · line = 7-day spline mean · band = baseline +/-1 SD',
-            'Solid = morning anchor · hollow = daytime · spline = 7-day bio-time arc · amber ring = paced'
+            'Solid = morning anchor · hollow = daytime · spline = 7-day bio-time arc · outer ring = paced'
           )
         : t(
             'Last 60 seconds of live beat-to-beat recovery · dashed line = typical for your age',
@@ -1571,10 +1527,10 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   const formatAgeForEntry = useCallback(
     (entry: VagalAgeEntry) => {
       const va = vagalAgeFromLn(entry.lnRmssd, sex);
-      const col = statusFor(zScoreFor(entry.lnRmssd, userAge, sex), isDarkMode).color;
+      const col = statusFor(zScoreFor(entry.lnRmssd, userAge, sex), isDarkMode, chart).color;
       return { str: formatAge(va.age, va.bound), color: col };
     },
-    [sex, userAge, isDarkMode]
+    [sex, userAge, isDarkMode, chart]
   );
 
   return (

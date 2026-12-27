@@ -3,6 +3,8 @@
  * Zero React/DOM imports so deterministic tests run cleanly in Node.
  */
 
+import { getChartColors, setChartFont } from '../../../services/chartColors.ts';
+
 export interface VagalAgeCoachInput {
   isOffline: boolean;
   signalNoisy: boolean;
@@ -110,7 +112,7 @@ export function drawVagalAgeHeroDialCanvas({
   ctx,
   width,
   height,
-  isDarkMode,
+  isDarkMode: _isDarkMode,
   isOffline,
   signalNoisy,
   hasLiveSignal,
@@ -123,44 +125,19 @@ export function drawVagalAgeHeroDialCanvas({
   hasLatest,
   ghostAgeStr,
   warmupProgress,
-  accentColor,
-  elapsed
+  accentColor: _accentColor,
+  elapsed: _elapsed
 }: VagalAgeHeroDialInput): void {
   ctx.clearRect(0, 0, width, height);
 
+  const c = getChartColors();
   const cx = width * 0.5;
   const cy = height * 0.52;
   const radius = Math.max(38, Math.min(width, height) * 0.36);
 
-  const trackStroke = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
-  const subStroke = isDarkMode ? 'rgba(148,163,184,0.28)' : 'rgba(51,65,85,0.20)';
-  const textStrong = isDarkMode ? '#f1f5f9' : '#0f172a';
-  const textMuted = isDarkMode ? '#94a3b8' : '#475569';
-  const pulse = signalNoisy ? 0 : Math.sin(elapsed * 2.4) * 1.4;
-
-  // Ambient aura inside the ring when signal is live
-  if (!isOffline) {
-    const aura = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.25);
-    const tint = captureActive
-      ? isDarkMode
-        ? 'rgba(56,189,248,0.16)'
-        : 'rgba(2,132,199,0.12)'
-      : signalNoisy
-        ? 'rgba(245,158,11,0.14)'
-        : isDarkMode
-          ? 'rgba(45,212,191,0.14)'
-          : 'rgba(13,148,136,0.10)';
-    aura.addColorStop(0, tint);
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
   // Outer dial track
   ctx.lineCap = 'round';
-  ctx.strokeStyle = trackStroke;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, -Math.PI * 0.85, Math.PI * 0.85);
@@ -170,36 +147,37 @@ export function drawVagalAgeHeroDialCanvas({
   const startAngle = -Math.PI * 0.85;
   const fullSweep = Math.PI * 1.7;
   let fillFrac = 0;
-  let arcColor = accentColor;
+  let arcColor = c.muted;
 
   if (captureActive) {
     fillFrac = Math.max(0.03, Math.min(1, captureProgress));
-    arcColor = isDarkMode ? '#38bdf8' : '#0284c7';
+    arcColor = c.breath;
   } else if (isOffline) {
     fillFrac = 0;
-    arcColor = '#64748b';
+    arcColor = c.muted;
   } else if (signalNoisy) {
     fillFrac = 0.25;
-    arcColor = isDarkMode ? '#fbbf24' : '#d97706';
+    arcColor = c.attention;
   } else if (hasLatest) {
-    // Shift left/right around 0.65: younger delta fills more of the recovery ring
+    // Shift left/right around 0.62: younger delta fills more of the recovery ring
     fillFrac = Math.max(0.18, Math.min(0.96, 0.62 - ageDelta * 0.025));
+    arcColor = ageDelta <= 2 ? c.heart : ageDelta <= 8 ? c.heartSoft : c.attention;
   } else if (hasLiveSignal) {
     fillFrac = Math.max(0.08, Math.min(0.95, warmupProgress));
-    arcColor = isDarkMode ? '#38bdf8' : '#0284c7';
+    arcColor = c.muted;
   }
 
   if (fillFrac > 0) {
     ctx.strokeStyle = arcColor;
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius + pulse * 0.35, startAngle, startAngle + fullSweep * fillFrac);
+    ctx.arc(cx, cy, radius, startAngle, startAngle + fullSweep * fillFrac);
     ctx.stroke();
   }
 
   // Inner reference calendar ring tick at 62% mark (your calendar age anchor)
   const calAngle = startAngle + fullSweep * 0.62;
-  ctx.strokeStyle = subStroke;
+  ctx.strokeStyle = c.neutral;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(cx + Math.cos(calAngle) * (radius - 9), cy + Math.sin(calAngle) * (radius - 9));
@@ -211,18 +189,18 @@ export function drawVagalAgeHeroDialCanvas({
   if (captureActive) {
     const mins = Math.floor(Math.max(0, captureRemainingSec) / 60);
     const secs = String(Math.max(0, Math.ceil(captureRemainingSec)) % 60).padStart(2, '0');
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 28px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 28, 'number', 700);
     ctx.fillText(`${mins}:${secs}`, cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('capturing calm', cx, cy + 23);
   } else if (hasLatest) {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 32px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 32, 'number', 700);
     ctx.fillText(ageStr, cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     const sub =
       ageDelta <= -2
         ? `${Math.abs(ageDelta)} yrs younger`
@@ -231,17 +209,18 @@ export function drawVagalAgeHeroDialCanvas({
           : `near your ${userAge} yrs`;
     ctx.fillText(sub, cx, cy + 23);
   } else if (ghostAgeStr && hasLiveSignal && !signalNoisy) {
-    ctx.fillStyle = textStrong;
-    ctx.font = '700 26px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.ink;
+    setChartFont(ctx, 26, 'number', 700);
     ctx.fillText(`~${ghostAgeStr}`, cx, cy + 4);
-    ctx.fillStyle = textMuted;
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText('live preview yrs', cx, cy + 23);
   } else {
-    ctx.fillStyle = textMuted;
-    ctx.font = '700 26px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 26, 'number', 700);
     ctx.fillText('--', cx, cy + 4);
-    ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    setChartFont(ctx, 11, 'body', 600);
     ctx.fillText(isOffline ? 'sensor offline' : signalNoisy ? 'adjust strap' : 'warming up', cx, cy + 23);
   }
+  ctx.textAlign = 'left';
 }

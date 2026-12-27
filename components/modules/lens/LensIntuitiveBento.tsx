@@ -232,8 +232,8 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
               className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                 linkedPacerRunning
                   ? isDarkMode
-                    ? 'border-violet-500/50 bg-violet-950/40 text-violet-200'
-                    : 'border-violet-500 bg-violet-50 text-violet-800'
+                    ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
+                    : 'border-sky-500 bg-sky-50 text-sky-800'
                   : isDarkMode
                     ? 'border-teal-500/60 bg-teal-950/60 text-teal-200 hover:bg-teal-900/60'
                     : 'border-teal-600/60 bg-teal-600 text-white hover:bg-teal-700'
@@ -256,7 +256,7 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
             ]}
             value={windowMode}
             onChange={onChangeWindowMode}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
           />
         }
@@ -315,7 +315,7 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
         {/* Left Card: 72-Beat Smoothness Halo */}
         <IntuitiveBentoCard
           title="Wave smoothness"
-          caption="Last 72 beats · smooth waves in teal/sky, quick flip steps lifted outward"
+          caption="Last 72 beats · smooth waves sit on the ring, quick flip steps lift outward"
           rightHeader={
             smoothnessPct !== null ? (
               <span
@@ -337,6 +337,7 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
         >
           <div className="w-full h-[212px]">
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawHalo}
@@ -386,10 +387,11 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
         >
           <div
             className={`w-full h-[160px] rounded-xl border overflow-hidden ${
-              isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
             <CanvasStage
+              themed
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawRibbon}

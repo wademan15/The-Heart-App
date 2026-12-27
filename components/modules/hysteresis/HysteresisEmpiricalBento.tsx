@@ -29,6 +29,7 @@ import { HYSTERESIS_CALIBRATE_MS, type HysteresisQualityState } from '../../../s
 import type { CimvaCsdMetrics, DiagnosticsMetrics } from '../../../types';
 import { CalmText } from '../../shared/CalmText';
 import { useCalmSnapshot } from '../../../hooks/useCalmReadout';
+import { useChartColors } from '../../../hooks/useChartColors';
 
 interface HysteresisEmpiricalBentoProps {
   quality: HysteresisQualityState;
@@ -131,6 +132,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
   formatTime
 }) => {
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const chart = useChartColors();
   const cimvaCsd = useCalmSnapshot(liveCimvaCsd);
   const multiscaleHra = useCalmSnapshot(diagnostics?.multiscaleHra);
 
@@ -145,7 +147,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
 
   const phaseBtn =
     phase === 'LOAD'
-      ? { label: 'Start Recovery', icon: <TrendingDown className="w-3.5 h-3.5" />, accent: 'emerald' as const }
+      ? { label: 'Start Recovery', icon: <TrendingDown className="w-3.5 h-3.5" />, accent: 'cyan' as const }
       : phase === 'RECOVERY'
         ? { label: 'End Episode', icon: <Square className="w-3.5 h-3.5" />, accent: 'cyan' as const }
         : { label: 'Start Load', icon: <Flag className="w-3.5 h-3.5" />, accent: 'amber' as const };
@@ -189,7 +191,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
             Telemetry stale (&gt;8 s since last HR/RMSSD sample) — episode persistence paused until
             stream resumes.
           </span>
-          <span className="font-mono text-[10px] shrink-0">STALE</span>
+          <span className="text-[10px] font-medium shrink-0">STALE</span>
         </div>
       )}
 
@@ -233,7 +235,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                     ? `Pacer: ${linkedPhaseLabel ?? 'On'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}`
                     : 'Recovery Pace (6/m)'
                 }
-                accent="violet"
+                accent="cyan"
                 isDarkMode={isDarkMode}
                 title="Links to the central Breath Pacer at 6.0 breaths/min (38/62 extended exhale) for vagal recovery"
               />
@@ -247,7 +249,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
               onClick={onToggleArrows}
               icon={<Navigation className="w-3.5 h-3.5" />}
               label="Vectors"
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
             />
             <ActionToggleButton
@@ -286,10 +288,11 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
         onMouseMove={onCanvasPointerMove}
         onMouseLeave={onCanvasPointerLeave}
         className={`w-full h-64 rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
       >
         <CanvasStage
+          themed
           mode="continuous"
           maxFps={60}
           onDraw={onDrawLoop}
@@ -313,7 +316,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
           )}
         </span>
         {!hardwarePersistAllowed && (
-          <span className={`font-mono text-[10px] ${isDarkMode ? 'text-amber-400/90' : 'text-amber-700'}`}>
+          <span className={`text-[10px] ${isDarkMode ? 'text-amber-400/90' : 'text-amber-700'}`}>
             {isSimulating ? 'SIMULATION · hardware ledger read-only' : 'OFFLINE · hardware ledger read-only'}
           </span>
         )}
@@ -344,7 +347,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
           provenance={directProvenance}
           sublabel={`30 s: ${fmt(shownMetrics?.hrr30)} bpm`}
           tooltip="Heart-rate recovery: drop from peak HR 60 s after the peak (Cole et al. 1999)."
-          accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
+          accentColor={chart.heart}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -372,7 +375,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
           provenance={exploratoryProvenance}
           sublabel="load-vs-recovery integral"
           tooltip="Interpolated integral between load and recovery branches in normalized HR x RMSSD space."
-          accentColor={isDarkMode ? '#fbbf24' : '#d97706'}
+          accentColor={chart.heartSoft}
           isDarkMode={isDarkMode}
         />
         <MetricReadout
@@ -387,9 +390,9 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
       </div>
 
       {cimvaCsd?.ready && (
-        <div className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${panel}`}>
+        <div className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${panel}`}>
           <span className={subtle}>
-            Weber Split (35.5 ms):{' '}
+            Weber Split (<span className="font-mono tabular-nums">35.5 ms</span>):{' '}
             <strong className={cimvaCsd.weberFastRecovery ? (isDarkMode ? 'text-teal-400' : 'text-teal-700') : (isDarkMode ? 'text-amber-400' : 'text-amber-700')}>
               {cimvaCsd.weberFastRecovery ? 'Fast Post-Stress Recovery' : 'Slow Recovery Cohort'}
             </strong>
@@ -399,7 +402,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
             <strong
               className={
                 cimvaCsd.csdRiskLevel === 'TIPPING_RISK'
-                  ? isDarkMode ? 'text-rose-400' : 'text-rose-700'
+                  ? isDarkMode ? 'text-amber-400' : 'text-amber-700'
                   : cimvaCsd.csdRiskLevel === 'EARLY_WARNING'
                     ? isDarkMode ? 'text-amber-400' : 'text-amber-700'
                     : isDarkMode ? 'text-teal-400' : 'text-teal-700'
@@ -407,34 +410,34 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
             >
               {cimvaCsd.csdRiskLevel.replace(/_/g, ' ')}
             </strong>{' '}
-            · Lag-1 AC {cimvaCsd.lag1Autocorr.toFixed(2)} · Rec Rate {cimvaCsd.postPerturbationRecoveryRate.toFixed(1)}%
+            · Lag-1 AC <span className="font-mono tabular-nums">{cimvaCsd.lag1Autocorr.toFixed(2)}</span> · Rec Rate <span className="font-mono tabular-nums">{cimvaCsd.postPerturbationRecoveryRate.toFixed(1)}%</span>
           </span>
         </div>
       )}
 
       {multiscaleHra && (
         <div className={`rounded-xl border p-3 space-y-2.5 ${panel}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className={`uppercase tracking-wider font-semibold ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
               Multiscale HRA (Porta PI · Guzik GI · Ehlers EI)
             </span>
             <span className={subtle}>
               RR Decel/Accel Ramp Ratio:{' '}
-              <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
+              <strong className={`font-mono tabular-nums ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                 {multiscaleHra.ready ? multiscaleHra.baroreflexHysteresisRatio.toFixed(2) : '--'}
               </strong>
               {multiscaleHra.ready && (
                 <>
-                  {' '}· Decel {multiscaleHra.pressorGainSlope.toFixed(1)} / Accel {multiscaleHra.depressorGainSlope.toFixed(1)} ms
+                  {' '}· Decel <span className="font-mono tabular-nums">{multiscaleHra.pressorGainSlope.toFixed(1)}</span> / Accel <span className="font-mono tabular-nums">{multiscaleHra.depressorGainSlope.toFixed(1)}</span> ms
                 </>
               )}
             </span>
           </div>
           {multiscaleHra.ready ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] font-mono tabular-nums">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
               <div className="overflow-x-auto min-w-0">
                 <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>By Beat Lag (m = 1..4)</div>
-                <table className="w-full">
+                <table className="w-full font-mono tabular-nums">
                   <thead className={subtle}>
                     <tr className="text-left">
                       <th className="py-0.5 pr-2 font-normal">Lag</th>
@@ -457,7 +460,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
               </div>
               <div className="overflow-x-auto min-w-0">
                 <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>Coarse-Grained Scales (tau = 1..4)</div>
-                <table className="w-full">
+                <table className="w-full font-mono tabular-nums">
                   <thead className={subtle}>
                     <tr className="text-left">
                       <th className="py-0.5 pr-2 font-normal">Scale</th>
@@ -480,7 +483,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
               </div>
             </div>
           ) : (
-            <div className={`text-[11px] font-mono ${subtle}`}>Gathering beats for multiscale HRA & decel/accel ramp asymmetry...</div>
+            <div className={`text-[11px] ${subtle}`}>Gathering beats for multiscale HRA & decel/accel ramp asymmetry...</div>
           )}
         </div>
       )}
@@ -502,7 +505,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                 <svg width="84" height="20" viewBox="0 0 84 20" aria-label="Elasticity trend across episodes">
                   <polyline
                     fill="none"
-                    stroke={isDarkMode ? '#2dd4bf' : '#0d9488'}
+                    stroke={chart.heart}
                     strokeWidth="1.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -542,7 +545,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                           {formatTime(e.startedAt)}
                           {e.manual ? ' ·m' : ''}
                           {!e.persisted && (
-                            <span className={`ml-1.5 font-mono text-[9px] uppercase ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                            <span className={`ml-1.5 text-[10px] uppercase ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
                               session
                             </span>
                           )}
@@ -559,7 +562,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                             type="button"
                             onClick={() => onToggleGhost(e.id)}
                             title="Overlay this episode as a ghost reference"
-                            className={`p-1 rounded ${ghostId === e.id ? (isDarkMode ? 'text-violet-400' : 'text-violet-700') : subtle}`}
+                            className={`p-1 rounded ${ghostId === e.id ? (isDarkMode ? 'text-cyan-400' : 'text-cyan-700') : subtle}`}
                             aria-pressed={ghostId === e.id}
                           >
                             <Ghost className="w-3.5 h-3.5" />
@@ -568,7 +571,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                             type="button"
                             onClick={() => onDeleteEpisode(e.id, e.persisted)}
                             title={!e.persisted || hardwarePersistAllowed ? 'Delete this episode' : 'Connect live hardware to edit saved ledger'}
-                            className={`p-1 rounded ${subtle} hover:text-rose-400`}
+                            className={`p-1 rounded ${subtle} hover:text-amber-400`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -589,7 +592,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                 </button>
                 <button
                   type="button"
-                  className={`${btn} ${confirmClear ? '!border-rose-500 !text-rose-700 dark:!text-rose-400' : ''}`}
+                  className={`${btn} ${confirmClear ? '!border-amber-500 !text-amber-700 dark:!text-amber-400' : ''}`}
                   onClick={onClearEpisodes}
                   disabled={hardwarePersistAllowed ? !episodes.length : !sessionEpisodeCount}
                 >
@@ -598,7 +601,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
                 </button>
               </div>
               {!hardwarePersistAllowed && (
-                <span className={`text-[10px] font-mono ${subtle}`}>
+                <span className={`text-[10px] ${subtle}`}>
                   Saved real-sensor episodes are never overwritten in demo or offline mode.
                 </span>
               )}
@@ -612,7 +615,7 @@ export const HysteresisEmpiricalBento: React.FC<HysteresisEmpiricalBentoProps> =
         laymanBody="Think of stretching a fresh rubber band versus a worn-out one: a fresh band snaps right back along the same path without sagging. This smooth loop watches your heart speed up during effort and slow back down during rest to see how quickly your calm signal catches up."
         laymanTakeaway="Intuitive cue: A tighter, narrower loop with a higher bounce-back score means faster, low-lag recovery back into your calm zone."
         classicalTitle="Heart-Rate Recovery & Vagal Reactivation Lag"
-        classicalBody="Plots smoothed heart rate against RMSSD on a 60 fps centripetal phase spline. During load (amber) HR climbs while RMSSD falls; during recovery (teal) HR usually drops faster than vagal tone returns, so the return path sits below the outbound one and the two enclose a loop. The module detects episodes against your resting ±2σ baseline, gates out epochs exceeding 20% beat artifacts, and reports HRR30/60, 63% recovery time constants, RMSSD restoration share, and a normalized branch-separation integral."
+        classicalBody="Plots smoothed heart rate against RMSSD on a 60 fps centripetal phase spline. During load (outgoing branch) HR climbs while RMSSD falls; during recovery (return branch) HR usually drops faster than vagal tone returns, so the return path sits below the outbound one and the two enclose a loop. The module detects episodes against your resting ±2σ baseline, gates out epochs exceeding 20% beat artifacts, and reports HRR30/60, 63% recovery time constants, RMSSD restoration share, and a normalized branch-separation integral."
         classicalFormula="Elasticity = 1/2 * min(1, HRR60 / dHR) + 1/2 * min(1, dRMSSD_regained / dRMSSD_lost) · Lag = 200 * integral|y_load - y_rec| dx"
         frontierTitle="Autonomic Stress-Strain Work Loop"
         frontierBody="Read as a viscoelastic stress-strain curve, the loading and unloading branches enclose autonomic work dissipated rather than elastically returned. A narrow loop closing cleanly back into the ±2σ equilibrium manifold behaves like an elastic system; a wide loop stopping short suggests residual allostatic strain (fatigue, heat, or sleep debt)."

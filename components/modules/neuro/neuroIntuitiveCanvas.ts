@@ -9,11 +9,13 @@ import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum
 import {
   NEURO_HISTORY_LEN,
   clamp,
+  classifyCapacitanceTier,
   safeNum,
   sampleTraceHover,
   type NeuroTier,
   type TestPhase
 } from '../../../services/neuroDsp.ts';
+import { fade, getChartColors, setChartFont } from '../../../services/chartColors.ts';
 import type { CanvasDrawContext } from '../../shared/CanvasStage.tsx';
 import type { IntuitiveLiveCoaching } from '../vagalHub/IntuitiveBentoPrimitives.ts';
 
@@ -23,12 +25,6 @@ function fmtSecAgo(sec: number): string {
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return `-${m}m ${String(rem).padStart(2, '0')}s`;
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!m) return `rgba(148, 163, 184, ${alpha})`;
-  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha.toFixed(3)})`;
 }
 
 /**
@@ -193,18 +189,15 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     width,
     height,
     dt,
-    elapsed,
     cap,
     warmupPct,
     reserveGate,
     baselineAnchor,
     baselineBand,
-    accentColor,
     tierLabel,
     calibrating,
     isOffline,
     sqiGated,
-    isDarkMode,
     displayCapRef,
     displayWarmupRef,
     displayBandMeanRef,
@@ -213,6 +206,15 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
   } = p;
 
   ctx.clearRect(0, 0, width, height);
+
+  const c = getChartColors();
+  const isLow = classifyCapacitanceTier(cap, reserveGate) === 'LOW';
+  const labelColor =
+    isOffline || calibrating
+      ? c.muted
+      : sqiGated || isLow
+        ? c.attentionText
+        : c.heartText;
 
   const safeDt = clamp(safeNum(dt, 0.016), 0.001, 0.1);
   displayCapRef.current = glide(displayCapRef.current, calibrating ? 0 : cap, 2.6, safeDt);
@@ -237,29 +239,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
   const radius = clamp(Math.min(width * 0.34, cy - 28), 48, 104);
   const angleOf = (val: number) => Math.PI + Math.PI * (clamp(val, 0, 100) / 100);
 
-  const mutedArc = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.11)';
-  const tickCol = isDarkMode ? 'rgba(148,163,184,0.32)' : 'rgba(15,23,42,0.22)';
-  const bandCol = isDarkMode ? 'rgba(148,163,184,0.42)' : 'rgba(71,85,105,0.36)';
-  const gateCol = isDarkMode ? 'rgba(248,250,252,0.82)' : 'rgba(15,23,42,0.75)';
-  const anchorCol = isDarkMode ? '#fbbf24' : '#d97706';
-  const warmupCol = isDarkMode ? '#38bdf8' : '#0284c7';
-  const sqiCol = isDarkMode ? '#f59e0b' : '#d97706';
-  const textStrong = isDarkMode ? '#f8fafc' : '#0f172a';
-  const textSub = isDarkMode ? '#94a3b8' : '#475569';
-
-  if (!isOffline && !calibrating) {
-    const auraR = radius * 1.32;
-    const aura = ctx.createRadialGradient(cx, cy - radius * 0.2, radius * 0.15, cx, cy, auraR);
-    aura.addColorStop(0, hexToRgba(accentColor, (isDarkMode ? 0.16 : 0.11) * (0.45 + 0.55 * (shown / 100))));
-    aura.addColorStop(1, hexToRgba(accentColor, 0));
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(cx, cy, auraR, Math.PI, Math.PI * 2);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = tickCol;
+  ctx.strokeStyle = c.gridStrong;
   ctx.lineWidth = 1;
   for (let t = 0; t <= 100; t += 25) {
     const a = angleOf(t);
@@ -272,7 +252,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2);
-  ctx.strokeStyle = mutedArc;
+  ctx.strokeStyle = c.track;
   ctx.lineWidth = 12;
   ctx.stroke();
 
@@ -282,7 +262,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     if (hi - lo > 0.8) {
       ctx.beginPath();
       ctx.arc(cx, cy, radius + 13, angleOf(lo), angleOf(hi));
-      ctx.strokeStyle = bandCol;
+      ctx.strokeStyle = c.neutral;
       ctx.lineWidth = 4;
       ctx.stroke();
     }
@@ -292,14 +272,19 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     if (calibrating && shownWarmup > 0.5) {
       ctx.beginPath();
       ctx.arc(cx, cy, radius, Math.PI, angleOf(shownWarmup));
-      ctx.strokeStyle = sqiGated ? sqiCol : warmupCol;
+      ctx.strokeStyle = sqiGated ? c.attention : c.muted;
       ctx.lineWidth = 8;
       ctx.stroke();
     } else if (!calibrating && shown > 0.5) {
       const endA = angleOf(shown);
+      const arcCol = sqiGated
+        ? c.attention
+        : isLow
+          ? c.attention
+          : c.heart;
       const grad = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
-      grad.addColorStop(0, hexToRgba(accentColor, 0.55));
-      grad.addColorStop(1, accentColor);
+      grad.addColorStop(0, fade(arcCol, 0.55));
+      grad.addColorStop(1, arcCol);
 
       ctx.beginPath();
       ctx.arc(cx, cy, radius, Math.PI, endA);
@@ -309,12 +294,7 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
 
       const tx = cx + Math.cos(endA) * radius;
       const ty = cy + Math.sin(endA) * radius;
-      const pulse = sqiGated ? 0 : Math.sin(elapsed * 3.0) * 1.1;
-      ctx.fillStyle = hexToRgba(accentColor, 0.28);
-      ctx.beginPath();
-      ctx.arc(tx, ty, 7.5 + pulse, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = c.surface;
       ctx.beginPath();
       ctx.arc(tx, ty, 3.2, 0, Math.PI * 2);
       ctx.fill();
@@ -330,26 +310,26 @@ export function drawNeuroBatteryHeroCanvas(p: NeuroGaugeDrawParams): void {
     ctx.lineTo(cx + Math.cos(a) * (radius + len), cy + Math.sin(a) * (radius + len));
     ctx.stroke();
   };
-  drawNotch(reserveGate, gateCol, 2, 9);
+  drawNotch(reserveGate, c.neutral, 2, 9);
   if (baselineAnchor !== null) {
-    drawNotch(baselineAnchor, anchorCol, 2.5, 11);
+    drawNotch(baselineAnchor, c.neutral, 2.5, 11);
   }
 
   ctx.lineCap = 'butt';
-  ctx.fillStyle = textSub;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'number', 500);
   ctx.textAlign = 'center';
   ctx.fillText('0', cx - radius, cy + 16);
   ctx.fillText('100', cx + radius, cy + 16);
 
-  ctx.fillStyle = textStrong;
-  ctx.font = '700 34px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = c.ink;
+  setChartFont(ctx, 34, 'number', 700);
   // The arc glides; the number says where it is going instead of counting through every step
   const centerValue = isOffline ? '--' : calibrating ? `${Math.round(warmupPct)}%` : `${Math.round(cap)}`;
   ctx.fillText(calm('center', centerValue), cx, cy - 22);
 
-  ctx.fillStyle = isOffline ? textSub : accentColor;
-  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = labelColor;
+  setChartFont(ctx, 12, 'body', 600);
   ctx.fillText(tierLabel, cx, cy - 2);
   ctx.textAlign = 'left';
 }
@@ -379,7 +359,6 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
     ctx,
     width,
     height,
-    elapsed,
     trace,
     xs,
     ys,
@@ -387,15 +366,18 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
     baselineAnchor,
     bandMean,
     bandSd,
-    accentColor,
     calibrating,
     isOffline,
     sqiGated,
-    hoverRel,
-    isDarkMode
+    hoverRel
   } = p;
 
   ctx.clearRect(0, 0, width, height);
+
+  const c = getChartColors();
+  const latestVal = trace.length > 0 ? trace[trace.length - 1] : reserveGate;
+  const isLow = !calibrating && !isOffline && classifyCapacitanceTier(latestVal, reserveGate) === 'LOW';
+  const lineCol = isOffline || calibrating ? c.muted : sqiGated || isLow ? c.attention : c.heart;
 
   const left = 32;
   const right = width - 12;
@@ -405,19 +387,10 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
   const plotH = Math.max(30, bottom - top);
   const yOf = (val: number) => bottom - (clamp(val, 0, 100) / 100) * plotH;
 
-  const gridCol = isDarkMode ? 'rgba(148,163,184,0.11)' : 'rgba(15,23,42,0.08)';
-  const textSub = isDarkMode ? '#94a3b8' : '#64748b';
-  const textStrong = isDarkMode ? '#f8fafc' : '#0f172a';
-  const gateCol = isDarkMode ? 'rgba(248,250,252,0.34)' : 'rgba(15,23,42,0.30)';
-  const anchorCol = isDarkMode ? '#fbbf24' : '#d97706';
-  const bandFill = isDarkMode ? 'rgba(148,163,184,0.10)' : 'rgba(71,85,105,0.08)';
-  const probeBg = isDarkMode ? 'rgba(15,23,42,0.94)' : 'rgba(255,255,255,0.96)';
-  const probeBorder = isDarkMode ? 'rgba(148,163,184,0.40)' : 'rgba(15,23,42,0.22)';
-
-  ctx.strokeStyle = gridCol;
+  ctx.strokeStyle = c.grid;
   ctx.lineWidth = 1;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = textSub;
+  setChartFont(ctx, 10, 'number', 500);
+  ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
   for (const g of [25, 50, 75]) {
     const gy = yOf(g);
@@ -431,20 +404,20 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
   if (bandMean !== null && bandSd !== null && !calibrating) {
     const yHi = yOf(bandMean + bandSd);
     const yLo = yOf(bandMean - bandSd);
-    ctx.fillStyle = bandFill;
+    ctx.fillStyle = c.zoneFill;
     ctx.fillRect(left, yHi, plotW, Math.max(2, yLo - yHi));
   }
 
   ctx.save();
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = gateCol;
+  ctx.strokeStyle = fade(c.neutral, 0.55);
   ctx.beginPath();
   ctx.moveTo(left, yOf(reserveGate));
   ctx.lineTo(right, yOf(reserveGate));
   ctx.stroke();
 
   if (baselineAnchor !== null) {
-    ctx.strokeStyle = hexToRgba(anchorCol, 0.65);
+    ctx.strokeStyle = c.neutral;
     ctx.beginPath();
     ctx.moveTo(left, yOf(baselineAnchor));
     ctx.lineTo(right, yOf(baselineAnchor));
@@ -462,8 +435,8 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
     }
 
     const fillGrad = ctx.createLinearGradient(0, top, 0, bottom);
-    fillGrad.addColorStop(0, hexToRgba(accentColor, isDarkMode ? 0.24 : 0.16));
-    fillGrad.addColorStop(1, hexToRgba(accentColor, 0.01));
+    fillGrad.addColorStop(0, fade(lineCol, c.isDark ? 0.24 : 0.16));
+    fillGrad.addColorStop(1, fade(lineCol, 0));
     ctx.beginPath();
     ctx.moveTo(xs[0], bottom);
     traceMonotoneSpline(ctx, xs, ys, n, true);
@@ -474,19 +447,18 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
 
     ctx.beginPath();
     traceMonotoneSpline(ctx, xs, ys, n);
-    ctx.strokeStyle = accentColor;
+    ctx.strokeStyle = lineCol;
     ctx.lineWidth = 2.4;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
     const headX = xs[n - 1];
     const headY = ys[n - 1];
-    const pulse = sqiGated ? 0 : Math.sin(elapsed * 3.0) * 1.0;
-    ctx.fillStyle = hexToRgba(accentColor, 0.28);
+    ctx.fillStyle = fade(lineCol, 0.28);
     ctx.beginPath();
-    ctx.arc(headX, headY, 5.5 + pulse, 0, Math.PI * 2);
+    ctx.arc(headX, headY, 5.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = accentColor;
+    ctx.fillStyle = lineCol;
     ctx.beginPath();
     ctx.arc(headX, headY, 2.6, 0, Math.PI * 2);
     ctx.fill();
@@ -500,36 +472,36 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
         const hy = yOf(hit.value);
         ctx.save();
         ctx.setLineDash([2, 2]);
-        ctx.strokeStyle = textSub;
+        ctx.strokeStyle = c.cursor;
         ctx.beginPath();
         ctx.moveTo(hx, top);
         ctx.lineTo(hx, bottom);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = accentColor;
+        ctx.fillStyle = lineCol;
         ctx.beginPath();
         ctx.arc(hx, hy, 3.4, 0, Math.PI * 2);
         ctx.fill();
 
         const label = `${fmtSecAgo(hit.secAgo)} · ${Math.round(hit.value)}/100`;
-        ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        setChartFont(ctx, 10, 'number', 600);
         const tw = ctx.measureText(label).width + 12;
         const bx = clamp(hx + 8, left + 2, right - tw - 2);
         const by = top + 2;
-        ctx.fillStyle = probeBg;
-        ctx.strokeStyle = probeBorder;
+        ctx.fillStyle = c.tipBg;
+        ctx.strokeStyle = c.tipBorder;
         ctx.fillRect(bx, by, tw, 18);
         ctx.strokeRect(bx, by, tw, 18);
-        ctx.fillStyle = textStrong;
+        ctx.fillStyle = c.ink;
         ctx.textAlign = 'left';
         ctx.fillText(label, bx + 6, by + 12.5);
         ctx.restore();
       }
     }
   } else {
-    ctx.fillStyle = textSub;
-    ctx.font = '12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = c.muted;
+    setChartFont(ctx, 12, 'body', 500);
     ctx.textAlign = 'center';
     ctx.fillText(
       isOffline ? 'Connect heart strap or Demo mode to plot 5-min battery history' : 'Building 5-minute battery wave...',
@@ -538,8 +510,8 @@ export function drawNeuroReserveWaveCanvas(p: NeuroWaveDrawParams): void {
     );
   }
 
-  ctx.fillStyle = textSub;
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = c.muted;
+  setChartFont(ctx, 10, 'body', 500);
   ctx.textAlign = 'left';
   ctx.fillText('5m ago', left, height - 4);
   ctx.textAlign = 'right';

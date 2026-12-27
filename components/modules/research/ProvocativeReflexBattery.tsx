@@ -7,6 +7,7 @@ import { HeaderStatusReadout } from '../../shared/ModuleTemplatePrimitives';
 import { audioArbiter } from '../../../services/audioArbiter';
 import { sensoryCueEngine } from '../../../services/sensoryCueEngine';
 import { breathSessionBridge } from '../../../services/breathSessionBridge';
+import { useChartColors } from '../../../hooks/useChartColors';
 import { ReflexIntuitiveBento } from '../reflex/ReflexIntuitiveBento';
 import {
   ReflexEmpiricalBento,
@@ -133,6 +134,7 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
   isDarkMode = true
 }) => {
   const { isIntuitive } = useLens();
+  const chart = useChartColors();
   const { focusedModuleId } = useContext(ModuleFocusContext);
   const isHidden = isMinimized && focusedModuleId !== id;
 
@@ -513,21 +515,24 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({
 
   const completedCount = Object.keys(outcomes).length;
   const sub = computeReflexSubPhase(step.id, elapsedSec, running);
-  const accentColor = running
-    ? sub.tone === 'amber'
-      ? isDarkMode
-        ? '#fbbf24'
-        : '#d97706'
-      : isDarkMode
-        ? '#2dd4bf'
-        : '#0d9488'
-    : completedCount > 0
-      ? isDarkMode
-        ? '#2dd4bf'
-        : '#0d9488'
-      : isDarkMode
-        ? '#38bdf8'
-        : '#0284c7';
+  const isAmberFix =
+    sub.tone === 'amber' &&
+    /\b(stop|fix|adjust|strap|noisy|check)\b/i.test(`${sub.headline} ${sub.subline}`);
+  const accentColor = sqiGated
+    ? chart.attention
+    : running
+      ? sub.tone === 'teal'
+        ? chart.heart
+        : sub.tone === 'sky'
+          ? chart.breath
+          : sub.tone === 'amber'
+            ? isAmberFix
+              ? chart.attention
+              : chart.heartSoft
+            : chart.muted
+      : completedCount > 0
+        ? chart.heart
+        : chart.muted;
 
   return (
     <ModuleWrapper

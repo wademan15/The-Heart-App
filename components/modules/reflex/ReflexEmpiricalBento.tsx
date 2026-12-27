@@ -70,7 +70,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
 
   const heading = isDarkMode ? 'text-slate-100' : 'text-slate-900';
   const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const card = isDarkMode ? 'border-slate-800 bg-[#0c1119]' : 'border-slate-200 bg-white';
+  const card = isDarkMode ? 'border-slate-800 heart-bento-card' : 'border-slate-200 bg-white';
   const inner = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
   const btn = isDarkMode
     ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
@@ -97,7 +97,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
             type="button"
             onClick={onExportBattery}
             disabled={Object.keys(outcomes).length === 0}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono border rounded disabled:opacity-40 transition-colors ${btn}`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded disabled:opacity-40 transition-colors ${btn}`}
           >
             <Download className="w-3.5 h-3.5" />
             Export Scorecard
@@ -105,7 +105,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
           <button
             type="button"
             onClick={onResetAll}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono border rounded transition-colors ${btn}`}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border rounded transition-colors ${btn}`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
@@ -140,24 +140,18 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
                     className={`inline-flex items-center gap-1 ${
                       done.status === 'NORMAL'
                         ? isDarkMode
-                          ? 'text-emerald-400'
-                          : 'text-emerald-600'
-                        : done.status === 'BORDERLINE'
-                          ? isDarkMode
-                            ? 'text-amber-400'
-                            : 'text-amber-600'
-                          : isDarkMode
-                            ? 'text-rose-400'
-                            : 'text-rose-600'
+                          ? 'text-teal-400'
+                          : 'text-teal-600'
+                        : isDarkMode
+                          ? 'text-amber-400'
+                          : 'text-amber-600'
                     }`}
                   >
                     <span
                       className={`inline-block w-1.5 h-1.5 rounded-full ${
                         done.status === 'NORMAL'
-                          ? 'bg-emerald-500'
-                          : done.status === 'BORDERLINE'
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500'
+                          ? 'bg-teal-500'
+                          : 'bg-amber-500'
                       }`}
                       aria-hidden="true"
                     />
@@ -179,7 +173,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div
-              className={`text-xs font-mono uppercase tracking-wider ${
+              className={`text-xs uppercase tracking-wider font-medium ${
                 isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
               }`}
             >
@@ -193,7 +187,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
                 type="button"
                 onClick={() => onStartStep(activeIdx)}
                 disabled={!hasLiveSignal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white"
               >
                 <Play className="w-3.5 h-3.5" />
                 {hasLiveSignal ? 'Start Maneuver' : 'No Live Signal'}
@@ -202,7 +196,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
               <button
                 type="button"
                 onClick={onFinishNow}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-amber-600 hover:bg-amber-500 text-white"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-600 hover:bg-amber-500 text-white"
               >
                 <Square className="w-3.5 h-3.5" />
                 Finish &amp; Score Now
@@ -213,7 +207,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
 
         {!hasLiveSignal && (
           <div
-            className={`px-2.5 py-1.5 rounded border text-[11px] font-mono ${
+            className={`px-2.5 py-1.5 rounded border text-[11px] ${
               isDarkMode
                 ? 'border-amber-500/40 bg-amber-950/20 text-amber-300'
                 : 'border-amber-400 bg-amber-50 text-amber-900'
@@ -225,10 +219,10 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
 
         {statusNotice && (
           <div
-            className={`px-2.5 py-1.5 rounded border text-[11px] font-mono ${
+            className={`px-2.5 py-1.5 rounded border text-[11px] ${
               isDarkMode
-                ? 'border-rose-500/40 bg-rose-950/20 text-rose-300'
-                : 'border-rose-400 bg-rose-50 text-rose-800'
+                ? 'border-amber-500/40 bg-amber-950/20 text-amber-300'
+                : 'border-amber-400 bg-amber-50 text-amber-800'
             }`}
           >
             {statusNotice}
@@ -240,9 +234,9 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
         </p>
 
         <div className={`p-3 rounded border ${inner}`}>
-          <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+          <div className="flex items-center justify-between text-xs">
             <span className={`font-semibold ${heading}`}>{phaseCue}</span>
-            <span className={subtle}>
+            <span className={`font-mono tabular-nums ${subtle}`}>
               {elapsedSec.toFixed(1)}s / {step.durationSec}s · Live HR <CalmText>{bpm ? `${bpm.toFixed(0)} bpm` : '--'}</CalmText>
             </span>
           </div>
@@ -253,7 +247,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
 
         {Object.keys(outcomes).length > 0 && (
           <div className={`overflow-x-auto border rounded ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-            <table className="w-full text-xs font-mono tabular-nums">
+            <table className="w-full text-xs tabular-nums">
               <thead
                 className={`text-[11px] uppercase ${
                   isDarkMode ? 'bg-slate-900 text-slate-400' : 'bg-slate-100 text-slate-600'
@@ -273,25 +267,21 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
                   if (!res) return null;
                   return (
                     <tr key={def.id} className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
-                      <td className="py-2 px-3 font-sans font-medium">{res.title}</td>
-                      <td className="py-2 px-3 text-right font-semibold">
+                      <td className="py-2 px-3 font-medium">{res.title}</td>
+                      <td className="py-2 px-3 text-right font-mono font-semibold">
                         {res.value} <span className={subtle}>{res.unit}</span>
                       </td>
-                      <td className={`py-2 px-3 ${subtle}`}>{res.normalRule}</td>
+                      <td className={`py-2 px-3 font-mono ${subtle}`}>{res.normalRule}</td>
                       <td className="py-2 px-3">
                         <span
                           className={`inline-flex items-center gap-1 ${
                             res.status === 'NORMAL'
                               ? isDarkMode
-                                ? 'text-emerald-400'
-                                : 'text-emerald-600'
-                              : res.status === 'BORDERLINE'
-                                ? isDarkMode
-                                  ? 'text-amber-400'
-                                  : 'text-amber-600'
-                                : isDarkMode
-                                  ? 'text-rose-400'
-                                  : 'text-rose-600'
+                                ? 'text-teal-400'
+                                : 'text-teal-600'
+                              : isDarkMode
+                                ? 'text-amber-400'
+                                : 'text-amber-600'
                           }`}
                         >
                           {res.status === 'NORMAL' ? (
@@ -302,7 +292,7 @@ export const ReflexEmpiricalBento: React.FC<ReflexEmpiricalBentoProps> = ({
                           {res.status}
                         </span>
                       </td>
-                      <td className={`py-2 px-3 font-sans text-[11px] ${subtle}`}>{res.detail}</td>
+                      <td className={`py-2 px-3 text-[11px] ${subtle}`}>{res.detail}</td>
                     </tr>
                   );
                 })}

@@ -10,7 +10,6 @@ import {
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import { useChartColors } from '../../../hooks/useChartColors';
-import { useCoarsePointer } from '../../../hooks/useCoarsePointer';
 import { useShownHeartRate } from '../../../hooks/useSettled';
 import {
   buildPulseIntuitiveCoachingLine,
@@ -121,7 +120,6 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
   const bpm = useShownHeartRate(bpmNow) ?? 0;
   const chart = useChartColors();
   const { innerSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
-  const isTouch = useCoarsePointer();
 
   const summary = useCalmReadout(computePulseIntuitiveSummary({
     bpm,
@@ -351,7 +349,7 @@ export const PulseIntuitiveBento: React.FC<PulseIntuitiveBentoProps> = ({
         <div className="flex flex-col gap-3.5 min-w-0">
           <IntuitiveBentoCard
             title="Live Beat-by-Beat Pulse Wave"
-            caption={`${isTouch ? 'Touch' : 'Hover'} anywhere on the wave to inspect individual heartbeats.`}
+            caption="Move along the wave to look at single heartbeats."
             rightHeader={
               <span className={`text-[10px] tabular-nums whitespace-nowrap ${subtleText}`}>
                 {isFrozen ? 'Paused' : `${windowBeats} beats`}

@@ -243,7 +243,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             ariaLabel="Autonomic compass plane view"
             value={viewMode}
             onChange={onSelectViewMode}
-            accent="emerald"
+            accent="cyan"
             isDarkMode={isDarkMode}
             options={[
               { value: 'BERNTSON', label: viewLabels.berntson },
@@ -258,7 +258,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
               onClick={onToggleAudio}
               icon={audioActive ? <Volume2 size={11} /> : <VolumeX size={11} />}
               label={audioActive ? 'Audio On' : 'Audio'}
-              accent="emerald"
+              accent="cyan"
               isDarkMode={isDarkMode}
               title={
                 audioActive
@@ -329,7 +329,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             </span>
             {isSimulating && (
               <span
-                className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase tracking-wider shrink-0 ${
+                className={`px-1.5 py-0.5 rounded border text-[10px] uppercase tracking-wider shrink-0 ${
                   isDarkMode
                     ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                     : 'border-amber-400 bg-amber-50 text-amber-800'
@@ -340,7 +340,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             )}
             {typeof chestRespBpm === 'number' && chestRespBpm >= 3 && chestRespBpm <= 30 && (
               <span
-                className={`px-1.5 py-0.5 rounded border text-[9px] font-mono tabular-nums shrink-0 ${
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums shrink-0 ${
                   isDarkMode
                     ? 'border-slate-700 bg-slate-900/70 text-slate-300'
                     : 'border-slate-300 bg-slate-100 text-slate-700'
@@ -352,24 +352,24 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
           </div>
           <div className={`text-xs mt-0.5 leading-snug break-words ${subtle}`}>{primaryDesc}</div>
           {viewMode === 'CLASSIC' && snap.pending && snap.pending !== st && st !== 'CALIBRATING' && (
-            <div className={`text-[10px] mt-1 font-mono tabular-nums ${muted}`}>
-              Dwell shifting toward {classicText[snap.pending].label} · {Math.round(snap.pendingSecs)}/
-              {POLYVAGAL_DWELL_SECONDS}s
+            <div className={`text-[10px] mt-1 tabular-nums ${muted}`}>
+              Dwell shifting toward {classicText[snap.pending].label} · <span className="font-mono">{Math.round(snap.pendingSecs)}/
+              {POLYVAGAL_DWELL_SECONDS}s</span>
             </div>
           )}
           {viewMode === 'BERNTSON' &&
             snap.bivPending &&
             snap.bivPending !== bivQ &&
             bivQ !== 'CALIBRATING' && (
-              <div className={`text-[10px] mt-1 font-mono tabular-nums ${muted}`}>
-                Dwell shifting toward {berntsonText[snap.bivPending].label} · {Math.round(snap.bivPendingSecs)}/
-                {POLYVAGAL_DWELL_SECONDS}s
+              <div className={`text-[10px] mt-1 tabular-nums ${muted}`}>
+                Dwell shifting toward {berntsonText[snap.bivPending].label} · <span className="font-mono">{Math.round(snap.bivPendingSecs)}/
+                {POLYVAGAL_DWELL_SECONDS}s</span>
               </div>
             )}
           {statusNotice && (
             <div
               role="status"
-              className={`text-[11px] mt-1 font-mono leading-snug break-words ${
+              className={`text-[11px] mt-1 leading-snug break-words ${
                 statusNotice.tone === 'teal'
                   ? isDarkMode
                     ? 'text-teal-300'
@@ -388,9 +388,9 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
       {/* Baseline Capture Progress Bar */}
       {snap.captureProgress !== null && (
         <div className="space-y-1">
-          <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtle}`}>
+          <div className={`flex items-center justify-between text-[10px] ${subtle}`}>
             <span>Resting ln(RMSSD) baseline capture</span>
-            <span>
+            <span className="font-mono tabular-nums">
               {snap.captureSamples} / {POLYVAGAL_CAPTURE_SECONDS}s
             </span>
           </div>
@@ -406,13 +406,13 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
       {/* Warmup Progress Strip */}
       {showWarmupStrip && (
         <div className="space-y-1">
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtle}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtle}`}>
             <span>
               {viewMode === 'BERNTSON'
-                ? 'Calibrating Berntson 2D Plane (waiting for >=24 clean NN beats)…'
+                ? 'Calibrating Berntson 2D Plane (waiting for >=24 clean NN beats)...'
                 : `EMA warmup · ${Math.floor(snap.warmupSecs)}/${POLYVAGAL_WARMUP_SECONDS}s before zone logging`}
             </span>
-            {viewMode === 'CLASSIC' && <span>{quality.classicWarmupPct}%</span>}
+            {viewMode === 'CLASSIC' && <span className="font-mono tabular-nums">{quality.classicWarmupPct}%</span>}
           </div>
           <div className={`h-1 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
             <div
@@ -472,12 +472,13 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
       {/* Primary 60 fps Autonomic Compass Plane */}
       <div
         className={`w-full h-64 sm:h-72 rounded-xl border overflow-hidden cursor-crosshair ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
         }`}
         onPointerMove={onCompassPointerMove}
         onPointerLeave={onCompassPointerLeave}
       >
         <CanvasStage
+          themed
           mode="continuous"
           maxFps={60}
           onDraw={onDrawCompass}
@@ -494,10 +495,10 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
       {/* Compact 60 fps 3-Min Autonomic Balance Trajectory */}
       <div
         className={`rounded-xl border px-2.5 py-2 flex flex-col gap-1 ${
-          isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          isDarkMode ? 'heart-bento-card border-slate-800/80' : 'heart-bento-card border-slate-200'
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
           <span className={subtle}>
             {viewMode === 'BERNTSON'
               ? 'Parasympathetic vs Sympathetic Trajectory · last 3 min'
@@ -513,6 +514,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
           onPointerLeave={onTimelinePointerLeave}
         >
           <CanvasStage
+            themed
             mode="continuous"
             maxFps={60}
             onDraw={onDrawTimeline}
@@ -592,7 +594,7 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             (guardrails.zScorePriorityActive ||
               guardrails.rsaInLfContaminated ||
               guardrails.lowBurdenEctopyAlert) && (
-              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+              <div className="flex flex-wrap items-center gap-2 text-[10px]">
                 {guardrails.zScorePriorityActive && guardrails.personalDeltaZRmssd !== null && (
                   <span
                     className={`px-2 py-0.5 rounded border leading-snug break-words ${
@@ -601,8 +603,8 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
                         : 'border-cyan-400 bg-cyan-50 text-cyan-800'
                     }`}
                   >
-                    Personal Baseline dZ: {guardrails.personalDeltaZRmssd >= 0 ? '+' : ''}
-                    {guardrails.personalDeltaZRmssd.toFixed(2)} SD
+                    Personal Baseline dZ: <span className="font-mono tabular-nums">{guardrails.personalDeltaZRmssd >= 0 ? '+' : ''}
+                    {guardrails.personalDeltaZRmssd.toFixed(2)} SD</span>
                   </span>
                 )}
                 {guardrails.rsaInLfContaminated && (
@@ -620,8 +622,8 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
                   <span
                     className={`px-2 py-0.5 rounded border leading-snug break-words ${
                       isDarkMode
-                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                        : 'border-rose-400 bg-rose-50 text-rose-800'
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                        : 'border-amber-400 bg-amber-50 text-amber-800'
                     }`}
                   >
                     Low-burden ectopy detected (repaired beats guarded)
@@ -717,8 +719,8 @@ export const CompassEmpiricalBento: React.FC<CompassEmpiricalBentoProps> = ({
             {linkedPacer ? (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="font-semibold text-teal-700 dark:text-teal-400">Linked · Unified Breath Pacer</span>
-                <span className="font-mono text-[11px] tabular-nums">
-                  {linkedPacer.rateBpm.toFixed(1)}/m · {linkedPacer.phaseLabel}
+                <span className="text-[11px]">
+                  <span className="font-mono tabular-nums">{linkedPacer.rateBpm.toFixed(1)}/m</span> · {linkedPacer.phaseLabel}
                 </span>
               </div>
             ) : (
