@@ -13,6 +13,7 @@ export const VOICE_LRU_CAPACITY = 80;
 export const VOICE_LOAD_TIMEOUT_MS = 1500;
 export const NUMBER_JOIN_GAP_SEC = 0.04;
 export const SENTENCE_GAP_SEC = 0.22;
+export const STOP_FADE_SEC = 0.12;
 
 export interface VoicePlayOptions {
   volume?: number;
@@ -398,7 +399,32 @@ export class VoicePlayerService {
     }
   }
 
+  /** Stopping mid-word fades the voice out quickly, so it never cuts off with a click. */
+  private fadeOutRun(run: ActiveRun): boolean {
+    const { gain, sources } = run;
+    const ctx = this.ctx;
+    if (!gain || !ctx || ctx.state !== 'running' || sources.length === 0) return false;
+    const now = ctx.currentTime;
+    const end = now + STOP_FADE_SEC;
+    try {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, end);
+      for (const src of sources) {
+        src.onended = null;
+        src.stop(end);
+      }
+      setTimeout(() => gain.disconnect(), STOP_FADE_SEC * 1000 + 100);
+    } catch {
+      return false;
+    }
+    run.sources = [];
+    run.gain = null;
+    return true;
+  }
+
   private cleanupRunNodes(run: ActiveRun): void {
+    if (this.fadeOutRun(run)) return;
     for (const src of run.sources) {
       src.onended = null;
       try {

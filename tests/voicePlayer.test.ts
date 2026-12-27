@@ -9,6 +9,7 @@ import {
 import {
   NUMBER_JOIN_GAP_SEC,
   SENTENCE_GAP_SEC,
+  STOP_FADE_SEC,
   VoicePlayerService
 } from '../services/voicePlayer.ts';
 
@@ -32,8 +33,13 @@ class FakeAudioBuffer {
 class FakeGainNode {
   gain = {
     value: 1,
+    ramps: [] as [number, number][],
+    cancelScheduledValues: () => {},
     setValueAtTime: (v: number) => {
       this.gain.value = v;
+    },
+    linearRampToValueAtTime: (v: number, at: number) => {
+      this.gain.ramps.push([v, at]);
     }
   };
   connect() {}
@@ -69,7 +75,14 @@ class FakeBufferSource {
     this.onStartCb(rec);
   }
 
-  stop() {
+  stoppedAt: number | undefined;
+
+  get ramps() {
+    return this.gainNode?.gain.ramps ?? [];
+  }
+
+  stop(when?: number) {
+    this.stoppedAt = when;
     if (this.record) this.record.stopped = true;
   }
 
@@ -279,6 +292,9 @@ test('onEnd fires exactly once when stopped mid-playback', async () => {
   assert.equal(ends, 1, 'stop() fires onEnd once');
   assert.equal(player.isPlaying(), false);
   assert.equal(ctx.started[0].stopped, true);
+  const fadeEnd = ctx.currentTime + STOP_FADE_SEC;
+  assert.deepEqual(ctx.started[0].source.ramps, [[0, fadeEnd]], 'the voice fades out instead of cutting off');
+  assert.equal(ctx.started[0].source.stoppedAt, fadeEnd);
 
   // Late source onended or second stop must never double-fire onEnd
   ctx.started[0].source.finishNaturally();

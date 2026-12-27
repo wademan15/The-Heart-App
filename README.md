@@ -65,4 +65,5 @@ In your browser, on your device. There is no account and no server. The app cont
 
 - Nature sounds: [sources and licenses](public/audio/soundscapes/LICENSES.md)
 - Instrument samples: [sources and licenses](public/audio/instruments/LICENSES.md)
+- Spoken guide voices: [how they were made](public/audio/voices/LICENSES.md)
 - Fonts, SIL Open Font License: [families and license](public/fonts/LICENSES.md)
