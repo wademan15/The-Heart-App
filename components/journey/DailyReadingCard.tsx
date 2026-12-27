@@ -40,14 +40,14 @@ const STATE_TEXT: Record<RangeState, string> = {
   below: 'Below your normal'
 };
 
-const STOP_TEXT: Record<ReadingStop, string> = {
+export const STOP_TEXT: Record<ReadingStop, string> = {
   signal_lost: 'The signal dropped, so this reading was not saved. Check the sensor and start again.',
   paced: 'A guided breath started, so this reading was not saved. The daily reading uses your natural breath.',
   unclear: 'Too many beats were unclear, so this reading was not saved. Settle the sensor and start again.',
   storage: 'This browser would not store the reading. Free some space or leave private browsing, then start again.'
 };
 
-const fmtClock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+export const fmtClock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
 function skyLine(c: CosmicContext, isIntuitive: boolean): string {
   const parts: string[] = [];

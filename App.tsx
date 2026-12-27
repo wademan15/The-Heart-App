@@ -72,13 +72,13 @@ import {
   type PracticeContextTag,
   type SessionDurationSec
 } from './services/calmSessionJournal';
-import { getPersonalResonanceProfile } from './services/resonanceProfileStore';
 import {
   countsForProgram,
   programConfig,
   programStep,
   trainingProgram
 } from './services/trainingProgram';
+import { getPersonalPace } from './services/todaySuggestion';
 import {
   DEFAULT_OPENING,
   DEFAULT_TIPS,
@@ -2650,19 +2650,7 @@ export const App: React.FC = () => {
       }
       const step = programStep(trainingProgram.getState().done.length);
       if (!step) return;
-      const profile = getPersonalResonanceProfile();
-      let personalRate: number | null = profile?.rateBpm ?? null;
-      if (personalRate === null) {
-          try {
-              const opt = computeOptimalResonance(loadCoherenceSessions());
-              if (opt.hasEnoughData && opt.recommendedCadenceBpm > 0) {
-                  personalRate = opt.recommendedCadenceBpm;
-              }
-          } catch {
-              // Ignore coherenceMemory read errors
-          }
-      }
-      const cfg = programConfig(step, personalRate);
+      const cfg = programConfig(step, getPersonalPace());
       const cyc = cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut;
       const rateBpm = cyc > 0 ? Number((60 / cyc).toFixed(1)) : 6.0;
       const nowMs = Date.now();
@@ -3320,6 +3308,8 @@ export const App: React.FC = () => {
             palmHapticsEnabled={palmHapticsEnabled}
             onTogglePalmHaptics={() => palmHaptics.setEnabled(!palmHapticsEnabled)}
             onExportSessionPng={handleExportSessionPng}
+            onStartProgramSession={startProgramSession}
+            onOpenSweetSpot={() => setShowSweetSpotWizard(true)}
             framelessHome={footerTab === 'home' && focusedModuleId !== 'holistic_dashboard'}
             {...commonProps}
           />
