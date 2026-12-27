@@ -1,17 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RotateCcw, Trash2 } from 'lucide-react';
+import { Activity, Download, FileText, RotateCcw, Trash2 } from 'lucide-react';
 import { recordingVault, type StoredRecording } from '../../services/recordingVault';
 import { formatLength } from '../../utils/formatLength';
+import type { ScienceLens } from '../shared/DualLensCard';
 
 interface RecordingsCardProps {
   onReplay: (rec: StoredRecording) => Promise<void>;
+  onSaveReport: (rec: StoredRecording) => Promise<void>;
+  onSaveEdf: (rec: StoredRecording) => Promise<void>;
   onSaveFile: (rec: StoredRecording) => Promise<void>;
+  globalLens: ScienceLens;
   isReplaying: boolean;
   cardCls: string;
   titleCls: string;
   mutedCls: string;
   buttonCls: string;
 }
+
+type BusyAction = 'replay' | 'report' | 'edf' | 'file';
 
 function formatSize(bytes: number): string {
   const mb = bytes / 1_000_000;
@@ -29,7 +35,10 @@ const whenFormat = new Intl.DateTimeFormat(undefined, {
 /** Every raw recording kept on this device, newest first. Hidden until there is one. */
 export const RecordingsCard: React.FC<RecordingsCardProps> = ({
   onReplay,
+  onSaveReport,
+  onSaveEdf,
   onSaveFile,
+  globalLens,
   isReplaying,
   cardCls,
   titleCls,
@@ -38,7 +47,7 @@ export const RecordingsCard: React.FC<RecordingsCardProps> = ({
 }) => {
   const [recordings, setRecordings] = useState<StoredRecording[]>([]);
   const [isPersistent, setIsPersistent] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ id: string; action: BusyAction } | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -60,14 +69,16 @@ export const RecordingsCard: React.FC<RecordingsCardProps> = ({
 
   if (recordings.length === 0) return null;
 
-  const run = async (rec: StoredRecording, action: (rec: StoredRecording) => Promise<void>) => {
-    setBusyId(rec.id);
+  const run = async (rec: StoredRecording, action: BusyAction, fn: (rec: StoredRecording) => Promise<void>) => {
+    setBusy({ id: rec.id, action });
     try {
-      await action(rec);
+      await fn(rec);
     } finally {
-      setBusyId(null);
+      setBusy(null);
     }
   };
+
+  const edfLabel = globalLens === 'INTUITIVE' ? 'Save for ECG apps' : 'Save EDF+';
 
   return (
     <div className={`rounded-2xl border p-4 space-y-1 ${cardCls}`}>
@@ -83,11 +94,13 @@ export const RecordingsCard: React.FC<RecordingsCardProps> = ({
         {recordings.map(rec => {
           const isRunning = rec.state === 'running';
           const from = rec.source === 'SIMULATOR' ? 'Demo heart' : rec.deviceName;
+          const hasEcg = rec.summary.ecgSamples > 0;
+          const isActionBusy = (action: BusyAction) => busy?.id === rec.id && busy.action === action;
           const facts = [
             formatLength(rec.durationMs),
             from,
             `${rec.summary.rrBeats} beats`,
-            rec.summary.ecgSamples > 0 ? 'heart trace' : null,
+            hasEcg ? 'heart trace' : null,
             formatSize(rec.bytes)
           ].filter(Boolean);
           return (
@@ -107,25 +120,47 @@ export const RecordingsCard: React.FC<RecordingsCardProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={busyId !== null || isReplaying}
-                    onClick={() => void run(rec, onReplay)}
+                    disabled={busy !== null || isReplaying}
+                    onClick={() => void run(rec, 'replay', onReplay)}
                     className={buttonCls}
                   >
                     <RotateCcw size={13} aria-hidden="true" />
-                    <span>{busyId === rec.id ? 'Opening' : 'Replay'}</span>
+                    <span>{isActionBusy('replay') ? 'Opening' : 'Replay'}</span>
                   </button>
+                  {hasEcg && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void run(rec, 'report', onSaveReport)}
+                        className={buttonCls}
+                      >
+                        <FileText size={13} aria-hidden="true" />
+                        <span>{isActionBusy('report') ? 'Saving' : 'Save report'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void run(rec, 'edf', onSaveEdf)}
+                        className={buttonCls}
+                      >
+                        <Activity size={13} aria-hidden="true" />
+                        <span>{isActionBusy('edf') ? 'Saving' : edfLabel}</span>
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
-                    disabled={busyId !== null}
-                    onClick={() => void run(rec, onSaveFile)}
+                    disabled={busy !== null}
+                    onClick={() => void run(rec, 'file', onSaveFile)}
                     className={buttonCls}
                   >
                     <Download size={13} aria-hidden="true" />
-                    <span>Save file</span>
+                    <span>{isActionBusy('file') ? 'Saving' : 'Save file'}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={busyId !== null}
+                    disabled={busy !== null}
                     onClick={() => {
                       if (deleteId !== rec.id) {
                         setDeleteId(rec.id);

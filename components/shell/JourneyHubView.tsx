@@ -60,6 +60,8 @@ interface JourneyHubViewProps {
   onToggleReplay: () => void;
   onLoadRecordingFile: (file: File) => void;
   onReplayRecording: (rec: StoredRecording) => Promise<void>;
+  onSaveRecordingReport: (rec: StoredRecording) => Promise<void>;
+  onSaveRecordingEdf: (rec: StoredRecording) => Promise<void>;
   onSaveRecordingFile: (rec: StoredRecording) => Promise<void>;
   globalLens: ScienceLens;
   primaryColor: string;
@@ -84,6 +86,8 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
   onToggleReplay,
   onLoadRecordingFile,
   onReplayRecording,
+  onSaveRecordingReport,
+  onSaveRecordingEdf,
   onSaveRecordingFile,
   globalLens,
   primaryColor,
@@ -304,7 +308,10 @@ export const JourneyHubView: React.FC<JourneyHubViewProps> = ({
 
           <RecordingsCard
             onReplay={onReplayRecording}
+            onSaveReport={onSaveRecordingReport}
+            onSaveEdf={onSaveRecordingEdf}
             onSaveFile={onSaveRecordingFile}
+            globalLens={globalLens}
             isReplaying={isReplaying}
             cardCls={cardCls}
             titleCls={titleCls}
