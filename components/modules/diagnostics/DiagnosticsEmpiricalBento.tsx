@@ -359,14 +359,14 @@ export const DiagnosticsEmpiricalBento: React.FC<DiagnosticsEmpiricalBentoProps>
         <div className="space-y-1">
           <div className={`flex h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
             <div style={{ width: `${spectrumSummary.vlfPct}%` }} className="bg-slate-400" title="VLF 0.003-0.04 Hz" />
-            <div style={{ width: `${spectrumSummary.lfPct}%` }} className="bg-amber-400" title="LF 0.04-0.15 Hz" />
-            <div style={{ width: `${spectrumSummary.hfPct}%` }} className="bg-cyan-400" title="HF 0.15-0.40 Hz" />
+            <div style={{ width: `${spectrumSummary.lfPct}%` }} className={isDarkMode ? 'bg-teal-400' : 'bg-teal-600'} title="LF 0.04-0.15 Hz" />
+            <div style={{ width: `${spectrumSummary.hfPct}%` }} className={isDarkMode ? 'bg-sky-400' : 'bg-sky-600'} title="HF 0.15-0.40 Hz" />
           </div>
           <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono tabular-nums">
               <span>VLF {spectrumSummary.vlfPct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>LF {spectrumSummary.lfPct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>HF {spectrumSummary.hfPct.toFixed(0)}%</span>
+              <span className={isDarkMode ? 'text-teal-400' : 'text-teal-700'}>LF {spectrumSummary.lfPct.toFixed(0)}%</span>
+              <span className={isDarkMode ? 'text-sky-400' : 'text-sky-700'}>HF {spectrumSummary.hfPct.toFixed(0)}%</span>
             </div>
             <span>
               {isSimulating ? 'Simulated Spectrum · MODEL' : 'Hardware RR Spectrum · MEASURED'}

@@ -582,15 +582,15 @@ export const DiagnosticsIntuitiveBento: React.FC<DiagnosticsIntuitiveBentoProps>
               <div className="flex flex-col gap-1.5 pt-0.5">
                 <div className={`flex h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                   <div style={{ width: `${spectrumSummary.vlfPct}%` }} className="bg-slate-400" />
-                  <div style={{ width: `${spectrumSummary.lfPct}%` }} className="bg-amber-400" />
-                  <div style={{ width: `${spectrumSummary.hfPct}%` }} className="bg-cyan-400" />
+                  <div style={{ width: `${spectrumSummary.lfPct}%` }} className={isDarkMode ? 'bg-teal-400' : 'bg-teal-600'} />
+                  <div style={{ width: `${spectrumSummary.hfPct}%` }} className={isDarkMode ? 'bg-sky-400' : 'bg-sky-600'} />
                 </div>
                 <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${subtleText}`}>
                   <span>Slow Drift {spectrumSummary.vlfPct.toFixed(0)}%</span>
-                  <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+                  <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>
                     10s Wave {spectrumSummary.lfPct.toFixed(0)}%
                   </span>
-                  <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
+                  <span className={isDarkMode ? 'text-sky-300' : 'text-sky-700'}>
                     Breath {spectrumSummary.hfPct.toFixed(0)}%
                   </span>
                 </div>
