@@ -100,11 +100,12 @@ function widthAt(way: number, at: number): number {
 }
 /** Closed, the heart is seen straight from the front, as it sits in the chest: its groove slants, its tip points left. */
 const FRONT: Point = [-42, -372, 42];
-const FRONT_LOOK: Point = [-3, 0, 33];
+const FRONT_LOOK: Point = [-3, 6, 40];
 /** Open, from the front left, where the mitral valve (lub) and the opened aortic root (dub) are both in plain sight. */
 const CAMERA: Point = [94, -262, 199];
 const LOOK_AT: Point = [2, -2, 6];
-const TO_VIEWER = v3(CAMERA).sub(v3(LOOK_AT)).normalize();
+/** The way the cut faces. */
+const CUT_FACES = v3([0.07294, -0.78647, 0.61331]);
 
 async function loadPart(name: 'cut' | 'whole', maxTexture: number) {
   const url = (file: string) => resolvePublicAssetUrl(`heart/${file}`);
@@ -200,6 +201,11 @@ export class OpenHeart {
   private readonly run = WAYS.map(() => ({ gone: 0, flow: 0 }));
   private readonly streams: THREE.Mesh;
   private lastMs: number | null = null;
+  /** How far the person has turned the heart by hand, in radians: around its upright line, and toward or away. */
+  readonly turned = { yaw: 0, pitch: 0 };
+  private readonly toViewer = new THREE.Vector3(0, -1, 0);
+  /** How squarely the opening faces the viewer, 0 from behind. */
+  private facing = 1;
   private width = 0;
   private height = 0;
   private disposed = false;
@@ -573,7 +579,7 @@ export class OpenHeart {
   private view(way: number, at: number, axis: 3 | 6): number {
     const i = Math.floor(Math.min(at, 0.9999) * WAY_STEPS) * 9 + axis;
     const w = this.ways[way];
-    return w[i] * TO_VIEWER.x + w[i + 1] * TO_VIEWER.y + w[i + 2] * TO_VIEWER.z;
+    return w[i] * this.toViewer.x + w[i + 1] * this.toViewer.y + w[i + 2] * this.toViewer.z;
   }
 
   /** Draws each stream where it winds now, bright where a wave of blood is passing. */
@@ -706,6 +712,10 @@ export class OpenHeart {
       this.renderer.setSize(width, height, false);
       this.bloom.setSize(width, height, 1);
     }
+    this.heart.position.z = -3 * frame.breath;
+    this.placeCamera(width / height, frame);
+    // The opening is a window in the front wall: turned away from it, the heart is seen whole
+    const open = frame.open * this.facing;
     const phase = valveDoors(frame.ms);
     const motion = heartMotion(frame.ms);
     const u = this.u;
@@ -718,15 +728,15 @@ export class OpenHeart {
     u.uT.value = frame.t;
     u.uG.value = frame.gold;
     u.uW.value = frame.wave;
-    u.uOpen.value = frame.open;
+    u.uOpen.value = open;
     this.chest.uniforms.uA.value = width / height;
     this.chest.uniforms.uB.value = frame.breath;
-    if (this.whole) this.whole.visible = frame.open < 0.999;
-    this.inside.visible = this.ready && frame.open > 0.001;
+    if (this.whole) this.whole.visible = open < 0.999;
+    this.inside.visible = this.ready && open > 0.001;
 
     // A valve lights up softly as it shuts, never brighter than the flesh around it
     const shut = (d: number) => (d < 0 ? 0 : (d / 70) * Math.exp(1 - d / 70));
-    const show = 0.3 + 0.7 * frame.open;
+    const show = 0.3 + 0.7 * open;
     this.inletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - 10) * show;
     this.outletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - (AC - 18)) * show;
 
@@ -738,8 +748,6 @@ export class OpenHeart {
       this.moveBlood(this.lastMs === null || frame.ms < this.lastMs ? 16 : frame.ms - this.lastMs, phase.inlet, phase.outlet);
     }
     this.lastMs = frame.ms;
-    this.heart.position.z = -3 * frame.breath;
-    this.placeCamera(width / height, frame);
     this.bloom.render(this.scene, this.camera);
   }
 
@@ -748,10 +756,19 @@ export class OpenHeart {
     const { camera } = this;
     const turn = frame.open * frame.open * (3 - 2 * frame.open);
     const target = this.key.target.position.set(...FRONT_LOOK).lerp(right.set(...LOOK_AT), turn);
-    toCamera.set(...FRONT).lerp(right.set(...CAMERA), turn).sub(target).applyAxisAngle(camera.up, Math.sin(frame.t * 0.22) * 0.05);
+    toCamera.set(...FRONT).lerp(right.set(...CAMERA), turn).sub(target).applyAxisAngle(camera.up, Math.sin(frame.t * 0.22) * 0.05 - this.turned.yaw);
+    // Looking from above or below stops short of the pole, where up would flip
+    const flat = Math.hypot(toCamera.x, toCamera.y);
+    const height = Math.atan2(toCamera.z, flat);
+    const tilt = THREE.MathUtils.clamp(height + this.turned.pitch, -1.35, 1.35) - height;
+    toCamera.applyAxisAngle(right.set(toCamera.y, -toCamera.x, 0).divideScalar(flat), tilt);
+    this.toViewer.copy(toCamera).normalize();
+    this.facing = THREE.MathUtils.smoothstep(this.toViewer.dot(CUT_FACES), 0.3, 0.66);
+    // Seen whole again from behind, it needs the room that the closed heart needs
+    target.set(...FRONT_LOOK).lerp(right.set(...LOOK_AT), turn * this.facing);
     const open = Math.min(aspect < 1.15 ? 1.15 / aspect : 1, 1.7) * (frame.low > 0 ? 0.96 : 0.88);
-    const closed = Math.max(frame.low > 0 ? 1.42 : 1.3, 1.03 / aspect);
-    const farther = closed + (open - closed) * turn;
+    const closed = Math.max(frame.low > 0 ? 1.5 : 1.38, 1.03 / aspect);
+    const farther = closed + (open - closed) * turn * this.facing;
     camera.aspect = aspect;
     camera.position.copy(target).addScaledVector(toCamera, farther);
     camera.lookAt(target);
@@ -772,10 +789,10 @@ export class OpenHeart {
     this.heart.updateMatrixWorld();
   }
 
-  /** Where a valve sits in the picture, 0..1 from the top left. */
-  spot(name: ValveName): [number, number] {
+  /** Where a valve sits in the picture, 0..1 from the top left, and how plainly it is in sight. */
+  spot(name: ValveName): [number, number, number] {
     const at = v3(VALVE_RINGS[name].c).applyMatrix4(this.heart.matrixWorld).project(this.camera);
-    return [at.x * 0.5 + 0.5, 0.5 - at.y * 0.5];
+    return [at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, this.facing * this.facing];
   }
 
   dispose(): void {

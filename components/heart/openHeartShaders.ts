@@ -84,9 +84,6 @@ export const TISSUE_LIGHT_GLSL = `
 /** Gold spreading from the middle, and the front wall turning to glass along the plane the heart is cut on. */
 export const OPENING_GLSL = `
 #include <emissivemap_fragment>
-diffuseColor.a*=1.-smoothstep(34.,62.,abs(vP.x+2.))*smoothstep(16.,26.,vP.z)*smoothstep(12.,26.,vP.y+vP.z*.25-6.)-0.;
-diffuseColor.a*=1.-smoothstep(98.,122.,vP.z);
-diffuseColor.a*=1.-smoothstep(-34.,-58.,vP.z)*smoothstep(-38.,-43.,vP.x);
 {
   float dl=length(vP-vec3(2.,2.,6.));
   float g=smoothstep(uW*150.,uW*150.-55.,dl)*uG;
