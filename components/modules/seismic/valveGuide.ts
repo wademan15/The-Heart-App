@@ -1,5 +1,7 @@
 import type { SeismicOperationalState } from '../../../services/seismicDsp.ts';
+import { closingLine } from '../../../services/sessionVoice.ts';
 import { QUIET_FROM } from '../../../services/valvePlayhead.ts';
+import { clipIdsFor } from '../../../services/voiceCatalog.ts';
 
 export interface ValveGuideInput {
   opState: SeismicOperationalState;
@@ -36,7 +38,7 @@ export function valveGuide(o: ValveGuideInput): string {
       if (o.sinceStartSec !== undefined && o.sinceStartSec < 25) return 'It’s clearing. Stay still.';
       return 'Your taps are faint. Lean back and let a long breath out.';
   }
-  if (o.sinceGoalSec === null ? o.atGoal : o.sinceGoalSec < 9) return 'That’s it. You reached your goal.';
+  if (o.sinceGoalSec === null ? o.atGoal : o.sinceGoalSec < 9) return GOAL_LINE;
   if (o.stillness < 45) return o.quietSec > 3 ? 'Static again. Soften, and it comes back.' : 'That static is you moving. Let it settle.';
   if (o.open < QUIET_FROM) return 'It’s clearing. Stay still.';
   if (o.simple && o.quietSec >= 9) return '';
@@ -45,9 +47,29 @@ export function valveGuide(o: ValveGuideInput): string {
   if (o.firstVisit) {
     if (o.quietSec < 15) return 'Lub: the way in shuts.';
     if (o.quietSec < 23) return 'Dub: the way out shuts.';
-    if (o.quietSec >= 36 && o.quietSec < 46) return 'That rush between them is your blood.';
+    if (o.quietSec >= 36 && o.quietSec < 46) return 'Between the two, blood leaves your heart.';
   }
   return 'Nothing to do. Just listen.';
+}
+
+const GOAL_LINE = 'That’s it. You reached your goal.';
+
+/** Lines recorded in all five voices that say the same as a sentence not recorded yet. */
+const SAID_AS: Readonly<Record<string, string>> = {
+  'Finding your heartbeat.': 'Relax, and keep still.',
+  'That static is you moving. Let it settle.': 'Relax, and keep still.',
+  'Static again. Soften, and it comes back.': 'Ease your shoulders and let the exhale take its time.',
+  'Your taps are faint. Lean back and let a long breath out.': 'Ease your shoulders and let the exhale take its time.',
+  'The strap lost its grip. Press it flat on your skin.': 'Check that the sensor sits snug on your skin.',
+  'There it is. Your heart.': 'Stay right there.'
+};
+
+/** What the voice says for a sentence: the sentence itself once it is recorded. Null leaves them with the heart. */
+export function valveVoice(sentence: string, goalSec: number): string | null {
+  const exact = sentence.replace(/’/g, "'");
+  if (exact && clipIdsFor(exact)) return exact;
+  const said = sentence === GOAL_LINE ? closingLine({ durationSec: goalSec, highSec: null }) : SAID_AS[sentence];
+  return said && clipIdsFor(said) ? said : null;
 }
 
 /** What is happening inside at a moment of the beat, for the strip under the heart. */

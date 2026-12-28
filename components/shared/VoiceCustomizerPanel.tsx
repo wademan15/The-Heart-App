@@ -199,8 +199,8 @@ export const VoicePicker: React.FC<{ isDarkMode: boolean }> = ({ isDarkMode }) =
         </div>
       </div>
 
-      {/* Offline Download for Selected Voice */}
-      <div className={`pt-2 border-t space-y-1.5 ${borderCls}`}>
+      {/* Offline Download for Selected Voice. The private copy carries only a few of the clips */}
+      {import.meta.env.VITE_DIAL_IN !== '1' && <div className={`pt-2 border-t space-y-1.5 ${borderCls}`}>
         <button
           type="button"
           onClick={handleSaveOffline}
@@ -259,7 +259,7 @@ export const VoicePicker: React.FC<{ isDarkMode: boolean }> = ({ isDarkMode }) =
             />
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

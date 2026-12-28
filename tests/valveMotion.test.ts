@@ -27,7 +27,9 @@ import {
 import { ValveSession } from '../services/valveSession.ts';
 import { splitByGap, valveErrors } from '../services/valveStats.ts';
 import { heartMotion } from '../services/heartMotion.ts';
-import { insideNow, spokenTime, valveGuide } from '../components/modules/seismic/valveGuide.ts';
+import { existsSync } from 'node:fs';
+import { VOICES, clipIdsFor } from '../services/voiceCatalog.ts';
+import { insideNow, spokenTime, valveGuide, valveVoice } from '../components/modules/seismic/valveGuide.ts';
 import { distilledView } from '../services/distilledView.ts';
 import { withSeed } from './helpers/seededRandom.ts';
 
@@ -225,6 +227,21 @@ test('Quiet time adds up: a visit is worth its last total, from 30 seconds on', 
   assert.ok(view.goal !== null && view.goal > 80 && view.goal <= 100, `goal ${view.goal}`);
   assert.match(view.steps[4].detail, /Five still minutes/);
   assert.equal(viewJourney(spec, [visit(0, 60), visit(1, 80), visit(2, 100), visit(3, 300)]).steps[4].done, true);
+});
+
+test('The voice only says lines recorded in every voice, and leaves the rest to the heart', () => {
+  const lines = ['Finding your heartbeat.', 'That static is you moving. Let it settle.', 'Static again. Soften, and it comes back.', 'There it is. Your heart.', 'That’s it. You reached your goal.'];
+  for (const line of lines) {
+    const said = valveVoice(line, 60);
+    assert.ok(said, `silent: ${line}`);
+    const ids = clipIdsFor(said);
+    assert.ok(ids, said);
+    for (const voice of VOICES)
+      for (const id of ids) assert.ok(existsSync(new URL(`../public/audio/voices/${voice.id}/${id}.mp3`, import.meta.url)), `${voice.id} ${said}`);
+  }
+  assert.equal(valveVoice('That’s it. You reached your goal.', 60), 'That is 1 minute.');
+  assert.equal(valveVoice('Nothing to do. Just listen.', 60), null);
+  assert.equal(valveVoice('', 60), null);
 });
 
 test('The guide speaks plainly in every state and never scolds', () => {

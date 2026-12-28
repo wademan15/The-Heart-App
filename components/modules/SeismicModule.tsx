@@ -13,6 +13,7 @@ import { ValveIntuitive } from './seismic/ValveIntuitive';
 import { ValveEmpirical } from './seismic/ValveEmpirical';
 import { mmss, type SteadyBeat } from './seismic/valveCanvas';
 import { valveGuide } from './seismic/valveGuide';
+import { useValveVoice } from './seismic/useValveVoice';
 import type { ValveModel } from './seismic/valveModel';
 import type { ValveView } from './seismic/ValveHeartStage';
 import { SpectrumFluid, glide, traceMonotoneSpline, traceMonotoneSplineReverse } from '../../services/superfluidSpectrum';
@@ -950,6 +951,18 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     setWantsSound(!wantsSound);
     if (valveSession.begun && listening === wantsSound) handleListen();
   };
+  const sentence = valveGuide({
+    opState,
+    open: visit.open,
+    stillness: effectiveSnap.stillness,
+    quietSec: visit.quietSec,
+    atGoal,
+    simple: distilled,
+    sinceStartSec: (nowWallMs - valveSession.startedAt) / 1000,
+    sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
+    firstVisit: kept.every(b => b.at === valveSession.startedAt)
+  });
+  useValveVoice(sentence, goalSec, valveSession.begun && soundOn && !isHidden && isPowered);
   const model: ValveModel = {
     isDarkMode,
     isHidden,
@@ -959,17 +972,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     ...visit,
     goalSec,
     atGoal,
-    sentence: valveGuide({
-      opState,
-      open: visit.open,
-      stillness: effectiveSnap.stillness,
-      quietSec: visit.quietSec,
-      atGoal,
-      simple: distilled,
-      sinceStartSec: (nowWallMs - valveSession.startedAt) / 1000,
-      sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
-      firstVisit: kept.every(b => b.at === valveSession.startedAt)
-    }),
+    sentence,
     beat: beatRef,
     view: viewRef,
     kept,

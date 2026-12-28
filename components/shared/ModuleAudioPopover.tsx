@@ -19,7 +19,7 @@ import { heartbeatAudioEngine, type HeartbeatSoundConfig } from '../../services/
 import { useMasterMute } from '../../hooks/useSettled';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { SoundStudioPopover, useSoundStudioState } from './SoundStudioPopover';
-import { VoiceCustomizerPanel } from './VoiceCustomizerPanel';
+import { VoiceCustomizerPanel, VoicePicker } from './VoiceCustomizerPanel';
 import type { ScienceLens } from './DualLensCard';
 
 interface BaseProps {
@@ -45,7 +45,7 @@ interface ModuleModeProps extends BaseProps {
   tuningSummary?: string;
   /** Compact 40x40 icon-only trigger button (used in the mobile suite title row). */
   iconOnlyButton?: boolean;
-  /** Only what this instrument needs: its sound on or off, and how loud. */
+  /** Only what this instrument needs: its sound on or off, the voice on or off, which voice, and how loud. */
   simple?: boolean;
 }
 
@@ -82,7 +82,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
   const [showFullStudio, setShowFullStudio] = useState(props.mode === 'sound_studio');
   const [showVoicePanel, setShowVoicePanel] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const panelHeight = props.mode === 'module' && props.simple ? 180 : 460;
+  const panelHeight = props.mode === 'module' && props.simple ? (showVoicePanel ? 680 : 264) : 460;
   const anchorRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const moduleDialogFocusRef = useDialogFocus<HTMLDivElement>();
@@ -133,6 +133,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
   }, [open]);
 
   const isStudioMode = props.mode === 'sound_studio';
+  const voiceOn = cueCfg.voiceEnabled && (props.mode !== 'module' || !props.simple || (props.isAudioPlaying && !masterMuted));
   const isPlaying = isStudioMode ? soundState.active && !masterMuted : props.isAudioPlaying && !masterMuted;
 
   const activeBorderCls = masterMuted
@@ -381,21 +382,22 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     )}
                   </div>
 
-                  {!props.simple && (
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className={props.simple ? '' : 'grid grid-cols-2 gap-1.5'}>
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !cueCfg.voiceEnabled;
+                        const next = !voiceOn;
                         sensoryCueEngine.updateConfig({ voiceEnabled: next });
                         if (next) {
                           if (masterMuted) setMasterMuted(false);
+                          // The guide is heard with the sound, so asking for it turns the sound on as well
+                          if (props.simple && !props.isAudioPlaying) props.onToggleAudio();
                           sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
                         }
                       }}
-                      aria-pressed={cueCfg.voiceEnabled && !masterMuted}
-                      className={`h-8 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 ${
-                        cueCfg.voiceEnabled && !masterMuted
+                      aria-pressed={voiceOn && !masterMuted}
+                      className={`${props.simple ? 'w-full h-9' : 'h-8'} px-2 rounded-lg border text-[11px] font-medium inline-flex items-center justify-center gap-1.5 ${
+                        voiceOn && !masterMuted
                           ? isDarkMode
                             ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
                             : 'border-amber-400 bg-amber-50 text-amber-800'
@@ -405,9 +407,11 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       }`}
                     >
                       <MessageSquare size={12} />
-                      <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                      <span>Voice {voiceOn ? 'On' : 'Off'}</span>
                     </button>
 
+                    {!props.simple && (
+                    <>
                     <button
                       type="button"
                       onClick={() => {
@@ -474,8 +478,9 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       <HeartPulse size={12} />
                       <span>Beat {hbCfg.enabled ? 'On' : 'Off'}</span>
                     </button>
+                    </>
+                    )}
                   </div>
-                  )}
 
                   <div
                     className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg border ${
@@ -500,8 +505,6 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     </span>
                   </div>
 
-                  {!props.simple && (
-                  <>
                   <button
                     type="button"
                     onClick={() => setShowVoicePanel(v => !v)}
@@ -514,7 +517,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <SlidersHorizontal size={12} />
-                      <span>Customize Voice</span>
+                      <span>{props.simple ? 'Choose the voice' : 'Customize Voice'}</span>
                     </span>
                     <ChevronDown size={12} className={`transition-transform ${showVoicePanel ? 'rotate-180' : ''}`} />
                   </button>
@@ -525,10 +528,11 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                         isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'
                       }`}
                     >
-                      <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
+                      {props.simple ? <VoicePicker isDarkMode={isDarkMode} /> : <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />}
                     </div>
                   )}
 
+                  {!props.simple && (
                   <button
                     type="button"
                     onClick={() => setShowFullStudio(true)}
@@ -541,7 +545,6 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     <Sparkles size={13} />
                     <span>Open Full Sound Studio</span>
                   </button>
-                  </>
                   )}
                 </div>
               )
