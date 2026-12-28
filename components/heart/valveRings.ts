@@ -1,4 +1,4 @@
-/** The four valve rings of the average heart: centre, axis, in-plane axes, radius and height at 48 angles. Measured on the CT mesh. */
+/** Three valve rings of the average heart (mitral, tricuspid, aortic; pulmonary valve is omitted): centre, axis, in-plane axes, radius and height at 48 angles. Measured on the CT mesh. */
 export interface ValveRing { c: number[]; n: number[]; x: number[]; y: number[]; R: number[]; H: number[] }
 
 export const VALVE_RINGS: Record<'mv' | 'tv' | 'av', ValveRing> = {

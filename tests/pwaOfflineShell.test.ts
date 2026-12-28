@@ -176,7 +176,7 @@ test('only the message handler lets a waiting version take over', () => {
 test('the page reloads for an update in exactly one guarded place', () => {
   const source = read('services/pwa/registerServiceWorker.ts');
   assert.equal(source.match(/location\.reload\(/g)?.length, 1);
-  assert.match(source, /function reloadForUpdate\(\): void \{[\s\S]*?UPDATE_RELOAD_STORAGE_KEY[\s\S]*?window\.location\.reload\(\);\n\}/);
+  assert.match(source, /function reloadForUpdate\(\): void \{[\s\S]*?UPDATE_RELOAD_STORAGE_KEY[\s\S]*?window\.location\.reload\(\);\r?\n\}/);
   const entry = read('index.tsx');
   assert.match(entry, /installChunkSkewHandler\(\)/);
   assert.match(entry, /registerServiceWorker\(\)/);

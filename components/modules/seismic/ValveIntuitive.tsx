@@ -42,8 +42,8 @@ export const ValveIntuitive: React.FC<{ v: ValveModel }> = ({ v }) => {
 
   const drawStrip = useCallback(
     (frame: CanvasDrawContext) =>
-      drawOneBeat(frame, { beat: v.beat.current, calm: null, ms: v.view.current.ms, held: v.view.current.speed !== 'real' }),
-    [v.beat, v.view]
+      drawOneBeat(frame, { beat: v.beat.current, calm: v.calm, ms: v.view.current.ms, held: v.view.current.speed !== 'real' }),
+    [v.beat, v.calm, v.view]
   );
 
   return (

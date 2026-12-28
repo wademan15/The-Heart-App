@@ -1,3 +1,6 @@
+import { TYPICAL_QRS_LEAD_MS } from './beatAverage.ts';
+import type { ScgDetectionMode } from './seismicDsp.ts';
+
 /**
  * One beat kept from every visit: the averaged tap of that day's heart. Only a real strap adds one,
  * so twelve visits later the row shows how the person's own beat has changed.
@@ -14,6 +17,14 @@ export interface KeptBeat {
   ivctMs: number | null;
   lvetMs: number | null;
   beats: number;
+  /** Which gating mode produced pepMs ('ECG_GATED' = R->AO, 'TEMPLATE' = IVCT + 34 ms from QRS onset). */
+  detectionMode?: ScgDetectionMode;
+}
+
+/** Normalizes a stored PEP to QRS-onset -> AO regardless of which gating mode recorded it. */
+export function pepFromQrsMs(pepMs: number | null, mode?: ScgDetectionMode): number | null {
+  if (pepMs === null || !Number.isFinite(pepMs)) return null;
+  return mode === 'TEMPLATE' ? pepMs : pepMs + TYPICAL_QRS_LEAD_MS;
 }
 
 export const VALVE_BEATS_KEY = 'heart.valveBeats.v1';
@@ -39,7 +50,10 @@ export function parseBeats(raw: string | null): KeptBeat[] {
         o.shape.length > 20 &&
         o.shape.every(isNumber)
       );
-    });
+    }).map(o => ({
+      ...o,
+      detectionMode: o.detectionMode === 'TEMPLATE' || o.detectionMode === 'ECG_GATED' ? o.detectionMode : undefined
+    }));
   } catch {
     return [];
   }
@@ -62,7 +76,10 @@ const middle = (values: (number | null)[]): number | null => {
 export interface CalmBeat {
   shape: number[];
   bpm: number | null;
+  /** Normalized to R -> AO (pepQrsMs - TYPICAL_QRS_LEAD_MS). */
   pepMs: number | null;
+  /** Normalized to QRS onset -> AO (consistent across ECG_GATED and TEMPLATE). */
+  pepQrsMs: number | null;
   ivctMs: number | null;
   lvetMs: number | null;
 }
@@ -76,10 +93,12 @@ export function calmBeat(kept: readonly KeptBeat[]): CalmBeat | null {
     const s = recent.map(b => b.shape[k]).sort((a, b) => a - b);
     return s[s.length >> 1];
   });
+  const pepQrsMs = middle(recent.map(b => pepFromQrsMs(b.pepMs, b.detectionMode)));
   return {
     shape,
     bpm: middle(recent.map(b => b.bpm)),
-    pepMs: middle(recent.map(b => b.pepMs)),
+    pepMs: pepQrsMs !== null ? pepQrsMs - TYPICAL_QRS_LEAD_MS : null,
+    pepQrsMs,
     ivctMs: middle(recent.map(b => b.ivctMs)),
     lvetMs: middle(recent.map(b => b.lvetMs))
   };

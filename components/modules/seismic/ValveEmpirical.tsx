@@ -22,6 +22,8 @@ interface Row {
 }
 
 const SOURCE = { MEASURED: 'Measured', MODEL: 'Modeled', EXPLORATORY: 'Exploratory', DERIVED: 'Derived' } as const;
+const derivedOf = (...deps: MetricProvenance[]): MetricProvenance | 'DERIVED' =>
+  deps.every(d => d === 'MEASURED') ? 'DERIVED' : 'MODEL';
 
 function change(now: number | null, calm: number | null | undefined, digits: number, unit: string, error: number | null): string {
   if (now === null || calm === null || calm === undefined) return '--';
@@ -44,26 +46,25 @@ export function expertRows(
   const index = (v: number | null | undefined, slope: number, rate: number | null | undefined) =>
     typeof v === 'number' && typeof rate === 'number' ? v + slope * rate : null;
   const total = pepMs !== null && lvetMs !== null ? pepMs + lvetMs : null;
-  const calmTotal = calm && calm.pepMs !== null && calm.lvetMs !== null ? calm.pepMs + calm.lvetMs : null;
-  const both = errors.pep !== null && errors.lvet !== null ? Math.hypot(errors.pep, errors.lvet) : null;
+  const calmPepRef = gated ? calm?.pepMs ?? null : calm?.pepQrsMs ?? null;
+  const calmTotal = calm && calmPepRef !== null && calm.lvetMs !== null ? calmPepRef + calm.lvetMs : null;
   const qLead = gated ? TYPICAL_QRS_LEAD_MS : 0;
-  const ratioError = ratio !== null && both !== null && lvetMs !== null && pepMs !== null
-    ? ratio * Math.hypot((errors.pep as number) / (pepMs + qLead), (errors.lvet as number) / lvetMs)
-    : null;
-  const calmRatio = calm && calm.pepMs !== null && calm.lvetMs ? (calm.pepMs + qLead) / calm.lvetMs : null;
+  const ratioErrLabel = errors.ratio === null ? '--' : errors.ratio < 0.005 ? '<0.01' : `±${errors.ratio.toFixed(2)}`;
+  const calmRatio = calm?.pepQrsMs != null && calm.lvetMs ? calm.pepQrsMs / calm.lvetMs : null;
   const ejecting = lvetMs !== null && bpm !== null ? (lvetMs * bpm) / 600 : null;
   const calmEjecting = calm?.lvetMs && calm.bpm ? (calm.lvetMs * calm.bpm) / 600 : null;
   const lveti = index(lvetMs, 1.7, bpm);
   const pepi = pepMs !== null ? index(pepMs + qLead, 0.4, bpm) : null;
+  const calmPepi = calm?.pepQrsMs != null ? index(calm.pepQrsMs, 0.4, calm.bpm) : null;
   return [
-    { name: gated ? 'R to aortic opening (PEP from R)' : 'Pre-ejection period (modeled lead)', value: ms(pepMs), error: pm(errors.pep), calm: change(pepMs, calm?.pepMs, 0, ' ms', errors.pep), reference: `add about ${TYPICAL_QRS_LEAD_MS} ms from QRS onset`, source: source.pep },
-    { name: 'PEP index (PEP + 0.4 x HR)', value: ms(pepi), error: pm(errors.pep), calm: change(pepi, calm?.pepMs != null ? index(calm.pepMs + qLead, 0.4, calm.bpm) : null, 0, ' ms', errors.pep), reference: 'removes the pull of heart rate', source: 'DERIVED' },
+    { name: gated ? 'R to aortic opening (PEP from R)' : 'Pre-ejection period (modeled lead)', value: ms(pepMs), error: pm(errors.pep), calm: change(pepMs, calmPepRef, 0, ' ms', errors.pep), reference: gated ? `add about ${TYPICAL_QRS_LEAD_MS} ms from QRS onset` : 'includes 34 ms modeled electromechanical delay', source: source.pep },
+    { name: 'PEP index (PEP + 0.4 x HR)', value: ms(pepi), error: pm(errors.pep), calm: change(pepi, calmPepi, 0, ' ms', errors.pep), reference: '131 ms men / 133 ms women (Weissler 1968)', source: derivedOf(source.pep, source.signal) },
     { name: 'Ejection time (LVET)', value: ms(lvetMs), error: pm(errors.lvet), calm: change(lvetMs, calm?.lvetMs, 0, ' ms', errors.lvet), reference: bpm !== null ? `${Math.round(413 - 1.7 * bpm)} ms expected at ${bpm} bpm` : 'depends on heart rate', source: source.interval },
-    { name: 'LVET index (LVET + 1.7 x HR)', value: ms(lveti), error: pm(errors.lvet), calm: change(lveti, index(calm?.lvetMs, 1.7, calm?.bpm), 0, ' ms', errors.lvet), reference: '413 ms (Weissler 1968, men)', source: 'DERIVED' },
-    { name: 'PEP / LVET', value: ratio === null ? '--' : ratio.toFixed(2), error: pm(ratioError, 2, ''), calm: change(ratio, calmRatio, 2, '', ratioError), reference: '0.28 to 0.40', source: 'DERIVED' },
+    { name: 'LVET index (LVET + 1.7 x HR)', value: ms(lveti), error: pm(errors.lvet), calm: change(lveti, index(calm?.lvetMs, 1.7, calm?.bpm), 0, ' ms', errors.lvet), reference: '413 ms men / 418 ms women (Weissler 1968)', source: derivedOf(source.interval, source.signal) },
+    { name: 'PEP / LVET', value: ratio === null ? '--' : ratio.toFixed(2), error: ratioErrLabel, calm: change(ratio, calmRatio, 2, '', errors.ratio), reference: '0.28 to 0.40', source: derivedOf(source.pep, source.interval) },
     { name: 'Isovolumic contraction (IVCT, MC to AO)', value: ms(ivctMs), error: pm(errors.ivct), calm: change(ivctMs, calm?.ivctMs, 0, ' ms', errors.ivct), reference: 'compare with yourself', source: source.interval },
-    { name: 'R to aortic closure', value: ms(total), error: pm(both), calm: change(total, calmTotal, 0, ' ms', both), reference: 'electromechanical systole less the QRS lead', source: 'DERIVED' },
-    { name: 'Share of the beat spent ejecting', value: ejecting === null ? '--' : `${ejecting.toFixed(0)}%`, error: '--', calm: change(ejecting, calmEjecting, 0, '%', 1), reference: 'rises with heart rate', source: 'DERIVED' },
+    { name: gated ? 'R to aortic closure' : 'Electromechanical systole (QS2, modeled lead)', value: ms(total), error: pm(errors.total), calm: change(total, calmTotal, 0, ' ms', errors.total), reference: gated ? 'electromechanical systole less the QRS lead' : 'includes 34 ms modeled electromechanical delay', source: derivedOf(source.pep, source.interval) },
+    { name: 'Share of the beat spent ejecting', value: ejecting === null ? '--' : `${ejecting.toFixed(0)}%`, error: '--', calm: change(ejecting, calmEjecting, 0, '%', 1), reference: 'rises with heart rate', source: derivedOf(source.interval, source.signal) },
     { name: 'Valve band share, 15 to 45 Hz', value: snap.valveReady ? `${Math.round(snap.valveIndex * 100)}%` : '--', error: '--', calm: '--', reference: 'against 1 to 8 Hz body movement', source: source.signal },
     { name: 'Beat to average match (Pearson r)', value: snap.ensemble ? (snap.consistency / 100).toFixed(2) : '--', error: '--', calm: '--', reference: `${snap.beats} beats`, source: source.signal },
     { name: 'Chest motion (RMS)', value: snap.hasData ? `${snap.motionRmsMg.toFixed(0)} mG` : '--', error: '--', calm: '--', reference: `stillness ${snap.stillness}%, gate 35%`, source: source.signal }
@@ -84,7 +85,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
     () =>
       evaluation.fiducialsValid
         ? valveErrors(snap.beatTraces, snap.bpm, snap.detectionMode, snap.pepMs)
-        : { pep: null, ivct: null, lvet: null },
+        : { pep: null, ivct: null, lvet: null, total: null, ratio: null },
     [snap, evaluation.fiducialsValid]
   );
   const { provenance } = evaluation;
@@ -123,7 +124,7 @@ export const ValveEmpirical: React.FC<{ v: ValveModel; tools: ValveExpertTools }
   );
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
+    <div data-keep-top-controls="true" className="flex flex-col gap-3.5 min-w-0">
       <ModuleActionStrip
         left={
           <>

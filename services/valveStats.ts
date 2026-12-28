@@ -2,16 +2,26 @@
  * Statistics behind the averaged beat: how sure each interval is, and how the beat changes
  * between two kinds of moments. Pure functions over beats that are already lined up.
  */
+import { parabolicOffset, TYPICAL_QRS_LEAD_MS } from './beatAverage.ts';
 import {
   computeEnsembleConsistency,
   detectScgFiducials,
   type ScgDetectionMode
 } from './seismicDsp.ts';
 
-export type ValveInterval = 'pep' | 'ivct' | 'lvet';
+export type ValveInterval = 'pep' | 'ivct' | 'lvet' | 'total' | 'ratio';
 
-/** Half-width of the 95% interval of each time, in ms. Null where it cannot be worked out. */
+/** Half-width of the 95% interval (Student-t jackknife). Times in ms, ratio unitless. Null where unavailable. */
 export type ValveErrors = Record<ValveInterval, number | null>;
+
+/** Two-tailed 95% Student-t critical values for df = 1..30; normal 1.96 beyond. */
+const T_CRIT_95 = [
+  0,
+  12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+  2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+  2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042
+];
+const tCrit95 = (df: number): number => (df >= 1 && df <= 30 ? T_CRIT_95[df] : 1.96);
 
 const mean = (beats: readonly Float32Array[], skip = -1): Float32Array => {
   const out = new Float32Array(beats[0].length);
@@ -24,7 +34,7 @@ const mean = (beats: readonly Float32Array[], skip = -1): Float32Array => {
 
 /**
  * Jackknife: the average is made again with each beat left out in turn, and the valves are timed
- * again. How much the times move says how sure they are.
+ * again. Propagates shared t_AO covariance directly for total (R->AC) and PEP/LVET ratio.
  */
 export function valveErrors(
   beats: readonly Float32Array[],
@@ -32,7 +42,7 @@ export function valveErrors(
   mode: ScgDetectionMode,
   pepMs: number | null
 ): ValveErrors {
-  const none: ValveErrors = { pep: null, ivct: null, lvet: null };
+  const none: ValveErrors = { pep: null, ivct: null, lvet: null, total: null, ratio: null };
   const n = beats.length;
   if (n < 6) return none;
   const runs = { ao: [] as number[], mc: [] as number[], ac: [] as number[] };
@@ -41,28 +51,39 @@ export function valveErrors(
     const { markers } = detectScgFiducials(average, bpm, mode, pepMs);
     for (const key of ['ao', 'mc', 'ac'] as const) {
       const at = markers[key];
-      runs[key].push(at === null ? NaN : at + peakOffset(average, at));
+      runs[key].push(at === null ? NaN : at + parabolicOffset(average, at));
     }
   }
-  const halfWidth = (values: number[]): number | null => {
+  const crit = tCrit95(n - 1);
+  const jackSe = (values: number[]): number | null => {
     if (values.some(v => !Number.isFinite(v))) return null;
     const m = values.reduce((a, b) => a + b, 0) / n;
-    const se = Math.sqrt(((n - 1) / n) * values.reduce((a, v) => a + (v - m) ** 2, 0));
-    return Math.max(1, Math.round(1.96 * se * 5));
+    return Math.sqrt(((n - 1) / n) * values.reduce((a, v) => a + (v - m) ** 2, 0));
   };
+  const halfWidthMs = (values: number[]): number | null => {
+    const se = jackSe(values);
+    return se === null ? null : Math.max(1, Math.round(crit * se * 5));
+  };
+  const gated = mode === 'ECG_GATED' && pepMs !== null;
+  let ratioErr: number | null = null;
+  if (gated && runs.ao.every(Number.isFinite) && runs.ac.every(Number.isFinite)) {
+    const baseAo = runs.ao.reduce((a, b) => a + b, 0) / n;
+    const ratios = runs.ao.map((ao, i) => {
+      const pepQrs = pepMs + (ao - baseAo) * 5 + TYPICAL_QRS_LEAD_MS;
+      const lvet = (runs.ac[i] - ao) * 5;
+      return lvet > 120 ? pepQrs / lvet : NaN;
+    });
+    const se = jackSe(ratios);
+    ratioErr = se === null ? null : crit * se;
+  }
   return {
-    // With the ECG the beats are lined up on the R peak, so the opening itself moves
-    pep: mode === 'ECG_GATED' && pepMs !== null ? halfWidth(runs.ao) : null,
-    ivct: halfWidth(runs.ao.map((ao, i) => ao - runs.mc[i])),
-    lvet: halfWidth(runs.ac.map((ac, i) => ac - runs.ao[i]))
+    // With the ECG the beats are lined up on the R peak, so the opening and closure both move with it
+    pep: gated ? halfWidthMs(runs.ao) : null,
+    ivct: halfWidthMs(runs.ao.map((ao, i) => ao - runs.mc[i])),
+    lvet: halfWidthMs(runs.ac.map((ac, i) => ac - runs.ao[i])),
+    total: gated ? halfWidthMs(runs.ac) : null,
+    ratio: ratioErr
   };
-}
-
-/** Where between the 5 ms points the top of a deflection lies. */
-function peakOffset(y: Float32Array, i: number): number {
-  if (i <= 0 || i >= y.length - 1) return 0;
-  const bend = y[i - 1] - 2 * y[i] + y[i + 1];
-  return Math.abs(bend) < 1e-12 ? 0 : Math.max(-0.5, Math.min(0.5, (0.5 * (y[i - 1] - y[i + 1])) / bend));
 }
 
 export interface BeatGroup {

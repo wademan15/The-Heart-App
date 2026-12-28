@@ -137,6 +137,9 @@ export const VoicePicker: React.FC<{ isDarkMode: boolean }> = ({ isDarkMode }) =
                     value={voice.id}
                     checked={selected}
                     onChange={() => handleSelectVoice(voice.id)}
+                    onClick={() => {
+                      if (selected) handleSampleVoice(voice.id);
+                    }}
                     className="sr-only"
                   />
                   <span

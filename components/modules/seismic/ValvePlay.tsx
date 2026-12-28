@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { useState } from 'react';
 import { Play, RotateCcw, Square, VolumeX } from 'lucide-react';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import { valveSession } from '../../../services/valveSession';
@@ -8,9 +8,7 @@ import { mmss } from './valveCanvas';
 import { spokenTime } from './valveGuide';
 import type { ValveModel } from './valveModel';
 
-/** The private copy only: a demo person who moves first, then settles. */
-const DemoMove = import.meta.env.VITE_DIAL_IN === '1' ? lazy(() => import('./DemoMove')) : null;
-
+/** The whole game: be still, and the heart comes through. One line, one button, one bar. */
 const big =
   'min-h-14 min-w-44 px-8 inline-flex items-center justify-center gap-2.5 rounded-full bg-white text-lg font-semibold text-black transition-opacity hover:opacity-90';
 const small =
@@ -39,7 +37,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
 
   return (
     <ValveHeartStage view={v.view} names={playing && !simple} low={0.1} isHidden={v.isHidden} isPowered={v.isPowered} className={className}>
-      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-24 text-center text-white">
+      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-16 text-center text-white">
         {playing ? (
           <>
             <SpokenLine
@@ -89,11 +87,6 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
             <VolumeX size={15} aria-hidden="true" />
             Sound is off. Turn it on
           </button>
-        )}
-        {DemoMove && (
-          <Suspense fallback={null}>
-            <DemoMove settles={playing} />
-          </Suspense>
         )}
         {v.notice && <p className="text-sm text-white/85" role="status">{v.notice}</p>}
       </div>
