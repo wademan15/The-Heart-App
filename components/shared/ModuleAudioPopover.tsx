@@ -45,6 +45,8 @@ interface ModuleModeProps extends BaseProps {
   tuningSummary?: string;
   /** Compact 40x40 icon-only trigger button (used in the mobile suite title row). */
   iconOnlyButton?: boolean;
+  /** Only what this instrument needs: its sound on or off, and how loud. */
+  simple?: boolean;
 }
 
 export type ModuleAudioPopoverProps = SoundStudioModeProps | ModuleModeProps;
@@ -80,6 +82,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
   const [showFullStudio, setShowFullStudio] = useState(props.mode === 'sound_studio');
   const [showVoicePanel, setShowVoicePanel] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const panelHeight = props.mode === 'module' && props.simple ? 180 : 460;
   const anchorRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const moduleDialogFocusRef = useDialogFocus<HTMLDivElement>();
@@ -96,7 +99,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
     if (!open) return;
     const isFull = props.mode === 'sound_studio' || showFullStudio;
     const sync = () => {
-      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : 460));
+      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : panelHeight));
     };
     sync();
     window.addEventListener('resize', sync);
@@ -105,7 +108,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
       window.removeEventListener('resize', sync);
       window.removeEventListener('scroll', sync, true);
     };
-  }, [open, props.mode, showFullStudio]);
+  }, [open, props.mode, showFullStudio, panelHeight]);
 
   useEffect(() => {
     if (!open) return;
@@ -162,7 +165,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
       onBeforeMutate?.();
       setShowFullStudio(isStudioMode);
       const isFull = isStudioMode;
-      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : 460));
+      setPos(computePopoverRect(anchorRef.current, isFull ? 672 : 340, isFull ? 660 : panelHeight));
     }
     setOpen(next);
   };
@@ -300,11 +303,11 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{props.moduleTitle} Audio</div>
+                      <div className="text-xs font-semibold truncate">{props.simple ? 'Sound' : `${props.moduleTitle} Audio`}</div>
                       <div className={`text-[11px] leading-snug mt-0.5 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                         {props.profileLabel}
                       </div>
-                      {props.tuningSummary && (
+                      {props.tuningSummary && !props.simple && (
                         <div className={`text-[10px] font-mono mt-0.5 ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
                           {props.tuningSummary}
                         </div>
@@ -330,8 +333,10 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       onClick={() => {
                         onBeforeMutate?.();
                         if (masterMuted) setMasterMuted(false);
-                        props.onToggleAudio();
+                        // Unmuting is enough when the sound itself was never turned off
+                        if (!props.simple || !masterMuted || !props.isAudioPlaying) props.onToggleAudio();
                       }}
+                      aria-pressed={props.simple ? props.isAudioPlaying && !masterMuted : undefined}
                       className={`flex-1 h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                         props.isAudioPlaying && !masterMuted
                           ? isDarkMode
@@ -345,15 +350,16 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       {props.isAudioPlaying && !masterMuted ? (
                         <>
                           <Square size={10} fill="currentColor" />
-                          <span>Stop Module Audio</span>
+                          <span>{props.simple ? 'Turn sound off' : 'Stop Module Audio'}</span>
                         </>
                       ) : (
                         <>
                           <Headphones size={13} />
-                          <span>Start Module Audio</span>
+                          <span>{props.simple ? 'Turn sound on' : 'Start Module Audio'}</span>
                         </>
                       )}
                     </button>
+                    {!props.simple && (
                     <button
                       type="button"
                       onClick={() => setMasterMuted(!masterMuted)}
@@ -372,8 +378,10 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
                       <span>{masterMuted ? 'Muted' : 'Mute'}</span>
                     </button>
+                    )}
                   </div>
 
+                  {!props.simple && (
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -467,6 +475,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                       <span>Beat {hbCfg.enabled ? 'On' : 'Off'}</span>
                     </button>
                   </div>
+                  )}
 
                   <div
                     className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg border ${
@@ -474,7 +483,7 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     }`}
                   >
                     <span className={`text-[11px] font-medium shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                      Level
+                      {props.simple ? 'Volume' : 'Level'}
                     </span>
                     <input
                       type="range"
@@ -491,6 +500,8 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     </span>
                   </div>
 
+                  {!props.simple && (
+                  <>
                   <button
                     type="button"
                     onClick={() => setShowVoicePanel(v => !v)}
@@ -530,6 +541,8 @@ export const ModuleAudioPopover: React.FC<ModuleAudioPopoverProps> = (props) => 
                     <Sparkles size={13} />
                     <span>Open Full Sound Studio</span>
                   </button>
+                  </>
+                  )}
                 </div>
               )
             )}

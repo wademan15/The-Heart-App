@@ -28,6 +28,8 @@ export interface ValveModel {
   calm: CalmBeat | null;
   listening: boolean;
   onListen: () => void;
+  /** The headphone button: whether a visit is heard. */
+  soundOn: boolean;
   notice: string | null;
 }
 

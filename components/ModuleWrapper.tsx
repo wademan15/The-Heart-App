@@ -449,6 +449,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         {isPowered && !hideAudioButton && (
                             <ModuleAudioPopover
                                 mode="module"
+                                simple={bare}
                                 iconOnlyButton
                                 moduleId={id}
                                 moduleTitle={title}
@@ -531,6 +532,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     {isPowered && !hideAudioButton && (
                         <ModuleAudioPopover
                             mode="module"
+                            simple={bare}
                             moduleId={id}
                             moduleTitle={title}
                             isAudioPlaying={isAudioPlaying}

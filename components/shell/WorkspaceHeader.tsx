@@ -997,8 +997,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
 
           {/* Row 2: Prominent Breath Pacer Split Pill + Intuitive/Empirical + Day/Night + Mute.
-              Distilled leaves it out unless the pacer runs or the app is muted. */}
-          <div className={`flex items-center gap-1.5 ${isDistilled && !effectivePacerRunning && !masterMuted ? 'hidden' : ''}`}>
+              Distilled leaves it out unless the pacer runs. */}
+          <div className={`flex items-center gap-1.5 ${isDistilled && !effectivePacerRunning ? 'hidden' : ''}`}>
             <div
               className="relative flex-1 min-w-0 inline-flex items-center"
               ref={mobilePacerPopoverRef}

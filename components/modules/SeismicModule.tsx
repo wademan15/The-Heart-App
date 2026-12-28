@@ -143,6 +143,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const [scgMode, setScgMode] = useState<ScgDetectionMode>('ECG_GATED');
   const [isFrozen, setIsFrozen] = useState(false);
   const [listening, setListening] = useState(() => valveSound.isActive());
+  const [wantsSound, setWantsSound] = useState(true);
+  const hearsVisitRef = useRef(true);
+  hearsVisitRef.current = isIntuitive && wantsSound;
   const [notice, setNotice] = useState<string | null>(null);
   const [kept, setKept] = useState<KeptBeat[]>(loadBeats);
   const [visit, setVisit] = useState({ open: 0, quietSec: 0 });
@@ -191,6 +194,14 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   }, [notice]);
 
   useEffect(() => valveSound.subscribe(setListening), []);
+  // Muting the app stops the sound; unmuting brings it back while a visit runs
+  useEffect(
+    () =>
+      audioArbiter.subscribeMute(muted => {
+        if (!muted && hearsVisitRef.current && valveSession.begun) valveSound.start();
+      }),
+    []
+  );
 
   // This instrument has a Distilled picture; the header offers it while the instrument is open
   useEffect(() => {
@@ -937,6 +948,14 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const calm = useMemo(() => calmBeat(kept.filter(b => b.at !== valveSession.startedAt)), [kept]);
   const journeyValue = effectiveSnap.hasData ? Math.floor(visit.quietSec) : null;
   const atGoal = goalAt !== null || visit.quietSec >= goalSec;
+  // With Start and Stop on screen, the headphone button only says whether a visit is heard.
+  // Reading the numbers has no Start, so there it plays right away
+  const soundOn = isIntuitive || distilled ? wantsSound : listening;
+  const toggleSound = () => {
+    if (!isIntuitive && !distilled) return handleListen();
+    setWantsSound(!wantsSound);
+    if (valveSession.begun && listening === wantsSound) handleListen();
+  };
   const model: ValveModel = {
     isDarkMode,
     isHidden,
@@ -963,6 +982,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     calm,
     listening,
     onListen: handleListen,
+    soundOn,
     notice,
   };
 
@@ -976,7 +996,6 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       journeyValue={journeyValue}
       bare
       hideMoreMenu={distilled}
-      hideAudioButton
       headerContent={
         isIntuitive || distilled ? undefined : <HeaderStatusReadout
           label="Still"
@@ -985,12 +1004,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         />
       }
       audioOverride={{
-        active: listening,
-        onToggle: handleListen,
+        active: soundOn,
+        onToggle: toggleSound,
         onStop: () => valveSound.stop(),
         onPreempt: () => valveSound.stop(),
         buttonLabel: listening ? 'Listening' : 'Listen',
-        profileLabel: 'Your own chest: the noise clears as you grow still',
+        profileLabel: 'Static when you move. Your heartbeat when you’re still.',
         tuningSummary: effectiveSnap.bpm !== null ? `Played by your heart at ${effectiveSnap.bpm} bpm` : 'Waiting for your heartbeat'
       }}
       haloAccentHex={chart.heart}

@@ -27,7 +27,7 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
     valveSession.begin(Date.now());
     setEnded(null);
     setPlaying(true);
-    if (!v.listening) v.onListen();
+    if (v.soundOn && !v.listening) v.onListen();
   };
   const stop = () => {
     setEnded(valveSession.quietSec);
