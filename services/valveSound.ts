@@ -218,11 +218,11 @@ export class ValveMix {
   }
 
   lub(at: number): void {
-    this.play('lub', at, 2.1, -0.08);
+    this.play('lub', at, 1.55, -0.08);
   }
 
   dub(at: number): void {
-    this.play('dub', at, 0.5 + 0.45 * this.depth, 0.08);
+    this.play('dub', at, 0.65 + 0.65 * this.depth, 0.08);
   }
 
   /** `atOnce` skips the slow glide: for a sound that starts already clear. */

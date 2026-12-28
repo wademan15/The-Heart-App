@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import { VIEW_JOURNEYS } from '../config/instrumentJourneys.ts';
 import { EcgProcessor } from '../services/ecgDsp.ts';
 import { InstrumentJourneyService, formatJourneyValue, viewJourney, type JourneyVisit } from '../services/instrumentJourney.ts';
-import { SeismicAnalyzer, evaluateSeismicState, resolveSeismicProvenance } from '../services/seismicDsp.ts';
+import { SeismicAnalyzer, computeEnsembleConsistency, evaluateSeismicState, resolveSeismicProvenance } from '../services/seismicDsp.ts';
 import { BioSimEngine } from '../services/simulationEngine.ts';
-import { calmBeat, keepBeat, loadBeats, parseBeats, shapeOf, type KeptBeat } from '../services/valveBeats.ts';
+import { calmBeat, keepBeat, loadBeats, parseBeats, pepFromQrsMs, shapeOf, type KeptBeat } from '../services/valveBeats.ts';
 import {
   AC,
   clarityOf,
@@ -31,6 +31,7 @@ import { existsSync } from 'node:fs';
 import { VOICES, clipIdsFor } from '../services/voiceCatalog.ts';
 import { insideNow, spokenTime, valveGuide, valveVoice } from '../components/modules/seismic/valveGuide.ts';
 import { distilledView } from '../services/distilledView.ts';
+import { VoicePlayerService } from '../services/voicePlayer.ts';
 import { withSeed } from './helpers/seededRandom.ts';
 
 const times = { mc: 30, ao: 74, ac: 380 };
@@ -43,18 +44,23 @@ test('Each valve moves on the picture at the moment it was measured', () => {
   assert.equal(Math.round(pictureMs(1900 + times.ac, beats, times)), AC);
 });
 
-test('The picture runs forward through every beat, fast hearts and slow ones', () => {
-  for (const gap of [430, 600, 900, 1400]) {
+test('The picture runs forward through every beat and wraps continuously at fast and slow rates', () => {
+  for (const gap of [400, 429, 500, 600, 900, 1400]) {
+    const bpm = 60000 / gap;
     const run = Array.from({ length: 6 }, (_, i) => 1000 + i * gap);
-    let last = pictureMs(2000, run, times);
+    const tFor = { mc: 25, ao: 65, ac: 65 + (413 - 1.7 * Math.max(40, Math.min(150, bpm))) };
+    let last = pictureMs(1000 + gap, run, tFor);
     let turns = 0;
-    for (let t = 2002; t < 1000 + 5 * gap; t += 2) {
-      const now = pictureMs(t, run, times);
-      if (now < last - 1) turns++;
+    for (let t = 1000 + gap + 2; t < 1000 + 5 * gap; t += 2) {
+      const now = pictureMs(t, run, tFor);
+      if (now < last - 1) {
+        turns++;
+        assert.ok(last >= 750, `${gap} ms apart wrapped early from ${last.toFixed(1)} to ${now.toFixed(1)}`);
+      }
       assert.ok(now >= -181 && now <= 771, `${gap}: ${now}`);
       last = now;
     }
-    assert.ok(turns <= Math.ceil((1000 + 5 * gap - 2000) / gap), `${gap} ms apart: ${turns} turns`);
+    assert.ok(turns <= Math.ceil((4 * gap) / gap), `${gap} ms apart: ${turns} turns`);
   }
 });
 
@@ -166,10 +172,17 @@ test('Leaving briefly goes on with the visit; a long break starts a new one', ()
   assert.equal(s.quietSec, 0);
 });
 
-test('Jackknife errors are small for beats alike and grow with noise', () => {
+test('Jackknife errors are small for beats alike, include total and ratio, and grow with noise', () => {
   const { snap } = withSeed(5, () => demoVisit(40));
   const clean = valveErrors(snap.beatTraces, snap.bpm, 'ECG_GATED', snap.pepMs);
   assert.ok(clean.lvet !== null && clean.lvet < 20, `lvet ${clean.lvet}`);
+  assert.ok(clean.total !== null && clean.total < 20, `total ${clean.total}`);
+  assert.ok(clean.ratio !== null && clean.ratio > 0, `ratio ${clean.ratio}`);
+  const noisy = withSeed(9, () =>
+    snap.beatTraces.map(tr => Float32Array.from(tr, v => v + (Math.random() - 0.5) * 0.012))
+  );
+  const loud = valveErrors(noisy, snap.bpm, 'ECG_GATED', snap.pepMs);
+  assert.ok((loud.lvet ?? 0) >= (clean.lvet ?? 0), `loud ${loud.lvet} vs clean ${clean.lvet}`);
   assert.equal(valveErrors(snap.beatTraces.slice(0, 4), 60, 'ECG_GATED', 70).lvet, null);
   const split = splitByGap(snap.beatTraces, snap.beatGapsMs);
   if (split) assert.ok(split.gapMs[0] <= split.gapMs[1]);
@@ -316,9 +329,8 @@ test('The lub and dub are the recording, never a made-up tone, and every take st
 test('The dial-in copy stays out of every other build', () => {
   const module = fs.readFileSync(new URL('../components/modules/SeismicModule.tsx', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  const play = fs.readFileSync(new URL('../components/modules/seismic/ValvePlay.tsx', import.meta.url), 'utf8');
   assert.match(module, /const DIAL_IN = import\.meta\.env\.VITE_DIAL_IN === '1'/);
-  assert.match(play, /VITE_DIAL_IN === '1' \? lazy\(\(\) => import\('\.\/DemoMove'\)\) : null/);
+  assert.match(module, /const DemoMove = DIAL_IN \? lazy\(\(\) => import\('\.\/seismic\/DemoMove'\)\) : null/);
   assert.match(app, /if \(import\.meta\.env\.VITE_DIAL_IN === '1'\) void import\('\.\/services\/dialIn'\)/);
 });
 
@@ -330,7 +342,7 @@ test('The goal grows once it is easy, up to the last step', () => {
 });
 
 /** A chest whose heart taps once a second, with a steady shake of its own and one bump. */
-function tappedChest(shakeG: number, bumpAt = -1) {
+function tappedChest(shakeG: number, bumpAt = -1, mode: 'ECG_GATED' | 'TEMPLATE' = 'ECG_GATED') {
   const chest = new SeismicAnalyzer();
   const start = 1_700_000_000_000;
   const peaks = Array.from({ length: 28 }, (_, i) => start + 500 + i * 1000);
@@ -343,7 +355,7 @@ function tappedChest(shakeG: number, bumpAt = -1) {
   });
   for (let i = 0; i < samples.length; i += 100) {
     chest.ingest(samples.slice(i, i + 100));
-    chest.updateEnsemble('ECG_GATED', peaks.filter(p => p <= samples[Math.min(samples.length - 1, i + 99)].t));
+    chest.updateEnsemble(mode, mode === 'ECG_GATED' ? peaks.filter(p => p <= samples[Math.min(samples.length - 1, i + 99)].t) : null);
   }
   return chest;
 }
@@ -353,12 +365,81 @@ test('A chest that rests a little louder is still called still, a restless one i
   assert.ok(tappedChest(0.12).snapshot.stillness < 45, 'about 85 mG is movement, however steady');
 });
 
-test('One bumped beat stays out of the average', () => {
-  const calm = tappedChest(0).snapshot;
-  const bumped = tappedChest(0, 18).snapshot;
-  assert.ok(bumped.beats < calm.beats, `${bumped.beats} of ${calm.beats}`);
-  const off = Math.max(...Array.from(bumped.ensemble ?? [], (v, k) => Math.abs(v - (calm.ensemble?.[k] ?? 0))));
-  assert.ok(off < 0.001, `the average moved by ${off}`);
+test('One bumped beat stays out of the average in both ECG_GATED and TEMPLATE modes', () => {
+  for (const mode of ['ECG_GATED', 'TEMPLATE'] as const) {
+    const calm = tappedChest(0, -1, mode).snapshot;
+    const bumped = tappedChest(0, 18, mode).snapshot;
+    assert.ok(bumped.beats < calm.beats, `${mode}: ${bumped.beats} of ${calm.beats}`);
+    const off = Math.max(...Array.from(bumped.ensemble ?? [], (v, k) => Math.abs(v - (calm.ensemble?.[k] ?? 0))));
+    assert.ok(off < 0.001, `${mode}: the average moved by ${off}`);
+  }
+});
+
+test('Leave-one-out ensemble consistency reports near zero for pure white noise at n=4', () => {
+  let sum = 0;
+  withSeed(12, () => {
+    for (let trial = 0; trial < 40; trial++) {
+      const traces = Array.from({ length: 4 }, () => Float32Array.from({ length: 161 }, () => Math.random() * 2 - 1));
+      const mean = new Float32Array(161);
+      for (const tr of traces) for (let k = 0; k < 161; k++) mean[k] += tr[k] / 4;
+      sum += computeEnsembleConsistency(traces, mean);
+    }
+  });
+  assert.ok(sum / 40 < 15, `expected near-zero noise consistency, got ${(sum / 40).toFixed(1)}%`);
+});
+
+test('KeptBeat preserves detectionMode and normalizes mixed calm PEPs to QRS onset', () => {
+  const b1 = { ...kept(1, 300), pepMs: 68, detectionMode: 'ECG_GATED' as const };
+  const b2 = { ...kept(2, 310), pepMs: 108, detectionMode: 'TEMPLATE' as const };
+  const b3 = { ...kept(3, 320), pepMs: 68, detectionMode: 'ECG_GATED' as const };
+  const parsed = parseBeats(JSON.stringify([b1, b2, b3]));
+  assert.equal(parsed[1].detectionMode, 'TEMPLATE');
+  assert.equal(pepFromQrsMs(68, 'ECG_GATED'), 108);
+  assert.equal(pepFromQrsMs(108, 'TEMPLATE'), 108);
+  const calm = calmBeat(parsed);
+  assert.equal(calm?.pepQrsMs, 108);
+  assert.equal(calm?.pepMs, 68);
+});
+
+test('VoicePlayer preload concurrency leaves slots open for live playback on slow networks', async () => {
+  const releasePreloads: Array<() => void> = [];
+  let holdPreloads = true;
+  let liveStarted = false;
+  const fakeCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    decodeAudioData: async () => ({ duration: 0.2 }),
+    createGain: () => ({ gain: { value: 1, setValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} }),
+    createBufferSource: () => ({ buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+    resume: async () => {}
+  } as unknown as AudioContext;
+  const player = new VoicePlayerService({
+    createContext: () => fakeCtx,
+    loadTimeoutMs: 500,
+    fetchImpl: async (url) => {
+      const s = String(url);
+      if (s.includes('live_clip')) {
+        liveStarted = true;
+        return new Response(new Uint8Array(8), { status: 200 });
+      }
+      if (holdPreloads) await new Promise<void>(resolve => releasePreloads.push(resolve));
+      return new Response(new Uint8Array(8), { status: 200 });
+    }
+  });
+  const preloadPromise = player.preload('willow', ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(releasePreloads.length, 2, 'preload should cap at 2 concurrent slots');
+  let err: unknown = null;
+  await new Promise<void>(resolve => {
+    player.play('willow', ['live_clip'], { onStart: () => resolve(), onError: e => { err = e; resolve(); } });
+  });
+  assert.equal(err, null);
+  assert.equal(liveStarted, true);
+  holdPreloads = false;
+  while (releasePreloads.length > 0) releasePreloads.shift()!();
+  await preloadPromise;
+  player.dispose();
 });
 
 test('A phone shows every way to look at an instrument, Distilled included', () => {
@@ -392,13 +473,13 @@ test('The heart narrows, wrings short, then untwists and lengthens before it fil
   const deg = (rad: number) => (rad * 180) / Math.PI;
   const at = (ms: number) => heartMotion(ms);
   // The base takes hold first, turning the first way, before the heart shortens
-  assert.ok(at(55).narrow > 0.35 && at(55).shorten < 0.02 && deg(at(50).base) > 2.5);
+  assert.ok(at(55).narrow > 0.35 && at(55).shorten < 0.02 && deg(at(50).base) > 1.5);
   // Then the tip turns one way, the base the other, and the peak comes just before the aortic valve shuts
   const twist = (ms: number) => deg(at(ms).tip - at(ms).base);
   const moments = Array.from({ length: 170 }, (_, i) => i * 5);
   const peak = moments.reduce((best, ms) => (twist(ms) > twist(best) ? ms : best));
   assert.ok(peak > AO + 200 && peak < AC, `peak ${peak}`);
-  assert.ok(twist(peak) > 16 && twist(peak) < 20, `twist ${twist(peak)}`);
+  assert.ok(twist(peak) > 21 && twist(peak) < 25, `twist ${twist(peak)}`);
   // Both ways shut: it is already untwisting and lengthening while the walls still hold
   assert.ok(twist(MO) < 0.8 * twist(peak) && twist(MO) > 0.5 * twist(peak));
   assert.ok(at(MO).shorten < 0.7 && at(MO).narrow > 0.95);

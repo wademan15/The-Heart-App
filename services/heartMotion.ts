@@ -3,17 +3,19 @@
  *
  * The order is Buckberg's (Basic science review: The helix and the heart, 2002): the band wraps the base
  * and narrows it, then wrings the heart and shortens it, then untwists and lengthens it before any blood
- * comes in, then lets it widen. The angles are measured ones (PMC4372979, seen from the tip): the base
- * first turns 3.4 degrees one way, then 5 the other; the tip turns 13.9; the peak comes at 92% of the
- * push; untwisting starts before the aortic valve shuts. The base comes down 12 to 15 mm (PMC5944962).
+ * comes in, then lets it widen. The rotation angles use healthy adult speckle-tracking values
+ * (Kocabay et al. 2014, Rev Esp Cardiol 67(8):651-658, adults 18-80 yr; seen from the tip): apical rotation
+ * +14.8 deg CCW, basal rotation -8.2 deg CW (net twist 23.0 deg). Early systolic basal CCW turn is ~2.5 deg
+ * (Sengupta et al. 2008, JACC). Adult longitudinal descent (MAPSE) is 12-15 mm (Matos et al. 2012, JASE
+ * 25(9):969-974; 14 mm in openHeartShaders.ts).
  */
 import { AC, AO, MO, ramp } from './valvePlayhead.ts';
 
 const DEG = Math.PI / 180;
-/** Turns seen from the tip, counterclockwise first. */
-export const TIP_TURN = 13.9 * DEG;
-export const BASE_TURN = -5 * DEG;
-export const BASE_FIRST_TURN = 3.4 * DEG;
+/** Turns seen from the tip, counterclockwise positive (Kocabay et al. 2014, healthy adults). */
+export const TIP_TURN = 14.8 * DEG;
+export const BASE_TURN = -8.2 * DEG;
+export const BASE_FIRST_TURN = 2.5 * DEG;
 
 export interface HeartMotion {
   /** 0..1 how tightly the band around the base squeezes. */

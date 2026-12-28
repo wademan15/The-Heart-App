@@ -73,8 +73,10 @@ export function pictureMs(at: number, beats: readonly number[], times: ValveTime
     if (since > gap * 1.6) return REST_MS;
     if (since >= gap - leadIn) return Math.min(0, ((since - gap) / leadIn) * LEAD_IN);
   }
-  const length = Math.max(times.ac + 120, Math.min(next - beats[k], gap * 1.6) - leadIn);
-  const real = [0, Math.max(4, times.mc), times.ao, times.ac, times.ac + 59, length];
+  const span = Math.min(next - beats[k], gap * 1.6) - leadIn;
+  const moReal = Math.min(times.ac + 59, Math.max(times.ac + 8, span - 12));
+  const length = Math.max(moReal + 10, span);
+  const real = [0, Math.max(4, times.mc), times.ao, times.ac, moReal, length];
   const drawn = [0, MC, AO, AC, MO, CYCLE - LEAD_IN];
   for (let i = 1; i < real.length; i++) {
     if (since <= real[i]) {

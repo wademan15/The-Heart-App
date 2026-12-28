@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
+import { useMasterMute } from '../../../hooks/useSettled';
 import { sensoryCueEngine } from '../../../services/sensoryCueEngine';
 import { GOAL_LINE, VALVE_VOICE_LINES, valveVoice } from './valveGuide';
 
@@ -13,6 +14,7 @@ export function useValveVoice(sentence: string, goalSec: number, open: boolean, 
   const line = useCalmReadout(sentence);
   const saidRef = useRef(new Map<string, number>());
   const [voice, setVoice] = useState('');
+  const [muted] = useMasterMute();
 
   // The chosen voice is loaded ahead, so its first line is not lost while the heart is still loading
   useEffect(() => sensoryCueEngine.subscribe(c => setVoice(c.voiceEnabled ? c.voiceId : '')), []);
@@ -31,11 +33,11 @@ export function useValveVoice(sentence: string, goalSec: number, open: boolean, 
   }, [on]);
 
   useEffect(() => {
-    const text = on ? valveVoice(line, goalSec) : null;
+    const text = on && !muted && voice ? valveVoice(line, goalSec) : null;
     if (!text) return;
     const now = Date.now();
     if (now - (saidRef.current.get(text) ?? -Infinity) < SAY_AGAIN_MS) return;
     saidRef.current.set(text, now);
     sensoryCueEngine.speak(text, { interrupt: false, leadIn: false, waitMs: WAIT_MS });
-  }, [line, goalSec, on]);
+  }, [line, goalSec, on, muted, voice]);
 }

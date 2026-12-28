@@ -647,15 +647,15 @@ html[data-motion='calm'] *::after {
   gap: 0.75rem;
 }
 
-[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > * {
+[data-suite-instrument-body="true"] > div:not([data-keep-top-controls="true"]):not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > * {
   margin-top: 0;
 }
 
-[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])):not(:is([data-live-picture], :has([data-live-picture])) ~ *) {
+[data-suite-instrument-body="true"] > div:not([data-keep-top-controls="true"]):not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])):not(:is([data-live-picture], :has([data-live-picture])) ~ *) {
   order: -20;
 }
 
-[data-suite-instrument-body="true"] > div:not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])) ~ * {
+[data-suite-instrument-body="true"] > div:not([data-keep-top-controls="true"]):not(:has(> [data-intuitive-command-bar="true"])):not(:has(> div > [data-intuitive-command-bar="true"])):has([data-live-picture]) > :is([data-live-picture], :has([data-live-picture])) ~ * {
   order: 10;
 }
 

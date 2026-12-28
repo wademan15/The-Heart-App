@@ -9,6 +9,7 @@ import { audioArbiter, createAudioContext } from './audioArbiter.ts';
 import { CLIP_BY_ID, CLIPS, clipUrl, type VoiceId } from './voiceCatalog.ts';
 
 export const VOICE_MAX_CONCURRENT_FETCHES = 6;
+export const VOICE_PRELOAD_MAX_CONCURRENT = 2;
 export const VOICE_LRU_CAPACITY = 80;
 export const VOICE_LOAD_TIMEOUT_MS = 1500;
 export const NUMBER_JOIN_GAP_SEC = 0.04;
@@ -70,9 +71,11 @@ export class VoicePlayerService {
   private activeRun: ActiveRun | null = null;
   private playing = false;
 
-  // Global download concurrency semaphore (max 6 concurrent fetches)
+  // Global download concurrency semaphore (max 6 concurrent; preloads capped at 2 so live speech always has open slots)
   private inFlightFetches = 0;
-  private fetchWaiters: Array<() => void> = [];
+  private inFlightPreloads = 0;
+  private liveWaiters: Array<() => void> = [];
+  private preloadWaiters: Array<() => void> = [];
   private unsubMute: (() => void) | null = null;
 
   constructor(deps?: VoicePlayerDeps) {
@@ -149,28 +152,47 @@ export class VoicePlayerService {
     }
   }
 
-  private async acquireFetchSlot(): Promise<void> {
-    if (this.inFlightFetches < VOICE_MAX_CONCURRENT_FETCHES) {
+  private canAcquireSlot(priority: 'live' | 'preload'): boolean {
+    if (this.inFlightFetches >= VOICE_MAX_CONCURRENT_FETCHES) return false;
+    if (priority === 'preload' && this.inFlightPreloads >= VOICE_PRELOAD_MAX_CONCURRENT) return false;
+    return true;
+  }
+
+  private async acquireFetchSlot(priority: 'live' | 'preload' = 'live'): Promise<void> {
+    if (this.canAcquireSlot(priority)) {
       this.inFlightFetches += 1;
+      if (priority === 'preload') this.inFlightPreloads += 1;
       return;
     }
     await new Promise<void>(resolve => {
-      this.fetchWaiters.push(resolve);
+      if (priority === 'live') this.liveWaiters.push(resolve);
+      else this.preloadWaiters.push(resolve);
     });
-    this.inFlightFetches += 1;
   }
 
-  private releaseFetchSlot(): void {
+  private releaseFetchSlot(priority: 'live' | 'preload' = 'live'): void {
     this.inFlightFetches = Math.max(0, this.inFlightFetches - 1);
-    const next = this.fetchWaiters.shift();
-    if (next) next();
+    if (priority === 'preload') this.inFlightPreloads = Math.max(0, this.inFlightPreloads - 1);
+    if (this.liveWaiters.length > 0 && this.canAcquireSlot('live')) {
+      const next = this.liveWaiters.shift()!;
+      this.inFlightFetches += 1;
+      next();
+      return;
+    }
+    if (this.preloadWaiters.length > 0 && this.canAcquireSlot('preload')) {
+      const next = this.preloadWaiters.shift()!;
+      this.inFlightFetches += 1;
+      this.inFlightPreloads += 1;
+      next();
+    }
   }
 
   private async loadBuffer(
     ctx: AudioContext,
     voiceId: VoiceId,
     clipId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    priority: 'live' | 'preload' = 'live'
   ): Promise<AudioBuffer> {
     const cached = this.getCached(voiceId, clipId);
     if (cached) return cached;
@@ -184,7 +206,7 @@ export class VoicePlayerService {
       throw new Error('fetch is unavailable');
     }
 
-    await this.acquireFetchSlot();
+    await this.acquireFetchSlot(priority);
     try {
       if (signal?.aborted) {
         throw new Error('Voice clip load aborted');
@@ -204,7 +226,7 @@ export class VoicePlayerService {
       }
       return decoded;
     } finally {
-      this.releaseFetchSlot();
+      this.releaseFetchSlot(priority);
     }
   }
 
@@ -478,7 +500,7 @@ export class VoicePlayerService {
 
     await Promise.all(
       unique.map(cid =>
-        this.loadBuffer(ctx, voiceId, cid).catch(() => {
+        this.loadBuffer(ctx, voiceId, cid, undefined, 'preload').catch(() => {
           // Best-effort preload; ignore missing or offline clips
         })
       )

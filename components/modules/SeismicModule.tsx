@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity } from 'lucide-react';
 import { fillWrappedCentered } from '../../services/canvasText';
 import { fade, getChartColors, setChartFont, type ChartColors } from '../../services/chartColors';
@@ -51,6 +51,7 @@ import {
 
 /** The private copy for dialing the instrument in; every other build drops this. */
 const DIAL_IN = import.meta.env.VITE_DIAL_IN === '1';
+const DemoMove = DIAL_IN ? lazy(() => import('./seismic/DemoMove')) : null;
 
 interface SeismicModuleProps {
   id: string;
@@ -278,10 +279,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     restartStreak(true);
   }, [restartStreak]);
 
-  // Someone reading the numbers has no Start to press: their count runs from the moment they look
-  useEffect(() => {
-    if (!isIntuitive && isPowered && !valveSession.begun) valveSession.begin(Date.now());
-  }, [isIntuitive, isPowered]);
+  // Note: Empirical starts counting only when Listen is pressed (never auto-starts or wipes paused quietSec)
 
   // A new source is a new heart: nothing of the old one carries over
   useEffect(() => {
@@ -396,7 +394,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
             pepMs: nextSnap.pepMs,
             ivctMs: nextSnap.ivctMs,
             lvetMs: nextSnap.lvetMs,
-            beats: nextSnap.beats
+            beats: nextSnap.beats,
+            detectionMode: nextSnap.detectionMode
           })
         );
       }
@@ -491,10 +490,20 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
   const sayMuted = useCallback(() => say('The app is muted. Turn sound on under the headphone button.'), [say]);
   const handleListen = useCallback(() => {
+    if (!isIntuitive && !distilled) {
+      if (valveSound.isActive() || valveSession.begun) {
+        valveSound.stop();
+        valveSession.pause();
+        return;
+      }
+      valveSession.begin(Date.now());
+      if (!valveSound.start()) sayMuted();
+      return;
+    }
     if (valveSound.isActive()) valveSound.stop();
     // Distilled shows a button for this instead (ValvePlay)
     else if (!valveSound.start() && !distilled) sayMuted();
-  }, [sayMuted, distilled]);
+  }, [sayMuted, isIntuitive, distilled]);
 
   const handleHearPreview = useCallback(() => {
     const { bpm, lvetMs } = effectiveSnap;
@@ -767,11 +776,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     }
 
     if (cfg.inPlain) return;
-    // Y-axis unit tag
+    // Y-axis unit tag (bottom-left margin, clear of top/bottom numeric ticks)
     setChartFont(ctx, 10, 'number', 500);
     ctx.fillStyle = c.muted;
     ctx.textAlign = 'left';
-    ctx.fillText('mG', 4, padT + 8);
+    ctx.fillText('mG', 4, height - 5);
   }, []);
 
   // =========================================================================
@@ -1049,6 +1058,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     firstVisit: kept.every(b => b.at === valveSession.startedAt)
   });
   useValveVoice(sentence, goalSec, !inPlain && !isHidden && isPowered, valveSession.begun && soundOn && !inPlain && !isHidden && isPowered);
+  const empListening = listening || (!isIntuitive && !distilled && valveSession.begun);
   const model: ValveModel = {
     isDarkMode,
     isHidden,
@@ -1063,7 +1073,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     view: viewRef,
     kept,
     calm,
-    listening,
+    listening: isIntuitive || distilled ? listening : empListening,
     onListen: handleListen,
     soundOn,
     silent: muted || !soundOn,
@@ -1189,6 +1199,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
             }
           }}
         />
+      )}
+      {DemoMove && distilled && (
+        <Suspense fallback={null}>
+          <DemoMove settles={valveSession.begun} visitId={valveSession.startedAt} />
+        </Suspense>
       )}
     </ModuleWrapper>
   );

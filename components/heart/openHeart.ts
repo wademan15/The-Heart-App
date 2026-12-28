@@ -16,7 +16,7 @@ import {
   TURNED_NORMAL_GLSL
 } from './openHeartShaders';
 import { VALVE_RINGS } from './valveRings';
-import { AO, AC, MC, MO, ramp } from '../../services/valvePlayhead';
+import { AO, AC, MC, MO, PICTURE_END, PICTURE_START, ramp } from '../../services/valvePlayhead';
 import { heartMotion } from '../../services/heartMotion';
 
 /**
@@ -37,6 +37,8 @@ export interface OpenHeartFrame {
   breath: number;
   /** How far down the picture sits, as a share of its height, to leave room for words. */
   low: number;
+  /** True while the user holds/scrubs the beat slider. */
+  held?: boolean;
 }
 
 type ValveName = 'mv' | 'tv' | 'av';
@@ -103,7 +105,7 @@ const FRONT: Point = [-42, -372, 42];
 const FRONT_LOOK: Point = [-3, 6, 40];
 /** Open, from the front left, where the mitral valve (lub) and the opened aortic root (dub) are both in plain sight. */
 const CAMERA: Point = [94, -262, 199];
-const LOOK_AT: Point = [2, -2, 6];
+const LOOK_AT: Point = [2, -2, 16];
 /** The way the cut faces. */
 const CUT_FACES = v3([0.07294, -0.78647, 0.61331]);
 
@@ -176,10 +178,10 @@ export class OpenHeart {
     uW: { value: 0 },
     uOpen: { value: 0 },
     uGate: { value: 1 },
-    uRootR: { value: 27 },
-    uRootA: { value: -70 },
-    uRootB: { value: 22 },
-    uRootT: { value: 1 }
+    uRootR: { value: 17.5 },
+    uRootA: { value: -28 },
+    uRootB: { value: 14 },
+    uRootT: { value: 3.5 }
   };
   private readonly chest: THREE.ShaderMaterial;
   private readonly key = new THREE.DirectionalLight(0xffeedd, 3.1);
@@ -417,7 +419,7 @@ export class OpenHeart {
     };
     for (let i = 0; i <= AROUND; i++) {
       const angle = -Math.PI + (i / AROUND) * Math.PI * 2;
-      const radius = around(ring.R, (i / AROUND) * n - 0.5) + 1.2;
+      const radius = around(ring.R, (i / AROUND) * n - 0.5) + (name === 'av' ? -0.8 : 1.2);
       const height = around(ring.H, (i / AROUND) * n - 0.5);
       const cusp = Math.abs(Math.sin((CUSPS[name] / 2) * (angle - CUSP_TURN[name])));
       for (let j = 0; j <= ALONG; j++) {
@@ -432,8 +434,8 @@ export class OpenHeart {
           const cup = cusp ** 0.55;
           r0 = 1 - s * 0.985;
           d0 = radius * (0.62 * Math.sin(Math.PI * Math.min(1, s * 1.05)) * cup - 0.42 * s);
-          r1 = 1 - 0.1 * Math.sin(Math.PI * s) * (0.5 + 0.5 * cusp) - 0.16 * s * (1 - cusp) - 0.05 * s;
-          d1 = -radius * s * (0.55 + 0.45 * cup);
+          r1 = 0.86 - 0.14 * Math.sin(Math.PI * s) * (0.5 + 0.5 * cusp) - 0.14 * s * (1 - cusp) - 0.06 * s;
+          d1 = -radius * s * (0.45 + 0.34 * cup);
         }
         const out = (r0 + (r1 - r0) * open) * radius;
         const x = Math.cos(angle) * out;
@@ -457,11 +459,12 @@ export class OpenHeart {
     for (const [valve, count] of [['mv', 30], ['tv', 24]] as const) {
       const heads = PAPILLARY[valve].map(v3);
       const ring = VALVE_RINGS[valve];
+      const meanR = ring.R.reduce((a, b) => a + b, 0) / ring.R.length;
       for (let i = 0; i < count; i++) {
         const angle = -Math.PI + ((i + 0.5) / count) * Math.PI * 2;
         const rim = v3(ring.c)
-          .addScaledVector(v3(ring.x), Math.cos(angle) * 12)
-          .addScaledVector(v3(ring.y), Math.sin(angle) * 12);
+          .addScaledVector(v3(ring.x), Math.cos(angle) * meanR)
+          .addScaledVector(v3(ring.y), Math.sin(angle) * meanR);
         const from = heads.reduce((a, b) => (b.distanceTo(rim) < a.distanceTo(rim) ? b : a));
         const stem = Math.floor(i / 3);
         const mid = from
@@ -583,19 +586,24 @@ export class OpenHeart {
   }
 
   /** Draws each stream where it winds now, bright where a wave of blood is passing. */
-  private setStreams(step: number, inlet: number, outlet: number): void {
+  private setStreams(step: number, inlet: number, outlet: number, held = false): void {
     const { position, normal, color } = this.streams.geometry.attributes as Record<string, THREE.BufferAttribute>;
     const p = position.array as Float32Array;
     const n = normal.array as Float32Array;
     const c = color.array as Float32Array;
     const [here, next, along, side, up] = this.tmp;
-    const follow = 1 - Math.exp(-step * 9);
+    const follow = 1 - Math.exp(-Math.abs(step) * 9);
     let o = 0;
     WAYS.forEach(({ turns }, w) => {
       const run = this.run[w];
       const push = w === 1 ? outlet : inlet;
-      run.flow += (push - run.flow) * (push > run.flow ? follow * 1.6 : follow * 0.45);
-      run.gone = (run.gone + step * (0.12 + 1.5 * run.flow)) % 1;
+      if (held) {
+        run.flow = push;
+      } else {
+        const rate = w === 1 ? (push > run.flow ? follow * 2.2 : follow * 2.4) : push > run.flow ? follow * 1.6 : follow * 0.45;
+        run.flow += (push - run.flow) * rate;
+      }
+      run.gone = (((run.gone + step * (0.12 + 1.5 * run.flow)) % 1) + 1) % 1;
       const whirl = w === 2 ? this.whirl.right : this.whirl.left;
       const place = (to: THREE.Vector3, at: number, stream: number) => {
         const way = this.ways[w];
@@ -623,7 +631,15 @@ export class OpenHeart {
           const wave = 0.5 + 0.5 * Math.sin((at * 2.2 - run.gone + stream * 0.37) * Math.PI * 2);
           const ends = Math.min(1, at * 7) * Math.min(1, (1 - at) * 6);
           const thick = (1.5 + 1.9 * wave) * (0.55 + 0.45 * near) * (0.4 + 0.6 * ends);
-          const alpha = ends * near * (0.3 + 0.7 * wave) * (w === 1 ? 0.05 + 0.95 * Math.min(1, run.flow * 1.4) : 0.62 + 0.3 * run.flow);
+          let gate = 1;
+          if (w === 1) {
+            gate = Math.min(1, run.flow * 1.4) * Math.min(1, outlet * 3.0 + 0.15 * run.flow);
+            if (at >= 0.42 && at <= 0.78) gate *= Math.min(1, outlet * 2.2);
+          } else {
+            gate = 0.62 + 0.3 * run.flow;
+            if (at >= 0.34 && at <= 0.62) gate *= 0.08 + 0.92 * Math.min(1, inlet * 2.2);
+          }
+          const alpha = ends * near * (0.3 + 0.7 * wave) * gate;
           for (let k = 0; k < STREAM_SIDES; k++, o++) {
             const turn = (k / STREAM_SIDES) * Math.PI * 2;
             const u = Math.cos(turn);
@@ -654,26 +670,27 @@ export class OpenHeart {
     return points;
   }
 
-  private moveBlood(ms: number, inlet: number, outlet: number): void {
-    const step = Math.max(0, Math.min(60, ms)) / 1000;
+  private moveBlood(ms: number, inlet: number, outlet: number, held = false): void {
+    const step = held ? Math.max(-0.08, Math.min(0.08, ms / 1000)) : Math.max(0, Math.min(60, ms)) / 1000;
     const position = this.blood.geometry.attributes.position as THREE.BufferAttribute;
     const seen = this.blood.geometry.attributes.ao1 as THREE.BufferAttribute;
     const p = position.array as Float32Array;
     const a = seen.array as Float32Array;
     // Blood coming in sets the whirl going; it runs on by itself and slows until the next beat
     const w = this.whirl;
-    const slowing = Math.exp(-step * 1.8);
-    w.leftPace = w.leftPace * slowing + step * (14 * inlet + 8 * outlet);
-    w.rightPace = w.rightPace * slowing + step * 12 * inlet;
-    w.left = (w.left + w.leftPace * step) % (Math.PI * 2);
-    w.right = (w.right + w.rightPace * step) % (Math.PI * 2);
+    const slowing = Math.exp(-Math.abs(step) * 1.8);
+    const tau = Math.PI * 2;
+    w.leftPace = w.leftPace * slowing + Math.abs(step) * (14 * inlet + 8 * outlet);
+    w.rightPace = w.rightPace * slowing + Math.abs(step) * 12 * inlet;
+    w.left = (((w.left + w.leftPace * step) % tau) + tau) % tau;
+    w.right = (((w.right + w.rightPace * step) % tau) + tau) % tau;
     this.beads.forEach((b, i) => {
       const inward = b.way !== 1;
       // Blood never stops arriving: it gathers behind the shut door, then goes through when the door gives way
       const pace = inward
         ? b.at < 0.34 ? 0.3 + 0.7 * inlet : 1.25 * inlet
         : b.at > 0.55 ? 0.18 + 1.6 * outlet : 1.7 * outlet;
-      b.at = (b.at + step * pace * b.pace * 1.5) % 1;
+      b.at = (((b.at + step * pace * b.pace * 1.5) % 1) + 1) % 1;
       const way = this.ways[b.way];
       const f = b.at * WAY_STEPS;
       const k = Math.min(WAY_STEPS - 1, Math.floor(f));
@@ -699,10 +716,11 @@ export class OpenHeart {
         p[i * 3 + 1] += (sy * c + uy * s) * out + (uz * sx - ux * sz) * back;
         p[i * 3 + 2] += (sz * c + uz * s) * out + (ux * sy - uy * sx) * back;
       }
-      a[i] = Math.min(1, b.at * 8, (1 - b.at) * 8);
+      const shutFade = b.way === 1 && b.at >= 0.42 && b.at <= 0.78 ? Math.min(1, outlet * 2.2) : 1;
+      a[i] = Math.min(1, b.at * 8, (1 - b.at) * 8) * shutFade;
     });
     position.needsUpdate = seen.needsUpdate = true;
-    this.setStreams(step, inlet, outlet);
+    this.setStreams(step, inlet, outlet, held);
   }
 
   render(width: number, height: number, frame: OpenHeartFrame): void {
@@ -734,18 +752,26 @@ export class OpenHeart {
     if (this.whole) this.whole.visible = open < 0.999;
     this.inside.visible = this.ready && open > 0.001;
 
-    // A valve lights up softly as it shuts, never brighter than the flesh around it
-    const shut = (d: number) => (d < 0 ? 0 : (d / 70) * Math.exp(1 - d / 70));
+    // A valve lights up as it shuts, peaking right on MC / AC
+    const shut = (d: number) => (d < -12 ? 0 : d < 0 ? (d + 12) / 12 : Math.exp(-d / 110));
     const show = 0.3 + 0.7 * open;
-    this.inletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - 10) * show;
-    this.outletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - (AC - 18)) * show;
+    this.inletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - MC) * show;
+    this.outletSkin.emissiveIntensity = 0.16 + 0.75 * shut(frame.ms - AC) * show;
 
     if (this.inside.visible) {
       this.setValve('mv', phase.inlet);
       this.setValve('tv', phase.inlet);
       this.setValve('av', phase.outlet);
       this.setChords();
-      this.moveBlood(this.lastMs === null || frame.ms < this.lastMs ? 16 : frame.ms - this.lastMs, phase.inlet, phase.outlet);
+      const held = Boolean(frame.held);
+      const deltaMs = held
+        ? this.lastMs === null ? 0 : frame.ms - this.lastMs
+        : this.lastMs === null
+          ? 16
+          : frame.ms < this.lastMs
+            ? Math.min(60, (PICTURE_END - this.lastMs) + (frame.ms - PICTURE_START))
+            : frame.ms - this.lastMs;
+      this.moveBlood(deltaMs, phase.inlet, phase.outlet, held);
     }
     this.lastMs = frame.ms;
     this.bloom.render(this.scene, this.camera);
@@ -763,11 +789,11 @@ export class OpenHeart {
     const tilt = THREE.MathUtils.clamp(height + this.turned.pitch, -1.35, 1.35) - height;
     toCamera.applyAxisAngle(right.set(toCamera.y, -toCamera.x, 0).divideScalar(flat), tilt);
     this.toViewer.copy(toCamera).normalize();
-    this.facing = THREE.MathUtils.smoothstep(this.toViewer.dot(CUT_FACES), 0.3, 0.66);
+    this.facing = THREE.MathUtils.smoothstep(this.toViewer.dot(CUT_FACES), 0.48, 0.72);
     // Seen whole again from behind, it needs the room that the closed heart needs
     target.set(...FRONT_LOOK).lerp(right.set(...LOOK_AT), turn * this.facing);
-    const open = Math.min(aspect < 1.15 ? 1.15 / aspect : 1, 1.7) * (frame.low > 0 ? 0.96 : 0.88);
-    const closed = Math.max(frame.low > 0 ? 1.5 : 1.38, 1.03 / aspect);
+    const open = Math.min(aspect < 1.15 ? 1.18 / aspect : 1.18, 1.7) * (frame.low > 0 ? 1.12 : 1.02);
+    const closed = Math.max(frame.low > 0 ? 1.56 : 1.42, 1.06 / aspect);
     const farther = closed + (open - closed) * turn * this.facing;
     camera.aspect = aspect;
     camera.position.copy(target).addScaledVector(toCamera, farther);
@@ -792,7 +818,7 @@ export class OpenHeart {
   /** Where a valve sits in the picture, 0..1 from the top left, and how plainly it is in sight. */
   spot(name: ValveName): [number, number, number] {
     const at = v3(VALVE_RINGS[name].c).applyMatrix4(this.heart.matrixWorld).project(this.camera);
-    return [at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, this.facing * this.facing];
+    return [at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, THREE.MathUtils.smoothstep(this.facing, 0.82, 0.98)];
   }
 
   dispose(): void {

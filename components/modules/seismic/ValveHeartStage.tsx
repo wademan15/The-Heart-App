@@ -201,9 +201,10 @@ export const ValveHeartStage: React.FC<Props> = ({ view, names, low = 0, isHidde
         gold,
         wave,
         breath: lungs(elapsed),
-        low: live.current.low
+        low: live.current.low,
+        held
       });
-      const glow = (since: number) => (since < 0 ? 0 : Math.min(1, since / 90) * Math.exp(-Math.max(0, since - 120) / 260));
+      const glow = (since: number) => (since < -15 ? 0 : since < 0 ? (since + 15) / 15 : Math.exp(-since / 180));
       const place = (tag: HTMLSpanElement | null, valve: 'mv' | 'av', since: number, dx: number, dy: number) => {
         if (!tag) return;
         const [x, y, inSight] = picture.spot(valve);

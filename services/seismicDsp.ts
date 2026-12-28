@@ -444,38 +444,46 @@ export function computeWeisslerLvetWindow(
 }
 
 /**
- * Computes mean beat-to-ensemble Pearson correlation consistency (0..100).
- * Used identically for both Template self-gated and ECG-Gated ensembles.
+ * Computes mean leave-one-out beat-to-ensemble Pearson correlation consistency (0..100).
+ * Each trace is correlated against the mean of the other traces so pure noise averages ~0%.
  */
 export function computeEnsembleConsistency(
   traces: readonly Float32Array[],
   mean: Float32Array
 ): number {
   const n = mean.length;
-  if (traces.length < 2 || n < 4) return 0;
-  let mm = 0;
-  for (let k = 0; k < n; k++) mm += mean[k];
-  mm /= n;
+  const valid = traces.filter(tr => tr.length === n);
+  const count = valid.length;
+  if (count < 2 || n < 4) return 0;
+  const sum = new Float64Array(n);
+  for (let t = 0; t < count; t++) {
+    const tr = valid[t];
+    for (let k = 0; k < n; k++) sum[k] += tr[k];
+  }
   let sumR = 0;
-  for (let t = 0; t < traces.length; t++) {
-    const tr = traces[t];
-    if (tr.length !== n) continue;
+  for (let t = 0; t < count; t++) {
+    const tr = valid[t];
     let tm = 0;
-    for (let k = 0; k < n; k++) tm += tr[k];
+    let lm = 0;
+    for (let k = 0; k < n; k++) {
+      tm += tr[k];
+      lm += (sum[k] - tr[k]) / (count - 1);
+    }
     tm /= n;
+    lm /= n;
     let num = 0;
     let da = 0;
     let db = 0;
     for (let k = 0; k < n; k++) {
       const a = tr[k] - tm;
-      const b = mean[k] - mm;
+      const b = (sum[k] - tr[k]) / (count - 1) - lm;
       num += a * b;
       da += a * a;
       db += b * b;
     }
     sumR += da > 1e-18 && db > 1e-18 ? num / Math.sqrt(da * db) : 0;
   }
-  return Math.round(100 * clamp01(sumR / traces.length));
+  return Math.round(100 * clamp01(sumR / count));
 }
 
 export interface FiducialResult {
@@ -1816,20 +1824,24 @@ export class SeismicAnalyzer {
         traces.push(tr);
       }
 
-      snap.beats = traces.length;
-      if (traces.length >= SEISMIC_MIN_WARMUP_BEATS) {
+      const agrees = agreeingBeats(traces);
+      const cleanTraces = traces.filter((_, i) => agrees[i]);
+      const cleanUsable = usable.filter((_, i) => agrees[i]);
+
+      snap.beats = cleanTraces.length;
+      if (cleanTraces.length >= SEISMIC_MIN_WARMUP_BEATS) {
         const mean = new Float32Array(SEISMIC_ENS_POINTS);
-        for (const tr of traces) {
+        for (const tr of cleanTraces) {
           for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] += tr[k];
         }
-        for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] /= traces.length;
+        for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] /= cleanTraces.length;
         snap.ensemble = mean;
-        snap.traces = traces.slice(-12);
-        snap.beatTraces = traces;
-        snap.beatTimesMs = usable.map(i => t[i]);
-        snap.beatGapsMs = usable.map(i => t[i] - (t[aoIndices[aoIndices.indexOf(i) - 1]] ?? t[i]));
-        snap.consistency = computeEnsembleConsistency(traces, mean);
-        evidence = { standardError: averagedBeatStandardError(traces, mean), selfAligned: true };
+        snap.traces = cleanTraces.slice(-12);
+        snap.beatTraces = cleanTraces;
+        snap.beatTimesMs = cleanUsable.map(i => t[i]);
+        snap.beatGapsMs = cleanUsable.map(i => t[i] - (t[aoIndices[aoIndices.indexOf(i) - 1]] ?? t[i]));
+        snap.consistency = computeEnsembleConsistency(cleanTraces, mean);
+        evidence = { standardError: averagedBeatStandardError(cleanTraces, mean), selfAligned: true };
       }
     }
 
