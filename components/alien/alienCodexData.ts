@@ -255,7 +255,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     alienTitle: SEAL_V.glyphs,
     alienReading: SEAL_V.reading,
     chamberTransmission:
-      'Your heart is not a simple pump—it is a single continuous helical ribbon folded into a vortex of living torsion. Quiet the outer body until the smoked crystal turns mirror-still and every beat rings like a temple bell.',
+      'Your heart is not a pump—it is a single continuous helical ribbon folded into a vortex of living torsion. Quiet the outer body until the smoked crystal turns mirror-still and every beat rings like a temple bell.',
     chamberAudioOverview:
       'Anchor the vessel with Sync Background and optional Heartbeat Pulse: feel each helical wring as warm sub-bass resonance while body tension dissolves into mirror-still silence.',
     looks: [

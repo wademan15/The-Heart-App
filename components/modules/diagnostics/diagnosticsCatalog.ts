@@ -516,7 +516,7 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   carrier_amp: { label: 'Signal strength', desc: 'Height of the main ECG spike' },
   twa: { label: 'Recovery wave wobble', desc: 'Odd/even beat recovery difference' },
   edr: { label: 'Breathing rate (from heart)', desc: 'Breaths per minute read from ECG' },
-  pep: { label: 'Squeeze delay', desc: 'Time from spark to pumping' },
+  pep: { label: 'Squeeze delay', desc: 'Time from spark to blood leaving' },
   zp_noise: { label: 'Quiet floor', desc: 'Noise between beats' },
   valve_crisp: { label: 'Valve click sharpness', desc: 'Crispness of the valve snap' },
   contractility: { label: 'Heartbeat thump', desc: 'Chest-wall recoil from each beat' },

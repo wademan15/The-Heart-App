@@ -42,7 +42,10 @@ vec3 beat(vec3 p,float w){
   h-=uShort*14.*smoothstep(0.,1.,s)*(1.-.75*smoothstep(1.1,1.9,s));
   float up=smoothstep(1.02,1.3,s)*(1.-smoothstep(1.7,2.1,s));
   rr*=1.+up*.05*uAt;
-  return A+X*h+e2*rr;
+  vec3 o=A+X*h+e2*rr;
+  // The arch of the aorta bends tighter as the root is drawn down
+  o.xy+=(vec2(-3.,25.)-o.xy)*.075*uShort*smoothstep(62.,96.,p.z);
+  return o;
 }
 `;
 
@@ -83,6 +86,7 @@ export const OPENING_GLSL = `
 #include <emissivemap_fragment>
 diffuseColor.a*=1.-smoothstep(34.,62.,abs(vP.x+2.))*smoothstep(16.,26.,vP.z)*smoothstep(12.,26.,vP.y+vP.z*.25-6.)-0.;
 diffuseColor.a*=1.-smoothstep(98.,122.,vP.z);
+diffuseColor.a*=1.-smoothstep(-34.,-58.,vP.z)*smoothstep(-38.,-43.,vP.x);
 {
   float dl=length(vP-vec3(2.,2.,6.));
   float g=smoothstep(uW*150.,uW*150.-55.,dl)*uG;
@@ -94,7 +98,9 @@ diffuseColor.a*=1.-smoothstep(98.,122.,vP.z);
   vec3 q=vP-vec3(-8.6200,1.0300,26.0300);
   float along=dot(q,vec3(0.5810,0.3507,-0.7345)),toward=dot(q,vec3(0.6276,-0.7677,0.1298));
   float off=length(q-vec3(0.5810,0.3507,-0.7345)*along);
-  if(off<uRootR&&along>uRootA&&along<uRootB&&toward>uRootT) discard;
+  // Only the vessel standing in front of the cut opens; the muscle's own cut face stays whole
+  float proud=dot(vP-vec3(46.23000,-29.36000,-42.96000),vec3(0.07294,-0.78647,0.61331));
+  if(off<uRootR&&along>uRootA&&along<uRootB&&toward>uRootT&&proud>.35) discard;
 }
 if(!gl_FrontFacing) diffuseColor.rgb=mix(vec3(.50,.16,.11),vec3(.62,.30,.20),fb(vP*.35));
 #endif
@@ -119,9 +125,7 @@ if(uGate>0.){
 export const LEAFLET_COLOR_GLSL = `
 #include <color_fragment>
 {
-  float a=fb(vP*.55),b=1.-abs(2.*n3(vP*.42+4.)-1.);
-  diffuseColor.rgb*=.72+.6*a;
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.07,.05),smoothstep(.93,1.,b)*.35);
+  diffuseColor.rgb*=.78+.45*fb(vP*.55);
 }
 `;
 
@@ -236,5 +240,32 @@ void main(){
   float l=.42+.75*max(0.,dot(n,normalize(vec3(-.4,.6,.7))));
   float sp=pow(max(0.,dot(n,normalize(vec3(-.25,.4,1.)))),26.)*.22;
   gl_FragColor=vec4(c*l+sp*.25,vA*.72*smoothstep(1.,.45,r));
+}
+`;
+
+/** Blood in a stream: dense through the middle, no edge, so the streams melt into one another. */
+export const STREAM_VERTEX = `
+varying vec4 vC;
+varying vec3 vN, vV;
+${BEAT_GLSL}
+void main(){
+  vC=color;
+  vP=position;
+  vec4 q=modelViewMatrix*vec4(beat(position,0.),1.);
+  vN=normalize(normalMatrix*turned(normal,turnAt(position)));
+  vV=normalize(-q.xyz);
+  gl_Position=projectionMatrix*q;
+}
+`;
+
+export const STREAM_FRAGMENT = `
+varying vec4 vC;
+varying vec3 vN, vV, vP;
+${NOISE_GLSL}
+void main(){
+  float d=abs(dot(normalize(vN),normalize(vV)));
+  float grain=.6+.8*fb(vP*.3);
+  vec3 c=vC.rgb*(.4+.95*d*d)*grain;
+  gl_FragColor=vec4(c,min(.92,vC.a*pow(smoothstep(.05,1.,d),1.3)*(.6+.55*grain)));
 }
 `;

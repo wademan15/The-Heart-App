@@ -18,7 +18,7 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   // ── 01. EYES-CLOSED SANCTUARY ─────────────────────────────────────────────
   bentov_wave: {
     title: 'Your Chest’s Built-In 7-Pulse Echo',
-    body: 'Every time your heart pumps blood down your main artery, a tiny pressure ripple bounces off the lower fork near your hips and reflects back up like an echo in a hallway. When you pause gently after an exhale and stay still, your chest stops masking that bounce and the echo rings cleanly about seven times per second.',
+    body: 'Every time your heart sends blood down your main artery, a tiny pressure ripple bounces off the lower fork near your hips and reflects back up like an echo in a hallway. When you pause gently after an exhale and stay still, your chest stops masking that bounce and the echo rings cleanly about seven times per second.',
     takeaway: 'Intuitive cue: A taller, cleaner peak near 7 Hz means your body is still enough for your natural pulse echo to ring clearly.'
   },
 
@@ -250,7 +250,7 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   spark: {
     title: 'The Split-Second Gap Between Heart Spark and Blood Launch',
-    body: 'First your heart gets the electrical "go" signal (the spark), and a fraction of a second later the aortic valve snaps open to push blood out (the thud). When adrenaline is high, your heart snaps faster (shorter gap); when you are calm, it pumps gently with a longer, unhurried gap.',
+    body: 'First your heart gets the electrical "go" signal (the spark), and a fraction of a second later the aortic valve snaps open to push blood out (the thud). When adrenaline is high, your heart snaps faster (shorter gap); when you are calm, it squeezes gently with a longer, unhurried gap.',
     takeaway: 'Intuitive cue: A slightly longer delay (> 100 ms) usually means lower adrenaline and a calmer resting heart.'
   },
 

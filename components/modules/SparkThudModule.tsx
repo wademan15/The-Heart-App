@@ -1701,7 +1701,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
         return `Your heart is launching blood quickly (${r} ms gap). That usually reflects higher adrenaline; a few slow 6/min exhales can soften it.`;
       }
       if (driveKey === 'DEEP') {
-        return `A long, unhurried ${r} ms gap. Your heart is pumping gently with low sympathetic push right now.`;
+        return `A long, unhurried ${r} ms gap. Your heart is moving gently with low sympathetic push right now.`;
       }
       return `A steady ${r} ms gap between spark and thud. Nothing is pushing your heart hard right now.`;
     }

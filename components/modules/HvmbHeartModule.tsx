@@ -289,7 +289,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', HvmbLensCopy> = {
     btnSpark: 'Spark tree',
     btnSparkTitle: 'Show the inner electrical wiring firing down the center wall on each beat',
     btnVortex: 'Blood swirl',
-    btnVortexTitle: 'Show the swirling blood inside the main pumping chamber',
+    btnVortexTitle: 'Show the swirling blood inside the left main chamber',
     btnScalar: 'Field ring (idea)',
     btnScalarTitle: 'Show an optional experimental field-ring visualization',
     btnOutline: 'Outline',

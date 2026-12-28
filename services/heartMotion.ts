@@ -18,7 +18,7 @@ export const BASE_FIRST_TURN = 3.4 * DEG;
 export interface HeartMotion {
   /** 0..1 how tightly the band around the base squeezes. */
   narrow: number;
-  /** 0..1 how far the base has come down toward the tip. Below 0 the heart is longer than at rest. */
+  /** 0..1 how far the base has come down toward the tip. Below 0 the upper chambers have drawn it up a little further. */
   shorten: number;
   /** 0..1 how much the walls have thickened inward. */
   thicken: number;
@@ -36,8 +36,9 @@ export function heartMotion(t: number): HeartMotion {
   const unwring = 0.08 * ramp(peak, AC, t) + 0.24 * ramp(AC - 10, MO, t) + 0.58 * ramp(MO - 10, MO + 105, t) + 0.1 * ramp(MO + 90, 660, t);
   const twist = wring * (1 - unwring);
   const firstTurn = ramp(-6, AO - 12, t) * (1 - ramp(AO - 8, AO + 70, t));
-  // It springs back a touch longer than it rests, then settles
-  const lengthen = 0.34 * ramp(AC - 14, MO, t) + 0.76 * ramp(MO - 10, MO + 125, t) - 0.1 * ramp(MO + 130, 680, t);
+  // It springs back first. Then blood on both sides of the open valve floor pushes harder on the wider side
+  // below, so the floor keeps rising like a piston until the next beat (Maksuti et al. 2017, PMC5334655)
+  const lengthen = 0.34 * ramp(AC - 14, MO, t) + 0.46 * ramp(MO - 10, MO + 125, t) + 0.2 * ramp(MO + 90, 695, t);
   const topUp = 0.1 * ramp(-165, -70, t) * (1 - ramp(-10, AO, t));
   return {
     narrow: 0.42 * ramp(-4, AO, t) + 0.58 * ramp(AO, AC - 30, t) - ramp(MO, MO + 170, t),
