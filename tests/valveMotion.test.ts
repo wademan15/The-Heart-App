@@ -277,7 +277,23 @@ test('Moving puts the heart out of tune at once; stillness brings it in', () => 
 test('The sound marks no goal and no failure: only clarity speaks', () => {
   const src = fs.readFileSync(new URL('../services/valveSound.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /arrive|chord|\.mp3/);
-  assert.match(src, /linearRampToValueAtTime\(loud, at \+ rise\)/);
+});
+
+test('The lub and dub are the recording, never a made-up tone, and every take starts and ends in silence', () => {
+  const src = fs.readFileSync(new URL('../services/valveSound.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /createOscillator/);
+  const wav = fs.readFileSync(new URL('../public/heart/beats.wav', import.meta.url));
+  const rate = wav.readUInt32LE(24);
+  const samples = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + wav.length));
+  const slot = 0.3 * rate;
+  assert.equal(samples.length, 16 * slot);
+  const peak = (from: number, to: number) => samples.slice(from, to).reduce((m, v) => Math.max(m, Math.abs(v)), 0) / 32768;
+  for (let take = 0; take < 16; take++) {
+    const at = take * slot;
+    assert.ok(peak(at, at + slot) > 0.3, `take ${take} can be heard`);
+    assert.ok(peak(at, at + 0.005 * rate) < 0.01, `take ${take} eases in`);
+    assert.ok(peak(at + slot - 0.02 * rate, at + slot) < 0.01, `take ${take} fades out`);
+  }
 });
 
 test('The dial-in copy stays out of every other build', () => {

@@ -1,28 +1,23 @@
 /**
- * The sound of Valve Motion: a radio finding its station, and the station is your own heart.
- *   noise   warm static that follows the chest's real movement
- *   heart   the lub and the dub, placed at the moment each pair of valves was measured to shut.
- *           Far from the station they are washed out in reverb and warm distortion; on it, crisp and close
- *   blood   the rush between them, the last thing to be heard
+ * The sound of Valve Motion: a stethoscope finding a heart.
+ *   heart   a real person's lub and dub, recorded through the chest wall (public/heart/LICENSE.md),
+ *           each played at the moment the listener's own valves shut. Far off they are washed out in
+ *           reverb and warm distortion; found, they are crisp, close, and there is silence between them
+ *   noise   the soft hush a stethoscope picks up from a moving chest, as dark as the real thing
  *   breath  air moving in the lungs on either side, only while the breath guide runs
  *
- * Clarity is the only feedback. Nothing startles: every sound eases in, the static is rounded off above
- * 2 kHz and has a low ceiling, and nothing marks a failure or a goal: hearing the heart clearly is the
- * reward. Off until asked for.
+ * Clarity is the only feedback. Nothing startles: every sound eases in, the hush stays under the heart,
+ * and nothing marks a failure or a goal: hearing the heart clearly is the reward. Off until asked for.
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
 import { clarityOf } from './valvePlayhead';
 
-export type ValveLayer = 'noise' | 'heart' | 'blood' | 'breath';
+export type ValveLayer = 'noise' | 'heart' | 'breath';
 
-/**
- * Staying still lets a person hear deeper: the lub from the start, then the dub in its own voice,
- * then the blood between them, all there by the time they reach their goal.
- */
-export function depthOf(quietSec: number, goalSec: number): { dub: number; blood: number } {
-  const way = Math.max(0, Math.min(1, quietSec / Math.max(1, goalSec)));
-  return { dub: Math.min(1, way / 0.35), blood: Math.max(0, Math.min(1, (way - 0.3) / 0.55)) };
+/** Staying still lets a person hear deeper: the lub from the start, then the dub as strong as it really is. */
+export function dubDepth(quietSec: number, goalSec: number): number {
+  return Math.max(0, Math.min(1, quietSec / Math.max(1, goalSec) / 0.35));
 }
 
 /**
@@ -47,29 +42,47 @@ export interface ValveSoundFrame {
 }
 
 const CHANNEL_ID = 'valve-motion';
-/** D3. Everything is tuned to it. */
-const HOME = 146.83;
+/** The recording: eight lubs, then eight dubs, each in a slot of its own that starts and ends in silence. */
+const SLOT_SEC = 0.3;
+/** How far into its slot each valve shuts. */
+const LEAD_SEC = 0.05;
+const TAKES = 8;
+
+let recording: Promise<AudioBuffer> | null = null;
+export function loadBeats(ctx: BaseAudioContext): Promise<AudioBuffer> {
+  recording ??= fetch(`${import.meta.env?.BASE_URL ?? '/'}heart/beats.wav`)
+    .then(file => {
+      if (!file.ok) throw new Error(`The heart recording did not load (${file.status})`);
+      return file.arrayBuffer();
+    })
+    .then(bytes => ctx.decodeAudioData(bytes))
+    .catch(error => {
+      recording = null;
+      throw error;
+    });
+  return recording;
+}
+
 /** The nodes of one playing instrument. Built on start, thrown away on stop. */
 export class ValveMix {
   readonly layers: Record<ValveLayer, GainNode>;
-  readonly level: Record<ValveLayer, number> = { noise: 1, heart: 1, blood: 1, breath: 1 };
+  readonly level: Record<ValveLayer, number> = { noise: 1, heart: 1, breath: 1 };
   private readonly master: GainNode;
   private readonly muffle: BiquadFilterNode;
   private readonly thin: BiquadFilterNode;
   private readonly clean: GainNode;
   private readonly worn: GainNode;
-  private readonly noise: AudioBuffer;
   private readonly near: GainNode;
   private readonly room: GainNode;
-  private readonly rush: { band: BiquadFilterNode; gain: GainNode };
-  private readonly dial: { band: BiquadFilterNode; gain: GainNode }[];
+  private readonly hush: { band: BiquadFilterNode; gain: GainNode }[];
   private readonly air: { band: BiquadFilterNode; gain: GainNode }[];
   private open = 0;
   private clarity = 0;
-  private depth = { dub: 0, blood: 0 };
+  private depth = 0;
+  private last = { lub: 0, dub: 0 };
   private lastNoise = 0;
 
-  constructor(readonly ctx: BaseAudioContext) {
+  constructor(readonly ctx: BaseAudioContext, public beats: AudioBuffer | null = null) {
     const gain = (value: number, to: AudioNode) => {
       const node = ctx.createGain();
       node.gain.value = value;
@@ -85,15 +98,15 @@ export class ValveMix {
     this.master = gain(0, limit);
 
     // A small warm room: far away while the heart is closed, close by when it is open
-    const length = Math.round(ctx.sampleRate * 2.2);
+    const length = Math.round(ctx.sampleRate * 1.5);
     const echo = ctx.createBuffer(2, length, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = echo.getChannelData(c);
       let soft = 0;
       for (let i = 0; i < length; i++) {
         const f = i / length;
-        soft += (Math.random() * 2 - 1 - soft) * (0.3 - 0.22 * f);
-        d[i] = soft * (1 - f) ** 3 * Math.min(1, i / 500);
+        soft += (Math.random() * 2 - 1 - soft) * (0.16 - 0.12 * f);
+        d[i] = soft * (1 - f) ** 4 * Math.min(1, i / 500);
       }
     }
     const reverb = ctx.createConvolver();
@@ -113,8 +126,8 @@ export class ValveMix {
     // A valve set's soft overdrive: round and warm, lopsided for the even overtones, never a hard edge
     const tube = ctx.createWaveShaper();
     tube.curve = Float32Array.from({ length: 1025 }, (_, i) => {
-      const x = (i / 512 - 1) * 5;
-      return (Math.tanh(x + 0.35) - Math.tanh(0.35)) * 0.42;
+      const x = (i / 512 - 1) * 2.6;
+      return (Math.tanh(x + 0.35) - Math.tanh(0.35)) * 0.6;
     });
     tube.oversample = '4x';
     this.worn = gain(1, this.thin);
@@ -124,20 +137,19 @@ export class ValveMix {
     this.muffle.connect(this.room);
     this.layers = {
       heart: gain(1, this.clean),
-      blood: gain(1, this.muffle),
       noise: gain(1, this.master),
       breath: gain(1, this.master)
     };
 
     this.layers.heart.connect(tube);
 
-    const noise = (this.noise = this.warmStatic());
-    const stream = (hz: number, q: number, to: AudioNode, pan: number) => {
+    const noise = this.chestHush();
+    const stream = (type: BiquadFilterType, hz: number, q: number, to: AudioNode, pan: number) => {
       const source = ctx.createBufferSource();
       source.buffer = noise;
       source.loop = true;
       const band = ctx.createBiquadFilter();
-      band.type = 'bandpass';
+      band.type = type;
       band.frequency.value = hz;
       band.Q.value = q;
       const side = ctx.createStereoPanner();
@@ -148,36 +160,36 @@ export class ValveMix {
       source.start(0, Math.random() * 2);
       return { band, gain: level };
     };
-    this.rush = stream(260, 0.7, this.layers.blood, 0);
-    // The dial between stations: two bands, one in each ear, that close in on the heart as it is found
-    this.dial = [stream(520, 0.4, this.layers.noise, -0.5), stream(900, 0.4, this.layers.noise, 0.5)];
-    this.air = [stream(420, 0.5, this.layers.breath, -0.75), stream(420, 0.5, this.layers.breath, 0.75)];
+    this.hush = [stream('lowpass', 900, -3, this.layers.noise, -0.6), stream('lowpass', 900, -3, this.layers.noise, 0.6)];
+    this.air = [stream('bandpass', 420, 0.5, this.layers.breath, -0.75), stream('bandpass', 420, 0.5, this.layers.breath, 0.75)];
   }
 
-  /** Four seconds of static that breathes and crumbles softly. Its ends cross over, so the loop has no seam. */
-  private warmStatic(): AudioBuffer {
+  /**
+   * Six seconds of what a stethoscope hears between beats: no hiss and no crackle, falling 12 dB an octave
+   * above 200 Hz as it does in the recording, swelling slowly. Its ends cross over, so the loop has no seam.
+   */
+  private chestHush(): AudioBuffer {
     const { ctx } = this;
-    const fade = 4000;
-    const n = Math.round(ctx.sampleRate * 4);
+    const n = Math.round(ctx.sampleRate * 6);
+    const fade = Math.round(ctx.sampleRate * 0.5);
     const raw = new Float32Array(n + fade);
-    const round = 1 - Math.exp((-2 * Math.PI * 1500) / ctx.sampleRate);
+    const round = 1 - Math.exp((-2 * Math.PI * 200) / ctx.sampleRate);
+    const floor = 1 - Math.exp((-2 * Math.PI * 90) / ctx.sampleRate);
     let a = 0;
     let b = 0;
-    let grain = 0;
-    let grainTo = 0;
+    let low = 0;
     for (let i = 0; i < raw.length; i++) {
-      // Crumbs a few milliseconds long, eased in and out: the crackle of a warm set without its clicks
-      if (Math.random() < 28 / ctx.sampleRate) grainTo = 0.5 + Math.random();
-      grainTo *= 1 - 55 / ctx.sampleRate;
-      grain += (grainTo - grain) * (160 / ctx.sampleRate);
-      const drift = 0.8 + 0.2 * Math.sin((2 * Math.PI * 3 * i) / n);
       a += (Math.random() * 2 - 1 - a) * round;
       b += (a - b) * round;
-      raw[i] = Math.tanh(b * 2.6 * drift * (0.75 + 1.1 * grain)) * 0.75;
+      low += (b - low) * floor;
+      raw[i] = (b - low) * 9 * (0.85 + 0.15 * Math.sin((2 * Math.PI * 2 * i) / n));
     }
     const buffer = ctx.createBuffer(1, n, ctx.sampleRate);
     const d = buffer.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = i < fade ? raw[i] * (i / fade) + raw[n + i] * (1 - i / fade) : raw[i];
+    for (let i = 0; i < n; i++) {
+      const way = (i / fade) * (Math.PI / 2);
+      d[i] = i < fade ? raw[i] * Math.sin(way) + raw[n + i] * Math.cos(way) : raw[i];
+    }
     return buffer;
   }
 
@@ -187,62 +199,30 @@ export class ValveMix {
     this.master.gain.setTargetAtTime(value, now, seconds);
   }
 
-  /** A pair of valves shutting: a warm tone, and once it is tuned in, the fine grain of the knock itself. */
-  private tap(at: number, hz: number, loud: number, length: number, pan: number): void {
-    const { ctx, clarity } = this;
-    const envelope = ctx.createGain();
-    const side = ctx.createStereoPanner();
-    side.pan.value = pan;
-    const rise = 0.028 - 0.016 * clarity;
-    envelope.gain.setValueAtTime(0, at);
-    envelope.gain.linearRampToValueAtTime(loud, at + rise);
-    envelope.gain.setTargetAtTime(0, at + rise + 0.008, length / (3.6 + 1.6 * clarity));
-    envelope.connect(side).connect(this.layers.heart);
-    // Off the station the pitch wanders a little, as it does on a dial
-    const drift = 1 + 0.03 * (1 - clarity) * Math.sin(at * 0.9);
-    // The upper parts are what a phone's small speaker can play
-    const parts: [number, number][] = [[0.5, 0.45], [1, 0.75], [2, 0.1 + 0.26 * clarity], [3, 0.14 * clarity], [4, 0.07 * clarity]];
-    for (const [k, amount] of parts) {
-      const tone = ctx.createOscillator();
-      const level = ctx.createGain();
-      tone.frequency.setValueAtTime(hz * k * drift * 1.1, at);
-      tone.frequency.exponentialRampToValueAtTime(hz * k * drift, at + 0.07);
-      level.gain.value = amount;
-      tone.connect(level).connect(envelope);
-      tone.start(at);
-      tone.stop(at + length + 0.5);
-    }
-    if (clarity < 0.05) return;
-    const grain = ctx.createBufferSource();
-    const band = ctx.createBiquadFilter();
+  /** One recorded valve sound, never the same take twice in a row. */
+  private play(kind: 'lub' | 'dub', at: number, loud: number, pan: number): void {
+    const { ctx, beats } = this;
+    if (!beats) return;
+    const take = (this.last[kind] + 1 + Math.floor(Math.random() * (TAKES - 1))) % TAKES;
+    this.last[kind] = take;
+    const source = ctx.createBufferSource();
     const level = ctx.createGain();
-    grain.buffer = this.noise;
-    band.type = 'bandpass';
-    band.frequency.value = hz * 9;
-    band.Q.value = 0.8;
-    level.gain.setValueAtTime(0, at);
-    level.gain.linearRampToValueAtTime(loud * 1.5 * clarity, at + 0.012);
-    level.gain.setTargetAtTime(0, at + 0.013, 0.014);
-    grain.connect(band).connect(level).connect(side);
-    grain.start(at, Math.random() * 3);
-    grain.stop(at + 0.2);
+    const side = ctx.createStereoPanner();
+    source.buffer = beats;
+    level.gain.value = loud;
+    side.pan.value = pan;
+    source.connect(level).connect(side).connect(this.layers.heart);
+    // Each take starts a little before its valve shuts; when time is short, skip into its silent lead
+    const early = Math.min(LEAD_SEC, Math.max(0, at - ctx.currentTime));
+    source.start(at - early, (take + (kind === 'dub' ? TAKES : 0)) * SLOT_SEC + LEAD_SEC - early, SLOT_SEC - LEAD_SEC + early);
   }
 
   lub(at: number): void {
-    this.tap(at, HOME * 0.75, 0.42 + 0.26 * this.clarity, 0.34, -0.12);
-  }
-
-  /** Blood leaving, from the moment the aortic valve opens until it shuts. */
-  rushOut(at: number, seconds: number): void {
-    const { gain, band } = this.rush;
-    gain.gain.setTargetAtTime(this.clarity * this.clarity * this.depth.blood, at, 0.045);
-    gain.gain.setTargetAtTime(0, at + seconds * 0.62, 0.07);
-    band.frequency.setTargetAtTime(380, at, 0.06);
-    band.frequency.setTargetAtTime(220, at + seconds * 0.5, 0.09);
+    this.play('lub', at, 2.1, -0.08);
   }
 
   dub(at: number): void {
-    this.tap(at, HOME * 1.125, 0.16 + (0.08 + 0.22 * this.depth.dub) * this.clarity, 0.24, 0.12);
+    this.play('dub', at, 0.5 + 0.45 * this.depth, 0.08);
   }
 
   move(frame: ValveSoundFrame): void {
@@ -250,24 +230,22 @@ export class ValveMix {
     const toward = (p: AudioParam, value: number, seconds: number) => p.setTargetAtTime(value, now, seconds);
     const { open, air } = frame;
     this.open = open;
-    this.depth = depthOf(frame.quietSec, frame.goalSec);
+    this.depth = dubDepth(frame.quietSec, frame.goalSec);
     const clarity = clarityOf(frame.motionMg, open);
     // Drifting off is heard at once; the station comes in slowly
     const pace = clarity < this.clarity ? 0.22 : 0.6;
     this.clarity = clarity;
-    toward(this.muffle.frequency, 620 * 9 ** clarity, pace);
-    toward(this.thin.frequency, 150 * 0.17 ** clarity, pace);
-    toward(this.clean.gain, 0.95 * clarity, pace);
-    toward(this.worn.gain, 1.5 * (1 - clarity), pace);
-    toward(this.near.gain, 0.12 + 0.76 * clarity, pace);
-    toward(this.room.gain, 1.15 * (1 - clarity) + 0.07, pace);
+    toward(this.muffle.frequency, 480 * 10 ** clarity, pace);
+    toward(this.thin.frequency, 110 * 0.2 ** clarity, pace);
+    toward(this.clean.gain, clarity, pace);
+    toward(this.worn.gain, 1.3 * (1 - clarity), pace);
+    toward(this.near.gain, 0.25 + 0.75 * clarity, pace);
+    toward(this.room.gain, 0.9 * (1 - clarity) + 0.03, pace);
     const noise = noiseLevel(frame.motionMg, open);
-    this.dial.forEach((side, i) => {
-      toward(side.gain.gain, 0.42 * noise, noise > this.lastNoise ? 0.18 : 0.7);
-      // Both ears slide to the same place on the dial as the heart is found
-      toward(side.band.frequency, (i ? 900 : 520) + ((i ? 640 : 700) - (i ? 900 : 520)) * clarity + 140 * noise, 0.5);
-      toward(side.band.Q, 0.4 + 2.2 * clarity, 0.5);
-    });
+    for (const side of this.hush) {
+      toward(side.gain.gain, 0.3 * noise * (1 - 0.8 * clarity), noise > this.lastNoise ? 0.5 : 0.9);
+      toward(side.band.frequency, 900 - 550 * clarity, 0.6);
+    }
     this.lastNoise = noise;
     for (const side of this.air) {
       const swell = air ? Math.sin(Math.PI * air.through) * (air.out ? 0.16 : 0.12) : 0;
@@ -279,7 +257,6 @@ export class ValveMix {
     }
   }
 
-  /** The averaged beat itself, carried on one steady tone so that it can be heard. */
 }
 
 class ValveSoundService {
@@ -322,7 +299,11 @@ class ValveSoundService {
     if (!ctx) return false;
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     audioArbiter.claim(CHANNEL_ID, 'SOUNDSCAPE');
-    this.mix = new ValveMix(ctx);
+    const mix = (this.mix = new ValveMix(ctx));
+    loadBeats(ctx).then(
+      beats => (mix.beats = beats),
+      error => console.warn(error)
+    );
     this.mix.volume(this.loudness(), 0.9);
     this.listeners.forEach(fn => fn(true));
     return true;
@@ -348,11 +329,6 @@ class ValveSoundService {
     if (mix && mix.ctx.state === 'running') mix[kind](mix.ctx.currentTime + Math.max(0.005, inSec));
   }
 
-  /** Blood starts to leave this many seconds from now, for this long. */
-  outflow(inSec: number, seconds: number): void {
-    const { mix } = this;
-    if (mix && mix.ctx.state === 'running') mix.rushOut(mix.ctx.currentTime + Math.max(0.005, inSec), seconds);
-  }
 }
 
 export const valveSound = new ValveSoundService();

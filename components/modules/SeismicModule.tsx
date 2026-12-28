@@ -425,13 +425,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       valveSession.tick(nowWall, latest, beats);
       valveSession.motionMg = an.motionNowMg();
       if (valveSound.isActive()) {
-        for (const sound of valveSession.dueSounds(wallMs())) {
-          valveSound.beat(sound.kind, sound.inSec);
-          if (sound.kind === 'lub') {
-            const { ao, mc } = valveSession.times;
-            valveSound.outflow(sound.inSec + (ao - mc) / 1000, valveSession.ejectionSec());
-          }
-        }
+        for (const sound of valveSession.dueSounds(wallMs())) valveSound.beat(sound.kind, sound.inSec);
         valveSound.move({
           open: valveSession.open,
           motionMg: valveSession.motionMg,
