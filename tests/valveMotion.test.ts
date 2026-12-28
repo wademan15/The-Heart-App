@@ -12,6 +12,7 @@ import {
   clarityOf,
   AO,
   MC,
+  MO,
   QUIET_FROM,
   REST_MS,
   StreamClock,
@@ -25,6 +26,7 @@ import {
 } from '../services/valvePlayhead.ts';
 import { ValveSession } from '../services/valveSession.ts';
 import { splitByGap, valveErrors } from '../services/valveStats.ts';
+import { heartMotion } from '../services/heartMotion.ts';
 import { insideNow, spokenTime, valveGuide } from '../components/modules/seismic/valveGuide.ts';
 import { distilledView } from '../services/distilledView.ts';
 import { withSeed } from './helpers/seededRandom.ts';
@@ -351,4 +353,23 @@ test('Nothing counts before Start, and Stop keeps the time', () => {
   s.pause();
   run(1_009_000, 5);
   assert.equal(s.quietSec, counted);
+});
+
+test('The heart narrows, wrings short, then untwists and lengthens before it fills', () => {
+  const deg = (rad: number) => (rad * 180) / Math.PI;
+  const at = (ms: number) => heartMotion(ms);
+  // The base takes hold first, turning the first way, before the heart shortens
+  assert.ok(at(55).narrow > 0.35 && at(55).shorten < 0.02 && deg(at(50).base) > 2.5);
+  // Then the tip turns one way, the base the other, and the peak comes just before the aortic valve shuts
+  const twist = (ms: number) => deg(at(ms).tip - at(ms).base);
+  const moments = Array.from({ length: 170 }, (_, i) => i * 5);
+  const peak = moments.reduce((best, ms) => (twist(ms) > twist(best) ? ms : best));
+  assert.ok(peak > AO + 200 && peak < AC, `peak ${peak}`);
+  assert.ok(twist(peak) > 16 && twist(peak) < 20, `twist ${twist(peak)}`);
+  // Both ways shut: it is already untwisting and lengthening while the walls still hold
+  assert.ok(twist(MO) < 0.8 * twist(peak) && twist(MO) > 0.5 * twist(peak));
+  assert.ok(at(MO).shorten < 0.7 && at(MO).narrow > 0.95);
+  // At rest nothing is left over, and nothing ever jumps
+  for (const v of Object.values({ ...at(REST_MS), atria: 0 })) assert.ok(Math.abs(v) < 1e-6);
+  for (let ms = -180; ms < 770; ms += 5) assert.ok(Math.abs(at(ms + 5).shorten - at(ms).shorten) < 0.12);
 });

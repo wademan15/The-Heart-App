@@ -8,29 +8,46 @@ const LENGTH = Math.hypot(...span);
 const AXIS = span.map(v => v / LENGTH);
 const vec = (v: number[]) => `vec3(${v.map(n => n.toFixed(5)).join(',')})`;
 
-/** The squeeze: walls thicken inward, the base comes down and the tip wrings against it. */
+/** How far each level of the heart has turned around its long line, and the same turn for its light. */
+const TURN_GLSL = `
+uniform float uTip,uTurn;
+float turnAt(vec3 p){
+  float s=dot(p-${vec(APEX)},${vec(AXIS)})/${LENGTH.toFixed(2)};
+  return mix(uTip,uTurn,smoothstep(0.,1.,s))*(1.-smoothstep(1.0,1.55,s));
+}
+vec3 turned(vec3 v,float a){
+  vec3 X=${vec(AXIS)};
+  return v*cos(a)+cross(X,v)*sin(-a)+X*dot(X,v)*(1.-cos(a));
+}
+`;
+
+/** The wringing (services/heartMotion.ts): the base narrows, comes down and turns against the tip. */
 export const BEAT_GLSL = `
-uniform float uC;
+uniform float uC,uNarrow,uShort;
 uniform float uAt;
 varying vec3 vP;
+${TURN_GLSL}
 vec3 beat(vec3 p,float w){
   vec3 A=${vec(APEX)},X=${vec(AXIS)};
   vec3 q=p-A;
   float h=dot(q,X),s=h/${LENGTH.toFixed(2)};
-    vec3 d=q-X*h;
-    float r=length(d)+1e-3;
-    vec3 e=d/r;
-    float body=smoothstep(.0,.32,s)*(1.-smoothstep(.82,1.12,s));
-    float rr=sqrt(max(r*r-250.*uC*body,.30*r*r));
-    rr-=w*uC*6.5*body*smoothstep(14.,34.,r);
-    float a=uC*mix(.23,-.07,smoothstep(0.,1.,s))*(1.-smoothstep(1.0,1.45,s));
-    vec3 e2=e*cos(a)+cross(X,e)*sin(-a);
-    h-=uC*12.*smoothstep(0.,1.,s)*(1.-.75*smoothstep(1.1,1.9,s));
-    float up=smoothstep(1.02,1.3,s)*(1.-smoothstep(1.7,2.1,s));
-    rr*=1.+up*.05*uAt;
-    return A+X*h+e2*rr;
-  }
+  vec3 d=q-X*h;
+  float r=length(d)+1e-3;
+  float body=smoothstep(.0,.32,s)*(1.-smoothstep(.82,1.12,s));
+  // The band around the base takes hold first, the coil below it follows
+  float hold=mix(uC,uNarrow,smoothstep(.25,.75,s));
+  float rr=sqrt(max(r*r-250.*hold*body,.30*r*r));
+  rr-=w*uC*6.5*body*smoothstep(14.,34.,r);
+  vec3 e2=turned(d/r,turnAt(p));
+  h-=uShort*14.*smoothstep(0.,1.,s)*(1.-.75*smoothstep(1.1,1.9,s));
+  float up=smoothstep(1.02,1.3,s)*(1.-smoothstep(1.7,2.1,s));
+  rr*=1.+up*.05*uAt;
+  return A+X*h+e2*rr;
+}
 `;
+
+/** The painted ridges turn with the muscle, so the light runs along them as the heart wrings. */
+export const TURNED_NORMAL_GLSL = TURN_GLSL;
 
 export const NOISE_GLSL = `
 float h3(vec3 p){

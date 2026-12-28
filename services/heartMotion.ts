@@ -1,0 +1,50 @@
+/**
+ * How the heart moves through one beat, in the picture's own milliseconds from the R peak.
+ *
+ * The order is Buckberg's (Basic science review: The helix and the heart, 2002): the band wraps the base
+ * and narrows it, then wrings the heart and shortens it, then untwists and lengthens it before any blood
+ * comes in, then lets it widen. The angles are measured ones (PMC4372979, seen from the tip): the base
+ * first turns 3.4 degrees one way, then 5 the other; the tip turns 13.9; the peak comes at 92% of the
+ * push; untwisting starts before the aortic valve shuts. The base comes down 12 to 15 mm (PMC5944962).
+ */
+import { AC, AO, MO, ramp } from './valvePlayhead.ts';
+
+const DEG = Math.PI / 180;
+/** Turns seen from the tip, counterclockwise first. */
+export const TIP_TURN = 13.9 * DEG;
+export const BASE_TURN = -5 * DEG;
+export const BASE_FIRST_TURN = 3.4 * DEG;
+
+export interface HeartMotion {
+  /** 0..1 how tightly the band around the base squeezes. */
+  narrow: number;
+  /** 0..1 how far the base has come down toward the tip. Below 0 the heart is longer than at rest. */
+  shorten: number;
+  /** 0..1 how much the walls have thickened inward. */
+  thicken: number;
+  /** Radians, seen from the tip. */
+  tip: number;
+  base: number;
+  /** -1..1 how full the upper chambers are. */
+  atria: number;
+}
+
+export function heartMotion(t: number): HeartMotion {
+  const peak = AO + 0.92 * (AC - AO);
+  const wring = ramp(AO - 6, peak, t);
+  // A fifth of the twist lets go before blood comes in, most of the rest in the first rush
+  const unwring = 0.08 * ramp(peak, AC, t) + 0.24 * ramp(AC - 10, MO, t) + 0.58 * ramp(MO - 10, MO + 105, t) + 0.1 * ramp(MO + 90, 660, t);
+  const twist = wring * (1 - unwring);
+  const firstTurn = ramp(-6, AO - 12, t) * (1 - ramp(AO - 8, AO + 70, t));
+  // It springs back a touch longer than it rests, then settles
+  const lengthen = 0.34 * ramp(AC - 14, MO, t) + 0.76 * ramp(MO - 10, MO + 125, t) - 0.1 * ramp(MO + 130, 680, t);
+  const topUp = 0.1 * ramp(-165, -70, t) * (1 - ramp(-10, AO, t));
+  return {
+    narrow: 0.42 * ramp(-4, AO, t) + 0.58 * ramp(AO, AC - 30, t) - ramp(MO, MO + 170, t),
+    shorten: ramp(AO, AC - 6, t) - lengthen - topUp,
+    thicken: 0.12 * ramp(0, AO, t) + 0.88 * ramp(AO, AC - 10, t) - 0.18 * ramp(AC, MO, t) - 0.82 * ramp(MO, MO + 160, t),
+    tip: TIP_TURN * twist,
+    base: BASE_FIRST_TURN * firstTurn + BASE_TURN * twist,
+    atria: t < AO ? 0.3 - 0.5 * ramp(-165, -70, t) : t < MO ? -0.2 + 1.2 * ramp(AO, MO, t) : 1 - 0.7 * ramp(MO, 620, t)
+  };
+}

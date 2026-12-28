@@ -10,10 +10,12 @@ import {
   LEAFLET_COLOR_GLSL,
   NOISE_GLSL,
   OPENING_GLSL,
-  TISSUE_LIGHT_GLSL
+  TISSUE_LIGHT_GLSL,
+  TURNED_NORMAL_GLSL
 } from './openHeartShaders';
 import { VALVE_RINGS } from './valveRings';
 import { AO, AC, MC, MO, ramp } from '../../services/valvePlayhead';
+import { heartMotion } from '../../services/heartMotion';
 
 /**
  * The one true heart: the average of 19 healthy hearts scanned by CT (Rodero et al. 2021, Zenodo 4593739,
@@ -39,21 +41,13 @@ type ValveName = 'mv' | 'tv' | 'av';
 type Point = [number, number, number];
 const v3 = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
 
-/** How far the doors stand open and how squeezed the walls are at a moment of the beat. */
-function heartPhase(t: number) {
+/** How far the doors stand open at a moment of the beat. */
+function valveDoors(t: number) {
   const refill = ramp(MO, 500, t) * (1 - 0.45 * ramp(560, 660, t));
   const topUp = 0.55 + 0.4 * ramp(-170, -120, t) * (1 - ramp(-70, -30, t));
   const inlet = t < 200 ? topUp * (1 - ramp(-14, MC, t)) : refill;
   const outlet = ramp(AO, 100, t) * (1 - ramp(332, AC, t));
-  const volume =
-    t < AO
-      ? 0.88 + 0.12 * ramp(-160, -50, t)
-      : t < MO
-        ? 1 - 0.58 * Math.sin((Math.PI / 2) * ramp(AO, AC, t))
-        : 0.42 + 0.46 * ramp(MO, 640, t);
-  const atria =
-    t < AO ? 0.3 - 0.5 * ramp(-165, -70, t) : t < MO ? -0.2 + 1.2 * ramp(AO, MO, t) : 1 - 0.7 * ramp(MO, 620, t);
-  return { inlet, outlet, squeeze: (1 - volume) / 0.58, atria };
+  return { inlet, outlet };
 }
 
 const CUSPS: Record<ValveName, number> = { mv: 2, tv: 3, av: 3 };
@@ -136,6 +130,10 @@ export class OpenHeart {
   private readonly inside = new THREE.Group();
   private readonly u = {
     uC: { value: 0 },
+    uNarrow: { value: 0 },
+    uShort: { value: 0 },
+    uTip: { value: 0 },
+    uTurn: { value: 0 },
     uAt: { value: 0 },
     uT: { value: 0 },
     uG: { value: 0 },
@@ -271,7 +269,7 @@ export class OpenHeart {
     this.scene.add(key, key.target, rim, rim.target, fill, fill.target);
   }
 
-  /** Every surface moves with the same squeeze, in its picture and in its shadow. */
+  /** Every surface moves with the same wringing, in its picture and in its shadow. */
   private moving<T extends THREE.Material>(material: T, weighted: boolean, paint?: (s: THREE.WebGLProgramParametersWithUniforms) => void): T {
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, this.u);
@@ -302,7 +300,8 @@ export class OpenHeart {
     if (!front) material.side = THREE.DoubleSide;
     this.moving(material, true, shader => {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vP; uniform float uG, uOpen, uW, uGate, uRootR, uRootA, uRootB, uRootT;\n${NOISE_GLSL}`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vP; uniform float uG, uOpen, uW, uGate, uRootR, uRootA, uRootB, uRootT;\n${TURNED_NORMAL_GLSL}\n${NOISE_GLSL}`)
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('normalMatrix * normal', 'normalMatrix * turned(normal, turnAt(vP))'))
         .replace('#include <clearcoat_normal_fragment_begin>', 'vec3 clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, .72));')
         .replace('#include <lights_fragment_end>', TISSUE_LIGHT_GLSL)
         .replace('#include <emissivemap_fragment>', OPENING_GLSL);
@@ -542,10 +541,15 @@ export class OpenHeart {
       this.renderer.setSize(width, height, false);
       this.bloom.setSize(width, height, 1);
     }
-    const phase = heartPhase(frame.ms);
+    const phase = valveDoors(frame.ms);
+    const motion = heartMotion(frame.ms);
     const u = this.u;
-    u.uC.value = phase.squeeze;
-    u.uAt.value = phase.atria;
+    u.uC.value = motion.thicken;
+    u.uNarrow.value = motion.narrow;
+    u.uShort.value = motion.shorten;
+    u.uTip.value = motion.tip;
+    u.uTurn.value = motion.base;
+    u.uAt.value = motion.atria;
     u.uT.value = frame.t;
     u.uG.value = frame.gold;
     u.uW.value = frame.wave;
