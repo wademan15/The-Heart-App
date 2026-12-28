@@ -17,6 +17,8 @@ export const STOP_FADE_SEC = 0.12;
 
 export interface VoicePlayOptions {
   volume?: number;
+  /** How long this line may take to load before it is dropped. Breath cues need the short default. */
+  loadTimeoutMs?: number;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (err: unknown) => void;
@@ -258,6 +260,7 @@ export class VoicePlayerService {
   ): Promise<void> {
     let timedOut = false;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const loadTimeoutMs = options?.loadTimeoutMs ?? this.loadTimeoutMs;
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {
@@ -267,8 +270,8 @@ export class VoicePlayerService {
         } catch {
           // Ignore abort errors
         }
-        reject(new Error(`Voice clip load timed out after ${this.loadTimeoutMs} ms`));
-      }, this.loadTimeoutMs);
+        reject(new Error(`Voice clip load timed out after ${loadTimeoutMs} ms`));
+      }, loadTimeoutMs);
       if (
         typeof timeoutId === 'object' &&
         timeoutId !== null &&

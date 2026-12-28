@@ -13,6 +13,7 @@ import { ValveIntuitive } from './seismic/ValveIntuitive';
 import { ValveEmpirical } from './seismic/ValveEmpirical';
 import { mmss, type SteadyBeat } from './seismic/valveCanvas';
 import { valveGuide } from './seismic/valveGuide';
+import { useMasterMute } from '../../hooks/useSettled';
 import { useValveVoice } from './seismic/useValveVoice';
 import type { ValveModel } from './seismic/valveModel';
 import type { ValveView } from './seismic/ValveHeartStage';
@@ -445,8 +446,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
   const handleListen = useCallback(() => {
     if (valveSound.isActive()) valveSound.stop();
-    else if (!valveSound.start()) say('The app is muted. Turn its sound on at the top, then start again.');
-  }, [say]);
+    // The picture modes show a button for this instead (ValvePlay)
+    else if (!valveSound.start() && !isIntuitive && !distilled) say('The app is muted. Turn sound on under the headphone button.');
+  }, [say, isIntuitive, distilled]);
 
 
   const handleExportCsv = useCallback(() => {
@@ -951,6 +953,13 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     setWantsSound(!wantsSound);
     if (valveSession.begun && listening === wantsSound) handleListen();
   };
+  const [muted, setMuted] = useMasterMute();
+  // Unmuting starts the sound of a running visit by itself; a visit that lost its sound starts it here
+  const turnSoundOn = () => {
+    setWantsSound(true);
+    if (muted) setMuted(false);
+    if (valveSession.begun && !valveSound.isActive()) valveSound.start();
+  };
   const sentence = valveGuide({
     opState,
     open: visit.open,
@@ -962,7 +971,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     sinceGoalSec: goalAt === null ? null : (nowWallMs - goalAt) / 1000,
     firstVisit: kept.every(b => b.at === valveSession.startedAt)
   });
-  useValveVoice(sentence, goalSec, valveSession.begun && soundOn && !isHidden && isPowered);
+  useValveVoice(sentence, goalSec, !isHidden && isPowered, valveSession.begun && soundOn && !isHidden && isPowered);
   const model: ValveModel = {
     isDarkMode,
     isHidden,
@@ -980,6 +989,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     listening,
     onListen: handleListen,
     soundOn,
+    silent: muted || !soundOn,
+    onTurnSoundOn: turnSoundOn,
     notice,
   };
 

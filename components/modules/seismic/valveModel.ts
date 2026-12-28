@@ -30,6 +30,9 @@ export interface ValveModel {
   onListen: () => void;
   /** The headphone button: whether a visit is heard. */
   soundOn: boolean;
+  /** Nothing can be heard: the app is muted, or the sound is off. */
+  silent: boolean;
+  onTurnSoundOn: () => void;
   notice: string | null;
 }
 

@@ -52,7 +52,7 @@ export function valveGuide(o: ValveGuideInput): string {
   return 'Nothing to do. Just listen.';
 }
 
-const GOAL_LINE = 'That’s it. You reached your goal.';
+export const GOAL_LINE = 'That’s it. You reached your goal.';
 
 /** Lines recorded in all five voices that say the same as a sentence not recorded yet. */
 const SAID_AS: Readonly<Record<string, string>> = {
@@ -63,6 +63,9 @@ const SAID_AS: Readonly<Record<string, string>> = {
   'The strap lost its grip. Press it flat on your skin.': 'Check that the sensor sits snug on your skin.',
   'There it is. Your heart.': 'Stay right there.'
 };
+
+/** Every line the voice may need before the goal, to have them ready when they are due. */
+export const VALVE_VOICE_LINES: readonly string[] = [...new Set(Object.values(SAID_AS))];
 
 /** What the voice says for a sentence: the sentence itself once it is recorded. Null leaves them with the heart. */
 export function valveVoice(sentence: string, goalSec: number): string | null {

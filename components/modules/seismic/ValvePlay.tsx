@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Play, RotateCcw, Square } from 'lucide-react';
+import { Play, RotateCcw, Square, VolumeX } from 'lucide-react';
 import { useCalmReadout } from '../../../hooks/useCalmReadout';
 import { valveSession } from '../../../services/valveSession';
 import { SpokenLine } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -83,6 +83,12 @@ export const ValvePlay: React.FC<{ v: ValveModel; className: string; simple?: bo
               Start
             </button>
           </>
+        )}
+        {v.silent && (
+          <button type="button" onClick={v.onTurnSoundOn} className={small}>
+            <VolumeX size={15} aria-hidden="true" />
+            Sound is off. Turn it on
+          </button>
         )}
         {DemoMove && (
           <Suspense fallback={null}>

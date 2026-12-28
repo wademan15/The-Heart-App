@@ -37,7 +37,19 @@ const DEFAULT_CONFIG: SensoryCueConfig = {
 type ConfigListener = (cfg: SensoryCueConfig) => void;
 type SpeakingListener = (speaking: boolean) => void;
 
+/** Someone who taps a voice is waiting to hear it. */
+const SAMPLE_WAIT_MS = 12_000;
+
+interface SpeakOptions {
+  interrupt?: boolean;
+  force?: boolean;
+  leadIn?: boolean;
+  /** How long the line may take to load: a slow phone still speaks lines that are not tied to a moment. */
+  waitMs?: number;
+}
+
 interface QueuedUtterance {
+  waitMs?: number;
   text: string;
   voiceId: VoiceId;
   clipIds: string[];
@@ -221,7 +233,7 @@ class SensoryCueEngineService {
 
   public previewVoice(voiceId?: VoiceId): void {
     const targetVoice = voiceId && isVoiceId(voiceId) ? voiceId : this.config.voiceId;
-    this.speakWithVoice(VOICE_SAMPLE_LINE, targetVoice, { interrupt: true, force: true });
+    this.speakWithVoice(VOICE_SAMPLE_LINE, targetVoice, { interrupt: true, force: true, waitMs: SAMPLE_WAIT_MS });
   }
 
   public subscribe(listener: ConfigListener): () => void {
@@ -247,14 +259,14 @@ class SensoryCueEngineService {
    * Spoken eyes-closed voice cue via recorded MP3 clips in the active voice.
    * Cancels stale queued speech when interrupt=true so phase transitions stay crisp.
    */
-  public speak(text: string, options?: { interrupt?: boolean; force?: boolean; leadIn?: boolean }): void {
+  public speak(text: string, options?: SpeakOptions): void {
     this.speakWithVoice(text, this.config.voiceId, options);
   }
 
   private speakWithVoice(
     text: string,
     voiceId: VoiceId,
-    options?: { interrupt?: boolean; force?: boolean; leadIn?: boolean }
+    options?: SpeakOptions
   ): void {
     if (audioArbiter.isMuted()) return; // Master mute is absolute, even for forced cues
     if (!this.config.voiceEnabled && !options?.force) return;
@@ -285,7 +297,8 @@ class SensoryCueEngineService {
       voiceId,
       clipIds,
       leadIn: options?.leadIn !== false,
-      force: Boolean(options?.force)
+      force: Boolean(options?.force),
+      waitMs: options?.waitMs
     };
 
     if (interrupt) {
@@ -328,6 +341,7 @@ class SensoryCueEngineService {
       let hadError = false;
       voicePlayer.play(item.voiceId, item.clipIds, {
         volume,
+        loadTimeoutMs: item.waitMs,
         onStart: () => {
           if (gen === this.speechGen) {
             this.notifySpeaking(true);
