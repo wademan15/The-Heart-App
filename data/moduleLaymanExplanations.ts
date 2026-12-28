@@ -244,8 +244,8 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   // ── 05. ACOUSTIC & SOMATIC ────────────────────────────────────────────────
   seismic: {
     title: 'Listening to the Tiny Chest Vibrations of Your Heart Valves',
-    body: 'Every time your heart’s inner valves snap shut—making the classic "lub-dub" sound—they send tiny tremors through your ribcage. Using the motion sensor inside your chest strap, you can hear them, and see inside a heart that beats along with yours.',
-    takeaway: 'Intuitive cue: The stiller you are, the further the heart opens and the clearer you hear it.'
+    body: 'Every time your heart’s inner valves snap shut—making the classic "lub-dub" sound—they send tiny tremors through your ribcage. Using the motion sensor inside your chest strap, this turns those micro-vibrations into a live heat map.',
+    takeaway: 'Intuitive cue: Crisp, evenly spaced vertical bursts show clean mechanical valve beats with little body motion.'
   },
 
   spark: {

@@ -225,9 +225,11 @@ export class ValveMix {
     this.play('dub', at, 0.5 + 0.45 * this.depth, 0.08);
   }
 
-  move(frame: ValveSoundFrame): void {
+  /** `atOnce` skips the slow glide: for a sound that starts already clear. */
+  move(frame: ValveSoundFrame, atOnce = false): void {
     const now = this.ctx.currentTime;
-    const toward = (p: AudioParam, value: number, seconds: number) => p.setTargetAtTime(value, now, seconds);
+    const toward = (p: AudioParam, value: number, seconds: number) =>
+      atOnce ? p.setValueAtTime(value, now) : p.setTargetAtTime(value, now, seconds);
     const { open, air } = frame;
     this.open = open;
     this.depth = dubDepth(frame.quietSec, frame.goalSec);
@@ -258,6 +260,9 @@ export class ValveMix {
   }
 
 }
+
+/** A chest that is still and a heart that is fully clear. */
+export const CLEAR_HEART: ValveSoundFrame = { open: 1, motionMg: 0, quietSec: 1, goalSec: 1, air: null };
 
 class ValveSoundService {
   private mix: ValveMix | null = null;
@@ -329,6 +334,32 @@ class ValveSoundService {
     if (mix && mix.ctx.state === 'running') mix[kind](mix.ctx.currentTime + Math.max(0.005, inSec));
   }
 
+  /** Two clear beats at this pace. False when the app is muted or the browser has no sound. */
+  preview(beatSec: number, gapSec: number): boolean {
+    if (audioArbiter.isMuted()) return false;
+    const ctx = createAudioContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    const mix = new ValveMix(ctx);
+    mix.volume(this.loudness(), 0.01);
+    mix.move(CLEAR_HEART, true);
+    const close = () => void ctx.close().catch(() => {});
+    loadBeats(ctx).then(
+      beats => {
+        mix.beats = beats;
+        for (const at of [0.1, 0.1 + beatSec]) {
+          mix.lub(ctx.currentTime + at);
+          mix.dub(ctx.currentTime + at + gapSec);
+        }
+        window.setTimeout(close, (beatSec + gapSec + 1.5) * 1000);
+      },
+      error => {
+        console.warn(error);
+        close();
+      }
+    );
+    return true;
+  }
 }
 
 export const valveSound = new ValveSoundService();

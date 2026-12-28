@@ -1,5 +1,5 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
-import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
+import { journeySpecOf } from '../../config/instrumentJourneys';
 import { instrumentName } from '../../config/instrumentMap';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
@@ -60,7 +60,7 @@ const OpenSheet: React.FC<SheetProps & { ending: SessionEnding }> = ({
       : 'border-slate-300 bg-white text-slate-800 hover:text-slate-950'
   }`;
 
-  const spec = ending.kind === 'visit' ? INSTRUMENT_JOURNEYS[ending.id] : undefined;
+  const spec = ending.kind === 'visit' ? journeySpecOf(ending.id) : undefined;
   const visits = spec ? journey.visitsOf(ending.id) : [];
   const view = spec ? viewJourney(spec, visits) : null;
   const step = view?.steps[view.current];

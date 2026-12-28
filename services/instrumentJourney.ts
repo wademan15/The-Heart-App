@@ -6,7 +6,7 @@
  *
  * Demo and replay move the live needle but are never saved.
  */
-import { INSTRUMENT_JOURNEYS, type InstrumentJourneySpec } from '../config/instrumentJourneys.ts';
+import { journeySpecOf, type InstrumentJourneySpec } from '../config/instrumentJourneys.ts';
 import type { DiagnosticsMetrics } from '../types.ts';
 import { toDateKey } from './calmSessionJournal.ts';
 import { getLiveHeart } from './liveHeart.ts';
@@ -274,7 +274,7 @@ export function parseJourneyStore(raw: string | null): Store {
     const parsed = JSON.parse(raw) as { visits?: Record<string, unknown> };
     const out: Store = {};
     for (const [id, list] of Object.entries(parsed.visits ?? {})) {
-      if (INSTRUMENT_JOURNEYS[id] && Array.isArray(list)) out[id] = list.filter(isVisit).map(readVisit).slice(-MAX_VISITS);
+      if (journeySpecOf(id) && Array.isArray(list)) out[id] = list.filter(isVisit).map(readVisit).slice(-MAX_VISITS);
     }
     return out;
   } catch {
@@ -284,6 +284,7 @@ export function parseJourneyStore(raw: string | null): Store {
 
 interface OpenVisit {
   id: string;
+  spec: InstrumentJourneySpec;
   startedAt: number;
   values: number[];
   holdRun: number;
@@ -398,7 +399,7 @@ export class InstrumentJourneyService {
 
   /** The visits that followed the number the instrument follows today. */
   visitsOf(id: string): JourneyVisit[] {
-    const measure = INSTRUMENT_JOURNEYS[id]?.measure;
+    const measure = journeySpecOf(id)?.measure;
     return (this.load()[id] ?? []).filter(v => v.measure === measure);
   }
 
@@ -421,7 +422,8 @@ export class InstrumentJourneyService {
   }
 
   open(id: string): void {
-    if (!INSTRUMENT_JOURNEYS[id]) return;
+    const spec = journeySpecOf(id);
+    if (!spec) return;
     const now = this.now();
     const v = this.visit;
     if (v && v.id === id && (v.closedAt === null || now - v.closedAt < RESUME_MS)) {
@@ -435,6 +437,7 @@ export class InstrumentJourneyService {
     this.finishVisit();
     this.visit = {
       id,
+      spec,
       startedAt: now,
       values: [],
       holdRun: 0,
@@ -471,7 +474,7 @@ export class InstrumentJourneyService {
       if (now - v.closedAt >= RESUME_MS) this.finishVisit();
       return;
     }
-    const spec = INSTRUMENT_JOURNEYS[v.id];
+    const spec = v.spec;
     const signal = this.readSignal?.() ?? null;
     const heart = getLiveHeart();
     const measured = spec.ownSensor || (heart.source !== null && now - heart.rrAt < 8000);
@@ -566,7 +569,7 @@ export class InstrumentJourneyService {
   private saveVisit(): void {
     const v = this.visit;
     if (!v) return;
-    const spec = INSTRUMENT_JOURNEYS[v.id];
+    const spec = v.spec;
     if (!this.isWorthKeeping(v, spec)) return;
     const entry: JourneyVisit = {
       at: v.startedAt,

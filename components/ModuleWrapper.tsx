@@ -29,7 +29,7 @@ import { MODULE_MAP } from '../config/moduleCatalog';
 import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 import { ModuleAudioPopover } from './shared/ModuleAudioPopover';
 import { InstrumentJourneyStrip, JourneyGoalChip } from './journey/InstrumentJourneyStrip';
-import { INSTRUMENT_JOURNEYS } from '../config/instrumentJourneys';
+import { journeySpecOf } from '../config/instrumentJourneys';
 import { instrumentJourney } from '../services/instrumentJourney';
 import { alienAudioEngine } from '../services/alienAudioEngine';
 import { InstrumentMoreMenu } from './shared/InstrumentMoreMenu';
@@ -125,6 +125,8 @@ interface ModuleWrapperProps extends ThemeProps {
     howToUse?: Partial<ModuleHowToGuide>;
     /** The instrument's own number for its journey (config/instrumentJourneys.ts); null while it has none. */
     journeyValue?: number | null;
+    /** The journey this view follows, when it is not the instrument's own (VIEW_JOURNEYS). */
+    journeyId?: string;
     /** The instrument carries its own goal, sound button and Stop, so the shell's sound strip and journey strip stay away. */
     bare?: boolean;
     /** Distilled: no guide, info and full screen menu either. */
@@ -149,6 +151,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     haloIntensity: haloIntensityProp,
     howToUse,
     journeyValue,
+    journeyId = id,
     bare = false,
     hideMoreMenu = false,
     hideAudioButton = false,
@@ -222,26 +225,26 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
         : isUniversalAudioPlaying;
 
     // ── The instrument's own journey ───────────────────────────────────────
-    const journeySpec = INSTRUMENT_JOURNEYS[id];
+    const journeySpec = journeySpecOf(journeyId);
     const isJourneyOpen = Boolean(journeySpec) && isPowered && (isFocused || (isEmbedded && isSuitePage));
 
     useEffect(() => {
-        if (isJourneyOpen && journeyValue !== undefined) instrumentJourney.report(id, journeyValue);
-    }, [id, isJourneyOpen, journeyValue]);
+        if (isJourneyOpen && journeyValue !== undefined) instrumentJourney.report(journeyId, journeyValue);
+    }, [journeyId, isJourneyOpen, journeyValue]);
 
     useEffect(() => {
         if (!isJourneyOpen) return;
-        instrumentJourney.open(id);
-        return () => instrumentJourney.close(id);
-    }, [id, isJourneyOpen]);
+        instrumentJourney.open(journeyId);
+        return () => instrumentJourney.close(journeyId);
+    }, [journeyId, isJourneyOpen]);
 
     // Arriving at the instrument's own goal sounds once, in the person's chosen key
     useEffect(() => {
         if (!isJourneyOpen || !isAudioPlaying || journeySpec.ownCue) return;
         return instrumentJourney.onGoal(goalId => {
-            if (goalId === id) alienAudioEngine.playKeyLockedCue('lock', 0.9);
+            if (goalId === journeyId) alienAudioEngine.playKeyLockedCue('lock', 0.9);
         });
-    }, [id, isJourneyOpen, isAudioPlaying, journeySpec]);
+    }, [journeyId, isJourneyOpen, isAudioPlaying, journeySpec]);
 
     const haloActive =
         isPowered && cueCfg.visualPulseEnabled && (isAudioPlaying || isFocused);
@@ -439,7 +442,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 isPowered &&
                 headerContent !== undefined &&
                 createPortal(
-                    isJourneyOpen ? <JourneyGoalChip id={id} isDarkMode={isDarkMode} readout={headerContent} /> : headerContent,
+                    isJourneyOpen ? <JourneyGoalChip id={journeyId} isDarkMode={isDarkMode} readout={headerContent} /> : headerContent,
                     suiteReadoutSlot
                 )}
             {hasSuiteHeaderRow &&
@@ -768,7 +771,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             >
                                 {children}
                                 {isJourneyOpen && !bare && (
-                                    <InstrumentJourneyStrip id={id} isDarkMode={isDarkMode} color={uiConfig.primaryColor} />
+                                    <InstrumentJourneyStrip id={journeyId} isDarkMode={isDarkMode} color={uiConfig.primaryColor} />
                                 )}
                                 {coachingCue && (
                                     <CoachingCueBar

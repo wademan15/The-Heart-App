@@ -595,14 +595,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Valve Motion',
     shortTitle: 'Valve Motion',
     howTo: {
-      summary: 'Your heart taps your chest with every beat, but moving buries it. Be still, and you hear and see it clearly.',
-      target: 'Time still: start with one minute',
+      summary: 'Pairs a Valve Tap Clarity dial with your Single Beat Shape, Live Valve Wave, and 5-minute trend to highlight each lub and dub tap.',
+      target: 'Crisp, repeating First Tap (Lub) and Second Tap (Dub) shapes while sitting still',
       steps: [
-        'Wear the strap snug under your chest, sit back and tap Start.',
-        'Static means you are moving. Let your arms go heavy and it clears.',
-        'Close your eyes and listen: the lub, the dub, then the rush of blood between them.'
+        'Keep the chest strap snug and rest your back calmly while clean beats gather.',
+        'Compare Single Beat Shape with Live Valve Wave or 5-Min Trend directly from the top bar.',
+        'Tap Save Calm Ref when settled to keep a rested outline for later comparison.'
       ],
-      tips: ['In Intuitive, slide a finger across the heartbeat to stop time and look inside.']
+      tips: ['Start the 6/min Breath Guide in the top bar to soften chest sway between taps.']
     }
   },
   spark: {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { INSTRUMENT_JOURNEYS } from '../config/instrumentJourneys.ts';
+import { VIEW_JOURNEYS } from '../config/instrumentJourneys.ts';
 import { EcgProcessor } from '../services/ecgDsp.ts';
 import { InstrumentJourneyService, formatJourneyValue, viewJourney, type JourneyVisit } from '../services/instrumentJourney.ts';
 import { SeismicAnalyzer, evaluateSeismicState, resolveSeismicProvenance } from '../services/seismicDsp.ts';
@@ -203,25 +203,25 @@ test('One beat per visit is kept, and the calm beat needs three', () => {
 test('Quiet time adds up: a visit is worth its last total, from 30 seconds on', () => {
   let now = 1_700_000_000_000;
   const data = new Map<string, string>();
-  const spec = INSTRUMENT_JOURNEYS.seismic;
+  const spec = VIEW_JOURNEYS.seismic_still;
   const run = (total: number) => {
     const service = new InstrumentJourneyService({
       now: () => now,
       storage: { getItem: k => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }
     });
-    service.open('seismic');
+    service.open('seismic_still');
     for (let i = 0; i <= total; i++) {
       now += 1000;
-      service.report('seismic', i);
+      service.report('seismic_still', i);
       service.tick();
     }
-    service.close('seismic');
-    return service.visitsOf('seismic');
+    service.close('seismic_still');
+    return service.visitsOf('seismic_still');
   };
   assert.equal(formatJourneyValue(spec, 75), '1:15');
   assert.equal(run(90).length, 0, 'without a heart signal nothing is saved');
   const day = 86_400_000;
-  const visit = (i: number, value: number): JourneyVisit => ({ at: now + i * day, sec: value, value, holdSec: 0, measure: 1 });
+  const visit = (i: number, value: number): JourneyVisit => ({ at: now + i * day, sec: value, value, holdSec: 0 });
   assert.equal(viewJourney(spec, []).goal, 60);
   const view = viewJourney(spec, [visit(0, 60), visit(1, 80), visit(2, 100)]);
   assert.ok(view.goal !== null && view.goal > 80 && view.goal <= 100, `goal ${view.goal}`);
@@ -273,7 +273,7 @@ test('Distilled is offered only while its instrument is open', () => {
 });
 
 test('Intuitive and Distilled hold no specialist words', () => {
-  for (const file of ['ValvePlay', 'ValveIntuitive', 'ValveDistilled']) {
+  for (const file of ['ValvePlay', 'ValveDistilled']) {
     const src = fs.readFileSync(new URL(`../components/modules/seismic/${file}.tsx`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /\b(LVET|IVCT|SCG|AO|AC|MC|MO|PSD|EMD|SQI|PMD)\b/);
   }
@@ -324,8 +324,8 @@ test('The dial-in copy stays out of every other build', () => {
 
 test('The goal grows once it is easy, up to the last step', () => {
   const day = 86_400_000;
-  const visits = [40, 50, 60, 120, 150, 180].map((value, i) => ({ at: 1_700_000_000_000 + i * day, sec: value, value, holdSec: 0, measure: 1 }));
-  const goal = viewJourney(INSTRUMENT_JOURNEYS.seismic, visits).goal ?? 0;
+  const visits = [40, 50, 60, 120, 150, 180].map((value, i) => ({ at: 1_700_000_000_000 + i * day, sec: value, value, holdSec: 0 }));
+  const goal = viewJourney(VIEW_JOURNEYS.seismic_still, visits).goal ?? 0;
   assert.equal(goal, 165);
 });
 

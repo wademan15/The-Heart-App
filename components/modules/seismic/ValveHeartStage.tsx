@@ -181,7 +181,7 @@ export const ValveHeartStage: React.FC<Props> = ({ view, names, low = 0, isHidde
       if (wasOpen < 0.02 && open >= 0.02) hand.current?.toFront();
       wasOpen = open;
       hand.current?.step(dt);
-      const lit = instrumentJourney.isAtGoal('seismic') && valveSession.isQuiet();
+      const lit = instrumentJourney.isAtGoal('seismic_still') && valveSession.isQuiet();
       wave += ((lit ? 1.7 : 0) - wave) * (1 - Math.exp(-dt * 0.35));
       gold += ((lit ? 1 : 0) - gold) * (1 - Math.exp(-dt * 0.5));
       // The picture drifts out of focus with the sound: at once on a movement, back slowly

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { INSTRUMENT_JOURNEYS } from '../../config/instrumentJourneys';
+import { journeySpecOf } from '../../config/instrumentJourneys';
 import { useCalmReadout } from '../../hooks/useCalmReadout';
 import { useInstrumentJourney } from '../../hooks/useInstrumentJourney';
 import { MIN_VISIT_SEC, formatJourneyValue, goalInWords, viewJourney } from '../../services/instrumentJourney';
@@ -23,7 +23,7 @@ export const JourneyGoalChip: React.FC<{ id: string; isDarkMode: boolean; readou
   const { isIntuitive } = useLens();
   const live = journey.getLive();
   const value = useCalmReadout(live.id === id ? live.value : null);
-  const spec = INSTRUMENT_JOURNEYS[id];
+  const spec = journeySpecOf(id);
   if (!spec) return <>{readout}</>;
 
   const view = viewJourney(spec, journey.visitsOf(id));
@@ -72,7 +72,7 @@ export const InstrumentJourneyStrip: React.FC<{ id: string; isDarkMode: boolean;
   const journey = useInstrumentJourney();
   const { isIntuitive } = useLens();
   const [open, setOpen] = useState(false);
-  const spec = INSTRUMENT_JOURNEYS[id];
+  const spec = journeySpecOf(id);
   if (!spec) return null;
 
   const visits = journey.visitsOf(id);

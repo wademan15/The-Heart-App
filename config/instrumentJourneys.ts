@@ -180,22 +180,7 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => ((d.syntropy?.beatCount ?? 0) >= 64 ? positive(d.syntropy?.syntropyIndex) : null)
   }),
   // Mechanics
-  seismic: {
-    label: { plain: 'Time still', exact: 'Time still' },
-    unit: 's',
-    decimals: 0,
-    direction: 'up',
-    firstGoal: 60,
-    minStep: 15,
-    mode: 'live',
-    measure: 1,
-    ownCue: true,
-    total: {
-      keepFrom: 30,
-      keepDetail: 'Stay still for 30 seconds.',
-      last: { need: 300, detail: 'Five still minutes in one visit.' }
-    }
-  },
+  seismic: pct('Valve clarity', 'Valve crispness', 65),
   spark: {
     label: { plain: 'Spark to thud', exact: 'Pre-ejection period' },
     unit: 'ms',
@@ -308,3 +293,24 @@ export const INSTRUMENT_JOURNEYS: Record<string, InstrumentJourneySpec> = {
     read: d => positive(d.sdnn)
   }
 };
+
+/** Views that follow a number of their own, beside the one their instrument follows. */
+export const VIEW_JOURNEYS: Record<string, InstrumentJourneySpec> = {
+  seismic_still: {
+    label: { plain: 'Time still', exact: 'Time still' },
+    unit: 's',
+    decimals: 0,
+    direction: 'up',
+    firstGoal: 60,
+    minStep: 15,
+    mode: 'live',
+    ownCue: true,
+    total: {
+      keepFrom: 30,
+      keepDetail: 'Stay still for 30 seconds.',
+      last: { need: 300, detail: 'Five still minutes in one visit.' }
+    }
+  }
+};
+
+export const journeySpecOf = (id: string): InstrumentJourneySpec | undefined => INSTRUMENT_JOURNEYS[id] ?? VIEW_JOURNEYS[id];
