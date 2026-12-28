@@ -156,7 +156,14 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [pickerState.returnFocusSeq]);
 
-  const pickerButton = (
+  // Distilled is one instrument and nothing else: its name is only a name, and the back arrow leads to the rest
+  const pickerButton = distilled ? (
+    <span className={`min-h-[40px] inline-flex items-center min-w-0 max-w-full ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+      <span className="heart-instrument-title text-[15px] sm:text-[17px] font-semibold tracking-tight leading-tight line-clamp-2 break-words min-w-0">
+        {activeTabLabel}
+      </span>
+    </span>
+  ) : (
     <button
       ref={pickerTriggerRef}
       type="button"

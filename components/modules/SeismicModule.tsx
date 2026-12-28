@@ -975,6 +975,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       icon={<Activity className="w-4 h-4" style={{ color: chart.heartText }} />}
       journeyValue={journeyValue}
       bare
+      hideMoreMenu={distilled}
       hideAudioButton
       headerContent={
         isIntuitive || distilled ? undefined : <HeaderStatusReadout

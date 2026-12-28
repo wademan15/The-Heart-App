@@ -127,6 +127,8 @@ interface ModuleWrapperProps extends ThemeProps {
     journeyValue?: number | null;
     /** The instrument carries its own goal, sound button and Stop, so the shell's sound strip and journey strip stay away. */
     bare?: boolean;
+    /** Distilled: no guide, info and full screen menu either. */
+    hideMoreMenu?: boolean;
     /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
     hideAudioButton?: boolean;
     /** On mobile (<sm), omit Minimize/Power chrome and label Audio/Guide for primary single-card consoles. */
@@ -148,6 +150,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     howToUse,
     journeyValue,
     bare = false,
+    hideMoreMenu = false,
     hideAudioButton = false,
     hideMobileWindowControls = false,
     isDarkMode: isDarkModeProp
@@ -459,7 +462,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 globalLens={globalLens}
                             />
                         )}
-                        <InstrumentMoreMenu
+                        {!hideMoreMenu && <InstrumentMoreMenu
                             title={title}
                             isDarkMode={isDarkMode}
                             isGuideOpen={isGuideOpen}
@@ -467,7 +470,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             onToggleGuide={handleToggleHowTo}
                             onOpenInfo={onOpenInfo}
                             onFullScreen={() => setFocusedModuleId(id)}
-                        />
+                        />}
                     </>,
                     suiteActionsSlot
                 )}
